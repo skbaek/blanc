@@ -1,0 +1,187 @@
+import Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall
+
+/-! # The increase's maximum check, its comparisons kept
+
+The helper at `0x57de` (entry 296, `validateMaxIn(delta, amount0Max, amount1Max)`) checks each
+amount of the delta: when the amount's `int128` value is negative, its negation (checked against
+`int256`'s minimum by `0x3e06`, entry 150) must not exceed the maximum's low 128 bits. `validate296R`
+walks it and hands its continuation exactly these comparisons, in the words the code compares.
+-/
+
+namespace Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage
+
+open Jaune Blanc.Lift Blanc.Chain
+open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerBurnCall HandlerModifyCall
+
+section
+
+variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+  {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+
+/-- **The negation at `0x3e06`, its value kept**: it reverts on `int256`'s minimum and returns
+`0 - a` otherwise. -/
+theorem neg150R {a ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_3e06_c150 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = (Bytes.toU256 [] - a) :: rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_3e06_c150] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_2bd1_c150] at hs
+    step_spine_all
+    refine cpsPre_jump (show cert.prog[220]? = some t_2b92_c220 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    dsimp only [t_2b92_c220] at hs
+    step_spine_all
+    exact EAhead.drop (Ahead.last hs)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3e2e_c150] at hs
+  step_spine_all
+  refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  exact k mid same hc hst hm hw
+
+/-- **The tail at `0x5803` (entry 72), its condition kept**: it returns only when `c0 = 0`. -/
+theorem path72R {c0 x y ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_5803_c72 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = c0 :: x :: y :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → c0 = 0 → EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_5803_c72] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx z hs hc hst hm hw
+    dsimp only [t_5808_c72] at hs
+    step_spine_all
+    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm hw
+    exact k mid same hc hst hm hw z
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_580b_c72] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    refine neg150E hs hc hst hm hw ?_
+    intro mid v same hc hst hm hw
+    have hs := cont mid same
+    show EAhead F g S C mid ek
+    dsimp only [t_4222_c72] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[152]? = some t_581b_c152 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    dsimp only [t_581b_c152] at hs
+    step_spine_all
+    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm hw
+    have hs := cont mid same
+    show EAhead F g S C mid ek
+    dsimp only [t_1028_c72] at hs
+    step_spine_all
+    exact EAhead.drop (Ahead.last hs)
+/-- **The middle at `0x57f4` (entry 71), its comparisons kept**: it returns only when `c0 = 0` and,
+if `a3` is negative (signed), `0 - a3`'s low 128 bits do not exceed `a4`'s. -/
+theorem path71R {c0 a1 a2 a3 a4 ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_57f4_c71 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = c0 :: a1 :: a2 :: a3 :: a4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → c0 = 0 →
+      (a3.sltCheck (Bytes.toU256 []) ≠ 0 →
+        (a4.and mask128).ltCheck (((Bytes.toU256 [] - a3).and mask128).and mask128) = 0) →
+      EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_57f4_c71] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx z0 hs hc hst hm hw
+    dsimp only [t_57f9_c71] at hs
+    step_spine_all
+    refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+    · intro nx _ hs hc hst hm hw
+      refine path72R hs hc hst hm hw ?_
+      intro mid same hc hst hm hw z1
+      exact k mid same hc hst hm hw z0 fun h => absurd z1 h
+    · intro nx n1 hs hc hst hm hw
+      dsimp only [t_585e_c71] at hs
+      step_spine_all
+      refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+      intro nx ek' hs hc hst hm hw cont
+      refine neg150R hs hc hst hm hw ?_
+      intro mid same hc hst hm hw
+      have hs := cont mid same
+      show EAhead F g S C mid ek
+      dsimp only [t_587a_c71] at hs
+      step_spine_all
+      refine cpsPre_jump (show cert.prog[72]? = some t_5803_c72 from rfl) hs hc hst hm hw ?_
+      intro nx hs hc hst hm hw
+      refine path72R hs hc hst hm hw ?_
+      intro mid same hc hst hm hw z1
+      exact k mid same hc hst hm hw z0 fun _ => z1
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_5895_c71] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    refine neg150E hs hc hst hm hw ?_
+    intro mid v same hc hst hm hw
+    have hs := cont mid same
+    show EAhead F g S C mid ek
+    dsimp only [t_58b3_c71] at hs
+    step_spine_all
+    refine cpsPre_jump (show cert.prog[151]? = some t_1028_c151 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    dsimp only [t_1028_c151] at hs
+    step_spine_all
+    exact EAhead.drop (Ahead.last hs)
+
+/-- **The increase's maximum check at `0x57de`, its comparisons kept**: on the delta `a` and the
+maxima `b`, `c`, it returns only when, for each amount whose `int128` value is negative (signed), the
+low 128 bits of its negation do not exceed the maximum's (unsigned); otherwise it reverts. -/
+theorem validate296R {a b c ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_57de_c296 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = a :: b :: c :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W →
+      ((amt1 (amt0 a)).sltCheck (Bytes.toU256 []) ≠ 0 →
+        (b.and mask128).ltCheck ((Bytes.toU256 [] - amt1 (amt0 a)).and mask128) = 0) →
+      ((amt1 a).sltCheck (Bytes.toU256 []) ≠ 0 →
+        (c.and mask128).ltCheck (((Bytes.toU256 [] - amt1 a).and mask128).and mask128) = 0) →
+      EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_57de_c296] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx z0 hs hc hst hm hw
+    simp only [List.set] at hst
+    refine path71R hs hc hst hm hw ?_
+    intro mid same hc hst hm hw _ p1
+    exact k mid same hc hst hm hw (fun h => absurd z0 h) p1
+  intro nx n0 hs hc hst hm hw
+  dsimp only [t_58f7_c296] at hs
+  step_spine_all
+  refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine neg150R hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show EAhead F g S C mid ek
+  dsimp only [t_5912_c296] at hs
+  step_spine_all
+  refine cpsPre_jump (show cert.prog[71]? = some t_57f4_c71 from rfl) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  simp only [List.set] at hst
+  refine path71R hs hc hst hm hw ?_
+  intro mid same hc hst hm hw z1 p1
+  exact k mid same hc hst hm hw (fun _ => z1) p1
+
+end
+
+end Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage

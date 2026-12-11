@@ -1,4 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt
+import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage
+import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
 import AxiomAudit
 
 /-! # Axiom audit for the identity lemmas: the handlers' `modifyLiquidity` call data from their arguments -/
@@ -51,3 +53,33 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.increaseSpecField [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.deltasSpecField [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.mintSpecField [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.MintStoreOf.weak [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.ownerWord_low [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.signextend_two_congr [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.signextend_two_twice [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.infoWord_ticks [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.mintFrontAtOf [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.TickP.write [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.TickQ.write [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.TickQ.calldata [propext, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMintCall.mintCallT [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.mintWalkAtOf [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.mintSpecArgsOf [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.decode311R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.tail70R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.le_of_gtCheck_64 [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.lt_of_gtCheck_64 [propext, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.reply_word0 [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.reply_word1 [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.short_reply_reverts [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.modify295R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.range212R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.range213R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.delta145R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.minima146R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.neg150R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.path72R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.path71R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.validate296R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks.decreaseWalkR [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks.increaseWalkR [propext, Classical.choice, Quot.sound]

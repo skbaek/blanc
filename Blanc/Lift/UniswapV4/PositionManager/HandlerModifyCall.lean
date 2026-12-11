@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerBurnNotify
 import Blanc.Lift.UniswapV4.PositionManager.ModifyCallHead
+import Blanc.Lift.UniswapV4.PositionManager.ReplyKit
 
 /-! # The shared `_modifyLiquidity` helper of the increase and decrease handlers
 
@@ -24,7 +25,7 @@ and negation, `validate296` the increase's maximum check (keeping memory).
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall
 
 open Jaune Blanc.Lift Blanc.Chain
-open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerBurnCall HandlerBurnNotify
+open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerBurnCall HandlerBurnNotify ReplyKit
 
 section
 
@@ -192,17 +193,16 @@ theorem notify149 (rules : F.start.context.block.rules.stateGas = none)
   · intro nx _ hs _ _ _ _
     exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
 
-/-- **The helper's end at `0x57a1`**, with calls allowed since the check's node: with a subscriber
-(the info word's low byte) it notifies it (`notify149`); then it returns its two words. -/
-theorem tail70 (rules : F.start.context.block.rules.stateGas = none)
+/-- **The tail at `0x57a1`, its two returned words**: the third and the sixth of its stack. -/
+theorem tail70R (rules : F.start.context.block.rules.stateGas = none)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
       C x s)
     {a0 a1 a2 a3 a4 a5 info : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_57a1_c70 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: info :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
-      mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = a2 :: a5 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       EAhead F g S C mid none) :
     EAhead F g S C nd ek := by
   dsimp only [t_57a1_c70] at hs
@@ -213,7 +213,7 @@ theorem tail70 (rules : F.start.context.block.rules.stateGas = none)
     step_spine_all
     refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact k mid _ _ M same hc hst hm fmp
+    exact k mid M same hc hst hm fmp
   intro nx _ hs hc hst hm hw
   dsimp only [t_57b1_c70] at hs
   step_spine_all
@@ -228,7 +228,22 @@ theorem tail70 (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm _
-  exact k mid _ _ _ same hc hst hm f
+  exact k mid _ same hc hst hm f
+
+/-- **The helper's end at `0x57a1`**, with calls allowed since the check's node: with a subscriber
+(the info word's low byte) it notifies it (`notify149`); then it returns its two words. -/
+theorem tail70 (rules : F.start.context.block.rules.stateGas = none)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {a0 a1 a2 a3 a4 a5 info : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_57a1_c70 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: info :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      EAhead F g S C mid none) :
+    EAhead F g S C nd ek :=
+  tail70R rules hNotify fmp hs hc hst hm hw fun mid M' same hc hst hm f => k mid _ _ M' same hc hst hm f
 
 end
 
@@ -268,6 +283,37 @@ word `7`. -/
 theorem LiqQ.calldata {M : Memory} {q l : U256} {n : Nat} (h : LiqQ M q l) (hn : 0x104 ≤ n) :
     calldataWord (M.read q.toNat n).1 7 = l.toNat := by
   rw [calldataWord_of_read _ 7 (by omega), show q.toNat + (4 + 32 * 7) = q.toNat + 0xe4 from rfl, h.eq]
+
+/-- **The tick range in the parameter words**: the words at `p` and `p + 0x20`. -/
+structure TickP (M : Memory) (p t0 t1 : U256) : Prop where
+  lo : M.wordAt p.toNat = t0
+  hi : M.wordAt (p.toNat + 32) = t1
+
+/-- A write at or above `p + 0x40` keeps `TickP`. -/
+theorem TickP.write {M : Memory} {p t0 t1 : U256} {j : Nat} {bs : Bytes} (h : TickP M p t0 t1)
+    (hj : p.toNat + 64 ≤ j) : TickP (M.write j bs) p t0 t1 :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.lo],
+    by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.hi]⟩
+
+/-- **The tick range in the call's data**: the call's words `5` and `6` (at `q + 0xa4`, `q + 0xc4`). -/
+structure TickQ (M : Memory) (q t0 t1 : U256) : Prop where
+  lo : M.wordAt (q.toNat + 0xa4) = t0
+  hi : M.wordAt (q.toNat + 0xc4) = t1
+
+/-- A write at or above `q + 0xe4` keeps `TickQ`. -/
+theorem TickQ.write {M : Memory} {q t0 t1 : U256} {j : Nat} {bs : Bytes} (h : TickQ M q t0 t1)
+    (hj : q.toNat + 0xe4 ≤ j) : TickQ (M.write j bs) q t0 t1 :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.lo],
+    by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.hi]⟩
+
+/-- **What the call reads from `TickQ`**: a read of at least `0xe4` bytes at `q` carries `t0` and
+`t1` as its words `5` and `6`. -/
+theorem TickQ.calldata {M : Memory} {q t0 t1 : U256} {n : Nat} (h : TickQ M q t0 t1) (hn : 0xe4 ≤ n) :
+    calldataWord (M.read q.toNat n).1 5 = t0.toNat ∧ calldataWord (M.read q.toNat n).1 6 = t1.toNat := by
+  rw [calldataWord_of_read _ 5 (by omega), calldataWord_of_read _ 6 (by omega),
+    show q.toNat + (4 + 32 * 5) = q.toNat + 0xa4 from rfl, show q.toNat + (4 + 32 * 6) = q.toNat + 0xc4 from rfl,
+    h.lo, h.hi]
+  exact ⟨rfl, rfl⟩
 
 /-- **The hook data's length in the call's data**: the call's word `10` (at `q + 0x144`). -/
 structure LenQ (M : Memory) (q n : U256) : Prop where
@@ -316,13 +362,78 @@ theorem DataQ.calldata {M : Memory} {q : U256} {d : Bytes} {m : Nat} (h : DataQ 
       from by omega]
   rw [split, List.drop_left' (Memory.read_length _ _ _), h.eq, List.take_left]
 
+/-- The reply-size check `64 > returndatasize` failed: the reply has at least 64 bytes. -/
+theorem le_of_gtCheck_64 {n : Nat} (h : (Bytes.toU256 [64]).gtCheck (Nat.toU256 n) = 0) : 64 ≤ n := by
+  have h' := U256.gtCheck_eq_zero_iff.mp h
+  refine Nat.le_of_not_lt fun hlt => h' (U256.lt_of_toNat_lt_toNat ?_)
+  rw [U256.toNat_toU256, Nat.lowBits_eq, Nat.mod_eq_of_lt (by omega),
+    show (Bytes.toU256 [64]).toNat = 64 by decide]
+  exact hlt
+
+/-- The reply-size check `64 > returndatasize` held: the size word is below 64. -/
+theorem lt_of_gtCheck_64 {n : Nat} (h : (Bytes.toU256 [64]).gtCheck (Nat.toU256 n) ≠ 0) :
+    (Nat.toU256 n).toNat < 64 := by
+  refine Nat.lt_of_not_le fun hle => h (U256.gtCheck_eq_zero_of_toNat_le ?_)
+  rw [show (Bytes.toU256 [64]).toNat = 64 by decide]
+  exact hle
+
+/-- The reply's first word, copied to `Q` and left there by the free-pointer bump. -/
+theorem reply_word0 (M : Memory) (Q n : U256) (out : Bytes) (hq : 0x80 ≤ Q.toNat) (long : 64 ≤ out.length) :
+    ((M.write Q.toNat (out.take (Bytes.toU256 [64]).toNat)).write 64 n.toBytes).wordAt Q.toNat =
+      Bytes.toU256 (out.take 32) := by
+  rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; omega)), Memory.wordAt,
+    Memory.read_write_take _ _ _ _ (by
+      rw [List.length_take, show (Bytes.toU256 [64]).toNat = 64 by decide]; omega), List.take_take]
+  rfl
+
+/-- The reply's second word, copied to `Q + 32` and left there by the free-pointer bump. -/
+theorem reply_word1 (M : Memory) (Q n : U256) (out : Bytes) (hq : 0x80 ≤ Q.toNat) (hq' : Q.toNat < 2 ^ 64)
+    (long : 64 ≤ out.length) :
+    ((M.write Q.toNat (out.take (Bytes.toU256 [64]).toNat)).write 64 n.toBytes).wordAt
+        (Q + Bytes.toU256 [32]).toNat = Bytes.toU256 ((out.drop 32).take 32) := by
+  have h32 : (Q + Bytes.toU256 [32]).toNat = Q.toNat + 32 := by
+    rw [toNat_add_lt128 (by omega) (by decide), show (Bytes.toU256 [32]).toNat = 32 by decide]
+  have hl : (out.take (Bytes.toU256 [64]).toNat).length = 64 := by
+    rw [List.length_take, show (Bytes.toU256 [64]).toNat = 64 by decide]; omega
+  rw [h32, Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; omega)), Memory.wordAt]
+  have := Memory.read_write_drop M Q.toNat 32 (out.take (Bytes.toU256 [64]).toNat) (by omega)
+  rw [hl] at this
+  rw [this, List.drop_take, show (Bytes.toU256 [64]).toNat = 64 by decide]
+
+/-- A reply shorter than 64 bytes fails decoder `311`'s signed size check. -/
+theorem short_reply_reverts {Q x : U256} (hq : Q.toNat < 2 ^ 64) (hx : x.toNat < 64) :
+    (Q + x - Q).sltCheck (Bytes.toU256 [64]) ≠ 0 := by
+  have hadd : (Q + x).toNat = Q.toNat + x.toNat := toNat_add_lt128 (by omega) (by omega)
+  have hsub : (Q + x - Q).toNat = x.toNat := by
+    rw [PoolManager.toNat_sub_of_le (by omega), hadd]; omega
+  refine U256.sltCheck_ne_zero_iff.mpr ?_
+  rw [U256.toInt, U256.toInt, hsub, ite_eq_left (show x.toNat < 2 ^ 255 by omega),
+    ite_eq_left (show (Bytes.toU256 [64]).toNat < 2 ^ 255 by decide),
+    show (Bytes.toU256 [64]).toNat = 64 by decide]
+  omega
+
+/-- **The manager's reply to the liquidity call**: the call node `x`, after the check's node `g` with
+only static calls between, spawned the manager's `modifyLiquidity` (liquidity word `neg`, salt `tok`,
+hook data `hoff`/`hlen`), whose child succeeded with a reply `out` of at least 64 bytes; `v2` is the
+reply's first word (the caller's delta) and `v1` its second (the fees accrued). -/
+def ModReply (F g : Frame.Run.Node) (neg tok hoff hlen v1 v2 : U256) : Prop :=
+  ∃ x s, ∃ out : Bytes, ∃ gl meter w sub trail, StaticPrefix g x ∧ nodeSpawn x = some s ∧
+    calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity ∧
+    calldataWord s.child.message.context.calldata 7 = neg.toNat ∧
+    calldataWord s.child.message.context.calldata 8 = tok.toNat ∧
+    calldataWord s.child.message.context.calldata 10 = hlen.toNat ∧
+    (s.child.message.context.calldata.drop 0x164).take hlen.toNat =
+      F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0 ∧
+    s.result = .ok (.success out gl meter w sub trail) ∧ 64 ≤ out.length ∧
+    v2 = Bytes.toU256 (out.take 32) ∧ v1 = Bytes.toU256 ((out.drop 32).take 32)
+
 /-- **`_modifyLiquidity` at `0x56fc`, from its entry to its return.** Its call to the manager
 (`0x5762`) carries the selector of `modifyLiquidity`, the liquidity change `neg` as word 7 and the
 token `tok` as word 8, from the check's node with only static calls between (`hCall`); its other call sends data whose first byte is `0xd8`
 (`hNotify`); it stores nothing. It returns two words with a valid free-memory pointer, after the
 check's node. Its inputs are a valid free-memory pointer at its entry (`fmp`) and the hook data's
 length bound (`len`). -/
-theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
+theorem modify295R (rules : F.start.context.block.rules.stateGas = none)
     {info pk neg tok hoff hlen ret : U256} {rest : List U256}
     (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
@@ -339,7 +450,7 @@ theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      EAhead F g S C mid none) :
+      ModReply F g neg tok hoff hlen v1 v2 → EAhead F g S C mid none) :
     SAhead F g S C nd ek := by
   obtain ⟨lo, hi⟩ := fmp
   generalize hP : M.wordAt 0x40 = P at lo hi
@@ -512,8 +623,11 @@ theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
   apply cpsPre_gas hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   show SAhead F g S C nx ek
-  refine SAhead.callE (rules ▸ rfl) hs hc hst hm ?_ ?_
-  · intro loc pre s sp data
+  have facts : ∀ cd : Bytes, cd = (M10.read Q0.toNat (E - Q0).toNat).1 →
+      calldataSelector cd = V4.selModifyLiquidity ∧ calldataWord cd 7 = neg.toNat ∧
+      calldataWord cd 8 = tok.toNat ∧ calldataWord cd 10 = hlen.toNat ∧
+      (cd.drop 0x164).take hlen.toNat = F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0 := by
+    intro cd data
     have size : 0x124 ≤ (E - Q0).toNat := by rw [PoolManager.toNat_sub_of_le (by omega)]; omega
     obtain ⟨sel, word⟩ := pk.calldata size
     have liq := lq.calldata (le_trans (by decide) size)
@@ -523,43 +637,53 @@ theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
       rw [sliceD_length, PoolManager.toNat_sub_of_le (by omega)]; omega)
     rw [sliceD_length] at hd
     rw [← data] at sel word liq hl hd
+    exact ⟨sel, liq, word, hl, hd⟩
+  refine SAhead.callR (rules ▸ rfl) hs hc hst hm ?_ ?_
+  · intro loc pre s sp data
+    obtain ⟨sel, liq, word, hl, hd⟩ := facts _ data
     exact hCall nx s loc pre sp sel liq word hl hd
-  intro nx flag bytes hs hc hst _ hm
+  intro nx flag bytes out hs hc hst _ hm reply
   have hw : nx.start.state.world = nx.start.state.world := rfl
   have f1 : FmpOk (M10.write Q0.toNat bytes) := by
     rw [FmpOk, Memory.wordAt_fmp_write _ _ (by omega), pk.2.2]
     exact ⟨by omega, bound⟩
-  obtain ⟨M11, hm, f1⟩ : ∃ M11, nx.start.state.memory.ByteEq M11 ∧ FmpOk M11 := ⟨_, hm, f1⟩
   have q80 : 0x80 ≤ Q0.toNat := by omega
-  clear * - rules hNotify hs hc hst hm hw k f1 q80
-  show EAhead F g S C nx ek
+  have q64 : Q0.toNat < 2 ^ 64 := by omega
+  clear * - rules hNotify hs hc hst hm hw k f1 q80 q64 reply facts
+  have : SpineStep fun nx {ek} => RAhead F g S C out nx ek := inferInstanceAs (SpineStep (RAhead F g S C out))
+  have : SpineCut fun nx {ek} => RAhead F g S C out nx ek := inferInstanceAs (SpineCut (RAhead F g S C out))
+  show RAhead F g S C out nx ek
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := RAhead F g S C out) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs hc hst hm hw
     dsimp only [t_13c9_c295] at hs
     step_spine_all
     refine cpsPre_jump (show cert.prog[313]? = some t_23fe_c313 from rfl) hs hc hst hm hw ?_
     intro nx hs _ _ _ _
-    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
-  intro nx _ hs hc hst hm hw
+    exact RAhead.drop (EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)))
+  intro nx hz hs hc hst hm hw
+  have hflag : flag ≠ 0 := fun h => by rw [h] at hz; exact absurd hz (by decide)
+  obtain ⟨hb, s, gl, meter, sub, trail, spawn, cdata, spre, result⟩ := reply hflag
+  obtain ⟨sel, liq, word, hl, hd⟩ := facts _ cdata
+  clear reply facts
   dsimp only [t_5799_c295] at hs
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
-  · intro nx _ hs hc hst hm hw
-    simp only [List.set] at hst
-    exact tail70 rules hNotify f1 hs hc hst hm hw k
+  refine cpsPre_branch (R := RAhead F g S C out) hs hc hst hm hw ?_ ?_
+  · intro nx hz' hs hc hst hm hw
+    exact absurd hz' hflag
   intro nx _ hs hc hst hm hw
   simp only [List.set] at hst
   dsimp only [t_57ba_c295] at hs
   step_spine_all
-  apply cpsPre_returndatasize hs hc hst hm hw
-  intro nx _ hs hc hst hm hw
-  show EAhead F g S C nx ek
+  refine cpsPre_returndatasize_reply hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  show RAhead F g S C out nx ek
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
-  · intro nx _ hs hc hst hm hw
-    clear * - rules hNotify hs hc hst hm hw k f1 q80
+  refine cpsPre_branch (R := RAhead F g S C out) hs hc hst hm hw ?_ ?_
+  · intro nx hz2 hs hc hst hm hw
+    have long : 64 ≤ out.length := le_of_gtCheck_64 hz2
+    refine RAhead.drop ?_
     simp only [List.set] at hst
     dsimp only [t_57cd_c295] at hs
     step_spine_all
@@ -568,16 +692,14 @@ theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
     refine allocE hs hc hst hm hw ?_
     intro mid n same hc hst hm hw above bound
     have hs := cont mid same
-    obtain ⟨M12, hm, f2⟩ : ∃ M12, mid.start.state.memory.ByteEq M12 ∧ FmpOk M12 :=
-      ⟨_, hm, FmpOk.set (by omega) bound⟩
-    clear * - rules hNotify hs hc hst hm hw k f2
+    have f2 : FmpOk ((M10.write Q0.toNat bytes).write 0x40 n.toBytes) := FmpOk.set (by omega) bound
     show EAhead F g S C mid ek
     dsimp only [t_4393_c295] at hs
     step_spine_all
     refine EAhead.enterCall (show cert.prog[311]? = some t_43e3_c311 from rfl) hs hc hst hm hw ?_
     intro nx ek' hs hc hst hm hw cont
-    refine decode311 hs hc hst hm hw ?_
-    intro mid v1 v2 same hc hst hm hw
+    refine decode311R hs hc hst hm hw ?_
+    intro mid same hc hst hm hw _
     have hs := cont mid same
     show EAhead F g S C mid ek
     dsimp only [t_57d6_c295] at hs
@@ -585,14 +707,20 @@ theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
     refine cpsPre_jump (show cert.prog[70]? = some t_57a1_c70 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     simp only [List.set] at hst
-    exact tail70 rules hNotify f2 hs hc hst hm hw k
-  intro nx _ hs hc hst hm hw
-  clear * - rules hNotify hs hc hst hm hw k f1 q80
+    refine tail70R rules hNotify f2 hs hc hst hm hw ?_
+    intro mid M' same hc hst hm f
+    refine k mid _ _ M' same hc hst hm f ⟨_, s, out, gl, meter, _, sub, trail, spre, spawn, sel, liq, word, hl, hd,
+      result, long, ?_, ?_⟩
+    · rw [hb]; exact reply_word0 _ _ _ _ q80 long
+    · rw [hb]; exact reply_word1 _ _ _ _ q80 q64 long
+  intro nx hz2 hs hc hst hm hw
+  have short := lt_of_gtCheck_64 hz2
   simp only [List.set] at hst
   dsimp only [t_43a7_c295] at hs
   step_spine_all
-  apply cpsPre_returndatasize hs hc hst hm hw
-  intro nx _ hs hc hst hm hw
+  refine cpsPre_returndatasize_reply hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  refine RAhead.drop ?_
   show EAhead F g S C nx ek
   step_spine_all
   refine EAhead.enterCall (show cert.prog[312]? = some t_4389_c312 from rfl) hs hc hst hm hw ?_
@@ -604,25 +732,43 @@ theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
   refine allocE hs hc hst hm hw ?_
   intro mid n same hc hst hm hw above bound
   have hs := cont' mid same
-  obtain ⟨M12, hm, f2⟩ : ∃ M12, mid.start.state.memory.ByteEq M12 ∧ FmpOk M12 :=
-    ⟨_, hm, FmpOk.set (by omega) bound⟩
-  clear * - rules hNotify hs hc hst hm hw k f2 cont
   show EAhead F g S C mid ek'
   dsimp only [t_4393_c312] at hs
   step_spine_all
   refine cpsPre_jump (show cert.prog[311]? = some t_43e3_c311 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
-  refine decode311 hs hc hst hm hw ?_
-  intro mid v1 v2 same hc hst hm hw
-  have hs := cont mid same
-  show EAhead F g S C mid ek
-  dsimp only [t_57d6_c295] at hs
-  step_spine_all
-  refine cpsPre_jump (show cert.prog[70]? = some t_57a1_c70 from rfl) hs hc hst hm hw ?_
-  intro nx hs hc hst hm hw
-  simp only [List.set] at hst
-  exact tail70 rules hNotify f2 hs hc hst hm hw k
+  refine decode311R hs hc hst hm hw ?_
+  intro mid _ _ _ _ _ hz3
+  exact absurd hz3 (short_reply_reverts q64 short)
 
+
+/-- **`_modifyLiquidity` at `0x56fc`, from its entry to its return.** Its call to the manager
+(`0x5762`) carries the selector of `modifyLiquidity`, the liquidity change `neg` as word 7 and the
+token `tok` as word 8, from the check's node with only static calls between (`hCall`); its other call sends data whose first byte is `0xd8`
+(`hNotify`); it stores nothing. It returns two words with a valid free-memory pointer, after the
+check's node. Its inputs are a valid free-memory pointer at its entry (`fmp`) and the hook data's
+length bound (`len`). -/
+theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
+    {info pk neg tok hoff hlen ret : U256} {rest : List U256}
+    (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
+      nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = neg.toNat →
+      calldataWord s.child.message.context.calldata 8 = tok.toNat →
+      calldataWord s.child.message.context.calldata 10 = hlen.toNat →
+      (s.child.message.context.calldata.drop 0x164).take hlen.toNat =
+        F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0 → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    (len : hlen.toNat < 2 ^ 64) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_56fc_c295 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = info :: pk :: neg :: tok :: hoff :: hlen :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      EAhead F g S C mid none) :
+    SAhead F g S C nd ek :=
+  modify295R rules hCall hNotify len fmp hs hc hst hm hw fun mid v1 v2 M' same hc hst hm f _ =>
+    k mid v1 v2 M' same hc hst hm f
 
 /-- **`_modifyLiquidity`** (`modify295L` without the liquidity word). -/
 theorem modify295 (rules : F.start.context.block.rules.stateGas = none)

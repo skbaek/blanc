@@ -81,6 +81,7 @@ theorem SAhead.callR {ctx : CallContext} {mem : Memory} {gas target value ii siz
       nx.start.context = ctx → nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
       nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) →
       (flag ≠ 0 → bytes = out.take os.toNat ∧ ∃ s gasLeft meter sub trail, nodeSpawn nd = some s ∧
+        s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 ∧ StaticPrefix g nd ∧
         s.result = .ok (.success out gasLeft meter nx.start.state.world sub trail)) →
       RAhead F g S C out nx endN) :
     SAhead F g S C nd endN := by
@@ -107,8 +108,11 @@ theorem SAhead.callR {ctx : CallContext} {mem : Memory} {gas target value ii siz
       exact k nx 0 bytes _ tail ctxEq st len (window bytes memory) (fun h => (h rfl).elim) rfl loc here
     · exact k nx 0 (r.output.take os.toNat) r.output tail ctxEq st (List.length_take_le _ _)
         (window _ memory) (fun h => (h rfl).elim) rd loc here
-    · refine k nx 1 (r.output.take os.toNat) r.output tail ctxEq st (List.length_take_le _ _)
-        (window _ memory) (fun _ => ⟨rfl, sp, gl, meter, sub, trail, spawn, ?_⟩) rd loc here
+    · obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop spawn
+      have data := (message_step_spawn_eq_of_call hst (hc ▸ hn) actual).2.2.2.2.2.1
+      refine k nx 1 (r.output.take os.toNat) r.output tail ctxEq st (List.length_take_le _ _)
+        (window _ memory) (fun _ => ⟨rfl, sp, gl, meter, sub, trail, spawn,
+          data.trans (Memory.read_eq_of_agreeOn (hm.agreeOn _ _)), pre, ?_⟩) rd loc here
       rw [result, ← hr]
 
 end
@@ -149,7 +153,7 @@ theorem reply_word {ctx : CallContext} {mem : Memory} {gas target value ii size 
   by_cases h0 : flag = 0
   · subst h0
     exact WithReply.drop (failed nx hs hc hst)
-  obtain ⟨-, s, gasLeft, meter, sub, trail, spawn, result⟩ := reply h0
+  obtain ⟨-, s, gasLeft, meter, sub, trail, spawn, -, -, result⟩ := reply h0
   have hw : nx.start.state.world = nx.start.state.world := rfl
   refine cpsPre_returndatasize_reply hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
