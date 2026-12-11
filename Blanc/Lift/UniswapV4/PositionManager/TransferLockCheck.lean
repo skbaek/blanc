@@ -33,6 +33,14 @@ node of the frame at which the manager is locked. -/
 def TransferStoreLocked (F x : Frame.Run.Node) : Prop :=
   TransferStore F x ∧ ∃ g, g ∈ Frame.Run.spine F.run ∧ x ∈ Frame.Run.spine g.run ∧ LockedAt g
 
+/-- `LockedAt` is the manager's `Locked` (`Blanc.V4.Locked`) in the world at the node. -/
+theorem lockedAt_iff {g : Frame.Run.Node} : LockedAt g ↔ Blanc.V4.Locked g.start.state.world := by
+  have addr : managerWord.toAddress = Blanc.V4.manager := by decide +kernel
+  have slot : lockSlot = Blanc.V4.unlockedSlot.toU256 := by decide +kernel
+  unfold LockedAt Blanc.V4.Locked tload
+  rw [addr, slot]
+  exact ⟨fun h => by rw [h]; rfl, fun h => U256.toNat_inj _ _ (h.trans rfl)⟩
+
 /-- **Re-anchor the walk at the node it is at**: as `AtNode.from`, for a walk anchored anywhere. -/
 theorem AtNode.anchor {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     {C : Frame.Run.Node → Spawn → Prop} {endN : Option Frame.Run.Node}

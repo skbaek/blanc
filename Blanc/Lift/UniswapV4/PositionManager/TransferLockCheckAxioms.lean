@@ -8,3 +8,4 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.TransferWalk.safeTransferFrom_bodyLocked [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.TransferWalk.safeTransferFromData_bodyLocked [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.TransferWalk.transfer_frameLocked [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.TransferWalk.lockedAt_iff [propext, Classical.choice, Quot.sound]
