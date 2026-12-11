@@ -5,3 +5,4 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.reachedOutside_append [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.joinBooks_at_reached [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.joinBooks_at_reached_ether [propext, Classical.choice, Quot.sound]
