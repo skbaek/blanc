@@ -112,10 +112,11 @@ def FramesIn (hist : History) (j : Nat) (P : Frame.Run.Node → Prop) : Prop :=
   ∀ r, hist.runs[j]? = some r → ∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits,
     u.frameStart = true → P u.node
 
-/-- **A call into USDC** selecting `sel` with first argument word `a`'s. -/
-def CallsUsdc (ctx : CallContext) (sel : Nat) (a : Address) : Prop :=
-  ctx.recipient = usdc ∧ calldataSelector ctx.calldata = sel ∧
-    Bytes.toU256 (ctx.calldata.sliceD 4 32 0) = a.toU256
+/-- **A call into USDC** selecting `sel` with first argument `a`, as the proxy's dispatcher decodes
+its calldata (`ProxyWalk.selW`, `ProxyWalk.argW`: the top four bytes of the first word, and the
+low 160 bits of the word after the selector). Both are read off the call's concrete calldata. -/
+def CallsUsdc (ctx : CallContext) (sel : U256) (a : Address) : Prop :=
+  ctx.recipient = usdc ∧ ProxyWalk.selW ctx = sel ∧ ProxyWalk.argW ctx = a.toU256
 
 /-- **The admin's frames in range**: a frame into USDC whose caller is `usdcAdmin`, started in a
 block `n` of the range, is the `changeAdmin` to window `k`'s upgrader at block `opens` of `k`.
@@ -124,7 +125,7 @@ Derived from `usdcAdmin`'s nonces (0 at `S*`, 3 at `F`) and its having no code, 
 def AdminSends (hist : History) (n0 : Nat) : Prop :=
   ∀ n, proxyFrom < n → n ≤ proxyTo → FramesIn hist (n - n0) fun F =>
     F.start.context.recipient = usdc → F.start.context.caller = usdcAdmin →
-      ∃ w ∈ usdcWindows, n = w.opens ∧ CallsUsdc F.start.context selChangeAdminN w.upgrader
+      ∃ w ∈ usdcWindows, n = w.opens ∧ CallsUsdc F.start.context ProxyWalk.selChangeAdmin w.upgrader
 
 /-- **Window `w`'s upgrader conduct** (named: the upgrader lift on branch `claude/v4-upconduct`,
 `Usdc/UpgraderConduct.lean`, discharges it). For every frame entered fresh that runs the upgrader's
