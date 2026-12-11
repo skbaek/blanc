@@ -30,6 +30,18 @@ def BurnSubStore (F x : Frame.Run.Node) : Prop :=
     x ∈ Frame.Run.spine g.run ∧ tok.toBytes ++ (7 : U256).toBytes ∈ hashed F ∧
     SStoreKey x = keccakTwoWords tok 7 ∧ (SStoreVal x).toAddress = 0
 
+/-- **The burn's subscriber store, for the token `tok`**: `BurnSubStore` with the token named. -/
+def BurnSubStoreOf (F : Frame.Run.Node) (tok : U256) (x : Frame.Run.Node) : Prop :=
+  ∃ g, GuardAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
+    x ∈ Frame.Run.spine g.run ∧ tok.toBytes ++ (7 : U256).toBytes ∈ hashed F ∧
+    SStoreKey x = keccakTwoWords tok 7 ∧ (SStoreVal x).toAddress = 0
+
+/-- A subscriber store for a named token is one of the burn. -/
+theorem BurnSubStore.of {F x : Frame.Run.Node} {tok : U256} (h : BurnSubStoreOf F tok x) :
+    BurnSubStore F x := by
+  obtain ⟨g, h⟩ := h
+  exact ⟨g, tok, h⟩
+
 /-- A word with its low 160 bits masked off has address zero. -/
 theorem and_notMask_toAddress (v : U256) : (v.and (~~~PoolManager.mask160)).toAddress = 0 := by
   have zero : v.and (~~~PoolManager.mask160) &&& PoolManager.mask160 = 0 := by
@@ -145,11 +157,11 @@ the token `x0`. With a subscriber (the info word's low byte nonzero) it clears t
 (a `BurnSubStore`) and calls `notifyBurn`, whose data begins with the byte `0xb1`; every other
 node neither stores nor spawns. It returns with a valid free-memory pointer. -/
 theorem burnNotify (rules : F.start.context.block.rules.stateGas = none)
-    (hSub : ∀ x, BurnSubStore F x → S x)
+    {x0 : U256} (hSub : ∀ x, BurnSubStoreOf F x0 x → S x)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xb1 →
       C x s)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
-    {a0 a1 a2 a3 a4 a5 a6 o info liq b x0 ret : U256} {rest : List U256}
+    {a0 a1 a2 a3 a4 a5 a6 o info liq b ret : U256} {rest : List U256}
     (guard : GuardAt F g x0) (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_4267_c44 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: o :: info :: liq :: b :: x0 ::
@@ -192,7 +204,7 @@ theorem burnNotify (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   simp only [List.set] at hst
   generalize (W.state.get F.start.context.recipient).storage.get (keccakTwoWords x0 7) = V at hst
-  refine EAhead.store hs (fun loc mem _ => hSub _ ⟨g, x0, guard, loc, mem, seen7, ?_, ?_⟩) ?_
+  refine EAhead.store hs (fun loc mem _ => hSub _ ⟨g, guard, loc, mem, seen7, ?_, ?_⟩) ?_
   · simp only [SStoreKey, hst, List.headD_cons]
   · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
     rw [subMask_eq]
@@ -320,6 +332,36 @@ between) with the token `x0` as the salt, or a call whose data begins with `noti
 byte `0xb1`. The handler returns with a valid free-memory pointer. Its two inputs are the entry's
 valid free-memory pointer (`fmp`) and the hook data's length bound (`len`), which the action loop
 and its decoder supply. -/
+theorem burnWalkAt (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 ret : U256}
+    (hS : ∀ x, BurnStoreOf F x0 x → S x) (hSub : ∀ x, BurnSubStoreOf F x0 x → S x)
+    (safe : SendsSafe C)
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xb1 →
+      C x s)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (fmp : FmpOk M) (len : x4.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_41c1_c272 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) :
+    Ahead F S C nd ek := by
+  refine burnFrontAt rules hS safe hs hc hst hm hw ?_ fmp
+  intro g mid p1 tl o info liq tu M' guard hs hc hst hm f
+  obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
+  refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard loc pre sp sel word) len f
+    hs hc hst hm hw ?_
+  intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f'
+  exact burnNotify rules hSub hNotify guard f' hs hc hst hm k
+
+
+/-- **The burn handler's walk** (`burnWalkAt`, with every store a `BurnStore` or a
+`BurnSubStore`). -/
 theorem burnWalk (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, BurnStore F x → S x) (hSub : ∀ x, BurnSubStore F x → S x)
     (safe : SendsSafe C)
@@ -338,14 +380,9 @@ theorem burnWalk (rules : F.start.context.block.rules.stateGas = none)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       Ahead F S C mid none) :
-    Ahead F S C nd ek := by
-  refine burnFront rules hS safe hs hc hst hm hw ?_ fmp
-  intro g mid p1 tl o info liq tu M' guard hs hc hst hm f
-  obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
-  refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard loc pre sp sel word) len f
-    hs hc hst hm hw ?_
-  intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f'
-  exact burnNotify rules hSub hNotify guard f' hs hc hst hm k
+    Ahead F S C nd ek :=
+  burnWalkAt rules (fun x h => hS x (BurnStore.of h)) (fun x h => hSub x (BurnSubStore.of h)) safe hLiq
+    hNotify fmp len hs hc hst hm hw k
 
 end
 

@@ -28,6 +28,12 @@ def callbackCount (cd : Bytes) : U256 :=
   (Bytes.toU256 (cd.sliceD (callbackData cd + Bytes.toU256 [64]).toNat 32 0)).and
     (Bytes.toU256 [255, 255, 255, 255])
 
+/-- Where `unlockCallback`'s parameters' offsets table begins, as its decoder reads it: past the
+action bytes (rounded up to a word), the parameters' offset and length words. -/
+def callbackParams (cd : Bytes) : U256 :=
+  callbackData cd + (callbackCount cd + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 224]) +
+    Bytes.toU256 [128]
+
 section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
@@ -39,11 +45,12 @@ macro "cb_close" : tactic => `(tactic|
 
 /-- **The parameters' check passed, with the action bytes known**: as `ShellLoop.checkExit`, with
 the action bytes' offset `q + 0x60` and length `n` in their stack slots, so the loop gets them. -/
-theorem checkExitOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk) {n q : U256}
+theorem checkExitOk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk) {n q x9 : U256}
     (ok : ∀ j : U256, j.toNat < n.toNat →
-      ActOk (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j))
+      ActOk (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j)
+        (paramOff F.start.context.calldata (x9 + Bytes.toU256 [128]) j))
     {nd : Frame.Run.Node} {M : Memory}
-    {W : World} {x0 x1 x2 x3 x4 x5 x6 x9 x10 x11 : U256} {rest : List U256} (fmp : FmpOk M)
+    {W : World} {x0 x1 x2 x3 x4 x5 x6 x10 x11 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_1930_c181 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: x6 :: n :: q :: x9 :: x10 ::
       x11 :: rest)
@@ -58,44 +65,46 @@ theorem checkExitOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk) {n
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[177]? = some t_376b_c177 from rfl) hs hc hst hm hw ?_
   intro nx ek hs hc hst hm _ cont
-  refine loopWalk specs ok fmp hs hc hst hm ?_
+  refine loopWalkAt specs ok fmp hs hc hst hm ?_
   intro mid M' same _ _ _ _
   exact (cont mid same).ahead_of_quiet shellQuiet_checked (by decide +kernel) (fun _ h => by cases h)
 
 /-- **The parameters' validation loop's body, keeping the action bytes' slots**. -/
 theorem checkBodyOk {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R] [SpineCut R]
-    {nd : Frame.Run.Node} {M : Memory} {W : World} {n q : U256}
-    {x0 x1 x2 x3 x4 x5 x6 x9 x10 x11 : U256} {rest : List U256}
+    {nd : Frame.Run.Node} {M : Memory} {W : World} {n q x9 x10 : U256}
+    {x0 x1 x2 x3 x4 x5 x6 x11 : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_196f_c181 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: x6 :: n :: q :: x9 :: x10 ::
       x11 :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (k : ∀ nx (y0 y1 y2 y3 y4 y5 y8 y9 y10 : U256) (rest' : List U256),
+    (k : ∀ nx (y0 y1 y2 y3 y4 y5 y10 : U256) (rest' : List U256),
       SFunc.RunPrefix cert nx t_1927_c181 none → nx.start.context = F.start.context →
-      nx.start.state.stack = y0 :: y1 :: y2 :: y3 :: y4 :: y5 :: n :: q :: y8 :: y9 :: y10 :: rest' →
+      nx.start.state.stack = y0 :: y1 :: y2 :: y3 :: y4 :: y5 :: n :: q :: x9 :: x10 :: y10 :: rest' →
       nx.start.state.memory.ByteEq M → R nx none) : R nd none := by
   dsimp only [t_196f_c181] at hs
   repeat step_spine_input
   simp only [List.set] at hst
   refine cpsPre_jump (R := R) (show cert.prog[181]? = some t_1927_c181 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm _
-  exact k nx _ _ _ _ _ _ _ _ _ _ hs hc hst hm
+  exact k nx _ _ _ _ _ _ _ _ hs hc hst hm
 
 /-- **The parameters' validation loop, keeping the action bytes' slots**. -/
-theorem checkLoopOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk) {n q : U256}
+theorem checkLoopOk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+    {n q y8 y9 : U256}
     (ok : ∀ j : U256, j.toNat < n.toNat →
-      ActOk (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j))
+      ActOk (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j)
+        (paramOff F.start.context.calldata (y8 + Bytes.toU256 [128]) j))
     {M : Memory} (fmp : FmpOk M) :
-    ∀ (N : Nat) (nd : Frame.Run.Node) (y0 y1 y2 y3 y4 y5 y8 y9 y10 : U256)
+    ∀ (N : Nat) (nd : Frame.Run.Node) (y0 y1 y2 y3 y4 y5 y10 : U256)
       (rest : List U256), (Frame.Run.spine nd.run).length < N →
       SFunc.RunPrefix cert nd t_1927_c181 none → nd.start.context = F.start.context →
       nd.start.state.stack = y0 :: y1 :: y2 :: y3 :: y4 :: y5 :: n :: q :: y8 :: y9 :: y10 :: rest →
       nd.start.state.memory.ByteEq M → Ahead F S C nd none := by
   intro N
   induction N with
-  | zero => intro _ _ _ _ _ _ _ _ _ _ _ hN; exact absurd hN (Nat.not_lt_zero _)
+  | zero => intro _ _ _ _ _ _ _ _ _ hN; exact absurd hN (Nat.not_lt_zero _)
   | succ N IH =>
-    intro nd y0 y1 y2 y3 y4 y5 y8 y9 y10 rest hN hs hc hst hm
+    intro nd y0 y1 y2 y3 y4 y5 y10 rest hN hs hc hst hm
     dsimp only [t_1927_c181] at hs
     cases hs with
     | cut hop hpn => exact SpineCut.cut (R := Ahead F S C) hop rfl (by intro h; cases h) hpn
@@ -118,11 +127,12 @@ theorem checkLoopOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk) {n
       (fun nx _ hs hc hst hm hw _ => checkExitOk specs ok fmp hs hc hst hm hw) ?_
     intro nx _ hs hc hst hm hw
     exact checkBodyOk (R := AheadLt F S C L) hs hc hst hm hw
-      fun nx _ _ _ _ _ _ _ _ _ _ hs hc hst hm hlt => IH nx _ _ _ _ _ _ _ _ _ _ (by omega) hs hc hst hm
+      fun nx _ _ _ _ _ _ _ _ hs hc hst hm hlt => IH nx _ _ _ _ _ _ _ _ (by omega) hs hc hst hm
 
-theorem callbackArmOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk)
+theorem callbackArmOk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
     (ok : ∀ j : U256, j.toNat < (callbackCount F.start.context.calldata).toNat →
-      ActOk (actionCode F.start.context.calldata (callbackData F.start.context.calldata + Bytes.toU256 [96]) j))
+      ActOk (actionCode F.start.context.calldata (callbackData F.start.context.calldata + Bytes.toU256 [96]) j)
+        (paramOff F.start.context.calldata (callbackParams F.start.context.calldata) j))
     {nd : Frame.Run.Node}
     {M : Memory} {W : World} {s0 : U256} {st : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_0209_c358 none) (hc : nd.start.context = F.start.context)
@@ -186,21 +196,38 @@ theorem callbackArmOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk)
     (Bytes.toU256 [255, 255, 255, 255]) = n at hst
   generalize hr : (n + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 224]) = r at hst
   have ok : ∀ j : U256, j.toNat < n.toNat →
-      ActOk (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j) := by
-    rw [← hn, ← hq, ← hoff]
+      ActOk (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j)
+        (paramOff F.start.context.calldata (q + r + Bytes.toU256 [128]) j) := by
+    rw [← hr, ← hn, ← hq, ← hoff]
     exact ok
   clear * - specs ok fmp hs hc hst hm hw
   rw [check_exit_eq, check_body_eq] at hs
   refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw
     (fun nx _ hs hc hst hm hw => checkExitOk specs ok fmp hs hc hst hm hw) ?_
   intro nx _ hs hc hst hm hw
-  exact checkBodyOk (R := Ahead F S C) hs hc hst hm hw fun nx _ _ _ _ _ _ _ _ _ _ hs hc hst hm =>
-    checkLoopOk specs ok fmp _ nx _ _ _ _ _ _ _ _ _ _ (Nat.lt_succ_self _) hs hc hst hm
+  exact checkBodyOk (R := Ahead F S C) hs hc hst hm hw fun nx _ _ _ _ _ _ _ _ hs hc hst hm =>
+    checkLoopOk specs ok fmp _ nx _ _ _ _ _ _ _ _ (Nat.lt_succ_self _) hs hc hst hm
 
 /-- **`unlockCallback`, from the frame's first instruction, for a request whose codes `ActOk`
 admits**: every store and spawn of the frame satisfies `S` and `C`, given the walks of the admitted
 actions, if every code among the first `callbackCount` bytes from `callbackData + 0x60` is
 admitted. -/
+theorem callbackFrameOkAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+    (ok : ∀ j : U256, j.toNat < (callbackCount F.start.context.calldata).toNat →
+      ActOk (actionCode F.start.context.calldata (callbackData F.start.context.calldata + Bytes.toU256 [96]) j)
+        (paramOff F.start.context.calldata (callbackParams F.start.context.calldata) j))
+    (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      Bytes.toU256 [0x91, 0xdd, 0x73, 0x46])
+    (long : 4 ≤ F.start.context.calldata.length) (sized : F.start.context.calldata.length < 2 ^ 128)
+    {nd : Frame.Run.Node} {mem : Memory} {W : World}
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W) : Ahead F S C nd none :=
+  fromStart (idx := 358) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
+    fun _ _ _ fmp hs hc hst hm hw => callbackArmOk specs ok fmp hs hc hst hm hw
+
+/-- **`unlockCallback`, for a predicate of the codes alone** (`callbackFrameOkAt` with
+`ActionSpecs.toAt`). -/
 theorem callbackFrameOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk)
     (ok : ∀ j : U256, j.toNat < (callbackCount F.start.context.calldata).toNat →
       ActOk (actionCode F.start.context.calldata (callbackData F.start.context.calldata + Bytes.toU256 [96]) j))
@@ -211,8 +238,7 @@ theorem callbackFrameOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk
     (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Ahead F S C nd none :=
-  fromStart (idx := 358) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
-    fun _ _ _ fmp hs hc hst hm hw => callbackArmOk specs ok fmp hs hc hst hm hw
+  callbackFrameOkAt specs.toAt ok selector long sized hs hc hst hm hw
 
 end
 
