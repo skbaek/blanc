@@ -227,16 +227,35 @@ theorem carry40 {m M : Memory} {n : U256} (hm : m.ByteEq M) (e : M.wordAt 0x40 =
 theorem carryFmp {m M : Memory} (hm : m.ByteEq M) (f : FmpOk M) : ∃ M1 : Memory, m.ByteEq M1 ∧ FmpOk M1 :=
   ⟨M, hm, f⟩
 
-/-- **The pool-key decoder at `0x44d0`**: it allocates five words, copies the key from call data
-into them (checking each field) and returns their pointer; it keeps `FmpOk`, stores nothing and
-spawns nothing. -/
-theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
+/-- **The pool key the decoder at `0x44d0` lays at `p`**: its five words are the call data's words
+at `off`, `off + 0x20`, …, `off + 0x80`. -/
+structure KeyCd (M : Memory) (p : U256) (cd : Bytes) (off : U256) : Prop where
+  w0 : M.wordAt p.toNat = Bytes.toU256 (cd.sliceD off.toNat 32 0)
+  w1 : M.wordAt (p.toNat + 32) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [32]).toNat 32 0)
+  w2 : M.wordAt (p.toNat + 64) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [64]).toNat 32 0)
+  w3 : M.wordAt (p.toNat + 96) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [96]).toNat 32 0)
+  w4 : M.wordAt (p.toNat + 128) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [128]).toNat 32 0)
+
+set_option hygiene false in
+/-- `cd_step`, keeping the loaded word's equation. -/
+macro "cd_stepV " h:ident : tactic =>
+  `(tactic| (try simp only [List.set] at hst
+             refine cpsPre_calldataload hs hc hst hm hw ?_
+             intro nx hs hc hst hm hw
+             generalize $h:ident : Bytes.toU256 _ = cdv at hst))
+
+/-- **The pool-key decoder at `0x44d0`, with its values**: it allocates five words below the
+free-memory pointer, copies the key from call data at `off` into them (checking each field,
+`KeyCd`) and returns their pointer; it keeps `FmpOk`, stores nothing and spawns nothing. -/
+theorem decodeKeyV {off sz r : U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_44d0_c302 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = off :: sz :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (p : U256) (M' : Memory), ek = some mid → mid.start.context = ctx →
       mid.start.state.stack = p :: rest → mid.start.state.memory.ByteEq M' →
-      mid.start.state.world = W → FmpOk M' → SAhead F g S C mid none) :
+      mid.start.state.world = W → FmpOk M' →
+      0x60 ≤ p.toNat → p.toNat + 0xa0 ≤ (M'.wordAt 0x40).toNat → KeyCd M' p ctx.calldata off →
+      SAhead F g S C mid none) :
     SAhead F g S C nd ek := by
   dsimp only [t_44d0_c302] at hs
   step_spine_all
@@ -253,16 +272,15 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   refine SAhead.enterCall (show cert.prog[226]? = some t_068d_c226 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine alloc5S hs hc hst hm hw ?_
-  intro mid n same hc hst hm hw above bound _
+  intro mid n same hc hst hm hw above bound eqn
   have hs := cont mid same
   have fn : FmpOk (M.write 0x40 n.toBytes) := FmpOk.set (by omega) bound
   clear cont same
   show SAhead F g S C mid ek
   dsimp only [t_44e8_c302] at hs
   step_spine_all
-  cd_step
+  cd_stepV hv0
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 (n := n) hm (by fmp_simp)
   refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
   refine check155 hs hc hst hm hw ?_
@@ -272,8 +290,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_44f8_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv1
   step_spine_all
   refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -284,8 +301,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_4508_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv2
   step_spine_all
   refine SAhead.enterCall (show cert.prog[248]? = some t_2896_c248 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -296,8 +312,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_451b_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv3
   step_spine_all
   refine SAhead.enterCall (show cert.prog[249]? = some t_2876_c249 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -308,8 +323,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_452e_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv4
   step_spine_all
   refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -320,10 +334,37 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_453f_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
-  exact k mid _ _ same hc hst hm hw (fmpOk_of_wordAt (e40.trans (Memory.wordAt_write_self _ _ _).symm) fn)
+  have en : n.toNat = P.toNat + 160 := by
+    rw [eqn]
+    exact (fmp_add_ge lo hi (by decide)).2
+  refine k mid _ _ same hc hst hm hw (fmpOk_of_wordAt (M := M.write 0x40 n.toBytes) (by fmp_simp) fn)
+    (by omega) (by fmp_simp; omega) ?_
+  rw [(fmp_add_ge lo hi (c := Bytes.toU256 [32]) (by decide)).2,
+    (fmp_add_ge lo hi (c := Bytes.toU256 [64]) (by decide)).2,
+    (fmp_add_ge lo hi (c := Bytes.toU256 [96]) (by decide)).2,
+    (fmp_add_ge lo hi (c := Bytes.toU256 [128]) (by decide)).2,
+    show (Bytes.toU256 [32]).toNat = 32 from rfl, show (Bytes.toU256 [64]).toNat = 64 from rfl,
+    show (Bytes.toU256 [96]).toNat = 96 from rfl, show (Bytes.toU256 [128]).toNat = 128 from rfl]
+  constructor <;>
+    simp (disch := first | (rw [U256.length_toBytes]; omega) | omega) only
+      [Memory.wordAt_write_disjoint, Memory.wordAt_write_self] <;>
+    first | exact hv0.symm | exact hv1.symm | exact hv2.symm | exact hv3.symm | exact hv4.symm
+
+
+/-- **The pool-key decoder at `0x44d0`**: it allocates five words, copies the key from call data
+into them (checking each field) and returns their pointer; it keeps `FmpOk`, stores nothing and
+spawns nothing. (`decodeKeyV` without its values.) -/
+theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_44d0_c302 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = off :: sz :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (p : U256) (M' : Memory), ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = p :: rest → mid.start.state.memory.ByteEq M' →
+      mid.start.state.world = W → FmpOk M' → SAhead F g S C mid none) :
+    SAhead F g S C nd ek :=
+  decodeKeyV fmp hs hc hst hm hw fun mid p M' same hc hst hm hw f _ _ _ => k mid p M' same hc hst hm hw f
 
 end
 
@@ -486,10 +527,57 @@ def MintSlotAt (F g : Frame.Run.Node) (T : U256) : Prop :=
       (y'.start.state.world.state.get F.start.context.recipient).storage.get k' =
         (y.start.state.world.state.get F.start.context.recipient).storage.get k'
 
-/-- **The mint's front, the owner word carrying the owner** `a6`, with its token number's slot:
-as `mintFrontAtOf`, the continuation also handed `MintSlotAt F g T` (the first store of the mint,
-`nextTokenId` from `T` to `T + 1`, only static calls from it to the check's node `g`). -/
-theorem mintFrontAtOfN
+/-- **`MintSlotAt` at the named nodes**: `y` (the store of `nextTokenId`) and `y'` (the node after
+it) witness `MintSlotAt F g T`. -/
+def MintSlotOf (F g : Frame.Run.Node) (T : U256) (y y' : Frame.Run.Node) : Prop :=
+  y ∈ Frame.Run.spine F.run ∧ y.parentNext = some y' ∧ StaticPrefix y g ∧
+    (y.start.state.world.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T ∧
+    (y'.start.state.world.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T + 1 ∧
+    ∀ k', k' ≠ Bytes.toU256 [8] →
+      (y'.start.state.world.state.get F.start.context.recipient).storage.get k' =
+        (y.start.state.world.state.get F.start.context.recipient).storage.get k'
+
+theorem MintSlotOf.slotAt {F g y y' : Frame.Run.Node} {T : U256} (h : MintSlotOf F g T y y') :
+    MintSlotAt F g T :=
+  ⟨y, y', h⟩
+
+/-- **No store from `a` to `b`**: `b` lies on `a`'s spine and no node before it there is an
+`SSTORE`. -/
+def StoreFree (a b : Frame.Run.Node) : Prop :=
+  ∃ pre, pre ++ Frame.Run.spine b.run = Frame.Run.spine a.run ∧ ∀ w ∈ pre, ¬ IsSStoreNode w
+
+theorem StoreFree.refl (a : Frame.Run.Node) : StoreFree a a :=
+  ⟨[], rfl, fun _ h => by cases h⟩
+
+/-- A step from a node that is not a store keeps `StoreFree`. -/
+theorem StoreFree.step {a nd nx : Frame.Run.Node} (h : StoreFree a nd) (next : nd.parentNext = some nx)
+    (ns : ¬ IsSStoreNode nd) : StoreFree a nx := by
+  obtain ⟨pre, eq, hp⟩ := h
+  refine ⟨pre ++ [nd], ?_, ?_⟩
+  · rw [List.append_assoc, List.singleton_append, ← spine_of_parentNext_some next, eq]
+  · intro w hw
+    rcases List.mem_append.mp hw with m | m
+    · exact hp w m
+    · rw [List.mem_singleton.mp m]; exact ns
+
+/-- **A walk relation from a node reached with no store since `a`.** -/
+def Spared (a : Frame.Run.Node) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
+    (nd : Frame.Run.Node) (endN : Option Frame.Run.Node) : Prop :=
+  StoreFree a nd → R nd endN
+
+instance {a : Frame.Run.Node} {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R] :
+    SpineStep (Spared a R) where
+  step hop quiet noStore next k := fun sf =>
+    SpineStep.step hop quiet noStore next (k (sf.step next fun st => noStore (Option.some.inj (hop.symm.trans st.1))))
+
+instance {a : Frame.Run.Node} {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineCut R] :
+    SpineCut (Spared a R) where
+  cut hop quiet noStore last := fun _ => SpineCut.cut hop quiet noStore last
+
+/-- **The mint's front, the owner word carrying the owner** `a6`, with its token number's store:
+as `mintFrontAtOfN`, the continuation also handed the store `y` of `nextTokenId` and the node `y'`
+after it (`MintSlotOf`), with no store from the handler's entry `nd` to `y` (`StoreFree`). -/
+theorem mintFrontAtOfY
     {ek : Option Frame.Run.Node} {M : Memory} {W : World} {a0 a1 a2 a3 a4 a5 a6 a7 a8 ret : U256}
     {rest : List U256} (hS : ∀ x, MintStoreOf F a6 x → S x)
     (hs : SFunc.RunPrefix cert nd t_478a_c268 ek) (hc : nd.start.context = F.start.context)
@@ -505,12 +593,16 @@ theorem mintFrontAtOfN
       (I >>> (Bytes.toU256 [8]).toNat).toNat % 2 ^ 24 = a1.toNat % 2 ^ 24 →
       (I >>> (Bytes.toU256 [32]).toNat).toNat % 2 ^ 24 = a2.toNat % 2 ^ 24 →
       (W.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T → L = a3 →
-      MintSlotAt F g T → SAhead F g S C nx ek) : Ahead F S C nd ek := by
+      (∃ y y', MintSlotOf F g T y y' ∧ StoreFree nd y) → SAhead F g S C nx ek) : Ahead F S C nd ek := by
   refine SAhead.start fun g0 _ => ?_
+  obtain ⟨a, ha⟩ : ∃ a, a = nd := ⟨nd, rfl⟩
+  refine (show Spared a (SAhead F g0 S C) nd ek → _ from fun h => h (ha ▸ StoreFree.refl a)) ?_
   dsimp only [t_478a_c268] at hs
   step_spine_all
   simp only [List.set] at hst
   generalize hT : (W.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T at hst
+  intro sf
+  rw [ha] at sf
   refine SAhead.rebaseFrom fun locN preN => ?_
   have yMem : nx ∈ Frame.Run.spine F.run := locN.subset preN.mem
   have yW : (nx.start.state.world.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T := by
@@ -518,7 +610,7 @@ theorem mintFrontAtOfN
   have yC := hc
   obtain ⟨y, hy⟩ : ∃ y, y = nx := ⟨nx, rfl⟩
   rw (occs := .pos [1]) [← hy]
-  rw [← hy] at yMem yW yC
+  rw [← hy] at yMem yW yC sf
   refine SAhead.store hs (fun _ _ _ => hS _ (Or.inl ?_)) ?_
   · simp only [SStoreKey, hst, List.headD_cons]
     rfl
@@ -526,13 +618,13 @@ theorem mintFrontAtOfN
   rw [← hy] at hpn run hst hc hm
   obtain ⟨hst, hm', -, w8, wk, -, -⟩ := step_sstore_world hst run
   rw [yC] at w8 wk
-  have slot : ∀ g, StaticPrefix y g → MintSlotAt F g T := fun g pre => ⟨y, nx, yMem, hpn, pre, yW,
+  have slot : ∀ g, StaticPrefix y g → ∃ y', MintSlotOf F g T y y' := fun g pre => ⟨nx, yMem, hpn, pre, yW,
     by rw [w8, show Bytes.toU256 [1] = (1 : U256) from by decide],
     fun k' ne => wk k' ne⟩
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W1
-  clear * - k hS hT slot hs hc hst hm hw fmp
+  clear * - k hS hT slot sf hs hc hst hm hw fmp
   show SAhead F y S C nx ek
   step_spine_all
   refine SAhead.enterCall (show cert.prog[233]? = some t_3094_c233 from rfl) hs hc hst hm hw ?_
@@ -548,14 +640,14 @@ theorem mintFrontAtOfN
   refine cpsPre_ret (R := SAhead F y S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  clear * - k hS hT slot hs hc hst hm hw fmp
+  clear * - k hS hT slot sf hs hc hst hm hw fmp
   show SAhead F y S C mid ek
   dsimp only [t_47b4_c268] at hs
   iterate 14 step_spine
   simp only [List.set] at hst
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw seen2
-  clear * - k hS hT slot hs hc hst hm hw fmp seen2
+  clear * - k hS hT slot sf hs hc hst hm hw fmp seen2
   show SAhead F y S C nx ek
   step_spine_all
   refine cpsPre_branch (R := SAhead F y S C) hs hc hst hm hw ?_ ?_
@@ -563,15 +655,16 @@ theorem mintFrontAtOfN
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
   intro nx free hs hc hst hm hw
-  clear * - k hS hT slot hs hc hst hm hw fmp seen2 free
+  clear * - k hS hT slot sf hs hc hst hm hw fmp seen2 free
   have mintAt : MintAt F nx T := ⟨hc, by rw [hw]; exact toAddress_eq_zero_of_and free⟩
   rw [show Bytes.toU256 [2] = (2 : U256) from by decide] at seen2
   clear free
   obtain ⟨gM, hg, mintAt⟩ : ∃ gM, gM = nx ∧ MintAt F gM T := ⟨nx, rfl, mintAt⟩
   refine SAhead.rebaseFrom fun _ preYM => ?_
-  have slotM : MintSlotAt F gM T := hg ▸ slot _ preYM
+  have slotM : ∃ y y', MintSlotOf F gM T y y' ∧ StoreFree nd y :=
+    (hg ▸ slot _ preYM).elim fun y' h => ⟨y, y', h, sf⟩
   rw (occs := .pos [1]) [← hg]
-  clear hg slot
+  clear hg slot sf
   show SAhead F gM S C nx ek
   dsimp only [t_47cf_c268] at hs
   iterate 26 step_spine
@@ -891,6 +984,30 @@ theorem mintFrontAtOfN
   obtain ⟨M3, hm, f3⟩ := carryFmp hm (fmpOk_carry hm (by fmp_simp) f2)
   exact SAhead.back locM (preMH.trans preHF) (k _ gM _ _ _ _ _ mintAt seen2 hs hc hst hm hw f3 bitsI tickI.1 tickI.2 hT rfl slotM)
 
+/-- **The mint's front, the owner word carrying the owner** `a6`, with its token number's slot:
+as `mintFrontAtOf`, the continuation also handed `MintSlotAt F g T` (the first store of the mint,
+`nextTokenId` from `T` to `T + 1`, only static calls from it to the check's node `g`). -/
+theorem mintFrontAtOfN
+    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {a0 a1 a2 a3 a4 a5 a6 a7 a8 ret : U256}
+    {rest : List U256} (hS : ∀ x, MintStoreOf F a6 x → S x)
+    (hs : SFunc.RunPrefix cert nd t_478a_c268 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: a8 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (fmp : FmpOk M)
+    (k : ∀ nx g (T L I : U256) (M' : Memory) (W' : World), MintAt F g T →
+      T.toBytes ++ (2 : U256).toBytes ∈ hashed F → SFunc.RunPrefix cert nx t_4917_c319 ek →
+      nx.start.context = F.start.context →
+      nx.start.state.stack = L :: Bytes.toU256 [73, 31] :: I :: a0 :: T :: a7 :: a8 :: Bytes.toU256 [73, 37] ::
+        a4 :: a5 :: Bytes.toU256 [2, 181] :: ret :: rest →
+      nx.start.state.memory.ByteEq M' → nx.start.state.world = W' → FmpOk M' → I.toNat % 2 ^ 8 = 0 →
+      (I >>> (Bytes.toU256 [8]).toNat).toNat % 2 ^ 24 = a1.toNat % 2 ^ 24 →
+      (I >>> (Bytes.toU256 [32]).toNat).toNat % 2 ^ 24 = a2.toNat % 2 ^ 24 →
+      (W.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T → L = a3 →
+      MintSlotAt F g T → SAhead F g S C nx ek) : Ahead F S C nd ek :=
+  mintFrontAtOfY hS hs hc hst hm hw fmp
+    fun nx g T L I M' W' mintAt seen2 hs hc hst hm hw f low t8 t32 h8 hL slot =>
+      k nx g T L I M' W' mintAt seen2 hs hc hst hm hw f low t8 t32 h8 hL
+        (slot.elim fun _ h => h.elim fun _ h => h.1.slotAt)
 
 /-- **The mint's front, the owner word carrying the owner** `a6` (the handler's seventh argument,
 the recipient map's output): every store is a `MintStoreOf F a6`. -/
