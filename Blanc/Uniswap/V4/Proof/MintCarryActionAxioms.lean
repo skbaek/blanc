@@ -7,3 +7,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.InWindow.of_noSpawn [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.posm_spawn_caller [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.InWindow.ran [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.InWindow.done [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.InWindow.not_halt [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.actionCarry [propext, Classical.choice, Quot.sound]

@@ -31,13 +31,13 @@ theorem InWindow.succ {A : Frame.Run.Node} {t : U256} {p : Pos} {i : Nat} {x : F
     (h : InWindow A t p i) (at_ : (Frame.Run.spine A.run)[i]? = some x)
     (quiet : ∀ s, nodeSpawn x = some s → s.child.message.context.isStatic = true) :
     InWindow A t p (i + 1) := by
-  obtain ⟨k, le, static, y, s, atK, spawn, nonStatic, rest⟩ := h
+  obtain ⟨k, le, static, y, s, atK, spawn, atEntry, nonStatic, rest⟩ := h
   have ne : i ≠ k := by
     rintro rfl
     obtain rfl := Option.some.inj (at_.symm.trans atK)
     rw [quiet s spawn] at nonStatic
     exact Bool.noConfusion nonStatic
-  exact ⟨k, by omega, fun m lo hi => static m (by omega) hi, y, s, atK, spawn, nonStatic, rest⟩
+  exact ⟨k, by omega, fun m lo hi => static m (by omega) hi, y, s, atK, spawn, atEntry, nonStatic, rest⟩
 
 /-- **The window carries over a stretch with no call**: open at `i'`, with no call at the indices
 `i'` to `i`, it is open after `i`. -/
@@ -88,10 +88,11 @@ theorem InWindow.ran {hist : History} {A : Frame.Run.Node} {t : U256} {p : Pos} 
     (posmCoded : ((nodeWorldN c.node).state.get Posm.addr).code.size ≠ 0)
     (removes : BurnRemovesIn A t) :
     InWindow A t p (i + 1) ∨ MintInv hist t p c.state.world := by
-  obtain ⟨k, le, static, y, s, atK, spawn, nonStatic, recipient, sel, salt, names, kept, unowned⟩ := h
+  obtain ⟨k, le, static, y, s, atK, spawn, atEntry, nonStatic, recipient, sel, salt, names, kept,
+    unowned⟩ := h
   rcases Nat.lt_or_eq_of_le le with lt | rfl
-  · exact .inl ⟨k, lt, fun m lo hi => static m (by omega) hi, y, s, atK, spawn, nonStatic, recipient,
-      sel, salt, names, kept, unowned⟩
+  · exact .inl ⟨k, lt, fun m lo hi => static m (by omega) hi, y, s, atK, spawn, atEntry, nonStatic,
+      recipient, sel, salt, names, kept, unowned⟩
   · right
     obtain rfl := Option.some.inj (c.onSpine.symm.trans atK)
     obtain rfl := Option.some.inj (c.nodeSpawn.symm.trans spawn)
@@ -105,5 +106,94 @@ theorem InWindow.ran {hist : History} {A : Frame.Run.Node} {t : U256} {p : Pos} 
     rw [names c.made rfl] at empty
     intro nonzero
     exact absurd empty nonzero
+
+/-- **A call that finished at entry is not the window's call** (that call runs the manager's code),
+so the window is open after it. -/
+theorem InWindow.done {A : Frame.Run.Node} {t : U256} {p : Pos} {i : Nat} (h : InWindow A t p i)
+    (c : DoneAt A i) : InWindow A t p (i + 1) := by
+  obtain ⟨k, le, static, y, s, atK, spawn, atEntry, rest⟩ := h
+  have ne : i ≠ k := by
+    rintro rfl
+    obtain rfl := Option.some.inj (c.onSpine.symm.trans atK)
+    obtain rfl := Option.some.inj spawn
+    exact Bool.noConfusion atEntry
+  exact ⟨k, by omega, fun m lo hi => static m (by omega) hi, y, s, atK, spawn, atEntry, rest⟩
+
+/-- **The frame's last instruction is not in a window**: it makes no call, and no node follows it. -/
+theorem InWindow.not_halt {A : Frame.Run.Node} {t : U256} {p : Pos} {i : Nat} (h : InWindow A t p i)
+    (c : HaltAt A i) : False := by
+  obtain ⟨k, le, -, y, s, atK, spawn, -⟩ := h
+  have len := spine_drop_length A.run c.onSpine
+  rw [Blanc.Lift.spine_of_parentNext_none (nd := ⟨c.r, c.out, .halt c.stepped⟩) rfl,
+    List.length_singleton] at len
+  rcases Nat.lt_or_eq_of_le le with lt | rfl
+  · have := (List.getElem?_eq_some_iff.mp atK).1
+    omega
+  · obtain rfl := Option.some.inj (c.onSpine.symm.trans atK)
+    exact nomatch (show (none : Option Spawn) = some s from spawn)
+
+/-- **The route-Y invariant up to index `i`** of frame `A`'s spine: at every node up to `i`, the
+mint invariant holds or the burn window is open. -/
+def ActUpTo (hist : History) (t : U256) (p : Pos) (A : Frame.Run.Node) (i : Nat) : Prop :=
+  ∀ j ≤ i, ∀ n, (Frame.Run.spine A.run)[j]? = some n → MintInv hist t p n.start.state.world ∨ InWindow A t p j
+
+/-- **Route Y's induction over one frame's spine**: entered where the invariant holds, with each
+kind of node carrying the route-Y invariant to the next, the invariant holds at the frame's
+finished exit. The window's steps are `InWindow.succ`, `InWindow.done`, `InWindow.ran`, and
+`InWindow.not_halt`; the plain steps (stores), the calls outside a window, and the halt are the
+hypotheses. -/
+theorem actionCarry {hist : History} {t : U256} {p : Pos} {A : Frame.Run.Node}
+    (start : MintInv hist t p A.start.state.world)
+    (next : ∀ {i} (c : NextAt A i), ActUpTo hist t p A i →
+      MintInv hist t p c.state.world ∨ InWindow A t p (i + 1))
+    (done : ∀ {i} (c : DoneAt A i), ActUpTo hist t p A i →
+      MintInv hist t p c.state.world ∨ InWindow A t p (i + 1))
+    (ran : ∀ {i} (c : RanAt A i), ActUpTo hist t p A i →
+      MintInv hist t p c.state.world ∨ InWindow A t p (i + 1))
+    (halt : ∀ {i} (c : HaltAt A i), ActUpTo hist t p A i →
+      ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv hist t p e.state.world) :
+    ∀ e, A.exit = .ok e → Frame.rawFinished A.exit = true → MintInv hist t p e.state.world := by
+  have gives : ∀ i n, (Frame.Run.spine A.run)[i]? = some n → ActUpTo hist t p A i →
+      ∀ m, n.parentNext = some m → MintInv hist t p m.start.state.world ∨ InWindow A t p (i + 1) := by
+    intro i n at_ upTo m h
+    rcases n with ⟨r, out, run⟩
+    cases run with
+    | halt stepped | callDoneEnd stepped entered returned | callRanEnd stepped entered child returned =>
+      simp only [Frame.Run.Node.parentNext, reduceCtorEq] at h
+    | next stepped rest =>
+      simp only [Frame.Run.Node.parentNext, Option.some.injEq] at h
+      subst h
+      exact next ⟨r, _, _, out, stepped, rest, at_⟩ upTo
+    | callDone stepped entered returned rest =>
+      simp only [Frame.Run.Node.parentNext, Option.some.injEq] at h
+      subst h
+      exact done ⟨r, _, _, _, _, _, out, stepped, entered, returned, rest, at_⟩ upTo
+    | callRan stepped entered child returned rest =>
+      simp only [Frame.Run.Node.parentNext, Option.some.injEq] at h
+      subst h
+      exact ran ⟨r, _, _, _, _, _, _, out, stepped, entered, child, returned, rest, at_⟩ upTo
+  have upTo : ∀ i, ActUpTo hist t p A i := by
+    intro i
+    induction i with
+    | zero =>
+      intro j hj n at_
+      rw [Nat.le_zero.mp hj] at at_ ⊢
+      rcases A with ⟨r, out, run⟩
+      rw [spine_zero run, Option.some.injEq] at at_
+      rw [← at_]
+      exact .inl start
+    | succ i ih' =>
+      intro j hj n at_
+      rcases Nat.lt_or_eq_of_le hj with lt | rfl
+      · exact ih' j (Nat.lt_succ_iff.mp lt) n at_
+      · have before : i < (Frame.Run.spine A.run).length :=
+          Nat.lt_of_succ_lt (List.getElem?_eq_some_iff.mp at_).1
+        let w := (Frame.Run.spine A.run)[i]
+        have atPrior : (Frame.Run.spine A.run)[i]? = some w := List.getElem?_eq_getElem before
+        exact gives i w atPrior ih' n (spine_next A.run i w n atPrior at_)
+  intro e exited finished
+  rcases A with ⟨r, out, run⟩
+  obtain ⟨i, r', stepped, at_⟩ := halt_of_finished run finished
+  exact halt ⟨r', out, stepped, at_⟩ (upTo i) e exited finished
 
 end Blanc.V4.Proof

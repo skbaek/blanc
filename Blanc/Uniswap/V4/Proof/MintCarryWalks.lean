@@ -106,10 +106,10 @@ def BalanceStore (A x : Frame.Run.Node) : Prop :=
     Blanc.Lift.SStoreKey x = Blanc.Lift.keccakTwoWords k 3
 
 /-- **The burn's call at index `k`** of frame `A`'s spine, for token `t` and position `p`: a call
-(not static) to the manager's `modifyLiquidity` with salt `t`, naming `p`, kept, with `t` unowned
-where it is made. -/
+(not static, and running the manager's code) to the manager's `modifyLiquidity` with salt `t`,
+naming `p`, kept, with `t` unowned where it is made. -/
 def BurnCallAt (A : Frame.Run.Node) (t : U256) (p : Pos) (k : Nat) : Prop :=
-  ∃ y s, (Frame.Run.spine A.run)[k]? = some y ∧ nodeSpawn y = some s ∧
+  ∃ y s, (Frame.Run.spine A.run)[k]? = some y ∧ nodeSpawn y = some s ∧ s.atEntry = false ∧
     s.child.message.context.isStatic = false ∧ s.child.message.context.recipient = manager ∧
     calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
     calldataWord s.child.message.context.calldata 8 = t.toNat ∧ SpawnNamesPosition s p ∧
