@@ -144,6 +144,21 @@ theorem upgrader_root_carry {Inv : (U256 → U256) → Prop}
     subst w
     exact (frame_events_keep_code root.run hsz code.entry [] true true [] 0).2 (.visit v) hev 0 false []
 
+/-- **`Inv` along the spine of every frame of the root**, for the call sites the window facts read:
+every node of the spine of a frame among the root's visits sees `Inv` of the upgrader's words. -/
+theorem upgrader_root_spines {Inv : (U256 → U256) → Prop}
+    (hInv : ∀ wd v, Inv wd → Inv (Function.update wd 0 v))
+    (keeps : UpgraderKeeps codeU) (hsz : codeU.size ≠ 0) (hnd : ¬ isValidDelegation codeU)
+    (code : RootCodeAt root upg codeU) (hent : root.running.Entered)
+    (start : Inv (wordsOf upg root.frame.checkpoint.world)) :
+    ∀ u ∈ root.run.visits, u.frameStart = true →
+      ∀ n ∈ Frame.Run.spine u.node.run, Inv (wordsOf upg n.start.state.world) := by
+  intro u hu hfs
+  obtain ⟨rules, -⟩ := rules_at_root hInv keeps hsz hnd code hent
+  obtain ⟨vis, -⟩ := upgrader_root_carry hInv keeps hsz hnd code hent start
+  obtain ⟨hI, hC, -⟩ := vis u hu
+  exact (place_carry_frameD rules hsz u.node ⟨u, hu, hfs, rfl⟩ hC hI).1
+
 end
 
 /-! ## 4. The upgrader's slots -/

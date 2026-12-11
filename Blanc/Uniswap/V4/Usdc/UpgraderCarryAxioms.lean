@@ -8,3 +8,6 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Usdc.UpgraderCarry.lifted_slots_carry
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.UpgraderCarry.upgrader_root_spines
+  [propext, Classical.choice, Quot.sound]
