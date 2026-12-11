@@ -383,7 +383,7 @@ theorem usdc_sstore {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
     · have g := proxy_frame hcode hentF (nextNode c) member
       have hop : opOf (nextNode c) = some (.next (.plain .sstore)) := st.1
       obtain ⟨hcall, kk, rest, hstack, hcases⟩ := g.2.2.1 hop
-      have allowed := frm.2.2.2 hrecF hcode (by simpa using hst) hcall
+      have allowed := frm.2.2.2 hrecF hcode (Bool.eq_false_iff.mpr hst) hcall
       have hkey : Blanc.Lift.SStoreKey (nextNode c) = kk := by
         unfold Blanc.Lift.SStoreKey
         rw [hstack]
@@ -413,7 +413,7 @@ theorem usdc_sstore {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
             plain_ne_impl.2.2.2 _
   · rcases P.memberKinds cc hcB with ⟨I, hI, hlib⟩ | hl
     · have runs : UsdcRuns S.codes I F.start.context.block.fork F :=
-        ⟨by simp [RunsAs, hrecF], hcode.trans hI, rfl, hentF, fun h => by
+        ⟨beq_iff_eq.mpr hrecF, hcode.trans hI, rfl, hentF, fun h => by
           rw [hcodes _ (List.mem_cons_of_mem _ (hlib h).1), (hlib h).2]⟩
       have apart := apart_of_visit P hroot frm.1 hrecF (hcode.trans hI)
       have wf0 : UsdcFrameWellFormed F.start.state.world := startInv.2.2

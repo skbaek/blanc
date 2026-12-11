@@ -162,7 +162,7 @@ def StepSeen (a : Address) (Inv : (U256 → U256) → Prop) : Item → Prop
 
 variable {a : Address} {Inv : (U256 → U256) → Prop} {Frm : Frame.Run.Node → Prop} {C : ByteArray}
 
-private theorem words_eq_of_storage {w w' : World}
+theorem words_eq_of_storage {w w' : World}
     (h : (w'.state.get a).storage = (w.state.get a).storage) : wordsOf a w' = wordsOf a w := by
   funext k
   unfold wordsOf

@@ -36,12 +36,6 @@ def DescendAll (a : Address) (Inv : (U256 → U256) → Prop) (Frm : Frame.Run.N
 
 variable {a : Address} {Inv : (U256 → U256) → Prop} {Frm : Frame.Run.Node → Prop} {C : ByteArray}
 
-private theorem words_eq_of_storage' {w w' : World}
-    (h : (w'.state.get a).storage = (w.state.get a).storage) : wordsOf a w' = wordsOf a w := by
-  funext k
-  unfold wordsOf
-  rw [h]
-
 /-- A child entered from a node where `a` holds code `C` starts with `a`'s words and code as
 there. -/
 theorem child_start_words {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
@@ -56,7 +50,7 @@ theorem child_start_words {r : Frame.Running} {f : Frame} {p : Pending} {pc : Na
   obtain ⟨hstorage, hcode, -⟩ := accounts a
   have hp := protected_of_code (hcode ▸ coded)
   have kept := (enter_keeps a _ hp (create_recipient_ne stepped coded)).1 _ entered
-  refine ⟨words_eq_of_storage' (kept.storage.trans hstorage), ?_⟩
+  refine ⟨words_eq_of_storage (kept.storage.trans hstorage), ?_⟩
   unfold State.getCode
   rw [(enter_code stepped coded).1 cr entered]
   exact code
@@ -106,7 +100,7 @@ private theorem visits_place_from (rules : PlaceRules a Inv Frm) (all : DescendA
     · rcases List.mem_append.mp hv with hv | hv
       · have frmG : Frm ⟨_, _, ct⟩ := all F frm spineInv _ onSpine _ rfl
         obtain ⟨wordsEq, codeG⟩ := child_start_words hC hs he (code _ onSpine)
-        have startInv : Inv (wordsOf a (Frame.Run.Node.start ⟨_, _, ct⟩).state.world) := 
+        have startInv : Inv (wordsOf a (Frame.Run.Node.start ⟨_, _, ct⟩).state.world) :=
           (congrArg Inv wordsEq).mpr here
         exact visits_place_from rules all hC ⟨_, _, ct⟩ frmG
           (spine_keep_code ct hC codeG).1 (place_carry_frame rules hC ⟨_, _, ct⟩ frmG codeG startInv).1 ct
@@ -124,7 +118,7 @@ private theorem visits_place_from (rules : PlaceRules a Inv Frm) (all : DescendA
     · rcases List.mem_append.mp hv with hv | hv
       · have frmG : Frm ⟨_, _, ct⟩ := all F frm spineInv _ onSpine _ rfl
         obtain ⟨wordsEq, codeG⟩ := child_start_words hC hs he (code _ onSpine)
-        have startInv : Inv (wordsOf a (Frame.Run.Node.start ⟨_, _, ct⟩).state.world) := 
+        have startInv : Inv (wordsOf a (Frame.Run.Node.start ⟨_, _, ct⟩).state.world) :=
           (congrArg Inv wordsEq).mpr here
         exact visits_place_from rules all hC ⟨_, _, ct⟩ frmG
           (spine_keep_code ct hC codeG).1 (place_carry_frame rules hC ⟨_, _, ct⟩ frmG codeG startInv).1 ct
