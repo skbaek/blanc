@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Proof.WithdrawalJoinZero
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinLimit
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinBooks
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinTxParts
+import Blanc.Uniswap.V4.Proof.WithdrawalJoinRefund
 import Blanc.Uniswap.V4.Proof.WithdrawalLiquidityKept
 import Blanc.Chain.CodeHistoryTop
 import Blanc.Chain.WordsHistoryMessage
@@ -416,8 +417,9 @@ position at the world `W` the call's code starts in, the books at `W` over the t
 * T3's part 3 at the removal (`payoutKept`); part 1 is read off the subscriber flag at `W`
   (`Lp.hasSubscriber_callbackWorld`), part 2 is the removal's own (`Lp.withdrawalCallback_removalKeeps`,
   inside `withdrawal_join`), and part 4 comes from the books where the removal returns
-  (`Lp.ticksLive_of_relOn`, over the first take's checkpoint `Lp.FirstOK`);
-* `refund`: a successful call leaves a refund counter that is not negative. -/
+  (`Lp.ticksLive_of_relOn`, over the first take's checkpoint `Lp.FirstOK`).
+
+That a successful call leaves a refund counter that is not negative is `Lp.refund_of_isRun`. -/
 theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -485,9 +487,7 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
       liquidityCallsIn (executionDid execution) = [removal] →
       removal.call.start = Lp.callbackWorld execution.running.state.world held.owner →
       Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
-      ReturnsTo execution.settled w' → Lp.PositionKept removal.after held.t w')
-    (refund : ∀ out gl sg w sub tr, execution.settled = .ok (.success out gl sg w sub tr) →
-      0 ≤ sub.refund) :
+      ReturnsTo execution.settled w' → Lp.PositionKept removal.after held.t w') :
     Withdrawn books held ask landing tx execution := by
   obtain ⟨⟨managerInPlace, posmInPlace⟩, ⟨pool, quiet, hside, hpart, _⟩, apart, apart0, ordered,
     ⟨⟨Gh, related⟩, positionListed, facts, preApart, hlocked, owed⟩,
@@ -578,6 +578,6 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
       exact fun pre listed => List.mem_append_left _ (positionListed pre listed))
   refine ⟨?_, joined⟩
   obtain ⟨_, _, ⟨⟨out, gl, sg, sub, tr, returned⟩, _⟩, _⟩ := joined
-  exact Lp.ran_of_isRun admits ran returned (refund _ _ _ _ _ _ returned)
+  exact Lp.ran_of_isRun admits ran returned (Lp.refund_of_isRun fee ran _ _ _ _ _ _ returned)
 
 end Blanc.V4.Headline
