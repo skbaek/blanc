@@ -203,6 +203,47 @@ theorem callsAmong_ownCalls_call (made : Call) (inside : List Item) (after : Wor
   rw [ownCalls]
   simp only [callsAmong, List.filterMap_cons, List.filterMap_append]
 
+open Classical in
+/-- **A call the two contracts made, in what was kept, is one they made in what was tried
+following their own frames**: each call among `ownCalls` of `keeping` with no callee followed is
+one among `ownCalls` of `keeping Lp.Ours`, with the same call and world after, and, for a call to
+outside code, the same list inside (a call to outside code keeps what its code did, in both, only
+when it succeeded). -/
+theorem callsAmong_ownCalls_keeping_ours : ∀ (L : List Item) (c : CallMade),
+    c ∈ callsAmong (ownCalls (keeping (fun _ => False) L)) →
+    ∃ c' ∈ callsAmong (ownCalls (keeping Lp.Ours L)), c'.call = c.call ∧ c'.after = c.after ∧
+      (¬ Lp.Ours c.call.message.context → c'.inside = c.inside)
+  | [], c, h => by rw [keeping, ownCalls] at h; cases h
+  | .step b :: rest, c, h => by
+    rw [keeping, callsAmong_ownCalls_step] at h
+    obtain ⟨c', m, e⟩ := callsAmong_ownCalls_keeping_ours rest c h
+    exact ⟨c', by rw [keeping, callsAmong_ownCalls_step]; exact m, e⟩
+  | .call made inside after :: rest, c, h => by
+    rw [keeping, callsAmong_ownCalls_call, ite_eq_right (fun f => f)] at h
+    rcases List.mem_cons.mp h with rfl | h
+    · refine ⟨⟨made, if Lp.Ours made.message.context then keeping Lp.Ours inside
+          else if succeeded made.result = true then keeping (fun _ => False) inside else [], after⟩,
+        by rw [keeping, callsAmong_ownCalls_call]; exact List.mem_cons_self, rfl, rfl,
+        fun no => ite_eq_right no⟩
+    rcases List.mem_append.mp h with h | h
+    · by_cases ours : Lp.Ours made.message.context
+      · rw [ite_eq_left ours] at h
+        by_cases ok : succeeded made.result = true
+        · rw [ite_eq_left ok] at h
+          obtain ⟨c', m, e⟩ := callsAmong_ownCalls_keeping_ours inside c h
+          refine ⟨c', ?_, e⟩
+          rw [keeping, callsAmong_ownCalls_call, ite_eq_left ours, ite_eq_left ours]
+          exact List.mem_cons_of_mem _ (List.mem_append_left _ m)
+        · rw [ite_eq_right ok, ownCalls] at h
+          cases h
+      · rw [ite_eq_right ours] at h
+        cases h
+    · obtain ⟨c', m, e⟩ := callsAmong_ownCalls_keeping_ours rest c h
+      refine ⟨c', ?_, e⟩
+      rw [keeping, callsAmong_ownCalls_call]
+      exact List.mem_cons_of_mem _ (List.mem_append_right _ m)
+termination_by L => sizeOf L
+
 /-- **What a frame's end leaves**: from the last world of the changes along what it did, the change
 to where it stopped, or to the world it finished in, keeps the rules, and there the read accounts
 are protected. -/

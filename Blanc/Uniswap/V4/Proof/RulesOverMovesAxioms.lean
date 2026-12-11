@@ -6,3 +6,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.movesOK_did [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.callRules_of_ownCalls [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.RulesOver.of_prefix [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.callsAmong_ownCalls_keeping_ours [propext, Classical.choice, Quot.sound]
