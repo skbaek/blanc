@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerSpecsAt
 import Blanc.Lift.UniswapV4.PositionManager.HandlerMintCall
+import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
 
 /-! # The handlers' `modifyLiquidity` call data, word by word, from their arguments
 
@@ -27,6 +28,8 @@ namespace Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt
 open Jaune Blanc.Lift Blanc.Chain
 open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerIncDec HandlerIncDecDeltas HandlerEntry
   HandlerSpecsAt HandlerMint
+open HandlerModifyCall (ReplyOf)
+open HandlerSlippage (PrincipalFits MinOut MaxIn principal)
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
@@ -309,5 +312,110 @@ theorem mintSpecField (rules : F.start.context.block.rules.stateGas = none) (hS 
     obtain ⟨e7, e8, last⟩ := mintArgsH_hook h
     rw [e7, e8]
     exact ⟨obl args h, last⟩
+
+/-! ### The specs with the manager's reply checked at the frame's end
+
+The `E` forms below hand the liquidity obligation one more premise: if the frame finished, the
+manager's reply words pass the handler's slippage check (`HandlerSlippageWalks.decreaseWalkE`,
+`increaseWalkE`, `HandlerMintCall.mintCallE`). -/
+
+/-- **The reply's check at the frame's end**: if the frame `F` finished, every pair of reply words
+of the spawn `s` (`ReplyOf`) meets `Q`. -/
+def AtEnd (F : Frame.Run.Node) (s : Spawn) (Q : U256 → U256 → Prop) : Prop :=
+  Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 → Q v1 v2
+
+/-- **The liquidity obligation with the liquidity word, the hook data and the reply's check**: as
+`LiqArgsAt`, the call also handed `AtEnd F s Q`. -/
+def LiqArgsAtE (F : Frame.Run.Node) (C : Frame.Run.Node → Spawn → Prop) (w7 : Nat) (x0 off len : U256)
+    (Q : U256 → U256 → Prop) : Prop :=
+  ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+    StaticPrefix g x → nodeSpawn x = some s →
+    calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+    calldataWord s.child.message.context.calldata 7 = w7 →
+    calldataWord s.child.message.context.calldata 8 = x0.toNat →
+    HookAt F s.child.message.context.calldata off len → AtEnd F s Q → C x s
+
+/-- **Decrease's spec with its call data and its minima**: as `decreaseSpecArgs`, the obligation
+also handed that at the frame's end the reply words fit and pass the minima `x2`, `x3`. -/
+theorem decreaseSpecArgsE (rules : F.start.context.block.rules.stateGas = none)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s) :
+    BodySpec F S C t_4a0e_c265 6 fun args =>
+      LiqArgsAtE F C (Bytes.toU256 [] - args.getD 1 0).toNat (args.headD 0) (args.getD 4 0) (args.getD 5 0)
+        (fun v1 v2 => PrincipalFits v1 v2 ∧ MinOut (principal v1 v2) (args.getD 2 0) (args.getD 3 0)) ∧
+        (args.getLastD 0).toNat < 2 ^ 64 := by
+  intro nd ek M args ret rest len pre fmp hs hc hst hm k
+  match args, len, pre, hst with
+  | [x0, x1, x2, x3, x4, x5], _, pre, hst =>
+    exact HandlerSlippageWalks.decreaseWalkE rules (fun g x s gd loc pre' sp sel liq word hl hd fin =>
+      pre.1 g x s gd loc pre' sp sel liq word ⟨hl, hd⟩ fin) hNotify fmp pre.2 hs hc hst hm rfl
+      fun mid M' same hc hst hm f _ => k mid M' same hc hst hm f
+
+/-- **Increase's spec with its call data and its maxima** (`decreaseSpecArgsE`'s shape, liquidity
+word `x1`, the maxima check). -/
+theorem increaseSpecArgsE (rules : F.start.context.block.rules.stateGas = none)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s) :
+    BodySpec F S C t_4b63_c262 6 fun args =>
+      LiqArgsAtE F C (args.getD 1 0).toNat (args.headD 0) (args.getD 4 0) (args.getD 5 0)
+        (fun v1 v2 => PrincipalFits v1 v2 ∧ MaxIn (principal v1 v2) (args.getD 2 0) (args.getD 3 0)) ∧
+        (args.getLastD 0).toNat < 2 ^ 64 := by
+  intro nd ek M args ret rest len pre fmp hs hc hst hm k
+  match args, len, pre, hst with
+  | [x0, x1, x2, x3, x4, x5], _, pre, hst =>
+    exact HandlerSlippageWalks.increaseWalkE rules (fun g x s gd loc pre' sp sel liq word hl hd fin =>
+      pre.1 g x s gd loc pre' sp sel liq word ⟨hl, hd⟩ fin) hNotify fmp pre.2 hs hc hst hm rfl
+      fun mid M' same hc hst hm f _ => k mid M' same hc hst hm f
+
+/-- **The mint from its entry `0x478a`, with its call data and its maxima**: as `mintWalkAtOf`,
+`hCall` also handed that at the frame's end the reply's first word passes the maxima `a4`, `a5`
+(`HandlerMintCall.mintCallE`). -/
+theorem mintWalkAtOfE (rules : F.start.context.block.rules.stateGas = none)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
+    {a0 a1 a2 a3 a4 a5 a6 a7 a8 ret : U256} {rest : List U256} (hS : ∀ x, MintStoreOf F a6 x → S x)
+    (hCall : ∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+      (W.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T →
+      Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 5 = ((Bytes.toU256 [2]).signextend a1).toNat →
+      calldataWord s.child.message.context.calldata 6 = ((Bytes.toU256 [2]).signextend a2).toNat →
+      calldataWord s.child.message.context.calldata 7 = a3.toNat →
+      calldataWord s.child.message.context.calldata 8 = T.toNat →
+      HookAt F s.child.message.context.calldata a7 a8 → AtEnd F s (fun _ v2 => MaxIn v2 a4 a5) → C x s)
+    (len : a8.toNat < 2 ^ 64) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_478a_c268 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: a8 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  mintFrontAtOf hS hs hc hst hm hw fmp fun _ g T _ _ _ _ mintAt seen2 hs hc hst hm hw f low t8 t32 h8 hL =>
+    HandlerMintCall.mintCallE rules (fun x s loc pre sp sel w5 w6 liq word hl hd fin =>
+      hCall g T x s mintAt seen2 h8 loc pre sp sel (by rw [w5, signextend_two_twice t8])
+        (by rw [w6, signextend_two_twice t32]) (by rw [← hL]; exact liq) word ⟨hl, hd⟩ fin) len low f hs hc
+      hst hm hw k
+
+/-- **The mint's spec with its call data, its owner and its maxima**: as `mintSpecArgsOf`, the
+obligation also handed that at the frame's end the reply's first word passes the maxima (the
+arguments `a4`, `a5`, the parameter slice's words `8` and `9`). -/
+theorem mintSpecArgsOfE (rules : F.start.context.block.rules.stateGas = none) :
+    BodySpec F S C t_478a_c268 9 fun args =>
+      (∀ x, MintStoreOf F (args.getD 6 0) x → S x) ∧
+      (∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+        Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
+        calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+        calldataWord s.child.message.context.calldata 5 = ((Bytes.toU256 [2]).signextend (args.getD 1 0)).toNat →
+        calldataWord s.child.message.context.calldata 6 = ((Bytes.toU256 [2]).signextend (args.getD 2 0)).toNat →
+        calldataWord s.child.message.context.calldata 7 = (args.getD 3 0).toNat →
+        calldataWord s.child.message.context.calldata 8 = T.toNat →
+        HookAt F s.child.message.context.calldata (args.getD 7 0) (args.getD 8 0) →
+        AtEnd F s (fun _ v2 => MaxIn v2 (args.getD 4 0) (args.getD 5 0)) → C x s) ∧
+      (args.getLastD 0).toNat < 2 ^ 64 := by
+  intro nd ek M args ret rest hlen pre fmp hs hc hst hm k
+  match args, hlen, pre, hst with
+  | [a0, a1, a2, a3, a4, a5, a6, a7, a8], _, pre, hst =>
+    exact mintWalkAtOfE rules pre.1 (fun g T x s mintAt seen2 _ loc pre' sp sel w5 w6 liq word hk fin =>
+      pre.2.1 g T x s mintAt seen2 loc pre' sp sel w5 w6 liq word hk fin) pre.2.2 fmp hs hc hst hm rfl k
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt
