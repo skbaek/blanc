@@ -17,9 +17,11 @@ both scenarios on the deployed position manager in Jaune and evaluates these che
   check is `Exec/WithdrawalCheck.lean`'s `readyAtB` (`readyAtB_iff`).
 * `RequestByOld`, `WithdrawnThroughOld`: the `ALMProxy` statement's conclusion
   (`Headline/WithdrawalVia.lean`) before the review, over the calls *tried* inside the outer call.
-  `RequestByOld` is a copy of `RequestBy`, which the review left unchanged
-  (`requestByOld_eq_requestBy`). The repaired `WithdrawnThrough` reads the calls kept through the
-  outer call's return (`everywhere [outer.made.kept]`); its check is `withdrawnThroughB`.
+  `RequestByOld` is a copy of `RequestBy` as the review left it; on 2026-12-11 `RequestBy` was
+  narrowed to the request with the stated bytes (`requestBy_iff_old`). The repaired
+  `WithdrawnThrough` reads the calls kept through the outer call's return
+  (`everywhere [outer.made.kept]`); its check is `withdrawnThroughB`. `IsPlainCallTo`, which
+  `RequestByOld` uses, asks since 2026-12-11 that the call is a call, not a creation.
 
 Nothing here is about the code of `ALMProxy`: `WithdrawnThrough` reads the trace of the outer call,
 whatever code ran as the outer account.
@@ -72,12 +74,21 @@ theorem isPlainCallToB_iff (made : Call) (a : Address) :
 
 /-- **`RequestBy` as it was at `ad0c712f8^1`** (`Headline/WithdrawalVia.lean`): `inner` is one of
 the calls tried inside `outer`, sent by `a`, a plain call to the position manager running its
-code. The review left `RequestBy` as it was. -/
+code. The review left `RequestBy` as it was; on 2026-12-11 it was narrowed to the call carrying the
+request for the position and the ask (`requestBy_iff_old`). -/
 def RequestByOld (outer : CallTried) (a : Address) (inner : CallTried) : Prop :=
   inner ∈ callsTried outer.before outer.made.inside ∧ sentBy inner.made.call = a ∧
     IsPlainCallTo inner.made.call Posm.addr ∧ Lp.RunsPosm inner.made.call.message.context
 
-theorem requestByOld_eq_requestBy : RequestByOld = RequestBy := rfl
+/-- `RequestBy` is `RequestByOld` restricted to the call whose data is the request for the position
+and the ask. -/
+theorem requestBy_iff_old (outer : CallTried) (a : Address) (held : Holding) (ask : Ask)
+    (inner : CallTried) :
+    RequestBy outer a held ask inner ↔
+      RequestByOld outer a inner ∧
+        inner.made.call.message.context.calldata = requestOf held ask := by
+  unfold RequestBy RequestByOld
+  simp only [and_assoc]
 
 /-- **`WithdrawnThrough` as it was at `ad0c712f8^1`** (`Headline/WithdrawalVia.lean`): the outer
 call succeeds, and one of the calls tried inside it, by `a` to the position manager, makes the

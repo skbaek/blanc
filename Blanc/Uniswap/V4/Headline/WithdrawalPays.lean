@@ -58,7 +58,8 @@ withdrawal pays. This statement does, under one conduct premise.
   premise since 2026-12-11. That is the lemma of `Headline/Conduct.lean`, section 4, for the
   withdrawal's span (restated on 2026-12-11 to conclude `KeptThroughout`, which gives
   `KeptAsReadThroughout`). Each of its premises is a premise here, or follows from one
-  (`Lp.SendsWith` gives `Sends`; `CertainThroughout` and `CallersApartThroughout` give
+  (`Lp.SendsWith` gives `Sends`, by `Lp.sends_of_sendsWith`, `Proof/WithdrawalTxAdmitted.lean`;
+  `CertainThroughout` and `CallersApartThroughout` give
   `SpanSlotsApart` for `read`).
 -/
 

@@ -560,13 +560,13 @@ theorem askFits_of_check {held : Holding} {ask : Ask} (h : askFitsB held ask = t
 def isPlainCallToB (made : Call) (a : Address) : Bool :=
   decide (made.message.target = some a) && decide (made.message.context.recipient = a) &&
     made.message.transfersValue && decide (made.message.context.value = 0) &&
-    decide (made.message.context.isStatic = false)
+    decide (made.message.context.isStatic = false) && decide (made.message.kind = .call)
 
 theorem isPlainCallTo_of_check {made : Call} {a : Address} (h : isPlainCallToB made a = true) :
     IsPlainCallTo made a := by
   unfold isPlainCallToB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨⟨h.1.1.1.1, h.1.1.1.2⟩, h.1.1.2, h.1.2, h.2⟩
+  exact ⟨⟨h.1.1.1.1.1, h.1.1.1.1.2⟩, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 /-- `NotPast`, decided. -/
 def notPastB (deadline : Nat) (made : Call) : Bool :=
