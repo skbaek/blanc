@@ -22,8 +22,8 @@ Obligations, as fields of `UsdcWindowPremises`:
   USDC in range are its three `changeAdmin` calls, one per window, at the window's first block;
 * `upgraders`, `upgraderKeeps` (named, the upgrader lifts): an upgrader's calls into USDC from its
   own spine are `upgradeTo` its slot 2, `changeAdmin` its slot 3, or no admin selector; its code
-  stores only to key 0 and delegates nowhere; `upgraderSlots` reads slots 2 and 3 (the next
-  implementation and `usdcAdmin`) before the window.
+  stores only to key 0 and delegates nowhere; `upgraderSlots` reads slots 1, 2 and 3 (USDC, the
+  next implementation and `usdcAdmin`) before the window.
 
 The proxy side is `Blanc.V4.Usdc.ProxyWalk.proxy_frame`: a proxy frame stores only on the admin's
 path, to the two slots, the call's address argument; and delegates only to the slot's value.
@@ -180,9 +180,9 @@ def UpgraderKeeps (codeU : ByteArray) : Prop :=
 
 /-- **The upgrader self-destructs only after handing the admin back** (named: the upgrader lift).
 On the spine of every frame entered fresh that runs `codeU`, a `SELFDESTRUCT` comes after a call
-made from the same spine, earlier on it, into USDC with selector `changeAdmin` and the address in
-the upgrader's slot 3 as argument (`s` the upgrader's storage at the call site), and that call
-succeeded. -/
+made from the same spine, earlier on it, to the address in the upgrader's slot 1 (USDC, by
+`upgraderSlots`) with selector `changeAdmin` and the address in the upgrader's slot 3 as argument
+(both slots read from the upgrader's storage at the call site), and that call succeeded. -/
 def UpgraderDiesAfterHandback (codeU : ByteArray) : Prop :=
   ∀ F : Frame.Run.Node, F.start.Entered → F.start.context.block.rules.stateGas = none →
     F.start.context.code = codeU →
@@ -190,7 +190,9 @@ def UpgraderDiesAfterHandback (codeU : ByteArray) : Prop :=
       ∃ c ∈ Frame.Run.calls F.run, c.site.node ∈ Frame.Run.spine F.run ∧
         (∃ i j : Nat, (Frame.Run.spine F.run)[i]? = some c.site.node ∧
           (Frame.Run.spine F.run)[j]? = some x ∧ i < j) ∧
-        c.child.message.context.recipient = usdc ∧
+        c.child.message.context.recipient.toU256 =
+          (c.site.node.start.state.world.state.get F.start.context.recipient).storage.get
+            (1 : Nat).toU256 &&& ProxyWalk.mask160 ∧
         ProxyWalk.selW c.child.message.context = ProxyWalk.selChangeAdmin ∧
         ProxyWalk.argW c.child.message.context =
           (c.site.node.start.state.world.state.get F.start.context.recipient).storage.get
@@ -233,9 +235,10 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
   adminSends : AdminSends hist n0
   /-- One admin-sent frame per window (obligation: from `adminNonces`, with `adminSends`). -/
   adminOnce : AdminSendsOnce hist n0
-  /-- Each upgrader's slots at the end of the block before its window: slot 2 the next
-  implementation, slot 3 `usdcAdmin`. -/
-  upgraderSlots : ∀ w ∈ usdcWindows, SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 2 w.new ∧
+  /-- Each upgrader's slots at the end of the block before its window: slot 1 USDC, slot 2 the
+  next implementation, slot 3 `usdcAdmin`. -/
+  upgraderSlots : ∀ w ∈ usdcWindows, SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 1 usdc ∧
+    SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 2 w.new ∧
     SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 3 usdcAdmin
   /-- The upgraders' conduct (named: the upgrader lift). -/
   upgraders : ∀ w ∈ usdcWindows, UpgraderConduct w (upgraderCode w)
