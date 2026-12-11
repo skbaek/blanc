@@ -173,8 +173,11 @@ def Lp.CoversGasFor (gasFigure : Lp.GasFigure) {hist : History} (landing : Block
 
 /-! ## 6. The sending -/
 
-/-- **The owner sends the withdrawal, as the block's next transaction, with fees and gas limit
-`choice` and signature `sig`.** How each part is settled: chosen, except where noted.
+/-- **The provider's withdrawal is in order for `landing`**, with fees and gas limit `choice` and
+signature `sig`: the six parts below. That the block then admits it as its next transaction is a
+theorem (`Lp.withdrawalTx_admitted`); that it is placed as the next transaction of `landing` is
+conduct, of the provider and of whoever builds the block. How each part is settled: chosen, except
+where noted.
 
 1. The amount is at most the liquidity read.
 2. The recipient fits (`RecipientFits`): it is neither contract, nor `1` or `2` (which the
@@ -187,8 +190,8 @@ def Lp.CoversGasFor (gasFigure : Lp.GasFigure) {hist : History} (landing : Block
 5. The owner can pay for it in the landing block (`Lp.CanPay`): fees against the base fee, room
    in the block, the gas cap, the owner's balance, code and nonce, the intrinsic gas. Read and
    chosen.
-6. Its gas covers the gas figure (`Lp.CoversGasFor`; the figure for the costliest listed fork
-   covers whichever fork the block is under).
+6. Its gas covers the gas figure (`Lp.CoversGasFor`): the figure at the landing block's fork and
+   world, for the position as read and the ask (`Headline/GasFigure.lean`).
 
 That it is a fee-market transaction, sent to the position manager with no value and carrying the
 request for the ask, holds by construction (`Lp.withdrawalTx_feeMarket`,
@@ -259,8 +262,8 @@ What is owed is computed at the pool's price when the removal starts. Trades tha
 withdrawal change how the payment is split; minima bound only the principal, which the position
 manager checks net of fees.
 
-**Statement only**: `gasFigure` is a parameter until the walk of the position manager delivers the
-gas figure. -/
+**Statement only.** `gasFigure` is a parameter; the withdrawal is to be proved at `Lp.walkFigure`
+(`Headline/GasFigure.lean`). -/
 def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
   ∀ -- The chain so far, with whatever blocks come before the one the withdrawal lands in.
     (hist : History)
@@ -282,9 +285,9 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
     ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
     -- And, if the position has a subscriber, its subscriber's address as recorded there.
     SubscriberSetAtBlockEnd hist readAt held →
-    -- Her transaction, sent as the next transaction of `landing`: the request for `ask` (its
-    -- deadline not past in `landing`), signed as the owner, paid for from the owner's account,
-    -- with gas covering `gasFigure`.
+    -- What she picks and signs is in order for `landing`: an amount up to the liquidity read, a
+    -- recipient that fits, a deadline not past in `landing`; she signs it as the owner; the
+    -- owner's account can pay for it there; and its gas covers `gasFigure`.
     Lp.SendsWith gasFigure landing held ask choice sig →
     -- The execution of the transaction's call: everything it did, from start to finish.
     ∃ execution, IsRun landing (Lp.withdrawalTx landing held ask choice sig) execution ∧
