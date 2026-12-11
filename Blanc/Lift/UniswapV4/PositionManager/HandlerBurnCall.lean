@@ -37,15 +37,16 @@ variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Nod
 check's node with only static calls between (`hCall` turns that into `C`); every other node
 neither stores nor spawns. It goes on at `0x4267` with a valid free-memory pointer, after the
 check's node. `len` (the hook data's length is below `2^64`) is the action decoder's. -/
-theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
+theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
     {x4 p1 tl x1 x2 x3 o info liq tu x0 ret : U256} {rest : List U256}
     (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = x0.toNat →
-      (∃ change hook, s.child.message.context.calldata =
-        posmCall (word F.start.context g.start.state.world) x0 change hook ∧
-        KeyHashed F g.start.state.world x0) → C x s)
+      s.child.message.context.recipient = V4.manager → liq ≠ 0 →
+      s.child.message.context.calldata =
+        posmCall (word F.start.context g.start.state.world) x0 (0 - liq)
+          (F.start.context.calldata.sliceD x3.toNat x4.toNat 0) → C x s)
     (pos : BurnPositionAt F g x0 M p1 tl info tu)
     (len : x4.toNat < 2 ^ 64) (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_425f_c317 ek) (hc : nd.start.context = F.start.context)
@@ -83,7 +84,7 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  clear * - rules hCall pos len fmp hs hc hst hm hw k
+  clear * - rules hCall pos len fmp hs hc hst hm hw k nz
   show SAhead F g S C mid ek
   dsimp only [t_42ac_c317] at hs
   step_spine_all
@@ -107,13 +108,13 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  clear * - rules hCall pos len fmp hs hc hst hm hw k
+  clear * - rules hCall pos len fmp hs hc hst hm hw k nz
   show SAhead F g S C mid ek
-  generalize Bytes.toU256 [] - _ = neg at hst
+  generalize hneg : Bytes.toU256 [] - liq = neg at hst
   dsimp only [t_42b1_c317] at hs
   step_spine_all
   simp only [List.set] at hst
-  clear * - rules hCall pos len fmp hs hc hst hm hw k
+  clear * - nz hneg rules hCall pos len fmp hs hc hst hm hw k
   obtain ⟨lo, hi⟩ := fmp
   generalize hP : M.wordAt 0x40 = P at lo hi
   refine SAhead.enterCall (show cert.prog[309]? = some t_2409_c309 from rfl) hs hc hst hm hw ?_
@@ -137,7 +138,7 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   obtain ⟨M1, hm, e40, e1⟩ : ∃ M1, mid.start.state.memory.ByteEq M1 ∧ M1.wordAt 0x40 = Q0 ∧
       (KeyBelow M p1 → keyAt M1 p1 = keyAt M p1) :=
     ⟨_, hm, Memory.wordAt_write_self _ _ _, fun kb => keyAt_write _ kb.1 (Or.inr (by decide))⟩
-  clear * - rules hCall pos len hs hc hst hm hw k lo hi hQ bound e40 e1 hP
+  clear * - nz hneg rules hCall pos len hs hc hst hm hw k lo hi hQ bound e40 e1 hP
   show SAhead F g S C mid ek
   dsimp only [t_42bd_c317] at hs
   step_spine_all
@@ -162,7 +163,7 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   simp only [List.set] at hst
   obtain ⟨M4, hm, pk, lq, tp, e4⟩ := preparedPacket (info := info) (neg := neg) (tok := x0)
     lo hi hQ e40 e1 hP hm
-  clear * - rules hCall pos len hs hc hst hm hw k lo hi hQ bound pk lq tp e4 hP
+  clear * - nz hneg rules hCall pos len hs hc hst hm hw k lo hi hQ bound pk lq tp e4 hP
   refine SAhead.enterCall (show cert.prog[310]? = some t_43f9_c310 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine encode310 len lo hi hQ bound pk lq tp e4 hP hs hc hst hm hw ?_
@@ -172,14 +173,21 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   show SAhead F g S C mid ek
   dsimp only [t_430e_c326] at hs
   step_spine_all
-  clear * - rules hCall pos hs hc hst hm hw k lo hi hQ bound facts f1
+  clear * - nz hneg rules hCall pos hs hc hst hm hw k lo hi hQ bound facts f1
   apply cpsPre_gas hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   show SAhead F g S C nx ek
   refine SAhead.callE (rules ▸ rfl) hs hc hst hm ?_ ?_
   · intro loc pre s sp data
     obtain ⟨sel, _, salt, _, _, _, _, key, full, read⟩ := facts _ data
-    refine hCall nx s loc pre sp sel salt ⟨neg, F.start.context.calldata.sliceD x3.toNat x4.toNat 0, ?_, pos.seen⟩
+    have hop : nx.start.getOp = some (.next (.message .call)) := by
+      cases hs with
+      | cut op _ => exact op
+      | next op _ _ _ _ => exact op
+    obtain ⟨_, actual⟩ := message_spawn_of_nodeSpawn hop sp
+    have target := (message_step_spawn_eq_of_call hst (hc ▸ rules) actual).2.2.2.1
+    refine hCall nx s loc pre sp sel salt (target.trans (by decide +kernel)) nz ?_
+    subst neg
     rw [full, read ⟨pos.low, pos.high⟩, keyAt_posKeyMem pos.key, pos.record]
     rfl
   intro nx flag bytes hs hc hst _ hm
@@ -280,6 +288,31 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   intro nx hs hc hst hm hw
   simp only [List.set] at hst
   exact tail434c hs hc hst hm hw (fun nx _ _ _ _ _ _ _ _ hs hc hst hm => k nx _ _ _ _ _ _ _ _ _ hs hc hst hm f2)
+
+/-- The position-only walk forgets the manager's exact change. -/
+theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
+    {x4 p1 tl x1 x2 x3 o info liq tu x0 ret : U256} {rest : List U256}
+    (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
+      nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      (∃ change hook, s.child.message.context.calldata =
+        posmCall (word F.start.context g.start.state.world) x0 change hook ∧
+        KeyHashed F g.start.state.world x0) → C x s)
+    (pos : BurnPositionAt F g x0 M p1 tl info tu)
+    (len : x4.toNat < 2 ^ 64) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_425f_c317 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x4 :: p1 :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: x0 ::
+      ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ nx (a0 a1 a2 a3 a4 a5 a6 b : U256) (M' : Memory), SFunc.RunPrefix cert nx t_4267_c44 ek →
+      nx.start.context = F.start.context →
+      nx.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: o :: info :: liq :: b :: x0 ::
+        ret :: rest →
+      nx.start.state.memory.ByteEq M' → FmpOk M' → EAhead F g S C nx ek) :
+    SAhead F g S C nd ek :=
+  burnLiquidityExact rules (fun x s loc pre sp sel salt _ _ bytes =>
+    hCall x s loc pre sp sel salt ⟨_, _, bytes, pos.seen⟩) pos len fmp hs hc hst hm hw k
 
 end
 
