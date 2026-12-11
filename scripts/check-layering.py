@@ -1730,6 +1730,8 @@ CONTRACTS["uniswap-v4"] += [
     "Uniswap.V4.Proof.WithdrawalSubscriberSolvency",
     "Uniswap.V4.Proof.WithdrawalSubscribedKept",
     "Uniswap.V4.Proof.WithdrawalSubscribedKeptAxioms",
+    "Uniswap.V4.Proof.WithdrawalTakeFigure",
+    "Uniswap.V4.Proof.WithdrawalTakeFigureAxioms",
     "Uniswap.V4.Proof.WithdrawalTakeSolvency",
     "Uniswap.V4.Proof.WithdrawalTakeSolvencyAxioms",
     "Uniswap.V4.Proof.WithdrawalTakeSolvencyCallback",

@@ -1,0 +1,278 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalTakeSolvencyCallback
+import Blanc.Uniswap.V4.Headline.GasFigure
+
+/-!
+# The take of the pair within its figure
+
+`Lp.payPairFigureOf g0 arm0 arm1` (`Headline/GasFigure.lean`) prices the position manager's
+`TAKE_PAIR` with each arm priced for its currency: an ERC-20 arm by `Lp.tokenArmFigure`, an ether
+arm by `Lp.etherArmFigure` at the send's tariff. The walk's need for the pair by currency and
+tariff is `takePairBodyGasOf` (`GasCallbackContinue.lean`); here it is at most the figure
+(`Lp.takePairBodyGasAt_le_figure`), the ether send's charge at the `CALL` is at most
+`Lp.etherTariff` of the recipient's warmth, delegation and emptiness at the send
+(`Lp.takeNativeTariff_le_etherTariff`), and so at most `Lp.etherTariffIn` read where the transaction
+lands, given the recipient's account at the send against the landing world's
+(`Lp.takeTariffWithin_of_landing`). `Lp.takePair_within_figure` is the pair's walk
+(`Lp.pair_finishTakePairKeptAt`) with its budget the figure.
+-/
+
+namespace Blanc.V4
+
+open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4 Headline
+open PositionManager.GasCallback
+open PositionManager.GasToCall (managerWord)
+open PoolManager.GasModify (cw tget)
+open PoolManager.GasUnlock (takePostedWorld takeNativeTariff TakeTariffWithin)
+
+/-! ### The walk's need is the figure's -/
+
+/-- **An arm is ample** when its `take` is given at least `10206` by the figure, so that the `64`th
+the position manager's call keeps back covers its `162` steps after the `take` returns: an ether arm
+whose send's tariff is at least `7177` (every send's is at least `9100`, `Lp.etherTariff_ge`), a
+token arm whose `transfer` is to be given enough that the `take` is given `3979 + Lp.passing g ≥
+10206`. -/
+def Lp.ArmAmple (ether : Bool) (tariff g : Nat) : Prop :=
+  if ether then 7177 ≤ tariff else 6227 ≤ Lp.passing g
+
+/-- Every ether send's tariff is at least `9100`. -/
+theorem Lp.etherTariff_ge (warm delegated empty : Bool) : 9100 ≤ Lp.etherTariff warm delegated empty := by
+  cases warm <;> cases delegated <;> cases empty <;> decide
+
+/-- An ample ERC-20 arm's caller gas is the token arm's figure. -/
+theorem Lp.takePairArmGasAt_token (tariff g : Nat) (ample : 6227 ≤ Lp.passing g) :
+    takePairArmGasAt false tariff g = Lp.tokenArmFigure g := by
+  unfold takePairArmGasAt Lp.tokenArmFigure Lp.passing PositionManager.GasCallback.inv64 at *
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  omega
+
+/-- An ether arm's caller gas at an ample tariff `tariff` is the ether arm's figure. -/
+theorem Lp.takePairArmGasAt_ether (tariff g : Nat) (ample : 7177 ≤ tariff) :
+    takePairArmGasAt true tariff g = Lp.etherArmFigure tariff g := by
+  unfold takePairArmGasAt Lp.etherArmFigure Lp.passing PositionManager.GasCallback.inv64
+  simp only [↓reduceIte]
+  omega
+
+/-- **The walk's need for the pair is at most the figure's**: the first arm priced by its currency
+(`ether0`, the ether arm at the send's tariff `tariff`), the second a token, both ample, the second
+so that the token arm's figure is at least the `36871` the walk gives the second arm (its `transfer`
+to be given enough that its `take` is given `3979 + Lp.passing g1 ≥ 35910`). -/
+theorem Lp.takePairBodyGasAt_le_figure (ether0 : Bool) (tariff tariff1 g0 g1 : Nat)
+    (ample0 : Lp.ArmAmple ether0 tariff g0) (ample1 : 31931 ≤ Lp.passing g1) :
+    takePairBodyGasAt ether0 tariff false tariff1 g0 g1 ≤
+      Lp.payPairFigureOf g0 (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0)
+        (Lp.tokenArmFigure g1) := by
+  have spend := takeSpendAt_le ether0 tariff
+  have arm0 : takePairArmGasAt ether0 tariff g0 =
+      (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0) := by
+    unfold Lp.ArmAmple at ample0
+    cases ether0
+    · exact Lp.takePairArmGasAt_token tariff g0 ample0
+    · exact Lp.takePairArmGasAt_ether tariff g0 ample0
+  have big : 36871 ≤ Lp.tokenArmFigure g1 := by
+    unfold Lp.tokenArmFigure Lp.passing at *
+    omega
+  have second : takePairSecondArmGasAt false tariff1 g1 = Lp.tokenArmFigure g1 := by
+    unfold takePairSecondArmGasAt
+    rw [Lp.takePairArmGasAt_token tariff1 g1 (by omega)]
+    exact max_eq_left big
+  unfold takePairBodyGasAt Lp.payPairFigureOf
+  rw [arm0, second]
+  omega
+
+/-! ### The ether send's charge -/
+
+/-- **The ether send's charge at the manager's `CALL` is at most `Lp.etherTariff`** of the
+recipient's account at the `CALL` (`st`): `100` if it is warm there (`warm`), else at most `2600`;
+`25000` for an empty account, or at most `2600` for a delegate's access, else nothing; and `9000`
+for the value. -/
+theorem Lp.takeNativeTariff_le_etherTariff {ctx : CallContext} (fork : WalkRules ctx.block.fork)
+    (st : Frame.State) (r : Address) (warm : Bool) (hot : warm = true → r ∈ st.accessedAddresses) :
+    takeNativeTariff ctx st r ≤ Lp.etherTariff warm
+      (getDelegatedCodeAddress (st.account r).code).isSome (decide (st.account r).isEmpty) := by
+  have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
+  have access : pragueGasSchedule.accessCost r st.accessedAddresses ≤ (if warm then 100 else 2600) := by
+    cases warm
+    · exact accessCost_le_cold _ _
+    · rw [pragueGasSchedule_accessCost]
+      unfold accessCost
+      rw [ite_eq_left (hot rfl)]
+      decide
+  have charge : (PoolManager.GasUnlock.takeNativeAccess ctx st r).2.2.2.1 +
+      (if ¬ (st.account r).isEmpty then 0 else Gas.newAccount) ≤
+      (if decide (st.account r).isEmpty = true then 25000
+        else if (getDelegatedCodeAddress (st.account r).code).isSome = true then 2600 else 0) := by
+    have fee : Gas.newAccount = 25000 := rfl
+    unfold PoolManager.GasUnlock.takeNativeAccess
+    cases on : ctx.block.rules.delegationEnabled with
+    | false =>
+      rw [PoolManager.GasUnlock.accessDelegation_of_off _ _ _ on]
+      change 0 + _ ≤ _
+      by_cases empty : (st.account r).isEmpty <;> simp only [empty, decide_true, decide_false,
+        not_true_eq_false, not_false_eq_true, ↓reduceIte, Bool.false_eq_true, fee] <;> first | omega | (split <;> omega)
+    | true =>
+      cases h : getDelegatedCodeAddress ((st.addAccessedAddress r).code r) with
+      | none =>
+        rw [accessDelegation_of_none _ _ _ h]
+        change 0 + _ ≤ _
+        by_cases empty : (st.account r).isEmpty <;> simp only [empty, decide_true, decide_false,
+          not_true_eq_false, not_false_eq_true, ↓reduceIte, Bool.false_eq_true, fee] <;> first | omega | (split <;> omega)
+      | some d =>
+        rw [PoolManager.GasUnlock.accessDelegation_of_some _ _ _ _ on h, schedule]
+        have cold := accessCost_le_cold d (st.addAccessedAddress r).accessedAddresses
+        have held : ¬ (st.account r).isEmpty := by
+          intro empty
+          have sized : ((st.addAccessedAddress r).code r).size = 23 := by
+            unfold getDelegatedCodeAddress at h
+            split at h
+            · rename_i valid
+              exact valid.1
+            · cases h
+          exact absurd (empty.1.symm.trans sized) (by decide)
+        have some' : (getDelegatedCodeAddress (st.account r).code).isSome = true := by
+          change (getDelegatedCodeAddress ((st.addAccessedAddress r).code r)).isSome = true
+          rw [h]
+          rfl
+        simp only [held, not_false_eq_true, ↓reduceIte, decide_false, Bool.false_eq_true, some']
+        change pragueGasSchedule.accessCost d _ + 0 ≤ 2600
+        omega
+  unfold takeNativeTariff Lp.etherTariff
+  rw [schedule]
+  change pragueGasSchedule.accessCost r st.accessedAddresses +
+    (PoolManager.GasUnlock.takeNativeAccess ctx st r).2.2.2.1 +
+    (if ¬ (st.account r).isEmpty then 0 else Gas.newAccount) + 9000 ≤ _
+  omega
+
+/-- `Lp.etherTariff` grows with emptiness. -/
+theorem Lp.etherTariff_mono_empty (warm delegated : Bool) {e e' : Bool} (h : e = true → e' = true) :
+    Lp.etherTariff warm delegated e ≤ Lp.etherTariff warm delegated e' := by
+  cases e <;> cases e'
+  · exact Nat.le_refl _
+  · unfold Lp.etherTariff
+    cases warm <;> cases delegated <;> decide
+  · exact absurd (h rfl) Bool.false_ne_true
+  · exact Nat.le_refl _
+
+/-- **The ether send's charge is within the tariff read where the transaction lands**: for a take
+frame `f` whose send goes to `ask.recipient` on the world `posted`, under the walks' rules, if the
+recipient's code at `posted` is its code at `landing`, it is empty at `posted` only if it is empty at
+`landing`, and, when it is the position's owner, it is warm at every point of the take's run that
+reaches the send, then the send is charged at most `Lp.etherTariffIn landing held ask`. -/
+theorem Lp.takeTariffWithin_of_landing {f : Frame} {posted landing : World} {held : Holding}
+    {ask : Ask} (fork : WalkRules f.message.context.block.fork)
+    (code : (posted.state.get ask.recipient).code = (landing.state.get ask.recipient).code)
+    (empty : (posted.state.get ask.recipient).isEmpty → (landing.state.get ask.recipient).isEmpty)
+    (hot : ask.recipient = held.owner → ∀ running site, enter f = .run running →
+      Nonempty (Frame.Run.Prefix running site) → site.pc = 0x3222 →
+      ask.recipient ∈ site.state.accessedAddresses) :
+    TakeTariffWithin f ask.recipient posted (Lp.etherTariffIn landing held ask) := by
+  intro _ running site entered path atCall world
+  have bound := Lp.takeNativeTariff_le_etherTariff fork site.state ask.recipient
+    (decide (ask.recipient = held.owner))
+    (fun owner => hot (of_decide_eq_true owner) running site entered path atCall)
+  have acct : site.state.account ask.recipient = posted.state.get ask.recipient := by
+    change site.state.world.state.get ask.recipient = _
+    rw [world]
+  rw [acct, code] at bound
+  refine bound.trans ?_
+  unfold Lp.etherTariffIn
+  exact Lp.etherTariff_mono_empty _ _ fun h => decide_eq_true (empty (of_decide_eq_true h))
+
+/-- **The pair's send tariffs from the world the transaction lands in**: at the site `site` of a
+`TAKE_PAIR` taking from the world `before`, the first take's ether send (to `selected`, the ask's
+recipient) is charged at most `Lp.etherTariffIn landing held ask`, given the recipient's code at
+`before` is its code at `landing`, it is empty at `before` only if it is empty at `landing`, and,
+when it is the owner, it is warm wherever the first take's run reaches its send; the second take
+(a token) at the worst tariff. -/
+theorem Lp.pairTariffs_of_landing {site : Frame.Running} {p : Nat} {currency0 currency1 selected : U256}
+    {before landing : World} {held : Holding} {ask : Ask}
+    (fork : WalkRules site.context.block.fork)
+    (recipient : selected.toAddress = ask.recipient)
+    (code : (before.state.get ask.recipient).code = (landing.state.get ask.recipient).code)
+    (empty : (before.state.get ask.recipient).isEmpty → (landing.state.get ask.recipient).isEmpty)
+    (hot : ask.recipient = held.owner → ∀ cut take, Nonempty (Frame.Run.Prefix site cut) →
+      cut.pc = 0x3f51 → step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
+      take.checkpoint.world = before →
+      ∀ running r, enter take = .run running → Nonempty (Frame.Run.Prefix running r) → r.pc = 0x3222 →
+        ask.recipient ∈ r.state.accessedAddresses) :
+    PairTariffs site p currency0 currency1 selected before (Lp.etherTariffIn landing held ask) 36600 := by
+  refine ⟨fun cut take ⟨path⟩ atCut spawn _ world _ _ => ?_,
+    fun _ _ _ _ _ _ _ _ => TakeTariffWithin.worst _ _ _⟩
+  have cutFork := Frame.Run.prefix_induction (P := fun q => WalkRules q.context.block.fork)
+    (fun _ h => h) (fun _ _ _ h => h) path fork
+  obtain ⟨_, message⟩ := step_spawn_message spawn
+  have takeFork : WalkRules take.message.context.block.fork := by
+    rw [(MessageOp.step_spawn_context message).1]
+    exact cutFork
+  rw [recipient]
+  exact Lp.takeTariffWithin_of_landing takeFork (by rw [takePostedWorld_state]; exact code)
+    (by rw [takePostedWorld_state]; exact empty)
+    (fun owner => hot owner cut take ⟨path⟩ atCut spawn world)
+
+/-- **The take of the pair runs within its figure**: `Lp.pair_finishTakePairKeptAt` with its budget
+`Lp.payPairFigureOf` at the arms the figure picks: the first arm the ether arm at the send's tariff
+`T0` when currency 0 (`c0`) is ether, else the token arm; the second the token arm. `PairTariffs`
+says the first take's send is charged at most `T0` (`Lp.pairTariffs_of_landing` gives it for
+`T0 = Lp.etherTariffIn landing held ask`). -/
+theorem Lp.takePair_within_figure (query : QueryObservation) {root : CallMade}
+    {site : Frame.Running} {C : CallContext} {before : World} {v : Vals}
+    {prior : List (CallView.Call → List CallView.Item → Prop)} {m : Memory}
+    {G cost p g0 g1 d0 d1 T0 : Nat} {high low : U256} {r c0 : Address} {B0 B : RuleBook}
+    {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
+    (req : Req site.context v)
+    (reached : ReachKeeps site (CallView.CallsAre · prior) fun q =>
+      q.pc = 0x379e ∧ q.context = site.context ∧ Sh before q.state ((callRest v).drop 11) m G cost)
+    (notStatic : site.context.isStatic = false) (depth : 2 + max d0 d1 ≤ site.context.depthLeft)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256) (pointer : p = 0x280 ∨ p = 0x320)
+    (budget : cost + 650 + Lp.payPairFigureOf g0
+      (if c0 = 0 then Lp.etherArmFigure T0 g0 else Lp.tokenArmFigure g0) (Lp.tokenArmFigure g1) ≤ G)
+    (ample0 : Lp.ArmAmple (decide (c0 = 0)) T0 g0) (ample1 : 31931 ≤ Lp.passing g1) (width : G < 2 ^ 256)
+    (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
+    (managerCtx : C.recipient = managerWord.toAddress) (fits : c0 = 0 → totalEther before.state < 2 ^ 256)
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (member0 : deltaPre site.context.recipient c0 ∈ seeds ++ listed)
+    (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
+    (covered0 : c0 ≠ 0 → TokenState (seeds ++ listed) B0.token U0 before K0) (pending0 : 0 ≤ U0)
+    (covered : TokenState (seeds ++ listed) B.token U before K) (pending : 0 ≤ U)
+    (zero : ∀ spender, B.allowance before manager spender = 0)
+    (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (tokenOutside : ∀ context : CallContext, context.recipient = B.token.addr → ¬ Lp.Ours context)
+    (firstPays : Lp.FirstPaysOut c0 B0 B r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
+    (rules : KeepsRulesInside B root.attempt)
+    (posted : ∀ w key, carry w → carry (takePostedWorld w managerWord.toAddress key)) :
+    let ctx := site.context
+    let first := cw ctx 0x224
+    let other := cw ctx 0x244
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
+    let key0 := currencyDeltaKey ctx first
+    let key1 := currencyDeltaKey ctx other
+    first.toAddress = c0 → other.toAddress = B.token.addr → B.token.addr ≠ 0 →
+    (before.state.get (other.and addrMask).toAddress).code.size ≠ 0 →
+    tget before C key0 = high → tget before C key1 = low →
+    tget before C PoolManager.countSlotU256 = (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) →
+    TakePairStage ctx before first selected → TakePairStage ctx before other selected →
+    Lp.EtherTokenPaymentSites root site p before seeds B0 B r → Lp.EtherTokenKeepSites site p before carry →
+    PairTariffs site p first other selected before T0 36600 →
+    ∃ out W1, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
+      (CallView.CallsAre · (prior ++ takePairObservedCallsAt query ctx first other selected high low before W1
+        g0 d0 g1 d1)) ∧
+      TokenState (seeds ++ listed) B.token U W1 K ∧ deltaCount W1 ≤ 1 ∧
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 ∧
+      (carry before → carry out.world) := by
+  intro ctx first other selected key0 key1 firstWord addr nonzeroToken code
+    highRead lowRead count stage0 stage1 sites keeps tariffs
+  refine Lp.pair_finishTakePairKeptAt (T0 := T0) query req reached notStatic depth size free pointer
+    (le_trans (Nat.add_le_add_left ?_ (cost + 650)) budget) width siteGas managerCtx fits apart member0
+    tokenMember covered0 pending0 covered pending zero ours admitted tokenOutside firstPays tokenPays rules
+    posted firstWord addr nonzeroToken code highRead lowRead count stage0 stage1 sites keeps tariffs
+  rw [takePairBodyGasOf_eq_toAddress]
+  change takePairBodyGasAt (decide (first.toAddress = 0)) T0 (decide (other.toAddress = 0)) 36600 g0 g1 ≤ _
+  rw [firstWord, addr, decide_eq_false nonzeroToken]
+  by_cases ether : c0 = 0
+  · have h := Lp.takePairBodyGasAt_le_figure true T0 36600 g0 g1
+      (by simpa only [ether, decide_true] using ample0) ample1
+    simpa only [ether, decide_true, ↓reduceIte] using h
+  · have h := Lp.takePairBodyGasAt_le_figure false T0 36600 g0 g1
+      (by simpa only [ether, decide_false] using ample0) ample1
+    simpa only [ether, decide_false, Bool.false_eq_true, ↓reduceIte] using h
+
+end Blanc.V4
