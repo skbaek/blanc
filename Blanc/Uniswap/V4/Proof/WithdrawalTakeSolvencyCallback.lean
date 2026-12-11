@@ -100,18 +100,21 @@ structure Lp.EtherTokenKeepSites (site : Frame.Running) (p : Nat) (before : Worl
   ether :
     let ctx := site.context
     let first := cw ctx 0x224
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
     let posted := takePostedWorld before managerWord.toAddress (currencyDeltaKey ctx first)
     ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
       step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = before →
-      takePairCredit ctx before first ≠ 0 →
+      takePairCredit ctx before first ≠ 0 → TakeOfPair first selected (takePairCredit ctx before first) take →
       Lp.TakeNested take (first.and addrMask) posted (Lp.TransferKeeps carry)
   token :
     let ctx := site.context
     let other := cw ctx 0x244
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
     ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
       step cut = .ok (.spawn take ⟨.call (p + 64) 0, false⟩ 0x3f52) →
       take.checkpoint.stack[1]? = some 0x2b5 → takePairCredit ctx take.checkpoint.world other ≠ 0 →
+      TakeOfPair other selected (takePairCredit ctx take.checkpoint.world other) take →
       let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx other)
       Lp.TakeNested take (other.and addrMask) posted (Lp.TransferKeeps carry)
 
@@ -294,7 +297,7 @@ theorem Lp.pair_finishTakePairKept (query : QueryObservation) {root : CallMade}
           stage0 live tag apart (addr0 ▸ member0) tokenMember open01 ours
           (fun context hc => outside0 context (hc.trans addr0)) pays0 childFork smallGrant
           (covered0 ether) pending0 rules zero covered stage stageCode track payments
-    refine Lp.takeTransfer_of_frames firstPost (keeps.ether cut take path pc spawn stack world live)
+    refine Lp.takeTransfer_of_frames firstPost (keeps.ether cut take path pc spawn stack world live pair)
       fun nested result checkpoint kept => ?_
     refine ⟨⟨⟨result.post.1, protectedAt result.post.2.1.installed⟩, fun start => ?_⟩, result.post.2⟩
     exact kept (by rw [checkpoint]; exact posted _ _ start) _ _ _ _ _ _ result.settled
@@ -322,7 +325,7 @@ theorem Lp.pair_finishTakePairKept (query : QueryObservation) {root : CallMade}
       exact carried.2
     refine Lp.takeTransfer_of_frames (Lp.secondTokenTake_countPost managerCtx apart carried.1.1 pending credit
       openCount tokenMember addr small live ours tokenOutside tokenPays childFork smallGrant payments track
-      protectedManager) (keeps.token cut take ⟨prefixPath⟩ pc spawn stack live) fun nested result checkpoint kept => ?_
+      protectedManager) (keeps.token cut take ⟨prefixPath⟩ pc spawn stack live pair) fun nested result checkpoint kept => ?_
     refine ⟨fun start => ?_, result.post⟩
     exact kept (by rw [checkpoint]; exact posted _ _ (carriedFrom start)) _ _ _ _ _ _ result.settled
 

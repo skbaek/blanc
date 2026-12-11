@@ -92,7 +92,8 @@ theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root :
     ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       ReturnsTo root.call.result w' → Lp.PositionKept removal.after held.t w' := by
   intro removal w' only returned
-  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline item message entered kind hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments
+  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline message
+    (Lp.returnsBack_of_item item entered kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments
     (fun _ _ k => k.takePosted) (fun _ _ same k => k.of_state same) (kept removal.after) removal w' only
     returned (Lp.PositionKept.refl _ _)
 
