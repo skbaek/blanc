@@ -31,29 +31,31 @@ theorem NestedZeroSpacing.mono {hist : History} {a b : Nat} (h : NestedZeroSpaci
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
   exact h _ (getElem_mem_drop hj (by omega))
 
-/-- **The burn's manager call removes all of the burned record's liquidity before it returns** (W-B
-remainder, brief `v4-mac-mintcarry7-20261212`; named, WSL proves the burn): in every block from
-`start` on, inside every kept request shell of the position manager sent by a nonzero sender
-(which `MintCtx.noZero` gives the consumer; WSL's proof uses it to keep nested requests out while
-the shell holds the lock), every kept call the position
-manager sends to the manager selecting `modifyLiquidity` with salt word `t`, where `t` has no owner
-as the call starts, leaves the position it names (the record of `t` before the burn cleared it,
-`BurnRequestPositionSpec`) without liquidity where it returns. Only the burn sends such a call: a
-minting stores the owner before its call, and an increase or decrease finds the token owned at its
-check (`RequestPositionCall`). The consumer is the in-request carry of obligation (a): from the
-burn's clearing stores to this call's return the invariant is the burn window (owner zero, record
-cleared), and this fact closes the window. -/
+/-- **The burn's manager call removes all of the burned record's liquidity before it returns**
+(W-B remainder, manager-side form agreed with WSL 2026-12-12; WSL proves it as
+`Blanc.V4.Proof.burnRemovesAll` in `HistoricalBurnMoves`): in every block from `start` on, inside a
+kept request shell `R` of the position manager sent by a nonzero sender, every kept call `c` that
+the position manager sends to the manager selecting `modifyLiquidity`, with the manager's code
+installed where it is made, no slot collision on the position it names, and asking to remove
+exactly the liquidity that position holds where the call is made, leaves the position empty where
+it returns. The premises after `R` are those of `shell_untouched_liquidityCall`, which keeps hooks
+off the position. The consumer is route Y (`InWindow.ran`): the burn's call (`BurnCallAt`) carries
+the delta, so this fact closes the burn window. The former owner-zero premise (G1) is dropped: the
+delta replaces it. -/
 def BurnRemovesAll (hist : History) (start : Nat) : Prop :=
-  ∀ blk ∈ hist.runs.drop (start + 1), ∀ (made : Call) (inside : List Item) (after : World),
-    Item.call made inside after ∈ everywhere (blockDid blk) → ShellCall made.message.context →
-    sentBy made ≠ 0 → succeeded made.result = true →
-    ∀ (m : Call) (mInside : List Item) (mAfter : World), Item.call m mInside mAfter ∈ everywhere inside →
-    succeeded m.result = true → m.message.context.recipient = manager →
-    m.message.context.caller = Posm.addr →
-    calldataSelector m.message.context.calldata = selModifyLiquidity →
-    ∀ t : U256, calldataWord m.message.context.calldata 8 = t.toNat → Lp.owner m.start t = 0 →
-    NoSlotCollision hist (positionNamed m).readPre.toFinset →
-      positionLiquidity mAfter (positionNamed m) = 0
+  ∀ blk ∈ hist.runs.drop (start + 1),
+  PosmCodeRunsIn (blockDid blk) → ManagerCallsBackToUnlocker (blockDid blk) →
+  ∀ {R : Frame.Run.Node}, ScopeFrame (blockDid blk) R → R.start.context.recipient = Posm.addr →
+    entrySelector R ∈ shellSelectors → senderOf R ≠ 0 →
+  ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), ScopeFrame (blockDid blk) F →
+    c.item ∈ everywhere (did R.run) → succeeded c.made.result = true →
+    c.f.message.context.recipient = manager → c.f.message.context.caller = Posm.addr →
+    calldataSelector c.f.message.context.calldata = selModifyLiquidity →
+    (nodeWorldN c.node).state.getCode manager = managerCode →
+    NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
+    (∀ inside after, (PoolOp.mk c.made inside after).liquidityAsked =
+      -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
+    positionLiquidity c.state.world (positionNamed c.made) = 0
 
 /-- A later start keeps the fact. -/
 theorem BurnRemovesAll.mono {hist : History} {a b : Nat} (h : BurnRemovesAll hist a)
@@ -107,13 +109,16 @@ def BalanceStore (A x : Frame.Run.Node) : Prop :=
 
 /-- **The burn's call at index `k`** of frame `A`'s spine, for token `t` and position `p`: a call
 (not static, and running the manager's code) to the manager's `modifyLiquidity` with salt `t`,
-naming `p`, kept, with `t` unowned where it is made. -/
+naming `p`, kept, asking to remove exactly the liquidity `p` holds where it is made (the delta;
+WSL's `HistoricalBurnDelta.burnLiquidityAsked`; replaces the owner-zero clause G1, 2026-12-12). -/
 def BurnCallAt (A : Frame.Run.Node) (t : U256) (p : Pos) (k : Nat) : Prop :=
   ∃ y s, (Frame.Run.spine A.run)[k]? = some y ∧ nodeSpawn y = some s ∧ s.atEntry = false ∧
     s.child.message.context.isStatic = false ∧ s.child.message.context.recipient = manager ∧
     calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
     calldataWord s.child.message.context.calldata 8 = t.toNat ∧ SpawnNamesPosition s p ∧
-    succeeded s.result = true ∧ Lp.owner (nodeWorldN y) t = 0
+    succeeded s.result = true ∧
+    Blanc.CL.wrapI 256 (calldataWord s.child.message.context.calldata 7) =
+      -(positionLiquidity (nodeWorldN y) p : Int)
 
 /-- **The burn's record clear at index `i`** of frame `A`'s spine: a store to token `t`'s record
 word, where the record's position holds no liquidity, or after which the next state-changing call
