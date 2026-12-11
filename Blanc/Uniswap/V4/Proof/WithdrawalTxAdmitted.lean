@@ -159,8 +159,7 @@ theorem Lp.coversGas_of_coversGasFor {gasFigure : Lp.GasFigure} {hist : History}
     {sig : Lp.Signature} {admitted : Transaction.Admitted}
     (intrinsic : admitted.intrinsicGas = (Lp.withdrawalIntrinsic landing held ask choice).1)
     (covers : Lp.CoversGasFor gasFigure landing held ask choice) :
-    CoversGas gasFigure landing (Lp.withdrawalTx landing held ask choice sig) admitted
-      held.subscribed ask.gas := by
+    CoversGas gasFigure landing (Lp.withdrawalTx landing held ask choice sig) admitted held ask := by
   unfold CoversGas
   rw [intrinsic]
   exact covers
