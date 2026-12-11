@@ -78,9 +78,32 @@ theorem modify_ownerFrm (runs : PosmCodeRunsIn L) {R : Frame.Run.Node} (scopeR :
 
 end
 
-/-- **The owner word of a request's tokens is kept across its own action frame**
-(`RequestKeepsOwnerBefore`), from the liquidity round's walk. -/
-theorem requestKeepsOwnerBefore (rounds : LiquidityRoundCalls) : RequestKeepsOwnerBefore := by
+/-- **The owner word of a request's tokens, across its own action frame and where it returns**: the
+conclusion of `RequestKeepsOwnerBefore` together with the owner of `t` where the request returns as
+where it starts, both from one owner-carry walk of the frame entered at the request's start. -/
+private theorem request_owner_core (rounds : LiquidityRoundCalls) :
+  ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
+    ContractsInPlaceBy hist freshAt posmFreshAt readAt →
+    ∀ (entry : Entry) (pay : Payment) (a : PosmAction), pay.Settles → a.code.toNat ≤ 0x01 →
+    (actionsRequest entry (pay.before ++ a :: pay.after)).length < 2 ^ 32 →
+    ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
+    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
+    made.message.context.calldata = actionsRequest entry (pay.before ++ a :: pay.after) →
+    succeeded made.result = true → sentBy made ≠ 0 →
+    ∀ t : U256, PositionSlotsApart hist after t (Lp.owner after t) →
+    (∃ A : Frame.Run.Node, ScopeFrame (blockDid blk) A ∧ PosmFrame A ∧
+      Frame.rawFinished A.exit = true ∧
+      (A.start.context.calldata = actionsRequest .withoutUnlock (pay.before ++ a :: pay.after) ∨
+        A.start.context.calldata = callbackRequest (pay.before ++ a :: pay.after)) ∧
+      A.start.context.calldata.length < 2 ^ 32 ∧
+      ∃ (i : Nat) (c : RanAt A i), c.childNode.start.context.recipient = manager ∧
+        calldataSelector c.made.message.context.calldata = selModifyLiquidity ∧
+        succeeded c.made.result = true ∧
+        liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] ∧
+        (∀ x ∈ Frame.Run.spine A.run, ∀ sx, nodeSpawn x = some sx →
+          calldataSelector sx.child.message.context.calldata = selModifyLiquidity → x = c.node) ∧
+        ∀ g ∈ Frame.Run.spine A.run, Lp.owner (nodeWorldN g) t = Lp.owner made.start t) ∧
+    Lp.owner after t = Lp.owner made.start t := by
   intro hist freshAt posmFreshAt readAt forks placed entry pay a settles low short blk member made inside
     after hm posm request kept nonzero t apartT
   have low2 : a.code.toNat ≤ 0x02 := by omega
@@ -115,6 +138,15 @@ theorem requestKeepsOwnerBefore (rounds : LiquidityRoundCalls) : RequestKeepsOwn
       (((ownerCarry runs callsBack apartC apartRec nz made.start).frame _ frm start).1 g mem)
   have refl : ∀ w, RecordKeptIn after t [tokenSlot t Posm.ownerOfBase] w w :=
     fun _ => ⟨RecordAsUnder.refl _ _ _, fun _ _ => rfl⟩
+  have atAfter : ∀ {s : Address} (nz : s ≠ 0) {G : Frame.Run.Node},
+      ReachedFrame (blockDid blk) made inside after G → OwnerFrm (blockDid blk) s G →
+      RecordKeptIn after t [tokenSlot t Posm.ownerOfBase] made.start G.start.state.world →
+      Lp.owner after t = Lp.owner made.start t := by
+    intro s nz G reached frm start
+    obtain ⟨e, exit, same⟩ := reached.returns
+    exact owner_of_recordKeptIn
+      ((((ownerCarry runs callsBack apartC apartRec nz made.start).frame G frm start).2.1 e exit
+        reached.finished).of_posm same.1)
   cases entry with
   | withoutUnlock =>
     obtain ⟨G, reached⟩ := reach made inside after hm (.inr posm.1) kept
@@ -136,8 +168,9 @@ theorem requestKeepsOwnerBefore (rounds : LiquidityRoundCalls) : RequestKeepsOwn
       (fun h => CarryFrm.manager_ne_posm (h.symm.trans recipient)) c toManager selC keptC
     have startG : RecordKeptIn after t [tokenSlot t Posm.ownerOfBase] made.start G.start.state.world := by
       rw [← reached.start]; exact refl _
-    exact ⟨G, reached.scope, frame, reached.finished, .inl requestG, shortG, i, c, toManager, selC, keptC,
-      liqG.trans own, only, nodesOf nonzeroG (.unlocked recG reached.finished unl) startG⟩
+    have ownG : OwnerFrm (blockDid blk) (senderOf G) G := .unlocked recG reached.finished unl
+    exact ⟨⟨G, reached.scope, frame, reached.finished, .inl requestG, shortG, i, c, toManager, selC, keptC,
+      liqG.trans own, only, nodesOf nonzeroG ownG startG⟩, atAfter nonzeroG reached ownG startG⟩
   | unlocking deadline =>
     obtain ⟨G, reached, frame, i, u, uRecipient, uCaller, uData, uKept, uDone, uScope, uFrame, j, cb,
       cbRecipient, -, -, cbData, cbKept, cbDone, cbScope, cbFrame⟩ :=
@@ -191,7 +224,26 @@ theorem requestKeepsOwnerBefore (rounds : LiquidityRoundCalls) : RequestKeepsOwn
       rw [← reached.start]; exact refl _
     have startM := (ownerChild runs callsBack apartC apartRec nonzeroG ownG startG u uKept).2
     have startA := (ownerChild runs callsBack apartC apartRec nonzeroG ownM startM cb cbKept).2
-    exact ⟨cb.childNode, cbScope, cbFrame, cbDone, .inr dataA, shortA, k, c, toManager, selC, keptC,
-      liqG.trans (liq.trans own), only, nodesOf nonzeroG ownA startA⟩
+    exact ⟨⟨cb.childNode, cbScope, cbFrame, cbDone, .inr dataA, shortA, k, c, toManager, selC, keptC,
+      liqG.trans (liq.trans own), only, nodesOf nonzeroG ownA startA⟩,
+      atAfter nonzeroG reached ownG startG⟩
+
+/-- **The owner word of a request's tokens is kept across its own action frame**
+(`RequestKeepsOwnerBefore`), from the liquidity round's walk. -/
+theorem requestKeepsOwnerBefore (rounds : LiquidityRoundCalls) : RequestKeepsOwnerBefore :=
+  fun hist freshAt posmFreshAt readAt forks placed entry pay a settles low short blk member made inside
+    after hm posm request kept nonzero t apartT =>
+  (request_owner_core rounds hist freshAt posmFreshAt readAt forks placed entry pay a settles low short blk
+    member made inside after hm posm request kept nonzero t apartT).1
+
+/-- **The owner word of a request's tokens where it returns is as where it starts**
+(`RequestKeepsOwnerAfter`), from the liquidity round's walk: the owner carry over the frame entered
+at the request's start, read where that frame returns. The action frame and call the statement
+names are not used. -/
+theorem requestKeepsOwnerAfter (rounds : LiquidityRoundCalls) : RequestKeepsOwnerAfter :=
+  fun hist freshAt posmFreshAt readAt forks placed entry pay a settles low short blk member made inside
+    after hm posm request kept nonzero _ _ _ _ _ _ _ _ _ _ t apartT =>
+  (request_owner_core rounds hist freshAt posmFreshAt readAt forks placed entry pay a settles low short blk
+    member made inside after hm posm request kept nonzero t apartT).2
 
 end Blanc.V4.Proof
