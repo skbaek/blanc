@@ -335,7 +335,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     entered bundled hwarm fun a => spawnedChildReturns a
   obtain ⟨meter, sub, trail, settles⟩ :=
     settle_finished_call (f := f) (output := bundleResults) (out := out) kindCall
-  refine done _ ⟨out.machine.gasLeft, meter, sub, trail, ?_⟩
+  refine (done _ ⟨out.machine.gasLeft, meter, sub, trail, ?_⟩).1
   rw [result, outcome]
   exact settles
 

@@ -64,7 +64,7 @@ theorem v4_withdraws : v4_withdraws_headline Lp.walkFigure := by
     fun _ => outsideCall_noRequest posmUnlockEntry posmUnlockForwards posmMulticallDelegates
       posmCallsSelfOutsideRows posmFrameRules posmRequestSpares forks readEnds atRead sends run runs
       runsSpan callsBack callsBackSpan filed kept certain.1 apart
-  exact v4_withdrawn_of_headline_parts' forks sends run behave minimaMet certain readEnds same
-    subscriberSet (fun _ a => spawnedChildReturns a) outsideKept subscriberLock
+  exact (v4_withdrawn_of_headline_parts' forks sends run behave minimaMet certain readEnds same
+    subscriberSet (fun _ a => spawnedChildReturns a) outsideKept subscriberLock).1
 
 end Blanc.V4.Headline

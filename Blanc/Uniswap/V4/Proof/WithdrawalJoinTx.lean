@@ -278,6 +278,21 @@ theorem withdrawnIn_executionDid {books : RuleBooks} {held : Holding} {ask : Ask
   rw [← withdrawal_ownCall_kept_eq_executionDid execution success]
   exact h
 
+/-- `withdrawnIn_executionDid`, with what the removal is (`Lp.RemovalCallIs`) carried along. -/
+theorem withdrawnIn_executionDid' {books : RuleBooks} {held : Holding} {ask : Ask}
+    {execution : TopLevel.Execution}
+    (h : WithdrawnIn books held ask (ownCall execution).made.call.result (ownCall execution).made.kept ∧
+      Lp.RemovalCallIs held ask (ownCall execution).made.kept) :
+    WithdrawnIn books held ask execution.settled (executionDid execution) ∧
+      Lp.RemovalCallIs held ask (executionDid execution) := by
+  have success : succeeded execution.settled = true := by
+    obtain ⟨⟨_, _, ⟨⟨_, _, _, _, _, returned⟩, _⟩, _⟩, _⟩ := h
+    change succeeded (ownCall execution).made.call.result = true
+    rw [returned]
+    rfl
+  rw [← withdrawal_ownCall_kept_eq_executionDid execution success]
+  exact h
+
 /-- **A top-level call whose code finished with the position manager's lock clear and the manager
 locked returns at rest**, in the world the code finished in, and what it tried is what that run
 tried. -/
@@ -397,7 +412,8 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
       ((∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
           SamePosition held.t c.call.start c.after) → SamePosition held.t removal.after w') →
       Lp.WithdrawalEndpoints held ask removal w') :
-    WithdrawnIn books held ask execution.settled (executionDid execution) := by
+    WithdrawnIn books held ask execution.settled (executionDid execution) ∧
+      Lp.RemovalCallIs held ask (executionDid execution) := by
   obtain ⟨frame, running, ent⟩ := execution
   obtain ⟨pc, c, st⟩ := running
   obtain rfl : pc = 0 := entered.pc
@@ -423,7 +439,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
   have minima := minima_of_minimaMet minimaMet mem startAt
   have owedFits := owed (Lp.balance_lt_of_belowLimit ours opens below1)
     fun token0 => Lp.balance_lt_of_belowLimit ours opens (below0 token0)
-  refine withdrawnIn_executionDid (withdrawal_join_of_frame_books_any deadline rfl
+  refine withdrawnIn_executionDid' (withdrawal_join_of_frame_books_any deadline rfl
     (Lp.returnsBack_of_execution kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked
     hmgr hposm hside holds hpart unsubscribed quiet minima hfresh posmWarm hG within hgas related positionListed
     owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code
@@ -569,7 +585,8 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
       gasFigure landing.block.fork landing.world held ask)
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
-    Withdrawn books held ask landing tx execution := by
+    Withdrawn books held ask landing tx execution ∧
+      Lp.RemovalCallIs held ask (executionDid execution) := by
   obtain ⟨⟨managerInPlace, posmInPlace⟩, ⟨pool, quiet, hside, hpart, _⟩, apart, apart0, ordered,
     ⟨⟨Gh, related⟩, positionListed, facts, preApart, hlocked, owed⟩,
     ⟨tracked0, tracked1, lowerBitmap, upperBitmap⟩, seedsApart, atCallback⟩ := joined
@@ -659,8 +676,8 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
         (payout outsideKept) (Lp.ticksLive_of_relOn removed related ?_)
       rw [startAt]
       exact fun pre listed => List.mem_append_left _ (positionListed pre listed))
-  refine ⟨?_, joined⟩
-  obtain ⟨_, _, ⟨⟨out, gl, sg, sub, tr, returned⟩, _⟩, _⟩ := joined
+  refine ⟨⟨?_, joined.1⟩, joined.2⟩
+  obtain ⟨⟨_, _, ⟨⟨out, gl, sg, sub, tr, returned⟩, _⟩, _⟩, _⟩ := joined
   exact Lp.ran_of_isRun admits ran returned (Lp.refund_of_isRun fee ran _ _ _ _ _ _ returned)
 
 /-- **The withdrawal is made by the transaction**, on the books route, for every amount up to the
@@ -755,7 +772,8 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
         (Lp.landingSeeds landing execution execution.running.state.world held.t) site access after)
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
-    Withdrawn books held ask landing tx execution :=
+    Withdrawn books held ask landing tx execution ∧
+      Lp.RemovalCallIs held ask (executionDid execution) :=
   v4_withdrawn_of_sendsAt forks sends run behave minimaMet joined read same unsubscribed
     (fun callback state site access after atSite actual receipt =>
       (payments callback state site access after atSite actual receipt).worst)

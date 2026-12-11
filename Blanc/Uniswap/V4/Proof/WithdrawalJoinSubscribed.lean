@@ -182,7 +182,8 @@ def Lp.LegWithdrawn (books : RuleBooks) (held : Holding) (ask : Ask) {r : Frame.
   ∀ (removal : Call) (after2 : World), Item.call removal inside after2 ∈ tried R →
     removal.message.context = c2 →
     (∃ gas meter sub trail, removal.result = .ok (.success [] gas meter w sub trail)) →
-    WithdrawnIn books held ask removal.result (⟨removal, inside, after2⟩ : CallMade).kept
+    WithdrawnIn books held ask removal.result (⟨removal, inside, after2⟩ : CallMade).kept ∧
+      Lp.RemovalCallIs held ask (⟨removal, inside, after2⟩ : CallMade).kept
 
 /-- **The removal leg runs and is withdrawn** (split steps 2 and 4), at the bundle's second
 `DELEGATECALL`, for any call `c` of the position manager whose code ran the bundle's frame from its
@@ -533,7 +534,7 @@ theorem Lp.bundle_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {a
     ∃ out, e = .ok (.finished bundleResults out) ∧
       ∀ res : Except Fault Frame.Result,
         (∃ gas meter sub trail, res = .ok (.success bundleResults gas meter out.world sub trail)) →
-        WithdrawnIn books held ask res c.made.kept := by
+        WithdrawnIn books held ask res c.made.kept ∧ Lp.RemovalCallIs held ask c.made.kept := by
   have hrec := posm.1
   have hcode := posm.2
   -- The request.
@@ -626,9 +627,10 @@ theorem Lp.bundle_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {a
     cases res'
     obtain ⟨g, m, sb, tr, hres⟩ := settled
     exact ⟨⟨_, _, _, _, _, hres⟩, locked', noReq'⟩
-  obtain ⟨w', r', returns, only, paid, fees, lower, unsubscribed⟩ :=
+  obtain ⟨⟨w', r', returns, only, paid, fees, lower, unsubscribed⟩, removalIs⟩ :=
     legDone removal after2 mem rfl result
-  refine ⟨w', r', returnsTop w' returns, liquidity.trans only, ?_, fees, lower, unsubscribed⟩
+  refine ⟨⟨w', r', returnsTop w' returns, liquidity.trans only, ?_, fees, lower, unsubscribed⟩,
+    removalIs.of_liquidityCalls liquidity⟩
   unfold PaidAsOwedAt
   rw [payments]
   exact paid
@@ -664,7 +666,8 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
-    Withdrawn books held ask landing tx execution := by
+    Withdrawn books held ask landing tx execution ∧
+      Lp.RemovalCallIs held ask (executionDid execution) := by
   have managerInPlace := (Lp.joinPremises_of_headline' forks read sends run behave certain same).1.1
   have posmInPlace := (Lp.joinPremises_of_headline' forks read sends run behave certain same).1.2
   obtain ⟨pool, -, -, -, -⟩ := Lp.positionParts_of_same read sends.1 same
@@ -726,9 +729,10 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
   have success : succeeded execution.settled = true := by
     rw [settled]
     rfl
-  refine ⟨Lp.ran_of_isRun admits ran settled (Lp.refund_of_isRun fee ran _ _ _ _ _ _ settled), ?_⟩
-  rw [← withdrawal_ownCall_kept_eq_executionDid execution success]
-  exact done _ ⟨_, _, _, _, settled⟩
+  have both := done _ ⟨_, _, _, _, settled⟩
+  rw [withdrawal_ownCall_kept_eq_executionDid execution success] at both
+  exact ⟨⟨Lp.ran_of_isRun admits ran settled (Lp.refund_of_isRun fee ran _ _ _ _ _ _ settled), both.1⟩,
+    both.2⟩
 
 /-- **Uniswap v4: a liquidity provider can withdraw**, from the headline's pieces, for a position
 with or without a subscriber: `v4_withdrawn_of_headline_parts` without, `v4_withdrawn_subscribed`
@@ -756,7 +760,8 @@ theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt re
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : held.subscribed = true → ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
-    Withdrawn books held ask landing tx execution := by
+    Withdrawn books held ask landing tx execution ∧
+      Lp.RemovalCallIs held ask (executionDid execution) := by
   cases subscribed : held.subscribed
   · exact v4_withdrawn_of_headline_parts forks sends run behave minimaMet certain read same subscribed
       outsideKept
