@@ -92,11 +92,13 @@ frame `F`'s own steps to token `t`'s owner word or record word is either the min
 after a check node `g` where `t` has an owner, with no state-changing call between, and then
 either the record's position held no liquidity at `g` (the burn makes no manager call when the
 liquidity it reads is zero), or the next state-changing call after the store is the burn's
-`modifyLiquidity` to the manager with salt `t`, naming the record's position at `g`, and kept if
-the frame finishes (a failed call is bubbled as a revert). The consumer is the in-request carry's
+`modifyLiquidity` to the manager with salt `t`, naming the record's position at `g`, and kept. Stated for a frame that finishes
+(an interrupted burn can stop between the store and the call; a failed call is bubbled as a
+revert); the consumer, the kept carry, meets only finished frames. The consumer is the in-request carry's
 induction over an action frame (route Y): from the clear to that call's return the invariant is
 the burn window, and the call's return closes it by `BurnRemovesAll`. -/
 def BurnStoreOrder (F : Frame.Run.Node) (t : U256) : Prop :=
+  Frame.rawFinished F.exit = true →
   ∀ x, (StoreTo F x (tokenSlot t Posm.ownerOfBase) ∨ StoreTo F x (tokenSlot t Posm.infoBase)) →
     CheckedBefore F x (Unminted t) ∨
       ∃ g, Upto F g x ∧ QuietUpto g x ∧ Lp.owner (nodeWorldN g) t ≠ 0 ∧
@@ -105,8 +107,7 @@ def BurnStoreOrder (F : Frame.Run.Node) (t : U256) : Prop :=
             s.child.message.context.recipient = manager ∧
             calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
             calldataWord s.child.message.context.calldata 8 = t.toNat ∧
-            SpawnNamesPosition s (Lp.position (nodeWorldN g) t) ∧
-            (Frame.rawFinished F.exit = true → succeeded s.result = true))
+            SpawnNamesPosition s (Lp.position (nodeWorldN g) t) ∧ succeeded s.result = true)
 
 /-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
 decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
