@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall
+import Blanc.Lift.UniswapV4.PositionManager.HandlerFiling
 
 /-! # The deployed `MINT_POSITION` handler, from its entry to its call of `_modifyLiquidity`
 
@@ -29,17 +29,10 @@ has no owner (solmate's `ALREADY_MINTED` require passed there). -/
 def MintAt (F g : Frame.Run.Node) (tok : U256) : Prop :=
   g.start.context = F.start.context ∧ loadedOwner F.start.context g.start.state.world tok = 0
 
-/-- **The check before a pool key is filed**: `g` runs in `F`'s context, the frame hashed
-`(pid, 10)`, and in `g`'s world the tick spacing bits (`184` to `208`) of the second word filed
-under `pid` are zero. -/
-def FileAt (F g : Frame.Run.Node) (pid : U256) : Prop :=
-  g.start.context = F.start.context ∧ pid.toBytes ++ (10 : U256).toBytes ∈ hashed F ∧
-    (word F.start.context g.start.state.world (keccakTwoWords pid 10 + 1)).toNat / 2 ^ 184 % 2 ^ 24 = 0
-
 /-- **A store of the mint**: `nextTokenId` (slot `8`); a balance word, whose key the frame hashed;
 after the check's node `g` for `tok` with only static calls between, the owner word of `tok`, or
 its record word, whose top 200 bits are those of a 160-byte input the frame hashed at a node `h`
-before it; or, after the filing check's node `g` for `pid` with only static calls between, one of
+before it; or, after the filing check's node `g` for `pid` with no spawn and only stores to the same key between, one of
 the three words filed under `pid`. -/
 def MintStore (F x : Frame.Run.Node) : Prop :=
   SStoreKey x = 8 ∨
@@ -51,7 +44,7 @@ def MintStore (F x : Frame.Run.Node) : Prop :=
             hashedAt? (bare h) = some pre ∧ pre.length = 160 ∧
             (SStoreVal x).toNat / 2 ^ 56 = pre.keccak.toNat / 2 ^ 56))) ∨
     ∃ g pid, ∃ j : Nat, FileAt F g pid ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
-      StaticPrefix g x ∧ j < 3 ∧ SStoreKey x = keccakTwoWords pid 10 + j.toU256
+      FiledPrefix pid g x ∧ j < 3 ∧ SStoreKey x = keccakTwoWords pid 10 + j.toU256
 
 /-- **A store of the mint, the owner word carrying the owner `own`**: as `MintStore`, the owner
 word of `tok` holding `own` in its low 160 bits (the address field `ownerOf` reads; the store keeps
@@ -67,7 +60,7 @@ def MintStoreOf (F : Frame.Run.Node) (own : U256) (x : Frame.Run.Node) : Prop :=
             hashedAt? (bare h) = some pre ∧ pre.length = 160 ∧
             (SStoreVal x).toNat / 2 ^ 56 = pre.keccak.toNat / 2 ^ 56))) ∨
     ∃ g pid, ∃ j : Nat, FileAt F g pid ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
-      StaticPrefix g x ∧ j < 3 ∧ SStoreKey x = keccakTwoWords pid 10 + j.toU256
+      FiledPrefix pid g x ∧ j < 3 ∧ SStoreKey x = keccakTwoWords pid 10 + j.toU256
 
 /-- `MintStoreOf` forgets the owner to `MintStore`. -/
 theorem MintStoreOf.weak {F x : Frame.Run.Node} {own : U256} (h : MintStoreOf F own x) : MintStore F x := by
@@ -154,29 +147,31 @@ section
 variable {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World} {rest : List U256}
 
 /-- The address check at `0x0295`: it returns or reverts; it stores and spawns nothing. -/
-theorem check155Eq {v r : U256} (hs : SFunc.RunPrefix cert nd t_0295_c155 ek) (hc : nd.start.context = ctx)
+theorem check155Eq {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [SpineStep R] [SpineCut R] [ValidatorWalk R] {v r : U256} (hs : SFunc.RunPrefix cert nd t_0295_c155 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = v :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq M → mid.start.state.world = W → v.and (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) = v → SAhead F g S C mid none) :
-    SAhead F g S C nd ek := by
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → v.and (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) = v → R mid ek) :
+    R nd ek := by
   dsimp only [t_0295_c155] at hs
   step_spine_all
-  refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx zero hs hc hst hm hw
     dsimp only [t_02a5_c155] at hs
-    exact cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw fun mid same hc hst hm hw =>
+    exact cpsPre_ret (R := R) hs hc hst hm hw fun mid same hc hst hm hw =>
       k mid same hc hst hm hw (WordBits.U256.sub_eq_zero_iff'.mp zero)
   · intro nx _ hs _ _ _ _
-    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+    exact ValidatorWalk.closed quiet_checked closed_checked hs (by decide +kernel)
 
 /-- The same validator with the validated return without its word equality. -/
-theorem check155 {v r : U256} (hs : SFunc.RunPrefix cert nd t_0295_c155 ek) (hc : nd.start.context = ctx)
+theorem check155 {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [SpineStep R] [SpineCut R] [ValidatorWalk R] {v r : U256} (hs : SFunc.RunPrefix cert nd t_0295_c155 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = v :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq M → mid.start.state.world = W → SAhead F g S C mid none) :
-    SAhead F g S C nd ek :=
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → R mid ek) :
+    R nd ek :=
   check155Eq hs hc hst hm hw fun mid same hc hst hm hw _ =>
     k mid same hc hst hm hw
 
@@ -198,56 +193,60 @@ theorem check294 {v r : U256} (hs : SFunc.RunPrefix cert nd t_507e_c294 ek) (hc 
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
 /-- The `uint24` check at `0x2896`. -/
-theorem check248Eq {v r : U256} (hs : SFunc.RunPrefix cert nd t_2896_c248 ek) (hc : nd.start.context = ctx)
+theorem check248Eq {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [SpineStep R] [SpineCut R] [ValidatorWalk R] {v r : U256} (hs : SFunc.RunPrefix cert nd t_2896_c248 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = v :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq M → mid.start.state.world = W → v.and (Bytes.toU256 [255, 255, 255]) = v → SAhead F g S C mid none) :
-    SAhead F g S C nd ek := by
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → v.and (Bytes.toU256 [255, 255, 255]) = v → R mid ek) :
+    R nd ek := by
   dsimp only [t_2896_c248] at hs
   step_spine_all
-  refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx zero hs hc hst hm hw
     dsimp only [t_28a2_c248] at hs
-    exact cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw fun mid same hc hst hm hw =>
+    exact cpsPre_ret (R := R) hs hc hst hm hw fun mid same hc hst hm hw =>
       k mid same hc hst hm hw (WordBits.U256.sub_eq_zero_iff'.mp zero)
   · intro nx _ hs _ _ _ _
-    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+    exact ValidatorWalk.closed quiet_checked closed_checked hs (by decide +kernel)
 
 /-- The same validator with the validated return without its word equality. -/
-theorem check248 {v r : U256} (hs : SFunc.RunPrefix cert nd t_2896_c248 ek) (hc : nd.start.context = ctx)
+theorem check248 {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [SpineStep R] [SpineCut R] [ValidatorWalk R] {v r : U256} (hs : SFunc.RunPrefix cert nd t_2896_c248 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = v :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq M → mid.start.state.world = W → SAhead F g S C mid none) :
-    SAhead F g S C nd ek :=
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → R mid ek) :
+    R nd ek :=
   check248Eq hs hc hst hm hw fun mid same hc hst hm hw _ =>
     k mid same hc hst hm hw
 
 /-- The `int24` check at `0x2876`. -/
-theorem check249Eq {v r : U256} (hs : SFunc.RunPrefix cert nd t_2876_c249 ek) (hc : nd.start.context = ctx)
+theorem check249Eq {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [SpineStep R] [SpineCut R] [ValidatorWalk R] {v r : U256} (hs : SFunc.RunPrefix cert nd t_2876_c249 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = v :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq M → mid.start.state.world = W → (Bytes.toU256 [2]).signextend v = v → SAhead F g S C mid none) :
-    SAhead F g S C nd ek := by
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → (Bytes.toU256 [2]).signextend v = v → R mid ek) :
+    R nd ek := by
   dsimp only [t_2876_c249] at hs
   step_spine_all
-  refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx zero hs hc hst hm hw
     dsimp only [t_2880_c249] at hs
-    exact cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw fun mid same hc hst hm hw =>
+    exact cpsPre_ret (R := R) hs hc hst hm hw fun mid same hc hst hm hw =>
       k mid same hc hst hm hw (WordBits.U256.sub_eq_zero_iff'.mp zero)
   · intro nx _ hs _ _ _ _
-    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+    exact ValidatorWalk.closed quiet_checked closed_checked hs (by decide +kernel)
 
 /-- The same validator with the validated return without its word equality. -/
-theorem check249 {v r : U256} (hs : SFunc.RunPrefix cert nd t_2876_c249 ek) (hc : nd.start.context = ctx)
+theorem check249 {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [SpineStep R] [SpineCut R] [ValidatorWalk R] {v r : U256} (hs : SFunc.RunPrefix cert nd t_2876_c249 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = v :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq M → mid.start.state.world = W → SAhead F g S C mid none) :
-    SAhead F g S C nd ek :=
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → R mid ek) :
+    R nd ek :=
   check249Eq hs hc hst hm hw fun mid same hc hst hm hw _ =>
     k mid same hc hst hm hw
 
@@ -1239,10 +1238,14 @@ theorem mintFrontAtOfStores
   dsimp only [t_464c_c327] at hs
   repeat step_spine_input
   try simp only [List.set] at hst
-  refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr (Or.inr (Or.inr
-    ⟨gF, pid, 0, fileAt, loc, pre, by decide, ?_⟩)))) ?_
+  refine FilingAhead.start (pid := pid) ⟨hc, seen10, ?_⟩ ?_
+  · rw [hw]
+    exact z4
+  refine FilingAhead.store (j := 0) hs (by decide) ?_ ?_ ?_
   · simp only [SStoreKey, hst, List.headD_cons]
     rw [show Bytes.toU256 [10] = (10 : U256) from by decide, add_natZero]
+  · rintro ⟨first, zero, loc, path⟩ key
+    exact hS _ (Or.inr (Or.inr (Or.inr ⟨first, pid, 0, zero, loc, path, by decide, key⟩)))
   intro nx hpn run hs
   have u5 : ∃ v, SlotUpd F W4 nx.start.state.world (keccakTwoWords pid 10) v ∧
       v.toNat % 2 ^ 160 = (cdWord F.start.context.calldata a0).toNat % 2 ^ 160 :=
@@ -1252,25 +1255,26 @@ theorem mintFrontAtOfStores
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W5 at u5 ⊢
   clear * - frontStores canonical preMR' k hS hT slotM hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preRF cont tickI u1 rnz u2 u3 u4 z4 u5 hpid seen10 seen9 bitsK
-  show SAhead F gF S C nx ek'
-  refine SAhead.enterCall (show cert.prog[330]? = some t_4680_c330 from rfl) hs hc hst hm hw ?_
-  intro nx ek2 _ _ hs hc hst hm hw cont2
+  show FilingAhead F gF S C pid nx ek'
+  refine cpsPre_enterCall (R := FilingAhead F gF S C pid) (fun _ _ _ h => h) (show cert.prog[330]? = some t_4680_c330 from rfl) hs hc hst hm hw ?_
+  intro nx ek2 hs hc hst hm hw cont2
   dsimp only [t_4680_c330] at hs
   repeat step_spine_input
-  refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
-  intro nx ekc _ _ hs hc hst hm hw contc
+  refine cpsPre_enterCall (R := FilingAhead F gF S C pid) (fun _ _ _ h => h) (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
+  intro nx ekc hs hc hst hm hw contc
   refine check155 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := contc mid same
   clear contc same
-  show SAhead F gF S C mid ek2
+  show FilingAhead F gF S C pid mid ek2
   dsimp only [t_4695_c330] at hs
   repeat step_spine_input
   try simp only [List.set] at hst
-  refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr (Or.inr (Or.inr
-    ⟨gF, pid, 1, fileAt, loc, pre, by decide, ?_⟩)))) ?_
+  refine FilingAhead.store (j := 1) hs (by decide) ?_ ?_ ?_
   · simp only [SStoreKey, hst, List.headD_cons]
     rw [show Bytes.toU256 [10] = (10 : U256) from by decide, show Bytes.toU256 [1] = Nat.toU256 1 from by decide]
+  · rintro ⟨first, zero, loc, path⟩ key
+    exact hS _ (Or.inr (Or.inr (Or.inr ⟨first, pid, 1, zero, loc, path, by decide, key⟩)))
   intro nx hpn run hs
   have u6 : ∃ v, SlotUpd F W5 nx.start.state.world (keccakTwoWords pid 10 + 1) v ∧
       v.toNat % 2 ^ 160 = (cdWord F.start.context.calldata (a0 + 32)).toNat % 2 ^ 160 :=
@@ -1280,34 +1284,35 @@ theorem mintFrontAtOfStores
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W6 at u6 ⊢
   clear * - frontStores canonical preMR' k hS hT slotM hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preRF cont cont2 tickI u1 rnz u2 u3 u4 z4 u5 u6 hpid seen10 seen9 bitsK
-  show SAhead F gF S C nx ek2
+  show FilingAhead F gF S C pid nx ek2
   refine cpsPre_jump (show cert.prog[331]? = some t_46c9_c331 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_46c9_c331] at hs
   repeat step_spine_input
-  refine SAhead.enterCall (show cert.prog[248]? = some t_2896_c248 from rfl) hs hc hst hm hw ?_
-  intro nx ekc _ _ hs hc hst hm hw contc
+  refine cpsPre_enterCall (R := FilingAhead F gF S C pid) (fun _ _ _ h => h) (show cert.prog[248]? = some t_2896_c248 from rfl) hs hc hst hm hw ?_
+  intro nx ekc hs hc hst hm hw contc
   refine check248 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := contc mid same
   clear contc same
-  show SAhead F gF S C mid ek2
+  show FilingAhead F gF S C pid mid ek2
   dsimp only [t_46d7_c331] at hs
   repeat step_spine_input
-  refine SAhead.enterCall (show cert.prog[249]? = some t_2876_c249 from rfl) hs hc hst hm hw ?_
-  intro nx ekc _ _ hs hc hst hm hw contc
+  refine cpsPre_enterCall (R := FilingAhead F gF S C pid) (fun _ _ _ h => h) (show cert.prog[249]? = some t_2876_c249 from rfl) hs hc hst hm hw ?_
+  intro nx ekc hs hc hst hm hw contc
   refine check249 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := contc mid same
   clear contc same
-  show SAhead F gF S C mid ek2
+  show FilingAhead F gF S C pid mid ek2
   dsimp only [t_4720_c331] at hs
   repeat step_spine_input
   try simp only [List.set] at hst
-  refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr (Or.inr (Or.inr
-    ⟨gF, pid, 1, fileAt, loc, pre, by decide, ?_⟩)))) ?_
+  refine FilingAhead.store (j := 1) hs (by decide) ?_ ?_ ?_
   · simp only [SStoreKey, hst, List.headD_cons]
     rw [show Bytes.toU256 [10] = (10 : U256) from by decide, show Bytes.toU256 [1] = Nat.toU256 1 from by decide]
+  · rintro ⟨first, zero, loc, path⟩ key
+    exact hS _ (Or.inr (Or.inr (Or.inr ⟨first, pid, 1, zero, loc, path, by decide, key⟩)))
   intro nx hpn run hs
   have u7 : ∃ v, SlotUpd F W6 nx.start.state.world (keccakTwoWords pid 10 + 1) v ∧
       v = keyWord1 ((W6.state.get F.start.context.recipient).storage.get (keccakTwoWords pid 10 + 1))
@@ -1318,23 +1323,24 @@ theorem mintFrontAtOfStores
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W7 at u7 ⊢
   clear * - frontStores canonical preMR' k hS hT slotM hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preRF cont cont2 tickI u1 rnz u2 u3 u4 z4 u5 u6 u7 hpid seen10 seen9 bitsK
-  show SAhead F gF S C nx ek2
+  show FilingAhead F gF S C pid nx ek2
   repeat step_spine_input
-  refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
-  intro nx ekc _ _ hs hc hst hm hw contc
+  refine cpsPre_enterCall (R := FilingAhead F gF S C pid) (fun _ _ _ h => h) (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
+  intro nx ekc hs hc hst hm hw contc
   refine check155 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := contc mid same
   clear contc same
-  show SAhead F gF S C mid ek2
+  show FilingAhead F gF S C pid mid ek2
   dsimp only [t_4756_c331] at hs
   repeat step_spine_input
   try simp only [List.set] at hst
-  refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr (Or.inr (Or.inr
-    ⟨gF, pid, 2, fileAt, loc, pre, by decide, ?_⟩)))) ?_
+  refine FilingAhead.store (j := 2) hs (by decide) ?_ ?_ ?_
   · simp only [SStoreKey, hst, List.headD_cons]
     rw [show Bytes.toU256 [10] = (10 : U256) from by decide, show Bytes.toU256 [2] = Nat.toU256 2 from by decide]
-  intro nx hpn run hs
+  · rintro ⟨first, zero, loc, path⟩ key
+    exact hS _ (Or.inr (Or.inr (Or.inr ⟨first, pid, 2, zero, loc, path, by decide, key⟩)))
+  intro nx hpn run hs _
   have u8 : ∃ v, SlotUpd F W7 nx.start.state.world (keccakTwoWords pid 10 + 2) v ∧
       v.toNat % 2 ^ 160 = (cdWord F.start.context.calldata (a0 + 128)).toNat % 2 ^ 160 :=
     ⟨_, slotUpd_of_run hc hw hst run, ownerWord_low _ _⟩

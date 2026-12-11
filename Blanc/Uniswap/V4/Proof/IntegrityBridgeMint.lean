@@ -28,7 +28,7 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.V4 Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (StaticPrefix)
-open Blanc.Lift.UniswapV4.PositionManager.HandlerMint (MintAt FileAt MintStore)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerMint (MintAt FiledPrefix MintStore)
 open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (hashed word)
 
 /-- **The mint's call is checked before**: at the check's node `g` the token has no owner, and from
@@ -59,6 +59,17 @@ theorem mint_hCall {F : Frame.Run.Node} (frame : PosmFrame F) :
 
 /-! ### The mint's stores -/
 
+/-- A filing store belongs to a sequence for a single pool id. The first node still
+sees zero tick spacing. Keeping the prefix lets the mint carry use its exact indices. -/
+def FiledCheck (F w : Frame.Run.Node) (ref : World) (t : U256) : Prop :=
+  ∃ g pid, Posm.poolKeyPre ref t = pairPre pid 10 ∧ Unfiled ref t (nodeWorldN g) ∧
+    Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ FiledPrefix pid g w
+
+theorem FiledCheck.checkedBefore {F w : Frame.Run.Node} {ref : World} {t : U256}
+    (h : FiledCheck F w ref t) : CheckedBefore F w (Unfiled ref t) := by
+  obtain ⟨g, _, _, zero, loc, pre⟩ := h
+  exact ⟨g, ⟨loc.subset (spine_self_mem g), pre.static.mem⟩, quietUpto_of_staticPrefix pre.static, zero⟩
+
 /-- **The stores' clauses for one store of the mint**: what `PosmFrameStores` asks of a store `w`
 of the frame to each watched word of `t`, in the disjunct a minting proves, or refuted (the
 approval, operator and subscriber words are not the mint's). -/
@@ -69,7 +80,7 @@ structure MintStoreClauses (F : Frame.Run.Node) (ref : World) (t : U256) (a : Ad
   operator : ¬ StoreTo F w (operatorSlot (Lp.owner ref t) a)
   subscriber : ¬ StoreTo F w (tokenSlot t Posm.subscriberBase)
   info : StoreTo F w (tokenSlot t Posm.infoBase) → CheckedBefore F w (Unminted t) ∧ RecordOfHashedKey F w
-  filed : ∀ j < 3, StoreTo F w (filedSlot ref t j) → CheckedBefore F w (Unfiled ref t)
+  filed : ∀ j < 3, StoreTo F w (filedSlot ref t j) → FiledCheck F w ref t
 
 /-- A word plus a small offset is the hashed slot at that offset. -/
 theorem keccakTwoWords_add_toNat (k b : U256) {j : Nat} (hj : j < 2 ^ 256) :
@@ -201,7 +212,7 @@ theorem mintStore_clauses {F w : Frame.Run.Node} {ref : World} {t : U256} {a : A
       fun s => (kd.not_token apart wInfo (by decide) s).elim, fun j' bound s => ?_⟩
     have al := kd.align apart (List.mem_append_left _ (List.mem_range.mpr (by omega))) wFiled s
     have keyEq : Posm.poolKeyPre ref t = pairPre pid 10 := al.1.symm
-    refine ⟨g, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre, ?_⟩
+    refine ⟨g, pid, keyEq, ?_, loc, pre⟩
     show bits (sload Posm.addr (nodeWorldN g) (filedSlot ref t 1)) 184 24 = 0
     unfold filedSlot sload bits nodeWorldN
     rw [keyEq, ← keccakTwoWords_add_toNat _ _ (by decide), toU256_toNat, ← beq_iff_eq.mp frame.runsAs]
