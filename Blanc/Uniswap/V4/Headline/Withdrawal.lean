@@ -498,6 +498,11 @@ structure Ask where
   (`1`, `ActionConstants.MSG_SENDER`), as Uniswap's interface does when she is paid herself. -/
   toSender : Bool := false
 
+/-- **The gas figure**: the gas the withdrawal's run needs beyond its intrinsic cost, as a
+function of the situation it lands in: the fork, the world before the transaction, the holding and
+the ask. `held.subscribed` picks the bundled request; `ask.gas` gives the paying calls' budgets. -/
+abbrev _root_.Blanc.V4.Lp.GasFigure : Type := Fork → World → Holding → Ask → Nat
+
 /-- The word the request names the recipient by: `1` (the sender's alias), or the recipient. -/
 def Ask.recipientWord (ask : Ask) : Address :=
   match ask.toSender with
@@ -587,12 +592,12 @@ def AdmittedNext {hist : History} (landing : BlockInProgress hist) (tx : Jaune.T
   Transaction.admit landing.block landing.state landing.txs.final.toBlockOutput tx
     landing.earlier.length = .ok admitted
 
-/-- **The transaction's gas, less its intrinsic cost, covers the gas figure**: the figure for a
-position with a subscriber, which includes the subscriber's allowance, or for one without. -/
+/-- **The transaction's gas, less its intrinsic cost, covers the gas figure** for the world where
+it lands, the position and the ask. -/
 def CoversGas (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (tx : Jaune.Transaction)
-    (admitted : Transaction.Admitted) (subscribed : Bool) (gas : Lp.PayGas) : Prop :=
-  gasFigure landing.block.fork subscribed gas ≤
+    (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Prop :=
+  gasFigure landing.block.fork landing.world held ask ≤
     (allocateEvmGas landing.block.rules tx.gasLimit admitted.intrinsicGas).executionGas
 
 /-- **The owner sends the withdrawal as the block's next transaction, which the block admits with record `admitted`.** How each part is settled:
@@ -611,15 +616,14 @@ chosen, except part 3.
 6. It is a fee-market (EIP-1559) transaction, what wallets send by default.
 7. It is sent to the position manager, with no value; its data is the withdrawal request for the
    ask (`requestOf`).
-8. Its gas covers the gas figure (the figure for the costliest listed fork covers whichever fork
-   the block is under). -/
+8. Its gas covers the gas figure for the world where it lands, the position and the ask. -/
 def SendsAs (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Prop :=
   ask.amount ≤ held.liquidity ∧ RecipientFits held ask ∧ AdmittedNext landing tx admitted ∧
     admitted.sender = held.owner ∧ NotPastIn ask.deadline landing.block ∧
     Lp.FeeMarket tx ∧ Lp.Carries tx (requestOf held ask) ∧
-    CoversGas gasFigure landing tx admitted held.subscribed ask.gas
+    CoversGas gasFigure landing tx admitted held ask
 
 /-- **The owner sends the withdrawal as the block's next transaction**: the eight parts of
 `SendsAs`, for what the block's admission of the transaction records (its sender, its gas). That

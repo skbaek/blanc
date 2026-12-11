@@ -604,7 +604,7 @@ def AsksAlmProxy (code : ByteArray) (gasFigure : Lp.GasFigure) (held : Holding) 
   IsPlainCallTo made almProxy ∧ made.message.context.code = code ∧
     made.message.context.calldata = doCallData Posm.addr (requestOf held ask) ∧
     NotPast ask.deadline made ∧
-    gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
+    gasFigure made.message.context.block.fork made.start held ask ≤ made.message.gas ∧
     depth + 6 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
 /-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds.** A call of `ALMProxy.doCall` by an

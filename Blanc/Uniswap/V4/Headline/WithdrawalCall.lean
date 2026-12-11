@@ -173,7 +173,7 @@ def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (depth : Nat)
   IsPlainCallTo made Posm.addr ∧ Lp.RunsPosm made.message.context ∧
     made.message.context.calldata = requestOf held ask ∧
     NotPast ask.deadline made ∧
-    gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
+    gasFigure made.message.context.block.fork made.start held ask ≤ made.message.gas ∧
     depth + 5 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
 /-! ## 3. Where the call starts -/
