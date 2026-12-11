@@ -1668,6 +1668,99 @@ theorem loopBack {L : Nat} {mid : Frame.Run.Node} {ek : Option Frame.Run.Node} {
     AheadLt F S C L mid ek :=
   loopBackR (R := Ahead F S C) hs hc hst hm k
 
+/-- **What the loop needs of each round, at the dispatcher's call** (`0x3794`, entry `239`): from
+round `r`'s call node, the action's code and parameter offset passing `ActOk r` and memory meeting
+`Inv`, round `r`'s relation holds, given that round `r + 1`'s holds from the call's return on (the
+dispatcher's arguments popped, memory meeting `Inv`). -/
+def LoopSpecG (F : Frame.Run.Node) (Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop)
+    (ActOk : Nat → U256 → U256 → Prop) (Inv : Memory → Prop) : Prop :=
+  ∀ (r : Nat) (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (act p q R2 : U256)
+    (rest : List U256), ActOk r act p → Inv M →
+    SFunc.RunPrefix cert nd (.callNext 239 t_379e_c240) ek → nd.start.context = F.start.context →
+    nd.start.state.stack = Bytes.toU256 [0x37, 0xfc] :: act :: p :: q :: R2 :: rest →
+    nd.start.state.memory.ByteEq M →
+    (∀ mid (M' : Memory), SFunc.RunPrefix cert mid t_379e_c240 ek → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → Inv M' → Rs (r + 1) mid ek) →
+    Rs r nd ek
+
+/-- The action specs of every round meet `LoopSpecG` at a valid free-memory pointer: enter the
+dispatcher and walk it (`dispatchWalkR`). -/
+theorem LoopSpecG.ofR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)]
+    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r)) :
+    LoopSpecG F Rs ActOk FmpOk := by
+  intro r nd ek M act p q R2 rest ok fmp hs hc hst hm k
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  refine LoopWalkF.enterCall (show cert.prog[239]? = some t_37fc_c239 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm _ cont
+  refine dispatchWalkR (specs r) ok fmp hs hc hst hm ?_
+  intro mid M' same hc hst hm f
+  exact LoopWalkF.irr (k mid M' (cont mid same) hc hst hm f)
+
+/-- **The loop from its head, one obligation per round, from what each round needs at the
+dispatcher's call** (`LoopSpecG`), memory meeting `Inv`; by induction on the rounds left. -/
+theorem loopHeadG {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)]
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv)
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j)) :
+    ∀ (N : Nat) (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (i : U256),
+      a1.toNat - i.toNat < N → Inv M → SFunc.RunPrefix cert nd t_3778_c240 ek →
+      nd.start.context = F.start.context →
+      nd.start.state.stack = i :: RET :: a0 :: a3 :: a1 :: a2 :: rest →
+      nd.start.state.memory.ByteEq M →
+      (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+        mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → Inv M' →
+        Rs (max i.toNat a1.toNat) mid none) → Rs i.toNat nd ek := by
+  intro N
+  induction N with
+  | zero => intro _ _ _ _ hN; exact absurd hN (Nat.not_lt_zero _)
+  | succ N IH =>
+    intro nd ek M i hN inv hs hc hst hm k
+    have inst : LoopWalkF (Rs i.toNat) := inferInstance
+    generalize hC : Rs i.toNat = R at inst ⊢
+    obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+    dsimp only [t_3778_c240] at hs
+    step_spine_all
+    refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
+    · intro nx hz hs hc hst hm hw
+      have lt : i.toNat < a1.toNat := U256.lt_iff_toNat_lt_toNat.mp
+        (U256.ltCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp hz))
+      clear hz
+      dsimp only [t_3781_c240] at hs
+      step_spine_all
+      simp only [List.set] at hst
+      refine LoopWalkF.enterCall (R := R) (show cert.prog[184]? = some t_278c_c184 from rfl) hs hc hst hm hw ?_
+      intro nx ek1 hs hc hst hm hw cont
+      refine slice184R (R := R) (L := (Frame.Run.spine nx.run).length + 1) hs hc hst hm hw ?_
+        (Nat.lt_succ_self _)
+      intro mid same hc hst hm hw _
+      have hs := cont mid same
+      refine LoopWalkF.irr (e := ek) (e' := none) ?_
+      clear * - inst instR specs ok IH inv k hs hc hst hm hw hN lt hC
+      dsimp only [t_3794_c240] at hs
+      repeat step_spine_input
+      rw [← hC]
+      refine specs i.toNat _ ek M _ _ _ _ _ (ok i lt) inv hs hc hst hm ?_
+      intro mid M' hs hc hst hm f
+      have e : (i + Bytes.toU256 [1]).toNat = i.toNat + 1 :=
+        toNat_add_small (by rw [show (Bytes.toU256 [1]).toNat = 1 from rfl]; have := a1.toNat_lt; omega)
+      have m : max (i + Bytes.toU256 [1]).toNat a1.toNat = max i.toNat a1.toNat := by
+        rw [e, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
+      refine loopBackR (L := (Frame.Run.spine mid.run).length + 1) hs hc hst hm ?_ (Nat.lt_succ_self _)
+      intro nx hs hc hst hm _
+      rw [← e]
+      exact IH nx ek M' _ (by omega) f hs hc hst hm (by rw [m]; exact k)
+    · intro nx hz hs hc hst hm hw
+      have ge : a1.toNat ≤ i.toNat := Nat.le_of_not_lt fun h =>
+        U256.ltCheck_ne_zero_iff.mpr (U256.lt_iff_toNat_lt_toNat.mpr h) (U256.eqCheck_ne_zero_iff.mp hz)
+      clear * - inst k inv hs hc hst hm hw hC ge
+      dsimp only [t_37a4_c240] at hs
+      step_spine_all
+      refine cpsPre_ret (R := R) hs hc hst hm hw ?_
+      intro mid same hc hst hm _
+      rw [← hC, ← Nat.max_eq_left ge]
+      exact LoopWalkF.irr (k mid M same hc hst hm inv)
+
 /-- `loopHeadI` for any walk relation the loop carries (`LoopWalkF`). -/
 theorem loopHeadR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
     (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
@@ -1681,76 +1774,9 @@ theorem loopHeadR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Pro
       nd.start.state.memory.ByteEq M →
       (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
         mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-        Rs (max i.toNat a1.toNat) mid none) → Rs i.toNat nd ek := by
-  intro N
-  induction N with
-  | zero => intro _ _ _ _ hN; exact absurd hN (Nat.not_lt_zero _)
-  | succ N IH =>
-    intro nd ek M i hN fmp hs hc hst hm k
-    have sp := specs i.toNat
-    have inst : LoopWalkF (Rs i.toNat) := inferInstance
-    generalize hC : Rs i.toNat = R at sp inst ⊢
-    dsimp only [t_3778_c240] at hs
-    cases hs with
-    | cut hop hpn => exact SpineCut.cut (R := R) hop rfl (by intro h; cases h) hpn
-    | dest hop hpn hb hs =>
-    refine SpineStep.step (R := R) hop rfl (by intro h; cases h) hpn
-      (WalkLt.run (L := (Frame.Run.spine nd.run).length) ?_ (spine_length_lt_of_parentNext hpn))
-    rename_i nx
-    have hst : nx.start.state.stack = i :: RET :: a0 :: a3 :: a1 :: a2 :: rest := (Burn.stack_eq hb).trans hst
-    have hm : nx.start.state.memory.ByteEq M :=
-      fun j => (congrArg (fun m => m.byteAt j) (Burn.memory_eq hb)).trans (hm j)
-    have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
-    have hle : (Frame.Run.spine nd.run).length ≤ N := by omega
-    obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
-    clear hop hpn hb hN
-    generalize (Frame.Run.spine nd.run).length = L at hle
-    clear * - sp inst instR hC ok IH fmp k hs hc hst hm hw hle
-    repeat lt_step
-    refine cpsPre_branch (R := WalkLt R L) hs hc hst hm hw ?_ ?_
-    · intro nx hz hs hc hst hm hw
-      have lt : i.toNat < a1.toNat := U256.lt_iff_toNat_lt_toNat.mp
-        (U256.ltCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp hz))
-      clear hz
-      dsimp only [t_3781_c240] at hs
-      repeat lt_step
-      simp only [List.set] at hst
-      refine LoopWalkF.enterCall (R := WalkLt R L) (show cert.prog[184]? = some t_278c_c184 from rfl) hs hc hst hm hw ?_
-      intro nx ek1 hs hc hst hm hw cont
-      refine slice184R hs hc hst hm hw ?_
-      intro mid same hc hst hm hw
-      have hs := cont mid same
-      refine LoopWalkF.irr (e := ek) (e' := none) ?_
-      clear * - sp inst instR ok IH fmp k hs hc hst hm hw hle lt
-      dsimp only [t_3794_c240] at hs
-      repeat lt_step
-      refine LoopWalkF.enterCall (R := WalkLt R L) (show cert.prog[239]? = some t_37fc_c239 from rfl) hs hc hst hm hw ?_
-      intro nx ek' hs hc hst hm _ cont hlt
-      refine dispatchWalkR sp (ok i lt) fmp hs hc hst hm ?_
-      intro mid M' same hc hst hm f
-      subst same
-      have shorter := hs.end_shorter
-      have hs := cont mid rfl
-      refine LoopWalkF.irr (e := ek) (e' := none) ?_
-      refine WalkLt.run (L := L) ?_ (shorter.trans hlt)
-      refine loopBackR hs hc hst hm ?_
-      intro nx hs hc hst hm hlt
-      have e : (i + Bytes.toU256 [1]).toNat = i.toNat + 1 :=
-        toNat_add_small (by rw [show (Bytes.toU256 [1]).toNat = 1 from rfl]; have := a1.toNat_lt; omega)
-      have m : max (i + Bytes.toU256 [1]).toNat a1.toNat = max i.toNat a1.toNat := by
-        rw [e, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
-      rw [← e]
-      exact IH nx ek M' _ (by omega) f hs hc hst hm (by rw [m]; exact k)
-    · intro nx hz hs hc hst hm hw _
-      have ge : a1.toNat ≤ i.toNat := Nat.le_of_not_lt fun h =>
-        U256.ltCheck_ne_zero_iff.mpr (U256.lt_iff_toNat_lt_toNat.mpr h) (U256.eqCheck_ne_zero_iff.mp hz)
-      clear * - inst k fmp hs hc hst hm hw hC ge
-      dsimp only [t_37a4_c240] at hs
-      step_spine_all
-      refine cpsPre_ret (R := R) hs hc hst hm hw ?_
-      intro mid same hc hst hm _
-      rw [← hC, ← Nat.max_eq_left ge]
-      exact LoopWalkF.irr (k mid M same hc hst hm fmp)
+        Rs (max i.toNat a1.toNat) mid none) → Rs i.toNat nd ek :=
+  fun _ nd ek M i _ fmp hs hc hst hm k =>
+    loopHeadG (LoopSpecG.ofR specs) ok _ nd ek M i (Nat.lt_succ_self _) fmp hs hc hst hm k
 
 /-- **The loop from its head, one obligation per round** (`0x3778`, entry `240`), at index `i` with
 return address `RET`, the action bytes' offset `a0` and length `a1` and the parameters' offset `a2`
@@ -1807,18 +1833,19 @@ theorem loopHead {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C A
   loopHeadH specs.toH ok
 
 
-/-- `loopWalkAtI` for any walk relation the loop carries (`LoopWalkF`). -/
-theorem loopWalkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
-    (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+/-- `loopWalkR` from what each round needs at the dispatcher's call (`LoopSpecG`), memory meeting
+`Inv`. -/
+theorem loopWalkG {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
+    {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv)
     {a0 a1 a2 a3 RET : U256} {rest : List U256}
     (ok : ∀ j : U256, j.toNat < a1.toNat →
       ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j))
-    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : FmpOk M)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : Inv M)
     (hs : SFunc.RunPrefix cert nd t_376b_c177 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: RET :: rest)
     (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
-      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → Inv M' →
       Rs a1.toNat mid none) : Rs 0 nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_376b_c177] at hs
@@ -1831,11 +1858,26 @@ theorem loopWalkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Pro
     intro nx hs hc hst hm _
     rw [head_eq] at hs
     simp only [List.set] at hst
-    exact loopHeadR specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm fun mid M' same hc hst hm f => by
+    exact loopHeadG specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm fun mid M' same hc hst hm f => by
       rw [show (Bytes.toU256 []).toNat = 0 from rfl, Nat.max_eq_right (Nat.zero_le _)]
       exact k mid M' same hc hst hm f
   · intro nx _ hs _ _ _ _
     exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
+
+/-- `loopWalkAtI` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem loopWalkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
+    (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j))
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_376b_c177 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: RET :: rest)
+    (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Rs a1.toNat mid none) : Rs 0 nd ek :=
+  loopWalkG (LoopSpecG.ofR specs) ok fmp hs hc hst hm k
 
 /-- **The action loop `177`, one obligation per round** (`0x376b`), entered with the action bytes
 `(a0, a1)` and the parameters `(a2, a3)` (offsets and lengths) above its return address `RET`, a

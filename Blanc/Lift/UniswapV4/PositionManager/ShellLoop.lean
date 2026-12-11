@@ -259,13 +259,13 @@ theorem decode176 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
 /-- `withoutUnlockArmAtI` for any walk relation the loop carries where the finish matters
 (`LoopWalkF`), the region after the loop given (`post`). -/
 theorem withoutUnlockArmF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] 
-    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv)
     (ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
       ActOk j.toNat (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
         (paramOff F.start.context.calldata (wuParams F.start.context.calldata) j))
     (post : ∀ mid (T : SFunc), SFunc.RunPrefix cert mid T none → T.aheadQuiet shellQuiet = true →
       Rs (wuCount F.start.context.calldata).toNat mid none)
-    {nd : Frame.Run.Node} {M : Memory} {W : World} {st : List U256} (fmp : FmpOk M)
+    {nd : Frame.Run.Node} {M : Memory} {W : World} {st : List U256} (fmp : Inv M)
     (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) : Rs 0 nd none := by
@@ -326,7 +326,7 @@ theorem withoutUnlockArmF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node
   refine LoopWalkF.enterCall (show cert.prog[177]? = some t_376b_c177 from rfl) hs hc hst hm hw ?_
   intro nx ek hs hc hst hm _ cont
   simp only [List.set] at hst
-  refine loopWalkR specs ok fmp hs hc hst hm ?_
+  refine loopWalkG specs ok fmp hs hc hst hm ?_
   intro mid M' same _ _ _ _
   exact post mid _ (cont mid same) (by decide +kernel)
 
@@ -340,7 +340,7 @@ theorem withoutUnlockArmR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node
     (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) : Rs 0 nd none :=
-  withoutUnlockArmF specs ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp hs hc hst hm hw
+  withoutUnlockArmF (LoopSpecG.ofR specs) ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp hs hc hst hm hw
 
 /-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper, one obligation per round of the
 action loop** (`HandlerEntry.loopWalkAtI`): the decoders, the `isNotLocked` check, the `TSTORE` of
@@ -422,7 +422,7 @@ theorem fromStart {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Spine
 /-- `withoutUnlockFrameAtI` for any walk relation the loop carries where the finish matters
 (`LoopWalkF`), the region after the loop given (`post`). -/
 theorem withoutUnlockFrameF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] 
-    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv) (inv : ∀ M, FmpOk M → Inv M)
     (ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
       ActOk j.toNat (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
         (paramOff F.start.context.calldata (wuParams F.start.context.calldata) j))
@@ -436,7 +436,7 @@ theorem withoutUnlockFrameF {Rs : Nat → Frame.Run.Node → Option Frame.Run.No
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Rs 0 nd none :=
   fromStart (idx := 349) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
-    fun _ _ _ fmp hs hc hst hm hw => withoutUnlockArmF specs ok post fmp hs hc hst hm hw
+    fun _ _ _ fmp hs hc hst hm hw => withoutUnlockArmF specs ok post (inv _ fmp) hs hc hst hm hw
 
 /-- `withoutUnlockFrameAtI` for any walk relation the loop carries (`LoopWalk`). -/
 theorem withoutUnlockFrameR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalk (Rs r)] 
@@ -451,7 +451,7 @@ theorem withoutUnlockFrameR {Rs : Nat → Frame.Run.Node → Option Frame.Run.No
     (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Rs 0 nd none :=
-  withoutUnlockFrameF specs ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) selector long sized hs hc hst hm hw
+  withoutUnlockFrameF (LoopSpecG.ofR specs) (fun _ h => h) ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) selector long sized hs hc hst hm hw
 
 /-- **`modifyLiquiditiesWithoutUnlock`, from the frame's first instruction, one obligation per
 round of the action loop**: every store and spawn of the frame satisfies `S` and `Cs 0`, given

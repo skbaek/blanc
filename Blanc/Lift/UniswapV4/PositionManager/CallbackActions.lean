@@ -46,14 +46,14 @@ macro "cb_close" : tactic => `(tactic|
 /-- `checkExitOk` for any walk relation the loop carries where the finish matters (`LoopWalkF`), the
 region after the loop given (`post`). -/
 theorem checkExitOkF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] 
-    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r)) {n q x9 : U256}
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv) {n q x9 : U256}
     (ok : ∀ j : U256, j.toNat < n.toNat →
       ActOk j.toNat (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j)
         (paramOff F.start.context.calldata (x9 + Bytes.toU256 [128]) j))
     (post : ∀ mid (T : SFunc), SFunc.RunPrefix cert mid T none → T.aheadQuiet shellQuiet = true →
       Rs n.toNat mid none)
     {nd : Frame.Run.Node} {M : Memory}
-    {W : World} {x0 x1 x2 x3 x4 x5 x6 x10 x11 : U256} {rest : List U256} (fmp : FmpOk M)
+    {W : World} {x0 x1 x2 x3 x4 x5 x6 x10 x11 : U256} {rest : List U256} (fmp : Inv M)
     (hs : SFunc.RunPrefix cert nd t_1930_c181 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: x6 :: n :: q :: x9 :: x10 ::
       x11 :: rest)
@@ -68,7 +68,7 @@ theorem checkExitOkF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → 
   simp only [List.set] at hst
   refine LoopWalkF.enterCall (show cert.prog[177]? = some t_376b_c177 from rfl) hs hc hst hm hw ?_
   intro nx ek hs hc hst hm _ cont
-  refine loopWalkR specs ok fmp hs hc hst hm ?_
+  refine loopWalkG specs ok fmp hs hc hst hm ?_
   intro mid M' same _ _ _ _
   exact post mid _ (cont mid same) (by decide +kernel)
 
@@ -84,7 +84,7 @@ theorem checkExitOkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → 
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: x6 :: n :: q :: x9 :: x10 ::
       x11 :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W) : Rs 0 nd none :=
-  checkExitOkF specs ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp hs hc hst hm hw
+  checkExitOkF (LoopSpecG.ofR specs) ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp hs hc hst hm hw
 
 /-- **The parameters' check passed, with the action bytes known**: as `ShellLoop.checkExit`, with
 the action bytes' offset `q + 0x60` and length `n` in their stack slots, so the loop gets them.
@@ -138,14 +138,14 @@ theorem checkBodyOk {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Spi
 /-- `checkLoopOk` for any walk relation the loop carries where the finish matters (`LoopWalkF`), the
 region after the loop given (`post`). -/
 theorem checkLoopOkF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] 
-    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv)
     {n q y8 y9 : U256}
     (ok : ∀ j : U256, j.toNat < n.toNat →
       ActOk j.toNat (actionCode F.start.context.calldata (q + Bytes.toU256 [96]) j)
         (paramOff F.start.context.calldata (y8 + Bytes.toU256 [128]) j))
     (post : ∀ mid (T : SFunc), SFunc.RunPrefix cert mid T none → T.aheadQuiet shellQuiet = true →
       Rs n.toNat mid none)
-    {M : Memory} (fmp : FmpOk M) :
+    {M : Memory} (fmp : Inv M) :
     ∀ (N : Nat) (nd : Frame.Run.Node) (y0 y1 y2 y3 y4 y5 y10 : U256)
       (rest : List U256), (Frame.Run.spine nd.run).length < N →
       SFunc.RunPrefix cert nd t_1927_c181 none → nd.start.context = F.start.context →
@@ -193,7 +193,7 @@ theorem checkLoopOkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → 
       SFunc.RunPrefix cert nd t_1927_c181 none → nd.start.context = F.start.context →
       nd.start.state.stack = y0 :: y1 :: y2 :: y3 :: y4 :: y5 :: n :: q :: y8 :: y9 :: y10 :: rest →
       nd.start.state.memory.ByteEq M → Rs 0 nd none :=
-  checkLoopOkF specs ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp
+  checkLoopOkF (LoopSpecG.ofR specs) ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp
 
 /-- **The parameters' validation loop, keeping the action bytes' slots**.
 One obligation per round of the action loop (`HandlerEntry.loopWalkAtI`). -/
@@ -228,14 +228,14 @@ theorem checkLoopOk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S 
 /-- `callbackArmOk` for any walk relation the loop carries where the finish matters (`LoopWalkF`), the
 region after the loop given (`post`). -/
 theorem callbackArmOkF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] 
-    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv)
     (ok : ∀ j : U256, j.toNat < (callbackCount F.start.context.calldata).toNat →
       ActOk j.toNat (actionCode F.start.context.calldata (callbackData F.start.context.calldata + Bytes.toU256 [96]) j)
         (paramOff F.start.context.calldata (callbackParams F.start.context.calldata) j))
     (post : ∀ mid (T : SFunc), SFunc.RunPrefix cert mid T none → T.aheadQuiet shellQuiet = true →
       Rs (callbackCount F.start.context.calldata).toNat mid none)
     {nd : Frame.Run.Node}
-    {M : Memory} {W : World} {s0 : U256} {st : List U256} (fmp : FmpOk M)
+    {M : Memory} {W : World} {s0 : U256} {st : List U256} (fmp : Inv M)
     (hs : SFunc.RunPrefix cert nd t_0209_c358 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = s0 :: st) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) : Rs 0 nd none := by
@@ -324,7 +324,7 @@ theorem callbackArmOkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node �
     (hs : SFunc.RunPrefix cert nd t_0209_c358 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = s0 :: st) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) : Rs 0 nd none :=
-  callbackArmOkF specs ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp hs hc hst hm hw
+  callbackArmOkF (LoopSpecG.ofR specs) ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) fmp hs hc hst hm hw
 
 /-- **The `unlockCallback` arm, from its wrapper, one obligation per round of the action loop**
 (`HandlerEntry.loopWalkAtI`): the call-value and length checks, the decoder `157`, the
@@ -355,7 +355,7 @@ theorem callbackArmOk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F 
 /-- `callbackFrameOk` for any walk relation the loop carries where the finish matters (`LoopWalkF`), the
 region after the loop given (`post`). -/
 theorem callbackFrameOkF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] 
-    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv) (inv : ∀ M, FmpOk M → Inv M)
     (ok : ∀ j : U256, j.toNat < (callbackCount F.start.context.calldata).toNat →
       ActOk j.toNat (actionCode F.start.context.calldata (callbackData F.start.context.calldata + Bytes.toU256 [96]) j)
         (paramOff F.start.context.calldata (callbackParams F.start.context.calldata) j))
@@ -369,7 +369,7 @@ theorem callbackFrameOkF {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node 
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Rs 0 nd none :=
   fromStart (idx := 358) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
-    fun _ _ _ fmp hs hc hst hm hw => callbackArmOkF specs ok post fmp hs hc hst hm hw
+    fun _ _ _ fmp hs hc hst hm hw => callbackArmOkF specs ok post (inv _ fmp) hs hc hst hm hw
 
 /-- `callbackFrameOk` for any walk relation the loop carries (`LoopWalk`). -/
 theorem callbackFrameOkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalk (Rs r)] 
@@ -384,7 +384,7 @@ theorem callbackFrameOkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node 
     (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Rs 0 nd none :=
-  callbackFrameOkF specs ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) selector long sized hs hc hst hm hw
+  callbackFrameOkF (LoopSpecG.ofR specs) (fun _ h => h) ok (fun _ _ hs hf => LoopWalk.quiet shellQuiet_checked hs hf (fun _ h => by cases h)) selector long sized hs hc hst hm hw
 
 /-- **`unlockCallback`, from the frame's first instruction, one obligation per round of the action
 loop**: every store and spawn of the frame satisfies `S` and `Cs 0`, given every round's walk (round
