@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall
 import Blanc.Lift.ReturnDataStep
+import Blanc.Lift.StorePath
 
 /-! # The four stores of a pool key
 
@@ -22,9 +23,7 @@ def FileAt (F g : Frame.Run.Node) (pid : U256) : Prop :=
 
 /-- The only writes since the check are to this pool id's three words, and no child ran. -/
 def FiledPrefix (pid : U256) (g x : Frame.Run.Node) : Prop :=
-  ∃ p, p ++ Frame.Run.spine x.run = Frame.Run.spine g.run ∧
-    ∀ y ∈ p, nodeSpawn y = none ∧
-      (IsSStoreNode y → ∃ j : Nat, j < 3 ∧ SStoreKey y = keccakTwoWords pid 10 + j.toU256)
+  StorePath (fun y => ∃ j : Nat, j < 3 ∧ SStoreKey y = keccakTwoWords pid 10 + j.toU256) g x
 
 variable {F g nd nx : Frame.Run.Node} {pid : U256} {S : Frame.Run.Node → Prop}
   {C : Frame.Run.Node → Spawn → Prop} {endN : Option Frame.Run.Node}
@@ -39,21 +38,8 @@ private theorem FiledPrefix.step {op : Op} (h : FiledPrefix pid g nd)
     (hop : nd.start.context.code.getOp nd.start.pc = some op) (quiet : OpQuiet (some op) = true)
     (next : nd.parentNext = some nx)
     (store : IsSStoreNode nd → ∃ j : Nat, j < 3 ∧ SStoreKey nd = keccakTwoWords pid 10 + j.toU256) :
-    FiledPrefix pid g nx := by
-  obtain ⟨p, eq, safe⟩ := h
-  refine ⟨p ++ [nd], by rw [List.append_assoc, List.singleton_append, ← spine_of_parentNext_some next, eq], ?_⟩
-  intro y hy
-  rcases List.mem_append.mp hy with old | last
-  · exact safe y old
-  cases List.mem_singleton.mp last
-  refine ⟨?_, store⟩
-  cases sp : nodeSpawn nd with
-  | none => rfl
-  | some child =>
-    obtain ⟨m, hm⟩ := nodeSpawn_getOp sp
-    rw [hop] at hm
-    cases Option.some.inj hm
-    cases quiet
+    FiledPrefix pid g nx :=
+  StorePath.step h hop quiet next store
 
 /-- Evidence carried between the first store and the last one. -/
 def Filing (F : Frame.Run.Node) (pid : U256) (nd : Frame.Run.Node) : Prop :=

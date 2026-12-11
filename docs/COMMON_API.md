@@ -6353,6 +6353,11 @@ every shared module with its own summary and the branches that cite it.
   keeps the return address `ρ` of each node: `NodeInR Q R` adds `R ρ` when the frame holds `.ret`,
   for `R` closed under calls (`RetsIn Q R`: every constant below a constant top is in `R`);
   `entry_spine_scan_ret`/`frame_spine_scan_ret`.
+- [`Blanc/Lift/StorePath.lean`](../Blanc/Lift/StorePath.lean) defines
+  `StorePath P a b` on the half-open spine segment from `a` to `b`. It excludes
+  child calls and requires `P` at every store. Use `.step` at a known store,
+  `.extend` through a returning helper, and `WithStorePath` to carry the path
+  through quiet instructions in a prefix walk.
 - [`Blanc/Lift/StorePrefix.lean`](../Blanc/Lift/StorePrefix.lean) provides
   `StoresToReturn P` for checking every executed store in a region, including
   paths that halt inside a helper. Use `.next` at a store, `.quiet` across
