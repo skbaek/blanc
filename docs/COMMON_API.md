@@ -1960,7 +1960,8 @@ exact child state by `history_child_entry_at`.
 
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
-[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`), and
+[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
+[SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`), and
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
@@ -3553,6 +3554,12 @@ Keep the counter fixed in the monotonicity argument; changing the denominator
 is a different obligation.
 
 ## M — bytes and memory
+
+For Solidity's free-memory pointer at `0x40`, use
+[`Blanc.Lift.AllocatedMemoryKept`](../Blanc/Lift/AllocatedMemory.lean).
+It preserves the bytes in `[0x60, oldFree)` and allows the pointer to grow.
+Use `.scratch` for one low word, `.allocate` for a pointer update, `.trans`
+to compose steps and `.word` to read back an allocated word.
 
 For concrete RLP encoding and parsing, use
 [`Blanc/RlpConcrete.lean`](../Blanc/RlpConcrete.lean).

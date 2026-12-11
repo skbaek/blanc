@@ -100,7 +100,8 @@ theorem burnSpecAt (rules : F.start.context.block.rules.stateGas = none) (safe :
   intro nd ek M args ret rest len pre fmp hs hc hst hm k
   match args, len, pre, hst with
   | [x0, x1, x2, x3, x4], _, pre, hst =>
-    exact burnWalkAt rules pre.2.1 pre.2.2.1 safe (fun g x s guard _ => pre.1 g x s guard)
+    exact burnWalkAt rules pre.2.1 pre.2.2.1 safe
+      (fun g x s guard _ loc before sp sel salt _ => pre.1 g x s guard loc before sp sel salt)
       hNotify fmp pre.2.2.2 hs hc hst hm rfl k
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerSpecsAt
