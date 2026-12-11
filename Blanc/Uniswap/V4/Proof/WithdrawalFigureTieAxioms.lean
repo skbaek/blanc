@@ -34,6 +34,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.tickWords_callback [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.flag_of_gross [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.flips_of_booked [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.negativeRouteReservePriced_eq [propext]
 #expect_axioms Blanc.V4.Lp.modifyBudget_le_figureAt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.modifyFigureAt_ge []
 #expect_axioms Blanc.V4.Lp.modifyBudget_le_figure_of_booked [propext, Classical.choice, Quot.sound]

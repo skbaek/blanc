@@ -93,27 +93,31 @@ deleted; a tick with more is neither. (With less, the removal does not run.) -/
 def Lp.MayClear (gross amount : Nat) : Bool := decide (gross ≤ amount)
 
 /-- **The manager's `modifyLiquidity` for a removal of a nonzero amount, by branch**: whether the
-lower and the upper tick may be cleared (`Lp.MayClear`) and where the price lies. Each read priced
-cold and each write at `22100`, as in `Lp.modifyFigure`, which is the costliest branch.
+lower and the upper tick may be cleared (`Lp.MayClear`) and where the price lies. Each read and
+write priced by what the walk knows of the slot: a slot read or written before in the call is warm
+(a read `100`, a write `2900` if it leaves a nonzero word nonzero, else `20000`); a write that
+leaves a word zero, or a nonzero word nonzero, is at most `5000`; any other write is `22100`.
 
-1. `53692`: the head, up to the tests of the two ticks' bitmap bits, with both ticks' first words
-   written.
-2. Each tick's bitmap flip: `24432` (lower) and `24450` (upper) when it may be cleared, else the
-   `10` and `29` steps of the test.
-3. `2297 + 2365 + 24387`, and the fee growth inside the range by price side (`8463` below, `12744`
-   inside, `8501` above): the position's record read and written.
-4. `48924`: the fees owed, settled.
-5. Each tick's record deleted: `66461` (lower) and `66455` (upper) when it may be cleared, else the
-   `26` and `20` steps of the test; and `15` steps.
-6. The principal by price side: `5439` below (currency 0 only), `32334` inside (both currencies,
-   and the pool's active liquidity written), `5124` above (currency 1 only).
+1. `15292`: the head, up to the tests of the two ticks' bitmap bits, with both ticks' first words
+   written warm and nonzero.
+2. Each tick's bitmap flip: `22332` (lower) and `22350` (upper) when it may be cleared (the word
+   written warm), else the `10` and `29` steps of the test.
+3. `297 + 2365 + 3187`, and the fee growth inside the range by price side (`8463` below, `12744`
+   inside, `8501` above): the pool's first word re-read warm, the position's record read and
+   written warm and nonzero.
+4. `44724`: the fees owed, settled (both checkpoint words written warm).
+5. Each tick's record deleted: `15161` (lower) and `15155` (upper) when it may be cleared (each
+   word written zero), else the `26` and `20` steps of the test; and `15` steps.
+6. The principal by price side, the pool's first word read warm: `3439` below (currency 0 only),
+   `9134` inside (both currencies, and the pool's active liquidity re-read warm and written warm
+   and nonzero), `3124` above (currency 1 only).
 7. `3217`, and `1392` for the two currencies' deltas recorded. -/
 def Lp.modifyFigureAt (lowerClear upperClear : Bool) (side : Lp.PriceSide) : Nat :=
-  53692 + (if lowerClear then 24432 else 10) + (if upperClear then 24450 else 29) +
-    2297 + (match side with | .below => 8463 | .inside => 12744 | .above => 8501) + 2365 + 24387 +
-    48924 +
-    ((if lowerClear then 66461 else 26) + (if upperClear then 66455 else 20) + 15 +
-      (match side with | .below => 5439 | .inside => 32334 | .above => 5124)) +
+  15292 + (if lowerClear then 22332 else 10) + (if upperClear then 22350 else 29) +
+    297 + (match side with | .below => 8463 | .inside => 12744 | .above => 8501) + 2365 + 3187 +
+    44724 +
+    ((if lowerClear then 15161 else 26) + (if upperClear then 15155 else 20) + 15 +
+      (match side with | .below => 3439 | .inside => 9134 | .above => 3124)) +
     3217 + 1392
 
 /-- **What the ether send to the recipient is charged at the manager's call**, at most `36600`:

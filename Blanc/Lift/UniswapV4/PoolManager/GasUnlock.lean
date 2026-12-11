@@ -1,4 +1,5 @@
 import Blanc.Lift.GasWalk
+import Blanc.Lift.GasWalkPriced
 import Blanc.Lift.CallKeepRun
 import Blanc.Lift.WordSigned
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
@@ -953,6 +954,80 @@ theorem to_callback_call {s : Frame.State} {G : Nat} (R : Req ctx) (hlock : Flag
   refine encode_bytes_b R h11 (by omega) fun s12 h12 => ?_
   refine call_operands R h12 (by omega) fun s13 h13 => ?_
   exact Reach.here ⟨rfl, rfl, h13, call_step R hnd hdepth hG h13 hg⟩
+
+/-! ### The `CALL` of the caller's `unlockCallback`, on a warm caller
+
+The caller is the position manager, the transaction's recipient, which preparing the transaction
+warms (EIP-2929); then the access costs `100` and the grant is exactly `except64th (G − 1190)`. -/
+
+/-- **The child on a warm caller** gets exactly `except64th (G − 1190)`: `1090` of own code to the
+`CALL` and `100` for the access. -/
+theorem callbackChild_warm {s : Frame.State} {G : Nat} :
+    (callbackChild ctx W s G 100).message.gas = except64th (G - 1190) := by
+  show except64th (G - 1090 - 100) = _
+  rw [Nat.sub_sub]
+
+/-- **The grant on a warm caller**: at least `except64th (G − 1190)`. -/
+theorem callbackChild_gas_ge_warm {s : Frame.State} {G : Nat} :
+    except64th (G - 1190) ≤ (callbackChild ctx W s G 100).message.gas :=
+  callbackChild_warm.ge
+
+/-- **The `CALL` step on a warm caller.** As `call_step`, with the caller warm in the frame state
+and `1190 ≤ G`: the step opens `callbackChild` at the warm access price, `100`. -/
+theorem call_step_warm {s : Frame.State} {G : Nat} (R : Req ctx)
+    (hnd : getDelegatedCodeAddress (W.state.get ctx.caller).code = none)
+    (hdepth : ctx.depthLeft ≠ 0) (hG : G < 2 ^ 256)
+    (h : Sh (unlockedWorld W ctx) s
+      [(G - 1090).toU256, ctx.caller.toU256, 0x0, 0xa0, 0x284, 0xa0, 0x0, 0xa0, 0x48c89491]
+      (mem5 ctx.calldata) G 1090)
+    (warm : ctx.caller ∈ s.accessedAddresses) (hg : 1190 ≤ G) :
+    step ⟨0x234b, ctx, s⟩ = .ok (.spawn (callbackChild ctx W s G 100)
+      ⟨.call (U256.toNat 0xa0) (U256.toNat 0x0), false⟩ 0x234c) := by
+  have hs := h.call_step_warm (pc := 0x234b) R.code (nextAt_trie (by decide +kernel)) R.fork
+    (by rw [toAddress_toU256]; exact hnd) hdepth (by rw [mem5_size]; decide +kernel)
+    (by rw [toAddress_toU256]; exact warm) (by omega) hG
+  rw [toAddress_toU256] at hs
+  exact hs
+
+/-- **From pc `0` to the `CALL` of the caller's `unlockCallback`, on a warm caller: exactly 1090
+gas of own code, and a grant of exactly `except64th (G − 1190)`.** As `to_callback_call`, with
+the caller warm where the frame starts and `1190 ≤ G < 2^256`: the frame reaches pc `0x234b` as
+there, and its next step opens `callbackChild` at the warm access price, `100`
+(`callbackChild_warm`). The 205 own steps make no call, so the caller is still warm at the
+`CALL`. -/
+theorem to_callback_call_warm {s : Frame.State} {G : Nat} (R : Req ctx) (hlock : FlagClear W ctx)
+    (hnd : getDelegatedCodeAddress (W.state.get ctx.caller).code = none)
+    (hdepth : ctx.depthLeft ≠ 0) (h : Sh W s [] Memory.empty G 0)
+    (warm : ctx.caller ∈ s.accessedAddresses) (hg : 1190 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x234b ∧ r.context = ctx ∧
+      Sh (unlockedWorld W ctx) r.state
+        [(G - 1090).toU256, ctx.caller.toU256, 0x0, 0xa0, 0x284, 0xa0, 0x0, 0xa0, 0x48c89491]
+        (mem5 ctx.calldata) G 1090 ∧
+      step r = .ok (.spawn (callbackChild ctx W r.state G 100)
+        ⟨.call (U256.toNat 0xa0) (U256.toNat 0x0), false⟩ 0x234c) := by
+  have walk : Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x234b ∧ r.context = ctx ∧
+      Sh (unlockedWorld W ctx) r.state
+        [(G - 1090).toU256, ctx.caller.toU256, 0x0, 0xa0, 0x284, 0xa0, 0x0, 0xa0, 0x48c89491]
+        (mem5 ctx.calldata) G 1090 := by
+    refine prologue R h (by omega) fun s1 h1 => ?_
+    refine selector_read R h1 (by omega) fun s2 h2 => ?_
+    refine dispatch_a R h2 (by omega) fun s3 h3 => ?_
+    refine dispatch_b R h3 (by omega) fun s4 h4 => ?_
+    refine dispatch_c R h4 (by omega) fun s5 h5 => ?_
+    refine unlock_head R h5 (by omega) fun s6 h6 => ?_
+    refine decode_bytes_a R h6 (by omega) fun s7 h7 => ?_
+    refine decode_bytes_b R h7 (by omega) fun s8 h8 => ?_
+    refine lock_test_and_set R hlock h8 (by omega) fun s9 h9 => ?_
+    refine callback_head R h9 (by omega) fun s10 h10 => ?_
+    refine encode_bytes_a R h10 (by omega) fun s11 h11 => ?_
+    refine encode_bytes_b R h11 (by omega) fun s12 h12 => ?_
+    refine call_operands R h12 (by omega) fun s13 h13 => ?_
+    exact Reach.here ⟨rfl, rfl, h13⟩
+  refine (Reach.warmAddr walk warm).mono ?_
+  rintro ⟨pc, c, st⟩ ⟨⟨hpc, hctx, hsh⟩, hot⟩
+  dsimp only at hpc hctx hsh hot
+  subst hpc hctx
+  exact ⟨rfl, rfl, hsh, call_step_warm R hnd hdepth hG hsh hot hg⟩
 
 /-- With the getter's exact ABI packet, the dispatcher reads its selector and
 keeps the prologue's paid memory. -/

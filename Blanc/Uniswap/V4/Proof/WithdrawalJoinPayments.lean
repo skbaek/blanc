@@ -629,7 +629,7 @@ theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a 
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    144367 ≤ M → M ≤ 363165 → M ≤ child.message.gas →
+    78567 ≤ M → M ≤ 363165 → M ≤ child.message.gas →
     PoolManager.GasModify.negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
     ChildKeeps child (CallView.CallsAre · []) ∧
