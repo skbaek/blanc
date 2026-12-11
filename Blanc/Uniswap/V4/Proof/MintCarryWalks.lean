@@ -33,7 +33,9 @@ theorem NestedZeroSpacing.mono {hist : History} {a b : Nat} (h : NestedZeroSpaci
 
 /-- **The burn's manager call removes all of the burned record's liquidity before it returns** (W-B
 remainder, brief `v4-mac-mintcarry7-20261212`; named, WSL proves the burn): in every block from
-`start` on, inside every kept request shell of the position manager, every kept call the position
+`start` on, inside every kept request shell of the position manager sent by a nonzero sender
+(which `MintCtx.noZero` gives the consumer; WSL's proof uses it to keep nested requests out while
+the shell holds the lock), every kept call the position
 manager sends to the manager selecting `modifyLiquidity` with salt word `t`, where `t` has no owner
 as the call starts, leaves the position it names (the record of `t` before the burn cleared it,
 `BurnRequestPositionSpec`) without liquidity where it returns. Only the burn sends such a call: a
@@ -44,7 +46,7 @@ cleared), and this fact closes the window. -/
 def BurnRemovesAll (hist : History) (start : Nat) : Prop :=
   ∀ blk ∈ hist.runs.drop (start + 1), ∀ (made : Call) (inside : List Item) (after : World),
     Item.call made inside after ∈ everywhere (blockDid blk) → ShellCall made.message.context →
-    succeeded made.result = true →
+    sentBy made ≠ 0 → succeeded made.result = true →
     ∀ (m : Call) (mInside : List Item) (mAfter : World), Item.call m mInside mAfter ∈ everywhere inside →
     succeeded m.result = true → m.message.context.recipient = manager →
     m.message.context.caller = Posm.addr →
