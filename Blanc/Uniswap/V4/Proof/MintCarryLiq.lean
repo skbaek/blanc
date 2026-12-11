@@ -166,14 +166,15 @@ theorem MintNamed.mintInv {hist : History} {t : U256} {p : Pos} {w : World} (h :
 
 /-! ## The manager's liquidity frame -/
 
-/-- **The child of a kept call of the manager's `modifyLiquidity` frame `M` is a frame the mint
-carry examines**, when it runs no request shell: a position-manager child sent by the manager is
-neither `multicall` (`managerFrame_spawn_ne_multicall`) nor a callback (the manager sends one only
-from `unlock`, `ManagerCallsBackToUnlocker`), and a manager child is sent by `M`'s own account, the
-manager (the manager makes no `DELEGATECALL`). -/
-theorem liqM_descend {L : List Item} (callsBack : ManagerCallsBackToUnlocker L) {M : Frame.Run.Node}
-    (runs : PosmCodeRunsIn L) (scopeM : ScopeFrame L M) (mgr : M.start.context.recipient = manager)
-    (entryM : entrySelector M = selModifyLiquidity) {j : Nat} (d : RanAt M j)
+/-- **The child of a kept call of a manager frame `M` of the scope is a frame the mint carry
+examines**, when it runs no request shell and is no callback to the position manager: a
+position-manager child sent by the manager is not `multicall` (`managerFrame_spawn_ne_multicall`),
+and a manager child is sent by `M`'s own account, the manager (the manager makes no
+`DELEGATECALL`). -/
+theorem mgr_descend {L : List Item} (runs : PosmCodeRunsIn L) {M : Frame.Run.Node}
+    (scopeM : ScopeFrame L M) (mgr : M.start.context.recipient = manager) {j : Nat} (d : RanAt M j)
+    (notCb : d.f.message.context.caller = manager → d.f.message.context.recipient = Posm.addr →
+      calldataSelector d.f.message.context.calldata = selCallbackEntry → False)
     (kept : succeeded d.made.result = true) (notJumped : ¬ MintJumped d.made) : MintFrm L d.childNode := by
   have member := d.node_mem
   have ctxChild : d.cr.context = d.f.message.context := Frame.enter_run_context d.entered
@@ -215,15 +216,26 @@ theorem liqM_descend {L : List Item} (callsBack : ManagerCallsBackToUnlocker L) 
   · intro recipient sel _
     rw [recipientC] at recipient
     rw [selC] at sel
-    obtain ⟨unlockSel, -⟩ := callsBack d.made _ _ (scopeM.item_mem d) d.r.context rfl
-      (by rw [ctxP]; exact mgr) (by rw [ctxP]; exact scopeM.facts.executes mgr) sel
-    rw [ctxP] at unlockSel
-    have e : entrySelector M = selUnlockSent := unlockSel
-    rw [entryM] at e
-    exact absurd e (by decide +kernel)
+    exact notCb callerM recipient sel
   · intro _ sender
     rw [senderC, callerM] at sender
     exact absurd sender CarryFrm.manager_ne_posm
+
+/-- **The child of a kept call of the manager's `modifyLiquidity` frame `M`** is a frame the mint
+carry examines, when it runs no request shell: the manager sends a callback only from `unlock`
+(`ManagerCallsBackToUnlocker`), which `M` is not. -/
+theorem liqM_descend {L : List Item} (callsBack : ManagerCallsBackToUnlocker L) {M : Frame.Run.Node}
+    (runs : PosmCodeRunsIn L) (scopeM : ScopeFrame L M) (mgr : M.start.context.recipient = manager)
+    (entryM : entrySelector M = selModifyLiquidity) {j : Nat} (d : RanAt M j)
+    (kept : succeeded d.made.result = true) (notJumped : ¬ MintJumped d.made) : MintFrm L d.childNode := by
+  refine mgr_descend runs scopeM mgr d (fun _ _ sel => ?_) kept notJumped
+  have ctxP : d.r.context = M.start.context := spine_context M.run d.node d.node_mem
+  obtain ⟨unlockSel, -⟩ := callsBack d.made _ _ (scopeM.item_mem d) d.r.context rfl
+    (by rw [ctxP]; exact mgr) (by rw [ctxP]; exact scopeM.facts.executes mgr) sel
+  rw [ctxP] at unlockSel
+  have e : entrySelector M = selUnlockSent := unlockSel
+  rw [entryM] at e
+  exact absurd e (by decide +kernel)
 
 /-- **The mint carry extended by the manager's frame `M`**, over the frames below `U`: frames the
 base carry admits, and `M`, whose plain steps keep the invariant (`mNext`) and whose kept calls
@@ -452,5 +464,32 @@ theorem liqCross_of {hist : History} {freshAt posmFreshAt readAt : Nat} {read : 
     obtain ⟨-, exits, -⟩ := carry1.frame c.childNode ⟨.inr rfl, underM⟩
       (scope_enter (mintInv_respect hist t p) scope c inv)
     exact scope_returned (mintInv_respect hist t p) scope c kept fun e raw => exits e raw finM
+
+/-- **Route Y over one action frame, with its crossing** (`actionMint` with `liqCross_of`), in a
+block after `max freshAt posmFreshAt`: entered where the invariant holds, an action frame of the
+scope carries it to its finished exit. -/
+theorem actionMint_of {hist : History} {freshAt posmFreshAt readAt : Nat} {read : World} {t : U256}
+    {p : Pos} (ctx : MintCtx hist freshAt posmFreshAt readAt read t p) {blk : Block.Run hist.cfg}
+    (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1)) {A : Frame.Run.Node}
+    (h : ActHyps hist read t p A) (scope : ScopeFrame (blockDid blk) A)
+    (recipient : A.start.context.recipient = Posm.addr)
+    (entry : entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry)
+    (runs : PosmCodeRunsIn (blockDid blk)) (callsBack : ManagerCallsBackToUnlocker (blockDid blk))
+    (apartM : ManagerApartIn (blockDid blk) p)
+    (carry : SpineCarry (fun F => MintFrm (blockDid blk) F ∧ Under (everywhere (did A.run)) F) MintJumped
+      (MintInv hist t p) (MintSeen hist t p))
+    (removes : BurnRemovesIn hist A) (noCollision : NoSlotCollision hist p.readPre.toFinset)
+    (noShell : ∀ made inside after, Item.call made inside after ∈ everywhere (did A.run) →
+      succeeded made.result = true → ¬ ShellCall made.message.context)
+    (record : CallRecordAt A t)
+    (zeroSpacing : ∀ {i : Nat} (c : RanAt A i), succeeded c.made.result = true →
+      c.f.message.context.recipient = manager → p.key.tickSpacing.val = 0 →
+      positionLiquidity c.state.world p = 0)
+    (start : MintInv hist t p A.start.state.world) :
+    ∀ e, A.exit = .ok e → MintInv hist t p e.state.world :=
+  actionMint h scope recipient entry runs carry removes noCollision noShell
+    (fun c upTo win kept toMgr sel => liqCross_of ctx member scope recipient runs callsBack apartM carry
+      removes noCollision noShell h.finished record h.ownIn zeroSpacing c upTo win kept toMgr sel)
+    start
 
 end Blanc.V4.Proof
