@@ -453,6 +453,15 @@ root. -/
 def HeldAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : Prop :=
   ∃ inHist : readAt < hist.runs.length, HeldAs (stateWorld hist.runs[readAt].post.state) held
 
+/-- **At the end of block `readAt`, a position with a subscriber has its subscriber's address
+recorded**: if the flag `held` reads is set, the position manager's subscriber word for the
+position (`subscriber(t)`) is not zero. Read, like the holding. The deployed `unsubscribe` reverts
+when that word is zero, and the flag alone does not give it. (Added on 2026-12-11 by the user's
+decision; a history invariant tying the flag to the word may replace it later.) -/
+def SubscriberSetAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : Prop :=
+  held.subscribed = true → ∀ inHist : readAt < hist.runs.length,
+    Lp.subscriber (stateWorld hist.runs[readAt].post.state) held.t ≠ 0
+
 /-- **A pool the statement covers**: its hook has no callback at removal time (bits 8 and 9 of
 its address are clear; a hook with one can refuse a removal), and neither of its currencies is
 one of the two contracts. -/
@@ -1059,6 +1068,8 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
     -- `posmFreshAt`, neither later than `readAt`), and, at the end of block `readAt`, the position
     -- as `held` says, holding liquidity, in a pool the statement covers.
     ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
+    -- And, if the position has a subscriber, its subscriber's address as recorded there.
+    SubscriberSetAtBlockEnd hist readAt held →
     -- Her transaction: from the owner, a fee-market transaction to the position manager carrying
     -- the request for `ask` (its deadline not past in `landing`), admitted as the next transaction
     -- of `landing`, with gas covering `gasFigure`.
