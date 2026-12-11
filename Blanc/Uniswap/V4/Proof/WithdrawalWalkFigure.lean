@@ -117,6 +117,45 @@ theorem Lp.tightFigure_le_walkFigure (fork : Fork) (w : World) (held : Holding) 
   unfold Lp.walkFigure
   exact Nat.le_refl _
 
+/-- **The figure priced by the modification's branch is at most the walks' figure.** -/
+theorem Lp.walkFigureMid_le_walkFigure (fork : Fork) (w : World) (held : Holding) (ask : Ask) :
+    Lp.walkFigureMid fork w held ask ≤ Lp.walkFigure fork w held ask := by
+  unfold Lp.walkFigureMid Lp.walkFigure Lp.removalFigure
+  cases held.subscribed
+  · have modify : (if ask.amount = 0 then Lp.modifyFigure
+        else Lp.modifyFigureAt
+          (Lp.MayClear (tickInfo w (Lp.position w held.t).key
+            (Lp.position w held.t).lo.val).liquidityGross ask.amount)
+          (Lp.MayClear (tickInfo w (Lp.position w held.t).key
+            (Lp.position w held.t).hi.val).liquidityGross ask.amount)
+          (Lp.priceSide (tick w (Lp.position w held.t).key) (Lp.position w held.t).lo.val
+            (Lp.position w held.t).hi.val)) ≤ Lp.modifyFigure := by
+      split
+      · exact Nat.le_refl _
+      · exact Lp.modifyFigureAt_le _ _ _
+    exact Nat.add_le_add_left (Lp.passing_mono (Nat.add_le_add_left (Lp.passing_mono
+      (Nat.add_le_add_right (Nat.add_le_add_left modify _) _)) _)) _
+  · exact Nat.le_refl _
+
+/-- **The figure priced by the modification's branch covers the removal's floor at that branch**,
+for a position with no subscriber removing a nonzero amount: `Lp.withdrawGasFloorAt` of the branch's
+figure in `w` and the uniform take of the pair. -/
+theorem Lp.walkFigureMid_covers {fork : Fork} {w : World} {held : Holding} {ask : Ask} {G : Nat}
+    (h : Lp.walkFigureMid fork w held ask ≤ G) (unsubscribed : held.subscribed = false)
+    (nonzero : ask.amount ≠ 0) :
+    Lp.withdrawGasFloorAt
+      (Lp.modifyFigureAt
+        (Lp.MayClear (tickInfo w (Lp.position w held.t).key
+          (Lp.position w held.t).lo.val).liquidityGross ask.amount)
+        (Lp.MayClear (tickInfo w (Lp.position w held.t).key
+          (Lp.position w held.t).hi.val).liquidityGross ask.amount)
+        (Lp.priceSide (tick w (Lp.position w held.t).key) (Lp.position w held.t).lo.val
+          (Lp.position w held.t).hi.val))
+      (Blanc.Lift.UniswapV4.PositionManager.GasCallback.takePairBodyGas
+        (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤ G := by
+  simp only [Lp.walkFigureMid, unsubscribed, nonzero, Bool.false_eq_true, ↓reduceIte] at h
+  exact h
+
 /-! ### The manager's `modifyLiquidity` within its branch's figure
 
 The walk of a removal's `modifyLiquidity` (`modifyNegative_successfulCallKeepsAt`) asks that the
@@ -367,6 +406,22 @@ theorem Lp.modifyBudget_le_figure_of_booked {W : World} {a : Address} {t : U256}
   exact Lp.modifyBudget_le_figureAt V C flipLo flipHi
     (fun keep => lowerIs.trans (flipLo keep)) (fun keep => upperIs.trans (flipHi keep))
     (side ctEq) (side tickEq)
+
+/-- **The removal's need is within its branch's figure in `W`** (`Lp.ModifyWithin`), for a token
+whose position the books hold, removing `0 < x` at most its liquidity, its words apart: the
+figure `Lp.modifyFigureAt` of which ticks may be cleared and where `W`'s price lies. -/
+theorem Lp.modifyWithin_figure {W : World} {a : Address} {t : U256} {x : Nat}
+    (booked : PositionBooked W (Lp.position W t)) (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
+    (apart : Lp.WordsApart W t) :
+    Lp.ModifyWithin W a t x
+      (Lp.modifyFigureAt
+        (Lp.MayClear (tickInfo W (Lp.position W t).key (Lp.position W t).lo.val).liquidityGross x)
+        (Lp.MayClear (tickInfo W (Lp.position W t).key (Lp.position W t).hi.val).liquidityGross x)
+        (Lp.priceSide (Blanc.V4.tick W (Lp.position W t).key) (Lp.position W t).lo.val
+          (Lp.position W t).hi.val)) :=
+  ⟨Lp.modifyFigureAt_ge _ _ _, Lp.modifyFigureAt_le _ _ _, fun _ hcaller hrec hcd =>
+    Lp.modifyBudget_le_figure_of_booked (a := a) (pLo := 0) (pUp := 0) (a0 := 0) (a1 := 0)
+      booked hx part apart hcaller hrec hcd⟩
 
 end BranchFacts
 

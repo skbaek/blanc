@@ -35,3 +35,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.modifyBudget_le_figureAt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.modifyFigureAt_ge []
 #expect_axioms Blanc.V4.Lp.modifyBudget_le_figure_of_booked [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.modifyWithin_figure [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.walkFigureMid_le_walkFigure [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.walkFigureMid_covers [propext, Classical.choice, Quot.sound]

@@ -182,4 +182,19 @@ def Lp.tightFigure : Lp.GasFigure := fun _fork w held ask =>
     (tick w pos.key) pos.lo.val pos.hi.val
     (tickInfo w pos.key pos.lo.val).liquidityGross (tickInfo w pos.key pos.hi.val).liquidityGross
 
+/-- **The figure with the modification priced by its branch, the take of the pair uniform.** As
+`Lp.walkFigure`, but for a position without a subscriber removing a nonzero amount, the manager's
+`modifyLiquidity` is priced by the branch the world `w` decides (`Lp.modifyFigureAt` of which ticks
+may be cleared and where `w`'s price lies), in place of `Lp.modifyFigure`; the take of the pair
+stays `Lp.payPairFigure`. A step between `Lp.walkFigure` and `Lp.tightFigure`. -/
+def Lp.walkFigureMid : Lp.GasFigure := fun _fork w held ask =>
+  let pos := Lp.position w held.t
+  let modify := if ask.amount = 0 then Lp.modifyFigure
+    else Lp.modifyFigureAt (Lp.MayClear (tickInfo w pos.key pos.lo.val).liquidityGross ask.amount)
+      (Lp.MayClear (tickInfo w pos.key pos.hi.val).liquidityGross ask.amount)
+      (Lp.priceSide (tick w pos.key) pos.lo.val pos.hi.val)
+  if held.subscribed then Lp.bundledFigure ask.gas.forCurrency0 ask.gas.forCurrency1
+  else 4258 + Lp.passing (3690 + Lp.passing (23971 + modify +
+    (841 + (650 + Lp.payPairFigure ask.gas.forCurrency0 ask.gas.forCurrency1))))
+
 end Blanc.V4
