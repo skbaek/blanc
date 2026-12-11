@@ -21,3 +21,22 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintDeltas_spec
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.Lift.StorePath.step
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.StorePath.extend
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.MintPrefix.static
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.MintPrefix.decode
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.MintAhead.mappingHash
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintCheck.checkedBefore
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintStoreClauses.owner
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintStoreClauses.info
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintStoreClauses.infoPath
+  [propext, Classical.choice, Quot.sound]
