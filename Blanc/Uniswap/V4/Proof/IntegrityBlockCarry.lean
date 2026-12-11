@@ -472,7 +472,7 @@ theorem blockCarryStatement : BlockCarryStatement := by
   have filedSeen := seen_blockDid filedRoots
   have carryHyps : CarryHyps hist [] read t (blockDid hist.runs[n + 1]) :=
     { filedHyps with
-      exists_ := exists_.2
+      exists_ := exists_.2.1
       keptBy := keptBy
       noPermit := noPermit
       noZero := noZero

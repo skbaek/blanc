@@ -145,9 +145,9 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
         fun m i a mem => noZero.2 m i a (everywhere_inside _ callMem _ mem)⟩
   have core : ReqCore hist run read held.t ask.deadline (removalActions held.pool held.t ask)
       (OutPrem hist read held.t run) :=
-    ⟨rules, spares, unlockEntry, unlockForwards, multicall, self, fwd, callsBackSpan, runsSpan, existing.2,
+    ⟨rules, spares, unlockEntry, unlockForwards, multicall, self, fwd, callsBackSpan, runsSpan, existing.2.1,
       filed, slotsRun.2, removalActions_spare _ _ _,
-      outsideCross rules runsSpan callsBackSpan existing.2 filed slotsRun.2 slotsRun.1⟩
+      outsideCross rules runsSpan callsBackSpan existing.2.1 filed slotsRun.2 slotsRun.1⟩
   have carried := (requestCarry core _ frm (Wk.of_inv landed.atStart)).2
   intro c member out
   rw [attempt, CallMade.attempt, ownCalls_call] at member

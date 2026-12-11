@@ -95,9 +95,13 @@ theorem span_reading {hist : History} {freshAt posmFreshAt readAt : Nat} {held :
   have ownerEq : Lp.owner read held.t = held.owner := by
     rw [readEq]
     exact heldAs.2.1
+  have poolEq : Lp.poolKey read held.t = held.pool := by
+    rw [readEq]
+    exact heldAs.2.2.1
   have asRead := apart inHist'
   rw [← readEq] at asRead
-  refine ⟨⟨⟨inHist', readEq⟩, by rw [ownerEq]; exact heldAs.1⟩, ownerEq, ?_⟩
+  refine ⟨⟨⟨inHist', readEq⟩, by rw [ownerEq]; exact heldAs.1, by rw [poolEq]; exact readEnds.2.2.2.2.2⟩,
+    ownerEq, ?_⟩
   rw [ownerEq]
   exact asRead
 
@@ -635,7 +639,7 @@ theorem spanLanding (rules : PosmFrameRules) {hist : History} {freshAt posmFresh
   rw [executions_joined] at filedRoots
   have carryHyps : CarryHyps hist (didSoFar landing ++ [attempt execution]) read held.t (didSoFar landing) :=
     { filedHyps with
-      exists_ := existing.2
+      exists_ := existing.2.1
       keptBy := kept.1.2.1
       noPermit := kept.2.2.1
       noZero := noZero.1.2
