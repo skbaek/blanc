@@ -173,97 +173,79 @@ theorem removalCallWith_eq_withdrawalWith (w : World) (held : Holding) (ask : As
   rfl
 
 /-- **The leg is withdrawn**, read off a call item of the leg: for every call `removal` listed at
-the top level of what the transaction's call tried, in the leg's context `c2`, whose body is
-`inside`, and which succeeded in `w`, the withdrawal is made in it. The `Then`
-the bundle's walk (`Lp.subscribed_run`) is handed. -/
-def Lp.LegWithdrawn (books : RuleBooks) (held : Holding) (ask : Ask) (execution : TopLevel.Execution)
-    (c2 : CallContext) (w : World) (inside : List Item) : Prop :=
-  ∀ (removal : Call) (after2 : World), Item.call removal inside after2 ∈ tried execution.run →
+the top level of what the run `R` of the bundle's frame tried, in the leg's context `c2`, whose
+body is `inside`, and which succeeded in `w`, the withdrawal is made in it. The `Then` the bundle's
+walk (`Lp.subscribed_run`) is handed. -/
+def Lp.LegWithdrawn (books : RuleBooks) (held : Holding) (ask : Ask) {r : Frame.Running}
+    {e : Except Fault Frame.Exit} (R : Frame.Run r (.exit e)) (c2 : CallContext) (w : World)
+    (inside : List Item) : Prop :=
+  ∀ (removal : Call) (after2 : World), Item.call removal inside after2 ∈ tried R →
     removal.message.context = c2 →
     (∃ gas meter sub trail, removal.result = .ok (.success [] gas meter w sub trail)) →
     WithdrawnIn books held ask removal.result (⟨removal, inside, after2⟩ : CallMade).kept
 
 /-- **The removal leg runs and is withdrawn** (split steps 2 and 4), at the bundle's second
-`DELEGATECALL`: from the headline's pieces, the transaction's call the bundle's frame (`hrun`,
-`posm`), the first leg (`leg`, `v.t = held.t`), and the second leg's frame `f2` entered at
-`⟨0, c2, s2⟩` with the removal call, the frame has a run that finishes, and the leg is withdrawn
-in what it tried (`Lp.LegWithdrawn`).
+`DELEGATECALL`, for any call `c` of the position manager whose code ran the bundle's frame from its
+first instruction in context `ctx` and state `s` (`R`, with the entry facts): from the join's
+premises where the leg starts (`Lp.LegJoinPremises` at `W1 := st2.world`, over seeds `S` that list
+what the manager hashed in what `c` tried), the ether invariant there, the currencies' conduct in
+`c`, and the second leg's frame `f2` entered at `⟨0, c2, s2⟩` with the removal call, the frame has
+a run that finishes, and the leg is withdrawn in what it tried (`Lp.LegWithdrawn`).
 
-* The join's premises at `W1 := st2.world` are `Lp.joinPremises_at_notified`'s; the ether
-  invariant there `Lp.joinBooks_at_notified_ether`'s.
 * The actual leg (`Lp.call_tried_of_prefix`) opens a removal (`Lp.withdrawalUntil_tried_opensThen`)
-  among the transaction's removals (`Lp.leg_ownCalls_sub`): the minima and token limits at `W1`.
+  among `c`'s removals (`Lp.leg_ownCalls_sub_of`): the minima and token limits at `W1`.
 * The run is `withdrawal_run_of_frame_books_any`'s.
 * For a call item of the leg: it returns where that run does (runs being unique), and the join
   `withdrawal_join_of_frame_books_any` applies, its payments by `Lp.removalPaymentSite_of_books`
-  (entry facts by `Lp.spawn_facts`, seeds by `Lp.leg_everywhere_sub`), the conduct premises along
-  `Lp.leg_ownCalls_sub`, and its endpoints by `withdrawalEndpoints_of_samePosition`, the payout's
-  part by `withdrawal_payout_samePosition_any` from `subscriberKept` along `Lp.leg_ownCalls_sub`. -/
-theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
-    {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
-    {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
-    (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.uniformFigure landing tx admitted held ask)
-    (run : IsRunAs landing tx admitted execution)
-    (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
-      (PlainRecipient hist readAt landing ask.recipient))
-    (minimaMet : MinimaMet held ask (attempt execution))
-    (certain : CertainThroughout hist readAt landing execution held)
-    (read : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
-    (same : ∀ inHist : readAt < hist.runs.length,
-      SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
-    (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
-    (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after)
-    (managerInPlace : landing.state.getCode manager = managerCode)
-    {s : Frame.State} {v : PositionManager.GasUnsubscribe.Vals}
-    (hrun : execution.running = ⟨0, execution.frame.message.context, s⟩)
-    (posm : Lp.RunsPosm execution.frame.message.context)
-    (hfork : execution.frame.message.context.block.fork ∈ managerForks)
-    (hmgr : execution.running.state.world.state.getCode manager = managerCode)
-    (hposm : execution.running.state.world.state.getCode Posm.addr = Posm.code)
-    (hlockW : Lp.NoRequest execution.running.state.world)
-    (callerOwner : execution.frame.message.context.caller = held.owner)
-    (hdepthCtx : execution.frame.message.context.depthLeft = 1024)
-    (hlive : execution.frame.message.context.block.timestamp.toNat ≤ ask.deadline)
-    (hdl : ask.deadline < 2 ^ 256) (ht : v.t = held.t)
-    {st2 : Frame.State}
-    {P : Frame.Run.Prefix ⟨0, execution.frame.message.context, s⟩
-      ⟨0x1be1, execution.frame.message.context, st2⟩}
-    (leg : Lp.FirstLeg execution.frame.message.context s v st2 P)
+  (entry facts by `Lp.spawn_facts`, seeds by `Lp.leg_everywhere_sub_of`), the conduct premises along
+  `Lp.leg_ownCalls_sub_of`, and its endpoints by `withdrawalEndpoints_of_samePosition`, the payout's
+  part by `withdrawal_payout_samePosition_any` from `subscriberKept` along `Lp.leg_ownCalls_sub_of`. -/
+theorem Lp.leg_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {ask : Ask}
+    {landing : BlockInProgress hist} {c : CallTried} {books : RuleBooks} {depth : Nat}
+    {plain : Prop} {ctx : CallContext} {s : Frame.State} {r : Frame.Running}
+    {e : Except Fault Frame.Exit} (R : Frame.Run r (.exit e)) (hr : r = ⟨0, ctx, s⟩)
+    (rinside : c.made.inside = tried R) (rctx : c.made.call.message.context = ctx)
+    (facts : FrameEntryFacts ⟨r, e, R⟩)
+    (behave : CurrenciesBehave books hist freshAt landing c held ask depth plain)
+    (etherPays : held.pool.currency0 = 0 →
+      EtherPaysOut ask.recipient (ask.gas.forSide .token0) depth c.made.attempt)
+    (fits : RecipientFits held ask)
+    (minimaMet : MinimaMet held ask c.made.attempt)
+    (subscriberKept : ∀ c' ∈ callsAmong (ownCalls [c.made.attempt]),
+      ¬ Lp.Ours c'.call.message.context → SamePosition held.t c'.call.start c'.after)
+    {S : List Bytes} (hashed : ∀ pre ∈ hashedBy manager [c.made.attempt], pre ∈ S)
+    {st2 : Frame.State} (prem : Lp.LegJoinPremises books held ask s.world st2.world S)
+    (etherW1 : held.pool.currency0 = 0 → EtherState S 0 st2.world 0)
+    (posm : Lp.RunsPosm ctx) (hfork : ctx.block.fork ∈ managerForks)
+    (hlockW : Lp.NoRequest s.world) (callerOwner : ctx.caller = held.owner)
+    (hdepthCtx : depth + 5 ≤ ctx.depthLeft)
+    (hlive : ctx.block.timestamp.toNat ≤ ask.deadline) (hdl : ask.deadline < 2 ^ 256)
+    (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩)
     {f2 : Frame} {pend2 : Pending} {pc2 : Nat}
-    (spawn2 : step ⟨0x1be1, execution.frame.message.context, st2⟩ = .ok (.spawn f2 pend2 pc2))
+    (spawn2 : step ⟨0x1be1, ctx, st2⟩ = .ok (.spawn f2 pend2 pc2))
     {c2 : CallContext} {s2 : Frame.State} {G2 : Nat} (ent2 : enter f2 = .run ⟨0, c2, s2⟩)
-    (caller2 : c2.caller = execution.frame.message.context.caller) (rec2 : c2.recipient = Posm.addr)
+    (caller2 : c2.caller = ctx.caller) (rec2 : c2.recipient = Posm.addr)
     (code2 : c2.code = Posm.code) (cd2 : c2.calldata = removalCallWith held.pool held.t ask)
-    (static2 : c2.isStatic = false)
-    (depth2 : c2.depthLeft = execution.frame.message.context.depthLeft - 1)
-    (block2 : c2.block = execution.frame.message.context.block)
+    (static2 : c2.isStatic = false) (depth2 : c2.depthLeft = ctx.depthLeft - 1)
+    (block2 : c2.block = ctx.block)
     (hgas : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤ G2)
     (hG : G2 + 351900 < 2 ^ 256) (sh : Sh st2.world s2 [] Memory.empty G2 0)
     (warm2 : Posm.addr ∈ s2.accessedAddresses) :
     ∃ out2, ∃ run2 : Frame.Run ⟨0, c2, s2⟩ (.exit (.ok (.finished [] out2))),
-      Lp.LegWithdrawn books held ask execution c2 out2.world (tried run2) := by
+      Lp.LegWithdrawn books held ask R c2 out2.world (tried run2) := by
   have hgasW := (Lp.withdrawGasFloorAt_le_false (ask.gas.forSide .token0)
     (ask.gas.forSide .token1)).trans hgas
   -- The join's premises at `W1`.
   obtain ⟨⟨hmgr1, hposm1⟩, ⟨pool1, quiet1, side1, hpart1, holds1, words1, unsub1, noReq1⟩, token,
     apart, apart0, ordered, ⟨⟨Gh, related⟩, listed, lockFacts, preApart, locked1, owed1⟩,
-    ⟨tracked0, tracked1, lower, upper⟩, seedsApart, atCb, code1, code0⟩ :=
-    Lp.joinPremises_at_notified forks read sends run behave certain same hrun posm hfork leg ht hmgr
-      hposm subscriberKept subscriberLock
-  have positionKept := (Lp.firstLeg_parts read certain same hrun posm leg ht subscriberKept
-    subscriberLock).1
-  have etherW1 := (Lp.joinBooks_at_notified_ether forks read sends run behave certain same hrun posm
-    hfork leg positionKept).1
+    ⟨tracked0, tracked1, lower, upper⟩, seedsApart, atCb, code1, code0⟩ := prem
   have hlock1 := noReq1 hlockW
   have callerOwner2 : c2.caller = held.owner := caller2.trans callerOwner
   have hfork2 : c2.block.fork ∈ managerForks := by rw [block2]; exact hfork
   have hlive2 : c2.block.timestamp.toNat ≤ ask.deadline := by rw [block2]; exact hlive
   have hcd2 : c2.calldata = Lp.withdrawalWith st2.world held.t ask.amount ask.deadline ask.min0.val
       ask.min1.val ask.recipientWord := cd2.trans (removalCallWith_eq_withdrawalWith _ held ask pool1)
-  have hdepth2 : 4 + max payDepth payDepth ≤ c2.depthLeft := by rw [depth2, hdepthCtx]; decide
+  have hdepth2 : 4 + max depth depth ≤ c2.depthLeft := by rw [depth2, Nat.max_self]; omega
   have side2 : Lp.ApprovedOrOwner st2.world c2.caller held.t := by rw [callerOwner2]; exact side1
   have hg : 32744 ≤ G2 := by
     have floor := hgas
@@ -271,14 +253,12 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
       ↓reduceIte] at floor
     omega
   -- The conduct of the two currencies.
-  obtain ⟨_, fits, admits, -, -, -, -, -⟩ := id sends
   have paid : Lp.RecipientResolves (· = c2.caller) ask.recipientWord ask.recipient := by
     refine ⟨fits.1, ?_⟩
     unfold Ask.recipientWord
     cases sender : ask.toSender
     · exact .inl rfl
     · exact .inr ⟨rfl, (fits.2 sender).trans callerOwner2.symm⟩
-  have etherPays := etherPays_of_behave forks sends run managerInPlace behave
   have tokenSide := behave .token1
   have nonzero : currencyOf held.pool .token1 ≠ 0 := by
     change held.pool.currency1 ≠ 0
@@ -291,13 +271,13 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     exact Nat.lt_irrefl _ ordered
   have side0 : held.pool.currency0 ≠ 0 →
       books.forCurrency0.token.addr = held.pool.currency0 ∧
-        BelowLimit books.forCurrency0 (attempt execution) := by
+        BelowLimit books.forCurrency0 c.made.attempt := by
     intro token0
     have side := behave .token0
     simp only [currencyOf, token0, ↓reduceIte, RuleBooks.forSide] at side
     exact ⟨side.1, side.2.2.2.2.1⟩
   have firstPays : Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient
-      (ask.gas.forSide .token0) payDepth (attempt execution) := by
+      (ask.gas.forSide .token0) depth c.made.attempt := by
     by_cases token0 : held.pool.currency0 = 0
     · simp only [Lp.FirstPaysOut, token0, ↓reduceIte]
       exact etherPays token0
@@ -308,7 +288,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     rintro cr atToken (m | p)
     · exact (apart0 token0).1 (atToken.symm.trans m.1)
     · exact (apart0 token0).2 (atToken.symm.trans p.1)
-  have below0 : held.pool.currency0 ≠ 0 → BelowLimit books.forCurrency0 (attempt execution) :=
+  have below0 : held.pool.currency0 ≠ 0 → BelowLimit books.forCurrency0 c.made.attempt :=
     fun token0 => (side0 token0).2
   have currency0 : Lp.currency st2.world held.t 0 = held.pool.currency0 := by
     unfold Lp.currency
@@ -318,17 +298,15 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     rw [ite_eq_right (by decide), pool1, token]
   -- The ether invariant at the callback's world.
   have etherAt : held.pool.currency0 = 0 →
-      EtherState (Lp.landingSeeds landing execution st2.world held.t ++
+      EtherState (S ++
           [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr]) 0
         (Lp.callbackWorld st2.world c2.caller) 0 ∧
       totalEther (Lp.callbackWorld st2.world c2.caller).state < 2 ^ 256 := by
     intro ether
-    have firstIn : deltaPre Posm.addr held.pool.currency0 ∈
-        Lp.landingSeeds landing execution st2.world held.t := by
+    have firstIn : deltaPre Posm.addr held.pool.currency0 ∈ S := by
       rw [← pool1]
       exact tracked0
-    have tokenIn : deltaPre Posm.addr books.forCurrency1.token.addr ∈
-        Lp.landingSeeds landing execution st2.world held.t := by
+    have tokenIn : deltaPre Posm.addr books.forCurrency1.token.addr ∈ S := by
       rw [← token, ← pool1]
       exact tracked1
     have first := (atCb c2.caller).2.2.2.2
@@ -343,30 +321,26 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
       · rcases List.mem_singleton.mp member with rfl
         exact tokenIn
   obtain ⟨layout, covered, zero, code, firstAt⟩ := atCb c2.caller
-  -- The transaction's call, from the place the bundle's frame reaches.
-  have facts := Lp.executionEntryFacts admits run managerInPlace
-  obtain ⟨frame, running, ent⟩ := execution
-  dsimp only at hrun
-  subst hrun
-  let ex : TopLevel.Execution := ⟨frame, ⟨0, frame.message.context, s⟩, ent⟩
-  have outerOurs : Lp.Ours ex.frame.message.context := .inr posm
+  -- The call `c`, from the place the bundle's frame reaches.
+  subst hr
+  have outerOurs : Lp.Ours c.made.call.message.context := by rw [rctx]; exact .inr posm
   obtain ⟨-, ctx2, -⟩ := Frame.enterWith_run ent2
   have ours2 : Lp.Ours f2.message.context := by
     rw [← ctx2]
     exact .inr ⟨rec2, code2⟩
   -- What the actual leg opens: the minima and the token limits at `W1`.
-  obtain ⟨made, inside, after, madeMsg, item, mem⟩ := Lp.call_tried_of_prefix ex.run P spawn2
-  rcases item with ⟨_, done, _⟩ | ⟨_, cr, raw, c, enters, _, _, contents⟩
+  obtain ⟨made, inside, after, madeMsg, item, mem⟩ := Lp.call_tried_of_prefix R P spawn2
+  rcases item with ⟨_, done, _⟩ | ⟨_, cr, raw, crun, enters, _, _, contents⟩
   · rw [ent2] at done
     cases done
   cases enters.symm.trans ent2
   subst contents
   have madeOurs : Lp.Ours made.message.context := by rw [madeMsg]; exact ours2
-  have sub := Lp.leg_ownCalls_sub mem madeOurs outerOurs
+  have sub := Lp.leg_ownCalls_sub_of (root := c.made) (by rw [rinside]; exact mem) madeOurs outerOurs
   have opens := (Lp.withdrawalUntil_tried_opensThen (min0 := ask.min0.val) (min1 := ask.min1.val)
     (fun _ _ => True) st2.world held.t ask.amount ask.recipientWord ask.deadline code2 hfork2 hcd2 hlive2
     hdl static2 (by omega) rec2 hlock1 locked1 hmgr1 hposm1 side2 hpart1 sh warm2 hg (by omega)
-    (by intros; trivial) c).opens
+    (by intros; trivial) crun).opens
   obtain ⟨removal0, mem0, start0⟩ := Lp.removal_mem_liquidityCallsIn madeOurs opens
   have minima := minima_of_minimaMet (MinimaMet.of_sub sub minimaMet) mem0 start0
   have owedFits := owed1 (Lp.balance_lt_of_belowLimit madeOurs opens (BelowLimit.of_sub sub below1))
@@ -374,7 +348,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
   -- What each actual removal site owes the two takes, for a call item of the leg.
   have paymentsFor : ∀ (root : CallMade) {e : Except Fault Frame.Exit}
       (r : Frame.Run ⟨0, c2, s2⟩ (.exit e)), root.inside = tried r →
-      Item.call root.call root.inside root.after ∈ tried ex.run → Lp.Ours root.call.message.context →
+      Item.call root.call root.inside root.after ∈ tried R → Lp.Ours root.call.message.context →
       ∀ callback state site access after,
       Lp.NegativeRemovalSite st2.world c2 G2 held.t ask.amount ask.min0.val ask.min1.val
         ask.recipientWord callback state site access →
@@ -385,30 +359,29 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
           site.state.machine.gasLeft access)
         delta fees after charge) →
       Lp.RemovalPaymentSite root st2.world c2.caller held.t ask.amount ask.min0.val ask.min1.val
-        ask.recipient books.forCurrency0 books.forCurrency1
-        (Lp.landingSeeds landing ex st2.world held.t) site access after := by
+        ask.recipient books.forCurrency0 books.forCurrency1 S site access after := by
     intro root e r inside rmem rOurs callback state site access after atSite actual receipt
     refine (Lp.removalPaymentSite_of_books (Lp.spawn_facts facts P spawn2 ent2 r)
       (fun i h => by rw [inside]; exact h)
-      (fun pre h => Lp.landingSeeds_hashed landing ex st2.world held.t pre
-        (hashedBy_sub (Lp.leg_everywhere_sub rmem rOurs) pre h))
+      (fun pre h => hashed pre
+        (hashedBy_sub (Lp.leg_everywhere_sub_of (root := c.made) (by rw [rinside]; exact rmem) rOurs) pre h))
       hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima (Lp.modifyWithin_max _ _ _ _) (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgasW) related listed owedFits lockFacts locked1
       preApart tracked0 tracked1 words1 paid currency0 currency1 (fun token0 => (side0 token0).1)
       seedsApart code1.1 code1.2 (fun token0 => (code0 token0).1) (fun token0 => (code0 token0).2)
       etherAt atSite actual receipt).1
   -- The run.
-  obtain ⟨out2, ⟨run2⟩⟩ := withdrawal_run_of_frame_books_any (root := ⟨made, tried c, after⟩)
+  obtain ⟨out2, ⟨run2⟩⟩ := withdrawal_run_of_frame_books_any (root := ⟨made, tried crun, after⟩)
     ask.deadline madeOurs code2 hfork2 hcd2 hlive2 hdl static2 hdepth2 rec2 hlock1 locked1 hmgr1
     hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh warm2 hG (Lp.modifyWithin_max _ _ _ _) hgasW related listed owedFits lockFacts
     preApart tracked0 tracked1 lower upper seedsApart layout covered zero code firstAt token pool1 paid
     apart (Lp.FirstPaysOut.of_sub sub firstPays) (pays.of_sub sub) (rules.of_sub sub)
-    (paymentsFor ⟨made, tried c, after⟩ c rfl mem madeOurs)
+    (paymentsFor ⟨made, tried crun, after⟩ crun rfl mem madeOurs)
   refine ⟨out2, run2, ?_⟩
   -- A call item of the leg is withdrawn.
   intro removal after2 rmem hctx result
   subst hctx
   have rOurs : Lp.Ours removal.message.context := .inr ⟨rec2, code2⟩
-  have rsub := Lp.leg_ownCalls_sub rmem rOurs outerOurs
+  have rsub := Lp.leg_ownCalls_sub_of (root := c.made) (by rw [rinside]; exact rmem) rOurs outerOurs
   have back : Lp.ReturnsBack ⟨removal, tried run2, after2⟩ removal.message.context s2 := by
     intro out r' cleared locked'
     cases Frame.Run.exit_unique r' run2
@@ -422,7 +395,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
     (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
-    fun c mem => subscriberKept c (rsub c mem)
+    fun c' mem => subscriberKept c' (rsub c' mem)
   exact withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
     hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh warm2 hG (Lp.modifyWithin_max _ _ _ _)
@@ -515,10 +488,155 @@ theorem running_eta {r : Frame.Running} {c : CallContext} (hpc : r.pc = 0) (hc :
   cases hc
   rfl
 
+/-- **A subscribed position's bundle is withdrawn**, for any call `c` of the position manager
+whose code ran the bundle's frame from its first instruction in context `ctx` and state `s` (`R`,
+with the entry facts), the call carrying the subscribed request for the position's owner. The
+bundle runs (`Lp.subscribed_run`): its first leg removes the subscriber, and its second leg is
+withdrawn (`Lp.leg_withdrawn`, from the join's premises where it starts, `prem`); the frame
+finishes with the bundle's results, and for a result that is the frame's success, what `c` kept
+selects what the leg kept (`Lp.selectedIn_subscribed`), and `c` returns where the leg does. -/
+theorem Lp.bundle_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {ask : Ask}
+    {landing : BlockInProgress hist} {c : CallTried} {books : RuleBooks} {depth : Nat}
+    {plain : Prop} {ctx : CallContext} {s : Frame.State} {r : Frame.Running}
+    {e : Except Fault Frame.Exit} (R : Frame.Run r (.exit e)) (hr : r = ⟨0, ctx, s⟩)
+    (rinside : c.made.inside = tried R) (rctx : c.made.call.message.context = ctx)
+    (facts : FrameEntryFacts ⟨r, e, R⟩)
+    (behave : CurrenciesBehave books hist freshAt landing c held ask depth plain)
+    (etherPays : held.pool.currency0 = 0 →
+      EtherPaysOut ask.recipient (ask.gas.forSide .token0) depth c.made.attempt)
+    (fits : RecipientFits held ask)
+    (minimaMet : MinimaMet held ask c.made.attempt)
+    (subscriberKept : ∀ c' ∈ callsAmong (ownCalls [c.made.attempt]),
+      ¬ Lp.Ours c'.call.message.context → SamePosition held.t c'.call.start c'.after)
+    (Seeds : World → List Bytes)
+    (hashed : ∀ w, ∀ pre ∈ hashedBy manager [c.made.attempt], pre ∈ Seeds w)
+    (prem : ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
+      Lp.FirstLeg ctx s (Lp.unsubscribeVals s.world ctx held.t) st2 P →
+      Lp.LegJoinPremises books held ask s.world st2.world (Seeds st2.world) ∧
+        (held.pool.currency0 = 0 → EtherState (Seeds st2.world) 0 st2.world 0))
+    (subscribed : held.subscribed = true)
+    (posm : Lp.RunsPosm ctx) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = requestOf held ask) (hstatic : ctx.isStatic = false)
+    (hdepth : depth + 5 ≤ ctx.depthLeft)
+    (hmgr : s.world.state.getCode manager = managerCode)
+    (hposm : s.world.state.getCode Posm.addr = Posm.code)
+    (hlock : Lp.NoRequest s.world) (hlocked : Locked s.world)
+    (callerOwner : ctx.caller = held.owner) (ownerNZ : held.owner ≠ 0)
+    (ownerW : Lp.owner s.world held.t = held.owner) (pool : Lp.poolKey s.world held.t = held.pool)
+    (subNZ : Lp.subscriber s.world held.t ≠ 0)
+    (hlive : ctx.block.timestamp.toNat ≤ ask.deadline) (hdl : ask.deadline < 2 ^ 256)
+    (entered : (⟨0, ctx, s⟩ : Frame.Running).Entered)
+    (covered : Lp.withdrawGasFloorBundled (ask.gas.forSide .token0) (ask.gas.forSide .token1) ≤
+      s.machine.gasLeft)
+    (posmWarm : Posm.addr ∈ s.accessedAddresses)
+    (subscriberReturns : ∀ a, PositionManager.GasUnsubscribe.SubscriberReturns a) :
+    ∃ out, e = .ok (.finished bundleResults out) ∧
+      ∀ res : Except Fault Frame.Result,
+        (∃ gas meter sub trail, res = .ok (.success bundleResults gas meter out.world sub trail)) →
+        WithdrawnIn books held ask res c.made.kept := by
+  have hrec := posm.1
+  have hcode := posm.2
+  -- The request.
+  have hlen : (removalCallWith held.pool held.t ask).length = 676 := by
+    rw [removalCallWith_eq_withdrawalWith s.world held ask pool]
+    exact Lp.withdrawalUntil_length _ _ _ _ _
+  have hcd' : ctx.calldata =
+      bundleCalldata (Lp.unsubscribeCalldata held.t) (removalCallWith held.pool held.t ask) := by
+    rw [hcd]
+    simp only [requestOf, subscribed, ↓reduceIte]
+    exact bundle_unsubscribe_eq _ hlen
+  -- The gas.
+  have hfresh : Sh s.world s [] Memory.empty s.machine.gasLeft 0 :=
+    ⟨entered.stack, entered.memory, (Nat.sub_zero _).symm, Nat.zero_le _, rfl⟩
+  have hGlt : s.machine.gasLeft < 2 ^ 64 := by
+    have h := entered.gasLeft_lt
+    dsimp only at h
+    omega
+  have floor := Lp.withdrawGasFloor_of_bundled covered
+  have big : 300000 ≤ s.machine.gasLeft := by
+    have h := covered
+    simp only [Lp.withdrawGasFloorBundled, Lp.withdrawGasFloor, PositionManager.GasCallback.inv64,
+      Bool.false_eq_true, ↓reduceIte] at h
+    omega
+  -- The unsubscribe walk's reads and tests.
+  obtain ⟨Rd, F, A, Re, lock⟩ := Lp.unsubscribeFacts hrec hlocked (ownerW.trans callerOwner.symm)
+    (callerOwner ▸ ownerNZ) subNZ
+  -- The bundle's run.
+  obtain ⟨out, brun, unique, calls⟩ := Lp.subscribed_run (s := s)
+    (Lp.unsubscribeVals s.world ctx held.t) held.t
+    (removalCallWith held.pool held.t ask) (fun _ => Lp.LegWithdrawn books held ask R) hcode hfork hcd'
+    hlen hstatic (by omega) hrec hposm rfl rfl Rd F (.inl A) Re
+    (by rw [managerWord_toAddress, PoolManager.code_eq_managerCode]; exact hmgr) lock subscriberReturns
+    (fun W1 _ st2 P leg hW1 => by
+      rw [← hW1]
+      exact (code_tried_calls Posm.code_size_ne P hposm (fun _ h => by cases h)).1 _ rfl)
+    (fun W1 _ st2 P leg hW1 f2 pend2 pc2 spawn2 c2 s2 G2 ent2 caller2 rec2 code2 cd2 static2 depth2
+        block2 g64 gle sh => by
+      subst hW1
+      obtain ⟨premW1, etherW1⟩ := prem st2 P leg
+      exact Lp.leg_withdrawn R hr rinside rctx facts behave etherPays fits minimaMet subscriberKept
+        (hashed st2.world) premW1 etherW1 posm hfork hlock callerOwner hdepth hlive hdl P spawn2 ent2
+        caller2 rec2 code2 cd2 static2 depth2 block2 (floor.trans g64) (by omega) sh
+        (warm_at_child_entry (r := ⟨0, ctx, s⟩) P spawn2 ent2 posmWarm))
+    hfresh big (by omega)
+  subst hr
+  have outcome : e = .ok (.finished bundleResults out) := unique _ ⟨R⟩
+  refine ⟨out, outcome, fun res settled => ?_⟩
+  -- The leg, among what the call tried.
+  obtain ⟨W1, -, pre, q1, unsub, inside1, after1, mid, q2, removal, inside2, after2, post, items,
+    preFree, midFree, postFree, calls1, -, -, -, -, -, -, unsubRec, unsubCode, -, -, -, unsubBlock, -,
+    -, -, -, -, -, -, -, -, -, removalRec, removalCode, -, -, -, -, -, -, result, legDone⟩ :=
+    calls
+  have triedEq : tried R = tried brun := tried_eq_of_eq rfl _ _
+  have mem : Item.call removal inside2 after2 ∈ tried R := by
+    rw [triedEq, items]
+    simp only [List.mem_append, List.mem_cons, true_or, or_true]
+  have removalOk : succeeded removal.result = true := by
+    obtain ⟨gas, meter', sub', trail', res⟩ := result
+    rw [res]
+    rfl
+  have plain : ∀ a, (a = manager ∨ a = Posm.addr) →
+      ¬ unsub.message.context.block.rules.isPrecompile a := by
+    rintro a (rfl | rfl)
+    · rw [unsubBlock]
+      exact (forks_notPrecompile _ hfork).1
+    · rw [unsubBlock]
+      exact (forks_notPrecompile _ hfork).2
+  have outerPosm : Lp.RunsPosm c.made.call.message.context := by rw [rctx]; exact posm
+  have selected : ∀ sel, sel ≠ 0xf135baaa → sel ≠ 0xaf45dd14 →
+      Lp.selectedIn sel [c.made.kept] =
+        Lp.selectedIn sel [(⟨removal, inside2, after2⟩ : CallMade).kept] := by
+    intro sel lockSel notifySel
+    simp only [CallMade.kept]
+    rw [rinside, triedEq, items]
+    exact Lp.selectedIn_subscribed sel lockSel notifySel (.inr outerPosm)
+      (fun role => (by decide +kernel : Posm.addr ≠ manager) (outerPosm.1.symm.trans role.2.1))
+      ⟨unsubRec, unsubCode⟩ ⟨removalRec, removalCode⟩ preFree midFree postFree calls1 plain removalOk
+  have liquidity : liquidityCallsIn c.made.kept =
+      liquidityCallsIn (⟨removal, inside2, after2⟩ : CallMade).kept :=
+    selected selModifyLiquidity (by decide +kernel) (by decide +kernel)
+  have payments : paymentsIn c.made.kept =
+      paymentsIn (⟨removal, inside2, after2⟩ : CallMade).kept := by
+    unfold paymentsIn
+    rw [takesIn_eq_selectedIn, takesIn_eq_selectedIn, selected selTake (by decide +kernel) (by decide +kernel)]
+  have returnsTop : ∀ w', ReturnsTo removal.result w' → ReturnsTo res w' := by
+    rintro w' ⟨⟨_, _, _, _, _, res'⟩, locked', noReq'⟩
+    obtain ⟨gas, meter', sub', trail', res''⟩ := result
+    rw [res''] at res'
+    cases res'
+    obtain ⟨g, m, sb, tr, hres⟩ := settled
+    exact ⟨⟨_, _, _, _, _, hres⟩, locked', noReq'⟩
+  obtain ⟨w', r', returns, only, paid, fees, lower, unsubscribed⟩ :=
+    legDone removal after2 mem rfl result
+  refine ⟨w', r', returnsTop w' returns, liquidity.trans only, ?_, fees, lower, unsubscribed⟩
+  unfold PaidAsOwedAt
+  rw [payments]
+  exact paid
+
 /-- **Uniswap v4: a liquidity provider can withdraw a subscribed position**, from the headline's
-pieces. The bundle runs (`Lp.subscribed_run`): its first leg removes the subscriber, and its second
-leg is withdrawn (`Lp.leg_withdrawn`); what the transaction's call kept selects what the leg kept
-(`Lp.selectedIn_subscribed`), and the call returns where the leg does.
+pieces: `Lp.bundle_withdrawn` for the transaction's own call, the join's premises where the leg
+starts by `Lp.joinPremises_at_notified` and `Lp.joinBooks_at_notified_ether`, and the transaction
+running and settling as the frame finishes.
 
 Isolated: `subscriberSet` (the subscriber read is set), `subscriberReturns` (a subscriber's frame
 does not fault), and `outsideKept` and `subscriberLock` (across the two contracts' calls to outside
@@ -551,7 +669,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
   have posmInPlace := (Lp.joinPremises_of_headline' forks read sends run behave certain same).1.2
   obtain ⟨pool, -, -, -, -⟩ := Lp.positionParts_of_same read sends.1 same
   obtain ⟨inHist, ownerNZ, ownerRead, -⟩ := read.2.1
-  obtain ⟨-, -, admits, owner, ⟨live, hdl⟩, fee, carries, covers⟩ := id sends
+  obtain ⟨-, fits, admits, owner, ⟨live, hdl⟩, fee, carries, covers⟩ := id sends
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
   have ran := run
   obtain ⟨prep, f, prepares, entry⟩ := id run
@@ -573,59 +691,32 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     exact live
   have posm : Lp.RunsPosm execution.frame.message.context := ⟨hrec, hcode⟩
   have hrun := running_eta entered.pc context
-  -- The request.
-  have hlen : (removalCallWith held.pool held.t ask).length = 676 := by
-    rw [removalCallWith_eq_withdrawalWith execution.running.state.world held ask pool]
-    exact Lp.withdrawalUntil_length _ _ _ _ _
-  have hcd' : execution.frame.message.context.calldata =
-      bundleCalldata (Lp.unsubscribeCalldata held.t) (removalCallWith held.pool held.t ask) := by
-    rw [hcd]
-    simp only [requestOf, subscribed, ↓reduceIte]
-    exact bundle_unsubscribe_eq _ hlen
-  -- The gas.
-  have hfresh : Sh execution.running.state.world execution.running.state [] Memory.empty
-      execution.running.state.machine.gasLeft 0 :=
-    ⟨entered.stack, entered.memory, (Nat.sub_zero _).symm, Nat.zero_le _, rfl⟩
-  have hGlt := entered.gasLeft_lt
   have covered : Lp.withdrawGasFloorBundled (ask.gas.forSide .token0) (ask.gas.forSide .token1) ≤
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]
     exact Lp.uniformFigure_covers_bundled covers subscribed
-  have floor := Lp.withdrawGasFloor_of_bundled covered
-  have big : 300000 ≤ execution.running.state.machine.gasLeft := by
-    have h := covered
-    simp only [Lp.withdrawGasFloorBundled, Lp.withdrawGasFloor, PositionManager.GasCallback.inv64,
-      Bool.false_eq_true, ↓reduceIte] at h
-    omega
-  -- The unsubscribe walk's reads and tests.
-  have ownerW : Lp.owner execution.running.state.world held.t = execution.frame.message.context.caller := by
-    rw [(same inHist).1, ownerRead, callerOwner]
+  have ownerW : Lp.owner execution.running.state.world held.t = held.owner := by
+    rw [(same inHist).1, ownerRead]
   have subNZ : Lp.subscriber execution.running.state.world held.t ≠ 0 := by
     rw [(same inHist).2.2.2.2.2.1]
     exact subscriberSet subscribed inHist
-  obtain ⟨Rd, F, A, Re, lock⟩ := Lp.unsubscribeFacts hrec hlocked ownerW
-    (callerOwner ▸ ownerNZ) subNZ
-  -- The bundle's run.
-  obtain ⟨out, brun, unique, calls⟩ := Lp.subscribed_run (s := execution.running.state)
-    (Lp.unsubscribeVals execution.running.state.world execution.frame.message.context held.t) held.t
-    (removalCallWith held.pool held.t ask) (fun _ => Lp.LegWithdrawn books held ask execution) hcode hfork hcd'
-    hlen hstatic (by rw [depth]; decide) hrec hposm rfl rfl Rd F (.inl A) Re
-    (by rw [managerWord_toAddress, PoolManager.code_eq_managerCode]; exact hmgr) lock subscriberReturns
-    (fun W1 _ st2 P leg hW1 => by
-      rw [← hW1]
-      exact Lp.firstLeg_code hrun P Posm.code_size_ne hposm)
-    (fun W1 _ st2 P leg hW1 f2 pend2 pc2 spawn2 c2 s2 G2 ent2 caller2 rec2 code2 cd2 static2 depth2
-        block2 g64 gle sh => by
-      subst hW1
-      exact Lp.leg_withdrawn forks sends ran behave minimaMet certain read same outsideKept
-        subscriberLock managerInPlace hrun posm hfork hmgr hposm hlock callerOwner depth hlive hdl rfl
-        leg spawn2 ent2 caller2 rec2 code2 cd2 static2 depth2 block2 (floor.trans g64) (by omega) sh
-        (warm_at_child_entry (r := ⟨0, execution.frame.message.context, execution.running.state⟩)
-          P spawn2 ent2 posmWarm))
-    hfresh big (by omega)
+  have startW : execution.running.state.world = execution.running.state.world := rfl
+  -- The bundle, for the transaction's own call.
+  obtain ⟨out, outcome, done⟩ := Lp.bundle_withdrawn (c := ownCall execution) execution.run hrun rfl rfl
+    (Lp.executionEntryFacts admits ran managerInPlace) behave
+    (etherPays_of_behave forks sends ran managerInPlace behave) fits minimaMet outsideKept
+    (fun w => Lp.landingSeeds landing execution w held.t)
+    (fun w => Lp.landingSeeds_hashed landing execution w held.t)
+    (fun st2 P leg => ⟨Lp.joinPremises_at_notified forks read sends ran behave certain same hrun posm
+        hfork leg rfl hmgr hposm outsideKept subscriberLock,
+      (Lp.joinBooks_at_notified_ether forks read sends ran behave certain same hrun posm hfork leg
+        (Lp.firstLeg_parts read certain same hrun posm leg rfl outsideKept subscriberLock).1).1⟩)
+    subscribed posm hfork hcd hstatic (by rw [depth]; decide) hmgr
+    hposm hlock hlocked
+    callerOwner ownerNZ ownerW pool
+    subNZ hlive hdl (by rw [← hrun]; exact entered)
+    covered posmWarm subscriberReturns
   -- The transaction's call returns where the bundle does.
-  have outcome : execution.outcome = .ok (.finished bundleResults out) :=
-    unique _ ⟨by rw [← hrun]; exact execution.run⟩
   obtain ⟨meter, sub, trail, settles⟩ := settle_finished_call (output := bundleResults) (out := out) kind
   have settled : execution.settled =
       .ok (.success bundleResults out.machine.gasLeft meter out.world sub trail) := by
@@ -635,56 +726,9 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
   have success : succeeded execution.settled = true := by
     rw [settled]
     rfl
-  -- The leg, among what the call tried.
-  obtain ⟨W1, -, pre, q1, unsub, inside1, after1, mid, q2, removal, inside2, after2, post, items,
-    preFree, midFree, postFree, calls1, -, -, -, -, -, -, unsubRec, unsubCode, -, -, -, unsubBlock, -,
-    -, -, -, -, -, -, -, -, -, removalRec, removalCode, -, -, -, -, -, -, result, legDone⟩ :=
-    calls
-  have triedEq : tried execution.run = tried brun := tried_eq_of_eq hrun _ _
-  have mem : Item.call removal inside2 after2 ∈ tried execution.run := by
-    rw [triedEq, items]
-    simp only [List.mem_append, List.mem_cons, true_or, or_true]
-  have removalOk : succeeded removal.result = true := by
-    obtain ⟨gas, meter', sub', trail', res⟩ := result
-    rw [res]
-    rfl
-  have plain : ∀ a, (a = manager ∨ a = Posm.addr) →
-      ¬ unsub.message.context.block.rules.isPrecompile a := by
-    rintro a (rfl | rfl)
-    · rw [unsubBlock]
-      exact (forks_notPrecompile _ hfork).1
-    · rw [unsubBlock]
-      exact (forks_notPrecompile _ hfork).2
-  have selected : ∀ sel, sel ≠ 0xf135baaa → sel ≠ 0xaf45dd14 →
-      Lp.selectedIn sel [executionDid execution] =
-        Lp.selectedIn sel [(⟨removal, inside2, after2⟩ : CallMade).kept] := by
-    intro sel lockSel notifySel
-    rw [← withdrawal_ownCall_kept_eq_executionDid execution success]
-    simp only [ownCall, CallMade.kept]
-    rw [triedEq, items]
-    exact Lp.selectedIn_subscribed sel lockSel notifySel (.inr posm)
-      (fun ⟨⟨_, noCaller, _⟩, _⟩ => by cases noCaller) ⟨unsubRec, unsubCode⟩ ⟨removalRec, removalCode⟩
-      preFree midFree postFree calls1 plain removalOk
-  have liquidity : liquidityCallsIn (executionDid execution) =
-      liquidityCallsIn (⟨removal, inside2, after2⟩ : CallMade).kept :=
-    selected selModifyLiquidity (by decide +kernel) (by decide +kernel)
-  have payments : paymentsIn (executionDid execution) =
-      paymentsIn (⟨removal, inside2, after2⟩ : CallMade).kept := by
-    unfold paymentsIn
-    rw [takesIn_eq_selectedIn, takesIn_eq_selectedIn, selected selTake (by decide +kernel) (by decide +kernel)]
-  have returnsTop : ∀ w', ReturnsTo removal.result w' → ReturnsTo execution.settled w' := by
-    rintro w' ⟨⟨_, _, _, _, _, res⟩, locked', noReq'⟩
-    obtain ⟨gas, meter', sub', trail', res'⟩ := result
-    rw [res'] at res
-    cases res
-    exact ⟨⟨_, _, _, _, _, settled⟩, locked', noReq'⟩
-  obtain ⟨w', r, returns, only, paid, fees, lower, unsubscribed⟩ :=
-    legDone removal after2 mem rfl result
-  refine ⟨?_, w', r, returnsTop w' returns, liquidity.trans only, ?_, fees, lower, unsubscribed⟩
-  · exact Lp.ran_of_isRun admits ran settled (Lp.refund_of_isRun fee ran _ _ _ _ _ _ settled)
-  · unfold PaidAsOwedAt
-    rw [payments]
-    exact paid
+  refine ⟨Lp.ran_of_isRun admits ran settled (Lp.refund_of_isRun fee ran _ _ _ _ _ _ settled), ?_⟩
+  rw [← withdrawal_ownCall_kept_eq_executionDid execution success]
+  exact done _ ⟨_, _, _, _, settled⟩
 
 /-- **Uniswap v4: a liquidity provider can withdraw**, from the headline's pieces, for a position
 with or without a subscriber: `v4_withdrawn_of_headline_parts` without, `v4_withdrawn_subscribed`
