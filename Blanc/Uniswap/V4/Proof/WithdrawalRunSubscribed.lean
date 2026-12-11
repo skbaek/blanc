@@ -214,7 +214,6 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     (Re : PositionManager.GasUnsubscribe.Reads1 (world1 W ctx v) ctx v)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
     (returns : SubscriberReturns v.subWord.toAddress)
     (posmAfter : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
       W1.state.getCode Posm.addr = Posm.code)
@@ -282,7 +281,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     (W := W) (v := v) R1 ⟨Rd.owner, Rd.approved, Rd.operator, Rd.sub, Rd.info⟩ F A ⟨Re.sub2⟩
     (by show (false || ctx.isStatic) = false; rw [hstatic]; rfl)
     (by rw [cd1, Lp.unsubscribeCalldata_length]) (by rw [cd1]; exact Lp.unsubscribeCalldata_selector t)
-    installed (by show ctx.depthLeft - 1 ≠ 0; omega) lock hnd returns sh1 grant1
+    installed (by show ctx.depthLeft - 1 ≠ 0; omega) lock returns sh1 grant1
     (by show except64th (G - 1700 - acc1) < 2 ^ 256; omega)
   have sp1 : except64th (G - 1700 - acc1) ≤ out1.machine.gasLeft + 230000 := spent1
   have notifies : ((world2 W ctx v).state.get v.subWord.toAddress).code.size.toU256 ≠ 0 →
@@ -304,18 +303,11 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
         (by show (false || ctx.isStatic) = false; rw [hstatic]; rfl)
         (by rw [cd1, Lp.unsubscribeCalldata_length])
         (by rw [cd1]; exact Lp.unsubscribeCalldata_selector t)
-        installed (by show ctx.depthLeft - 1 ≠ 0; omega) lock hnd present sh1 grant1
+        installed (by show ctx.depthLeft - 1 ≠ 0; omega) lock present sh1 grant1
         (by show except64th (G - 1700 - acc1) < 2 ^ 256; omega)
-    obtain ⟨cr, ent, _, _, shn⟩ := enter_call_fresh
-      (f := PositionManager.GasUnsubscribe.notifyChild f1.message.context
-        (world2 W f1.message.context v) q.state v m1 grant access)
-      (a := v.subWord.toAddress) rfl rfl rfl
-      (by
-        have hb : (PositionManager.GasUnsubscribe.notifyChild f1.message.context
-            (world2 W f1.message.context v) q.state v m1 grant access).message.context.block =
-              ctx.block := rfl
-        rw [hb]
-        exact npre)
+    obtain ⟨cr, ent, _, _, shn⟩ := PositionManager.GasUnsubscribe.enter_notify_fresh
+      (ctx := f1.message.context) (s := q.state) (v := v) (m1 := m1) (grant := grant)
+      (access := access) npre
     obtain ⟨pre, raw, c, after, post, htried⟩ := CallView.tried_call_at run1 p qstep ent
     refine ⟨pre, q, _, _, after, post, htried, qpc, qctx, by rw [qctx], rfl, rfl, hrec, rfl, rfl,
       by show (false || (false || ctx.isStatic)) = false; rw [hstatic]; rfl, rfl, ?_, glo,
@@ -465,7 +457,6 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
     (Re : PositionManager.GasUnsubscribe.Reads1 (world1 W ctx v) ctx v)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
     (returns : SubscriberReturns v.subWord.toAddress) (hx : 0 < x)
     (ready : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
       Lp.RemovalReady W1 ctx.caller (ctx.depthLeft - 1) ctx.block t x recipient deadline
@@ -492,7 +483,7 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
       Lp.RemovalOpensThen W1 c2 t x 0 0 (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
         (fun rm _ => Lp.RemovalReturns W1 ctx.caller t x rm) inside)
     hcode hfork hcd (Lp.withdrawalUntil_length W t x recipient deadline) hstatic (by omega) hrec
-    hposm ht hcw Rd F A Re installed lock hnd returns (fun W1 h => (ready W1 h).posm) ?_ hfresh
+    hposm ht hcw Rd F A Re installed lock returns (fun W1 h => (ready W1 h).posm) ?_ hfresh
     big (by omega)
   intro W1 notified c2 s2 G2 caller rec code cd static depth block lo hi fresh
   have rd := ready W1 notified
@@ -526,7 +517,6 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
     (Re : PositionManager.GasUnsubscribe.Reads1 (world1 W ctx v) ctx v)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
     (returns : SubscriberReturns v.subWord.toAddress)
     (ready : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
       Lp.RemovalReady W1 ctx.caller (ctx.depthLeft - 1) ctx.block t 0 recipient deadline
@@ -553,7 +543,7 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
       Lp.RemovalOpensThen W1 c2 t 0 0 0 (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
         (fun rm _ => Lp.ZeroRemovalReturns W1 ctx.caller t rm) inside)
     hcode hfork hcd (Lp.withdrawalUntil_length W t 0 recipient deadline) hstatic (by omega) hrec
-    hposm ht hcw Rd F A Re installed lock hnd returns (fun W1 h => (ready W1 h).posm) ?_ hfresh
+    hposm ht hcw Rd F A Re installed lock returns (fun W1 h => (ready W1 h).posm) ?_ hfresh
     big (by omega)
   intro W1 notified c2 s2 G2 caller rec code cd static depth block lo hi fresh
   have rd := ready W1 notified
