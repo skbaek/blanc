@@ -50,7 +50,7 @@ theorem Lp.uniformFigure_floor {c0 : Address} (fork : Fork) (w : World) (held : 
         (Lp.pairNeed c0 T0 (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤
       Lp.uniformFigure fork w held ask :=
   (Lp.withdrawGasFloorAt_mono (Lp.pairNeed_le _ _ _ _)).trans
-    (Lp.uniformFigure_covers (Nat.le_refl _) unsubscribed)
+    ((Lp.withdrawGasFloorAt_le_false _ _).trans (Lp.uniformFigure_covers (Nat.le_refl _) unsubscribed))
 
 /-! ### The walks' figure is at most the uniform figure -/
 
@@ -105,14 +105,13 @@ theorem Lp.walkFigureOf_le (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (ta
     · exact Lp.modifyFigureAt_le _ _ _
   have hpair : Lp.payPairFigureAt ether0 tariff g0 g1 ≤ Lp.payPairFigure g0 g1 :=
     Lp.payPairFigureAt_le ether0 tariff g0 g1
-  have hrem : 4258 + Lp.passing (3690 + Lp.passing (23971 +
+  have hrem : 4258 + Lp.passing (1190 + Lp.passing (21471 +
       (if amount = 0 then Lp.modifyFigure
         else Lp.modifyFigureAt (Lp.MayClear grossLo amount) (Lp.MayClear grossHi amount)
           (Lp.priceSide tick lo hi)) +
       (841 + (650 + Lp.payPairFigureAt ether0 tariff g0 g1)))) ≤ Lp.removalFigure g0 g1 := by
-    unfold Lp.removalFigure
-    exact Nat.add_le_add_left (Lp.passing_mono (Nat.add_le_add_left
-      (Lp.passing_mono (by omega)) 3690)) 4258
+    unfold Lp.removalFigure Lp.passing
+    omega
   unfold Lp.walkFigureOf
   dsimp only
   cases subscribed
@@ -436,29 +435,40 @@ without a clear `92452`, below `82476`, above `82199`, in range with both ticks 
 With ether in currency 0 and the send at its costliest tariff (`36600`, a cold empty recipient): -/
 
 /-- In range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 2 2 = 213206 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 2 2 = 208086 := by decide
 /-- Below the range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 (-20) (-10) 10 2 2 = 202910 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 (-20) (-10) 10 2 2 = 197791 := by decide
 /-- At or above the range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 20 (-10) 10 2 2 = 202625 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 20 (-10) 10 2 2 = 197505 := by decide
 /-- In range, both ticks cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 1 1 = 290516 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 1 1 = 285396 := by decide
 /-- In range, no tick cleared, paying the sender (warm, existing, no delegation: `9100`). -/
 example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 0 (-10) 10 2 2 =
-    184826 := by decide
+    179706 := by decide
 /-- Below the range, paying the sender. -/
 example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 (-20) (-10) 10 2 2 =
-    174531 := by decide
+    169411 := by decide
 /-- At or above the range, paying the sender. -/
 example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 20 (-10) 10 2 2 =
-    174245 := by decide
+    169126 := by decide
 /-- In range, no tick cleared, a token in currency 0 (the tariff is not read). -/
-example : Lp.walkFigureOf false 0 30000 false 0 1 0 (-10) 10 2 2 = 180641 := by decide
+example : Lp.walkFigureOf false 0 30000 false 0 1 0 (-10) 10 2 2 = 175521 := by decide
 /-- Below the range, a token in currency 0. -/
-example : Lp.walkFigureOf false 0 30000 false 0 1 (-20) (-10) 10 2 2 = 170346 := by decide
+example : Lp.walkFigureOf false 0 30000 false 0 1 (-20) (-10) 10 2 2 = 165227 := by decide
 /-- At or above the range, a token in currency 0. -/
-example : Lp.walkFigureOf false 0 30000 false 0 1 20 (-10) 10 2 2 = 170060 := by decide
+example : Lp.walkFigureOf false 0 30000 false 0 1 20 (-10) 10 2 2 = 164940 := by decide
 /-- The uniform figure at the same budgets. -/
 example : Lp.removalFigure 0 30000 = 526619 := by decide
+
+/-! The figure at transaction 115's inputs: currency 0 ether, the send to the owner (`9100`), the
+amount `322159311521136`, the pool's tick `-201777`, the range `[-200824, -197312)` (the price
+below it) and the two ticks' gross liquidity, with `24232` and with `41604` for currency 1's
+`transfer`. -/
+
+example : Lp.walkFigureOf false 0 24232 true 9100 322159311521136 (-201777) (-200824) (-197312)
+    3259719039773903867 2150416333532927 = 169411 := by decide
+
+example : Lp.walkFigureOf false 0 41604 true 9100 322159311521136 (-201777) (-200824) (-197312)
+    3259719039773903867 2150416333532927 = 180245 := by decide
 
 end Blanc.V4

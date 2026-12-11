@@ -11,6 +11,13 @@ Every number here is a sum of the charges the walks of the deployed bytes count,
 numerals so that the figure can be evaluated without the walks; `Proof/WithdrawalWalkFigure.lean`
 shows the walks run within it.
 
+`Lp.walkFigure` prices two account accesses warm (EIP-2929, `100` in place of `2600`), because the
+run itself makes them warm: the manager's call of the position manager's `unlockCallback` (the
+position manager is the transaction's recipient, which preparing the transaction warms), and the
+callback's call of the manager's `modifyLiquidity` (the position manager's call of `unlock` warmed
+the manager, and the callback runs inside that call). `Lp.uniformFigure` prices every access
+cold.
+
 ## What it reads
 
 The world the transaction lands in, through about a dozen of its words: for a position without a
@@ -106,7 +113,12 @@ lower and the upper tick may be cleared (`Lp.MayClear`) and where the price lies
 write priced by what the walk knows of the slot: a slot read or written before in the call is warm
 (a read `100`; a write at most `2900` if the word was nonzero where the transaction started, else at
 most `20000`); a write that leaves a word zero, or a nonzero word nonzero, is at most `5000`; any
-other write is `22100`.
+other write is `22100`. The words written at `2900` below (both ticks' first words, the position's
+record and, inside the range, the pool's active liquidity) each hold the position's liquidity, so
+they are nonzero where the transaction starts because the position holds liquidity in the world it
+lands in: a reader evaluating the figure from archive reads reads no word for this beyond the
+position's liquidity, at that state (the state the transaction lands in, not the end of an earlier
+block).
 
 1. `15292`: the head, up to the tests of the two ticks' bitmap bits, with both ticks' first words
    written warm and nonzero.
@@ -177,13 +189,21 @@ not decide the removal's branch.
 * `tariff`: what the ether send to the recipient is charged (`Lp.etherTariff`).
 * `amount`: the liquidity removed; for a zero amount the figure is the costliest branch.
 * `tick`, `lo`, `hi`: the pool's current tick and the position's range.
-* `grossLo`, `grossHi`: the two ticks' gross liquidity. -/
+* `grossLo`, `grossHi`: the two ticks' gross liquidity.
+
+The removal's line: the position manager's `4258` steps to its call of the manager's `unlock`
+(that call's access priced cold); the manager's `1190` to its call of the position manager's
+`unlockCallback`, and the callback's `21471` up to its call of `modifyLiquidity`, each call's
+access priced warm (`100`: the position manager is the transaction's recipient, warm from
+preparation; the manager is warm from the position manager's call of `unlock`, inside which the
+callback runs); the modification; `841` steps after it; and the take of the pair with its `650`
+steps of dispatch. -/
 def Lp.walkFigureOf (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (tariff amount : Nat)
     (tick lo hi : Int) (grossLo grossHi : Nat) : Nat :=
   let modify := if amount = 0 then Lp.modifyFigure
     else Lp.modifyFigureAt (Lp.MayClear grossLo amount) (Lp.MayClear grossHi amount)
       (Lp.priceSide tick lo hi)
-  let removal := 4258 + Lp.passing (3690 + Lp.passing (23971 + modify +
+  let removal := 4258 + Lp.passing (1190 + Lp.passing (21471 + modify +
     (841 + (650 + Lp.payPairFigureAt ether0 tariff g0 g1))))
   if subscribed then Lp.bundledFigure g0 g1 else removal
 
