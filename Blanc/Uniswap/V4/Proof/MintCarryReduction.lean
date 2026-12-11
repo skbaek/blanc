@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Proof.IntegrityKeyFiled
 import Blanc.Uniswap.V4.Proof.MintCarryFiled
 import Blanc.Uniswap.V4.Proof.MintPostState
 
@@ -20,20 +21,6 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
 
 /-! ## The filed spacing, read two ways -/
-
-/-- The word after a hashed slot, with the preimage held abstract (rewriting under `keccakN` of a
-concrete-length preimage lets the kernel try to evaluate the hash). -/
-theorem hashSlot_zero_succ (pre : Bytes) : (hashSlot pre 0 + 1) % 2 ^ 256 = hashSlot pre 1 := by
-  unfold hashSlot
-  rw [Nat.add_zero, Nat.mod_add_mod]
-
-/-- A tick spacing decoded from zero bits is zero. -/
-theorem tickSpacing_ofBits_zero {n : Nat} (h : n = 0) :
-    (TickIndex.ofInt (Blanc.CL.wrapI 24 (n : Int))).val = 0 := by
-  subst h
-  have z : Blanc.CL.InI 24 0 := ⟨by omega, by omega⟩
-  show Blanc.CL.wrapI 24 (Blanc.CL.wrapI 24 ((0 : Nat) : Int)) = 0
-  rw [Int.natCast_zero, Blanc.CL.wrapI_of_inI (by omega) z, Blanc.CL.wrapI_of_inI (by omega) z]
 
 /-- **The tick spacing the bytecode reads, from the filed key's decoded spacing.** -/
 theorem spacingBits_ne_of_filedUnder {w ref : World} {t : U256} {J : Nat}

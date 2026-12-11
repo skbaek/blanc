@@ -161,9 +161,10 @@ theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   have yw := hw
   have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
+  intro mid i0 i1 M2 same hc hst hm f2 _ hI kb1 kb2 seen pkm
+  rw [← gw] at seen
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len ykey yw gy hI kb1 kb2 pkm locG preY
+  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len seen ykey yw gy hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4a65_c265] at hs
@@ -189,7 +190,7 @@ theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
       hLiq gN x s guard ownerNZ locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, preY, pre, gy, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+        ⟨y, ykey, preY, pre, gy, seen, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (decreaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits mins => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -471,9 +472,10 @@ theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   have yw := hw
   have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
+  intro mid i0 i1 M2 same hc hst hm f2 _ hI kb1 kb2 seen pkm
+  rw [← gw] at seen
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len ykey yw gy hI kb1 kb2 pkm locG preY
+  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len seen ykey yw gy hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4bb7_c262] at hs
@@ -491,7 +493,7 @@ theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
       hLiq gN x s guard ownerNZ locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, preY, pre, gy, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+        ⟨y, ykey, preY, pre, gy, seen, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (increaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits maxs => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'

@@ -1,11 +1,15 @@
 import Blanc.Uniswap.V4.Headline.Integrity
 import Blanc.Uniswap.V4.Headline.FeeAccrual
+import Blanc.Uniswap.V4.Headline.ManagerEmptyForPosm
 
 /-!
 # Uniswap v4 integrity for a liquidity provider: an addition does what it asks
 
-`v4_adds_as_asked_headline`, in section 6, is a **statement only**, drafted on 2026-12-10. Its
-text awaits the user's review, and it is not proved.
+`v4_adds_as_asked_headline`, in section 7, is a **statement only**, drafted on 2026-12-10. On
+2026-12-11 the user added two premises: the state premise `ManagerEmptyForPosmAt`, read at the end
+of the block that creates the position manager, and "no call reaches the position manager from the
+zero address in any block after it", in place of the call's own sender being nonzero
+(`AdditionCertain`). It is not proved.
 
 ## What it says
 
@@ -68,10 +72,19 @@ manner". For a removal the withdrawal statements conclude it.
   manager cut short.
 * **The `_FROM_DELTAS` forms are not covered** (`INCREASE_LIQUIDITY_FROM_DELTAS`,
   `MINT_POSITION_FROM_DELTAS`): they name no liquidity figure.
-* **Two premises are virtually certain**, about the call: the hash premise of the position, as it
-  stands when the call returns; and, for a minting, that the pool key filed under the first 25
-  bytes of the named key's id is that key or none (a different key there would need a second
-  preimage on 200 bits). A reader at a block's end reads the second for the key she names
+* **The manager holds nothing under the position manager where it is created** (the user,
+  2026-12-11): a state premise, read at the end of block `posmFreshAt` by an account proof of the
+  manager (`ManagerEmptyForPosmAt`). In Jaune's model a creation's code runs as the address it
+  creates, so a creation code other than the position manager's could add liquidity under its
+  address before the position manager's code is installed there; nothing read of the position
+  manager's own account rules that out, and a minting would then add to a position that was not
+  empty.
+* **Three premises are virtually certain** (`AdditionCertain`): that no call reaches the position
+  manager from the zero address in a block after its creation (the user, 2026-12-11; it gives that
+  the call itself was not sent from the zero address, and it is what the position manager's
+  history from its creation needs); the hash premise of the position, as it stands when the call
+  returns; and, for a minting, that the pool key filed under the first 25 bytes of the named key's
+  id is that key or none (a different key there would need a second preimage on 200 bits). A reader at a block's end reads the second for the key she names
   (`poolKeys(bytes25)`), and the position manager's code keeps a filed key. The alternative is a
   premise read at the end of block `readAt`, with "a filed key stays filed" (from the position
   manager's fresh storage) proved as a step; it is not taken here because that step is not stated
@@ -340,7 +353,27 @@ def AddedAsAsked (move : Addition) (ask : AddAsk) (made : Call) (inside : List I
     Lp.owner after t = move.holder made ∧
     move.Before made.start
 
-/-! ## 6. The statement -/
+/-! ## 6. What is virtually certain about the call -/
+
+/-- **What is virtually certain about an addition's call**, for the position manager created in
+block `posmFreshAt`, the addition `move`, its call `made`, and the world `after` its caller resumed
+in:
+
+1. no call reaches the position manager from the zero address in any block after `posmFreshAt`
+   (`NoCallFromZero`). Nobody is known to hold the zero address's key. The position manager's lock
+   is the sender's address, with zero meaning "not locked", so a request from the zero address
+   would leave the position manager open to a second request from the outside code the first one
+   calls;
+2. for a minting, the key filed under the named key's id prefix, where the call starts, is that key
+   or none (`Addition.KeyFiledAsNamed`);
+3. the hash premise of the position, as it stands when the call returns (`PositionSlotsApart`). -/
+def AdditionCertain (hist : History) (posmFreshAt : Nat) (move : Addition) (made : Call)
+    (after : World) : Prop :=
+  (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) ∧
+    move.KeyFiledAsNamed made.start ∧
+    PositionSlotsApart hist after (move.tokenId made.start) (Lp.owner after (move.tokenId made.start))
+
+/-! ## 7. The statement -/
 
 /-- **Uniswap v4: an addition of liquidity does what it asks.** A provider names a minting or an
 increase, with the liquidity figure, the most of each currency the pool may charge, and the hook
@@ -356,27 +389,27 @@ The statement, part by part, with how a reader standing at the end of a block se
    statement speaks.
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read. Taking
    `readAt` at the position manager's own deployment covers every addition since.
-3. `Payment.Settles`: the payment named only settles. Chosen.
-4. The request is shorter than `2^32` bytes. Chosen. The position manager reads every offset and
+3. `ManagerEmptyForPosmAt`: at the end of block `posmFreshAt`, where the position manager is
+   created, the manager holds no liquidity under its address. Read, by an account proof of the
+   manager at that block's end (the user, 2026-12-11).
+4. `Payment.Settles`: the payment named only settles. Chosen.
+5. The request is shorter than `2^32` bytes. Chosen. The position manager reads every offset and
    length in a request through a 32-bit mask, so in a longer one an offset past `2^32` would be
    read as pointing somewhere else. No request that fits in a block comes near that length.
-5. A call among what a block after `readAt` did and kept.
-6. `CarriesAddition`: it runs the position manager's code with the request as its input, and
+6. A call among what a block after `readAt` did and kept.
+7. `CarriesAddition`: it runs the position manager's code with the request as its input, and
    succeeded. The case the statement is about.
-7. The call was not sent from the zero address. Virtually certain: nobody is known to hold its
-   key. The position manager's lock is the sender's address, with zero meaning "not locked", so a
-   request from the zero address would leave the position manager open to a second request from
-   the outside code the first one calls.
-8. `Addition.KeyFiledAsNamed`: for a minting, the key filed under the named key's id prefix is that
-   key or none. Virtually certain.
-9. `PositionSlotsApart`: the hash premise of the position, as it stands when the call returns.
-   Virtually certain.
-10. Then the addition is made as asked (`AddedAsAsked`).
+8. `AdditionCertain`: no call reaches the position manager from the zero address in any block
+   after `posmFreshAt` (the user, 2026-12-11); for a minting, the key filed under the named key's
+   id prefix is that key or none; and the hash premise of the position, as it stands when the call
+   returns. Virtually certain.
+9. Then the addition is made as asked (`AddedAsAsked`).
 
 So a successful addition, carried by these exact bytes, does anything but what it asks only if
 two hashes land within 8 slots of each other, a different pool key is filed under the named key's
-id prefix, the zero address sent it, or the chain has moved to a fork not on the list. The charge is the specification's
-amount only when the hook can take no share on the path the call takes.
+id prefix, the zero address sent a call to the position manager after its creation, or the chain
+has moved to a fork not on the list. The charge is the specification's amount only when the hook
+can take no share on the path the call takes.
 
 What it does not say: that the addition succeeds; who paid for it, or how much left the holder's
 side; anything about another encoding of the same addition. The `_FROM_DELTAS` forms are not
@@ -392,16 +425,14 @@ def v4_adds_as_asked_headline : Prop :=
     -- The addition, what is asked of it, the entry point that carries it, and the settling
     -- actions that pay for it.
     (move : Addition) (ask : AddAsk) (entry : Entry) (pay : Payment),
-    UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt → pay.Settles →
+    UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
+    ManagerEmptyForPosmAt hist posmFreshAt → pay.Settles →
     (additionRequest entry move ask pay).length < 2 ^ 32 →
     -- A later block, and a call among what it did and kept: what its callee's code did, and the
     -- world its caller resumed in.
     ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
       Item.call made inside after ∈ everywhere (blockDid blk) →
-      CarriesAddition entry move ask pay made → sentBy made ≠ 0 →
-      move.KeyFiledAsNamed made.start →
-      PositionSlotsApart hist after (move.tokenId made.start)
-        (Lp.owner after (move.tokenId made.start)) →
+      CarriesAddition entry move ask pay made → AdditionCertain hist posmFreshAt move made after →
       AddedAsAsked move ask made inside after
 
 end Blanc.V4.Headline

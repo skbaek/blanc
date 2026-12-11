@@ -1960,7 +1960,8 @@ exact child state by `history_child_entry_at`.
 
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
-[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`), and
+[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
+[SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`), and
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
@@ -2896,6 +2897,14 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
   its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash
   `segPre` over it), with `eventsFrom_length` and `spinePos_length`.
+- [`Blanc/Chain/SpineMembership.lean`](../Blanc/Chain/SpineMembership.lean) gives membership
+  of the first visit with any enclosing path (`head_visit_mem`) and an event witness for
+  each frame spine node (`spine_event_exists`).
+- [`Blanc/Chain/PlaceCarry.lean`](../Blanc/Chain/PlaceCarry.lean) relates storage across
+  halts and successful returns (`HaltAt.storage_kept`, `RanAt.returned_kept`) and gives
+  the changed word and untouched words at a successful store (`sstore_post_world`).
+- [`Blanc/Lift/SpineAll.lean`](../Blanc/Lift/SpineAll.lean) provides `PopBurn.branchStack`
+  to recover a branch condition and the stack after the two popped operands.
 - [`Blanc/Chain/EtherMoves.lean`](../Blanc/Chain/EtherMoves.lean): where any account's ether
   balance moves (`balOf`): no step but `SELFDESTRUCT` moves a balance (`step_balance`),
   `SELFDESTRUCT` moves only the donor's and beneficiary's (`selfdestruct_balance`), a frame entry
@@ -2941,6 +2950,9 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   snapshot before, at the liquidity before.
 
 ## S — state and machine updates
+
+Use [`Blanc.Chain.hashSlot_add`](../Blanc/Chain/SlotOffset.lean) to read an
+offset from a hashed base without reducing a concrete Keccak preimage.
 
 ### S1. I need a projection through one update
 
@@ -3545,6 +3557,12 @@ Keep the counter fixed in the monotonicity argument; changing the denominator
 is a different obligation.
 
 ## M — bytes and memory
+
+For Solidity's free-memory pointer at `0x40`, use
+[`Blanc.Lift.AllocatedMemoryKept`](../Blanc/Lift/AllocatedMemory.lean).
+It preserves the bytes in `[0x60, oldFree)` and allows the pointer to grow.
+Use `.scratch` for one low word, `.allocate` for a pointer update, `.trans`
+to compose steps and `.word` to read back an allocated word.
 
 For concrete RLP encoding and parsing, use
 [`Blanc/RlpConcrete.lean`](../Blanc/RlpConcrete.lean).
@@ -6286,6 +6304,7 @@ every shared module with its own summary and the branches that cite it.
   `WithQuietPrefix` carries this information through a `SpineStep` walk, and
   `SFunc.RunSpine.quietPrefix` gives it across a returning internal helper.
 - `WithQuietPrefix.readCall` carries a checked internal helper’s return specification, world, and call-free prefix into the caller. `cpsStep_branchTo` follows a conditional program jump. `step_spine_input` follows straight instructions including calldata, call-value and transient reads. [SpineStep.lean](../Blanc/Lift/SpineStep.lean)
+- [StaticStepStorage.lean](../Blanc/Lift/StaticStepStorage.lean) proves that a coded account keeps its storage through static calls and stores by other recipients. Use `parentNext_static_storage` for a step, `storage_of_static_stretch_of_spared` for a spine segment, and `storage_of_static_stretch` when the segment contains no stores.
 - `sload_before_call` preserves each account storage word up to a chosen spine node when the interval has no persistent write or intervening call. [SpineStorage.lean](../Blanc/Lift/SpineStorage.lean)
 - `next_sload_eq` preserves an account's storage word through an ordinary step when any persistent write targets a different word. A call-family message can use this rule even for an account with empty code. [SpineStorage.lean](../Blanc/Lift/SpineStorage.lean)
 - [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
@@ -6330,6 +6349,10 @@ every shared module with its own summary and the branches that cite it.
   keeps the return address `ρ` of each node: `NodeInR Q R` adds `R ρ` when the frame holds `.ret`,
   for `R` closed under calls (`RetsIn Q R`: every constant below a constant top is in `R`);
   `entry_spine_scan_ret`/`frame_spine_scan_ret`.
+- [`Blanc/Lift/StorePrefix.lean`](../Blanc/Lift/StorePrefix.lean) provides
+  `StoresToReturn P` for checking every executed store in a region, including
+  paths that halt inside a helper. Use `.next` at a store, `.quiet` across
+  a checked store-free region, `.halt` at a halt and `.done` at the frame boundary.
 - [`Blanc/Lift/SpineStoreWalk.lean`](../Blanc/Lift/SpineStoreWalk.lean):
   `BeforeStore` walks toward a designated actual `SSTORE`, retaining the
   current suffix of the root spine. `enterCall` walks into an internal
@@ -6359,6 +6382,9 @@ every shared module with its own summary and the branches that cite it.
   (a spawning `CALL`/`STATICCALL` popped its words) and `call_spawn_message` (kind, target,
   storage account, caller, value, static flag and calldata of the `CALL` child),
   `staticcall_spawn_static`, on a fork without state gas.
+- [CallRunWords](../Blanc/Lift/CallRunWords.lean) gives `call_run_words` for
+  any CALL which resumed on a fork without state gas. It recovers all seven
+  operands even if the caller received an immediate refusal.
 - [SpineInvariant](../Blanc/Chain/SpineInvariant.lean) supplies `spine_all_of_edges`
   for carrying a world predicate from entry to every node of a frame.
   [SpineTransient](../Blanc/Lift/SpineTransient.lean) gives `quiet_parentNext_transient`

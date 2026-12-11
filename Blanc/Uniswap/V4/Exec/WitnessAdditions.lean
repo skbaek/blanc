@@ -45,8 +45,10 @@ Controls, each run every build:
 The module fails to build if any of these differs. It is evidence that the definitions decode
 what the deployed code does on these runs; it proves nothing about other runs. Not evaluated
 here: the statement's history premises (`UnderManagerForks`, `ContractsInPlaceBy`,
-`PositionSlotsApart`), since the contracts are placed in a constructed world rather than created
-in a history.
+`ManagerEmptyForPosmAt`, and `AdditionCertain`'s no call from the zero address after the position
+manager's creation and `PositionSlotsApart`), since the contracts are placed in a constructed world
+rather than created in a history. `AdditionCertain`'s filed-key part is `Addition.KeyFiledAsNamed`,
+evaluated.
 -/
 
 namespace Blanc.V4.Witness.Additions

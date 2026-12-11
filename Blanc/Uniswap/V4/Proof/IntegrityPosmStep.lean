@@ -1,3 +1,4 @@
+import Blanc.Chain.SlotOffset
 import Blanc.Chain.TransientRestored
 import Blanc.Chain.CodePersists
 import Blanc.Chain.CodeKeeps
@@ -43,10 +44,6 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
 
 private theorem hashSlot_lt (pre : Bytes) (j : Nat) : hashSlot pre j < 2 ^ 256 := Nat.mod_lt _ (by decide)
-
-private theorem hashSlot_add (pre : Bytes) (j : Nat) : (hashSlot pre 0 + j) % 2 ^ 256 = hashSlot pre j := by
-  unfold hashSlot
-  rw [Nat.add_zero, Nat.mod_add_mod]
 
 /-- **A spine index helper**: a node `g` at or before `w` on `F`'s spine is at an index at most
 `w`'s. -/

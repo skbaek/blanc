@@ -1,3 +1,4 @@
+import Blanc.Lift.AllocatedMemory
 import Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk
 
 /-! # Walking the position manager's liquidity handlers: a check carried to later steps
@@ -374,7 +375,7 @@ theorem ownerReadSZ {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Ca
       mid.start.state.stack = (loadedOwner ctx W tok).toU256 :: rest → mid.start.state.memory.ByteEq M' →
       mid.start.state.world = W → tok.toBytes ++ (2 : U256).toBytes ∈ hashed F →
       (loadedOwner ctx W tok).toU256 ≠ 0 →
-      (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek := by
+      (FmpOk M → FmpOk M') → AllocatedMemoryKept M M' → SAhead F g S C mid none) : SAhead F g S C nd ek := by
   dsimp only [t_2648_c137] at hs
   iterate 13 step_spine
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
@@ -403,6 +404,7 @@ theorem ownerReadSZ {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Ca
     intro mid same hc hst hm hw
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
     exact k mid _ same hc hst hm hw seen owner (fun f => f.scratch _ _)
+      ((AllocatedMemoryKept.scratch (by decide)).trans (AllocatedMemoryKept.scratch (by decide)))
   · intro nx _ hs _ _ _ _
     show SAhead F g S C nx ek'
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
@@ -417,7 +419,7 @@ theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Cal
       mid.start.state.stack = (loadedOwner ctx W tok).toU256 :: rest → mid.start.state.memory.ByteEq M' →
       mid.start.state.world = W → tok.toBytes ++ (2 : U256).toBytes ∈ hashed F →
       (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek :=
-  ownerReadSZ hs hc hst hm hw fun mid M' same hc hst hm hw seen _ f => k mid M' same hc hst hm hw seen f
+  ownerReadSZ hs hc hst hm hw fun mid M' same hc hst hm hw seen _ f _ => k mid M' same hc hst hm hw seen f
 
 /-- **The deployed `onlyIfApproved` check at `0x32b6`, for the spender word `L`**: it returns a word
 that is nonzero only if `L`'s address passes for the token in the world it ran in, with the words
@@ -437,7 +439,7 @@ theorem guardWalkZ {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   refine SAhead.enterCall (show cert.prog[137]? = some t_2648_c137 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine ownerReadSZ hs hc hst hm hw ?_
-  intro mid M1 same hc hst hm hw seen2 owner fm1
+  intro mid M1 same hc hst hm hw seen2 owner fm1 _
   have hs := cont mid same
   show SAhead F g S C mid ek
   dsimp only [t_32c7_c167] at hs

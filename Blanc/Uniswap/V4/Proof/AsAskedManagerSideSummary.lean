@@ -29,10 +29,10 @@ theorem managerSide_core {hist : History} {freshAt posmFreshAt readAt : Nat}
     (toManager : c.childNode.start.context.recipient = manager)
     (hsel : calldataSelector c.made.message.context.calldata = selModifyLiquidity)
     (kept : succeeded c.made.result = true)
-    {after : World} {t : U256} {a : Address} (apart : PositionSlotsApart hist after t a)
-    (named : positionNamed c.made = Lp.position after t) :
+    {p : Pos} (apart : NoSlotCollision hist p.readPre.toFinset)
+    (named : positionNamed c.made = p) :
     let S₀ := managerHashed hist
-    let listed := (Lp.position after t).readPre
+    let listed := p.readPre
     PreApart (S₀ ++ listed ++ constantPres) ∧ (positionNamed c.made).key.idPre ∈ listed ∧
       ManagerCallOnView c.made c.childNode ∧ FrameEntryFacts c.childNode ∧
       c.made.message.context = c.childNode.start.context ∧
@@ -58,9 +58,9 @@ theorem managerSide_core {hist : History} {freshAt posmFreshAt readAt : Nat}
   have inHist : blk ∈ hist.runs := List.mem_of_mem_drop inBlk
   have inBlk' : blk ∈ hist.runs.drop (freshAt + 1) := List.drop_subset_drop_left _ (Nat.succ_le_succ inPlace.2.1) inBlk
   have fresh : FreshAtBlockEnd hist freshAt := inPlace.1.1
-  obtain ⟨seeded, apartP, idListed⟩ := managerSeeds_of_positionSlotsApart inHist member apart
+  obtain ⟨seeded, apartP, idListed⟩ := managerSeeds_of_noSlotCollision inHist member apart
   have idNamed : (positionNamed c.made).key.idPre ∈ listed := by rw [named]; exact idListed
-  have books := relOn_at_call_of_block forks (noSlotCollision_of_positionSlotsApart apart) fresh idListed inBlk'
+  have books := relOn_at_call_of_block forks apart fresh idListed inBlk'
     member rfl
   have isOp : isOpOn (positionNamed c.made).key c.made = true := by
     have runs : RunsAs manager c.made.message.context = true := by
@@ -102,7 +102,8 @@ theorem managerSide_adds {hist : History} {freshAt posmFreshAt readAt : Nat}
         feeGrowthInsideAt (snapshotWorld ⟨c.made, did c.child, c.state.world⟩) (positionNamed c.made).key
           side.idx (positionNamed c.made).lo (positionNamed c.made).hi) := by
   obtain ⟨apartP, idListed, view, facts, ctx, replyF, seeded, hselF, ⟨G₀, initial⟩, inBlk', fresh, member,
-    isOp⟩ := managerSide_core forks inPlace inBlk c factsP itemIn toManager hsel kept apart named
+    isOp⟩ := managerSide_core forks inPlace inBlk c factsP itemIn toManager hsel kept
+      (noSlotCollision_of_positionSlotsApart apart) named
   obtain ⟨_n, _m, _u, -, -, -, -, -, distinct, -⟩ := liquidity_updated_frame apartP idListed view facts seeded hselF initial
   have hpoolId : (frameKey c.childNode).id = (positionNamed c.made).key.id := by
     rw [positionNamed_eq_liquidityPos ctx]; rfl
@@ -153,7 +154,8 @@ theorem managerSide_removes {hist : History} {freshAt posmFreshAt readAt : Nat}
           feeGrowthInsideAt (snapshotWorld ⟨c.made, did c.child, c.state.world⟩) (positionNamed c.made).key
             side.idx (positionNamed c.made).lo (positionNamed c.made).hi) := by
   obtain ⟨apartP, idListed, view, facts, ctx, replyF, seeded, hselF, ⟨G₀, initial⟩, inBlk', fresh, member,
-    isOp⟩ := managerSide_core forks inPlace inBlk c factsP itemIn toManager hsel kept apart named
+    isOp⟩ := managerSide_core forks inPlace inBlk c factsP itemIn toManager hsel kept
+      (noSlotCollision_of_positionSlotsApart apart) named
   obtain ⟨_n, _m, _u, -, -, -, -, -, distinct, -⟩ := liquidity_updated_frame apartP idListed view facts seeded hselF initial
   have hpoolId : (frameKey c.childNode).id = (positionNamed c.made).key.id := by
     rw [positionNamed_eq_liquidityPos ctx]; rfl

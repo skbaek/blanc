@@ -1,3 +1,4 @@
+import Blanc.Chain.SlotOffset
 import Blanc.Uniswap.V4.Proof.IsolationRequest
 import Blanc.Uniswap.V4.Proof.IsolationMintOwnerParts
 
@@ -263,10 +264,7 @@ theorem filedUnder_eq_of_slots {w w' : World} {pfx : Nat}
       sload Posm.addr w' (hashSlot (mapPre (wordOf (pfx * 2 ^ 56)) Posm.poolKeysBase) j)) :
     filedUnder w pfx = filedUnder w' pfx := by
   have e : ∀ j, (hashSlot (mapPre (wordOf (pfx * 2 ^ 56)) Posm.poolKeysBase) 0 + j) % 2 ^ 256 =
-      hashSlot (mapPre (wordOf (pfx * 2 ^ 56)) Posm.poolKeysBase) j := by
-    intro j
-    unfold hashSlot
-    rw [Nat.add_zero, Nat.mod_add_mod]
+      hashSlot (mapPre (wordOf (pfx * 2 ^ 56)) Posm.poolKeysBase) j := hashSlot_add _
   have h1 : ∀ v : World, sload Posm.addr v
       ((hashSlot (mapPre (wordOf (pfx * 2 ^ 56)) Posm.poolKeysBase) 0 + 1) % 2 ^ 256) =
       sload Posm.addr v (hashSlot (mapPre (wordOf (pfx * 2 ^ 56)) Posm.poolKeysBase) 1) := fun v => by
