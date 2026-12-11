@@ -2,7 +2,7 @@ import Blanc.Uniswap.V4.Proof.MintCarryHist
 import Blanc.Uniswap.V4.Proof.RequestOwnerKept
 import Blanc.Uniswap.V4.Proof.IntegrityRequestPosition
 import Blanc.Uniswap.V4.Proof.TransferOwnerNonzero
-import Blanc.Uniswap.V4.Proof.ZeroSpacingNoLiquidity
+import Blanc.Uniswap.V4.Proof.ZeroSpacingNested
 
 /-!
 # The mint carry's walks, and obligation (e)
@@ -23,23 +23,6 @@ by every row but the transfers' (`*_sparesOwner`), and a transfer stores a nonze
 namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
-
-/-- **No liquidity under a pool of tick spacing zero, where a nested liquidity call returns**
-(brief `v4-mac-mintcarry6-20261212`; named, to be proved from the manager's side): in every block
-from `start` on, inside every kept request shell of the position manager, at the world where each
-kept call to the manager selecting `modifyLiquidity` returns, every position whose pool has tick
-spacing zero and whose reads the manager's hash premise covers holds no liquidity. The consumer is
-obligation (a) of the mint carry, with `start = max freshAt posmFreshAt`. It is the in-request
-counterpart of `NoLiquidityAtZeroSpacing` (block ends). The call's sender is not restricted. -/
-def NestedZeroSpacing (hist : History) (start : Nat) : Prop :=
-  ∀ blk ∈ hist.runs.drop (start + 1), ∀ (made : Call) (inside : List Item) (after : World),
-    Item.call made inside after ∈ everywhere (blockDid blk) → ShellCall made.message.context →
-    succeeded made.result = true →
-    ∀ (m : Call) (mInside : List Item) (mAfter : World), Item.call m mInside mAfter ∈ everywhere inside →
-    succeeded m.result = true → m.message.context.recipient = manager →
-    calldataSelector m.message.context.calldata = selModifyLiquidity →
-    ∀ p : Pos, p.key.tickSpacing.val = 0 → NoSlotCollision hist p.readPre.toFinset →
-      positionLiquidity mAfter p = 0
 
 /-- A later start keeps the fact. -/
 theorem NestedZeroSpacing.mono {hist : History} {a b : Nat} (h : NestedZeroSpacing hist a)
@@ -79,12 +62,11 @@ theorem BurnRemovesAll.mono {hist : History} {a b : Nat} (h : BurnRemovesAll his
 
 /-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
 decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
-at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. `nestedZeroSpacing` and
-`burnRemovesAll`: the facts named above, from the manager's forks and both contracts in place (the
-form their provers give). -/
+at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. The in-request zero-spacing fact
+is proved (`nestedZeroSpacing`, `Proof/ZeroSpacingNested.lean`). `burnRemovesAll`: the W-B
+remainder named above, from the manager's forks and both contracts in place (the form its prover
+gives). -/
 structure MintCarryWalks : Prop where
-  nestedZeroSpacing : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
-    ContractsInPlaceBy hist freshAt posmFreshAt readAt → NestedZeroSpacing hist (max freshAt posmFreshAt)
   burnRemovesAll : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
     ContractsInPlaceBy hist freshAt posmFreshAt readAt → BurnRemovesAll hist (max freshAt posmFreshAt)
 
