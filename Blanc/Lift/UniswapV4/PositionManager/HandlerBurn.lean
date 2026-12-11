@@ -313,6 +313,7 @@ structure BurnPositionAt (F g : Frame.Run.Node) (t : U256) (M : Memory)
   upper : tu = (Bytes.toU256 [2]).signextend (info >>> (Bytes.toU256 [32]).toNat)
   low : 0x60 ≤ p.toNat
   high : p.toNat + 0xa0 ≤ (M.wordAt 0x40).toNat
+  seen : KeyHashed F g.start.state.world t
   key : PosKeyMem M p (word F.start.context g.start.state.world) info
 
 theorem BurnPositionAt.keep {t p tl info tu : U256} {M M' : Memory}
@@ -320,7 +321,7 @@ theorem BurnPositionAt.keep {t p tl info tu : U256} {M M' : Memory}
     BurnPositionAt F g t M' p tl info tu := by
   have lo := pos.low
   have hi := pos.high
-  refine ⟨pos.record, pos.lower, pos.upper, lo, hi.trans kept.grew, ?_⟩
+  refine ⟨pos.record, pos.lower, pos.upper, lo, hi.trans kept.grew, pos.seen, ?_⟩
   constructor
   · exact (kept.word lo (by omega)).trans pos.key.w0
   · exact (kept.word (by omega) (by omega)).trans pos.key.w1
@@ -401,12 +402,12 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     refine SAhead.enterCall (show cert.prog[160]? = some t_2669_c160 from rfl) hs hc hst hm hw ?_
     intro nx ek' _ _ hs hc hst hm hw cont
     refine positionV f1 hs hc hst hm hw ?_
-    intro mid i0 i1 M2 same hc hst hm f2 record low high key
-    rw [← gw] at record key
+    intro mid i0 i1 M2 same hc hst hm f2 _ record low high seen key
+    rw [← gw] at record key seen
     have pos : BurnPositionAt F gN x0 M2 i1
         ((Bytes.toU256 [2]).signextend (i0 >>> (Bytes.toU256 [8]).toNat)) i0
         ((Bytes.toU256 [2]).signextend (i0 >>> (Bytes.toU256 [32]).toNat)) :=
-      ⟨record, rfl, rfl, low, high, key⟩
+      ⟨record, rfl, rfl, low, high, seen, key⟩
     have hs := cont mid same
     clear * - rules hS safe k hs hc hst hm guard f2 ownerNZ pos
     obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩

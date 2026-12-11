@@ -172,6 +172,14 @@ structure PosKeyMem (M : Memory) (x : U256) (st : U256 → U256) (info : U256) :
       ((Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]).and
         (st (keySlot info + Bytes.toU256 [2])))
 
+/-- The exact two scratch words read by the second mapping hash in the position reader. -/
+def keyPre (info : U256) : Bytes :=
+  ((Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0]).and info).toBytes ++ (Bytes.toU256 [10]).toBytes
+
+/-- The frame hashed the pool-key preimage of this token's record in the given world. -/
+def KeyHashed (F : Frame.Run.Node) (W : World) (tok : U256) : Prop :=
+  keyPre (word F.start.context W (keccakTwoWords tok (Bytes.toU256 [9]))) ∈ hashed F
+
 /-- **The position read at `0x2669`, with its values, from the check's node**: it keeps `FmpOk`; it
 runs no store and no message. It returns the token's record word `info` (the running account's
 storage at `keccak(tok, 9)`) and a pointer `x` to a fresh five-word block below the free-memory
@@ -183,9 +191,10 @@ theorem positionV {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
     (hw : nd.start.state.world = W)
     (k : ∀ mid (info x : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = info :: x :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      mid.start.state.world = W →
       info = word F.start.context W (keccakTwoWords tok (Bytes.toU256 [9])) →
       0x60 ≤ x.toNat → x.toNat + 0xa0 ≤ (M'.wordAt 0x40).toNat →
-      PosKeyMem M' x (word F.start.context W) info →
+      KeyHashed F W tok → PosKeyMem M' x (word F.start.context W) info →
       SAhead F g S C mid none) : SAhead F g S C nd ek := by
   obtain ⟨lo, hi⟩ := fmp
   generalize hx : M.wordAt 0x40 = x at lo hi
@@ -201,8 +210,15 @@ theorem positionV {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
   clear cont same
   show SAhead F g S C mid ek
   dsimp only [t_2678_c160] at hs
-  step_spine_all
+  iterate 40 step_spine
   clear * - k hs hc hst hm hw lo hi hx above bound eq
+  apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  intro nx hs hc hst hm hw recorded
+  rw [show (Bytes.toU256 [64]).toNat = 64 from rfl, keccak_read_mapping] at recorded
+  have seen : KeyHashed F W tok := recorded
+  show SAhead F g S C nx ek
+  step_spine_all
+  clear * - k seen hs hc hst hm hw lo hi hx above bound eq
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
   fmp_simp at hst
   simp only [List.set] at hst
@@ -212,7 +228,7 @@ theorem positionV {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
   have lo2 : 0x80 ≤ n.toNat := by omega
   obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
     ⟨_, hm, fmpOk_of_wordAt (M := M.write 0x40 n.toBytes) (by fmp_simp) (FmpOk.set lo2 bound)⟩
-  clear * - k hs hc hst hm hw f2 lo2 bound hI
+  clear * - k seen hs hc hst hm hw f2 lo2 bound hI
   refine SAhead.enterCall (show cert.prog[226]? = some t_068d_c226 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine alloc5S hs hc hst hm hw ?_
@@ -222,13 +238,13 @@ theorem positionV {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
   show SAhead F g S C mid ek
   dsimp only [t_26de_c160] at hs
   step_spine_all
-  clear * - k hs hc hst hm hw f2 lo2 bound above2 bound2 eq2 hI
+  clear * - k seen hs hc hst hm hw f2 lo2 bound above2 bound2 eq2 hI
   refine cpsPre_jump (show cert.prog[227]? = some t_271c_c227 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_271c_c227] at hs
   show SAhead F g S C nx ek
   step_spine_all
-  clear * - k hs hc hst hm hw f2 lo2 bound above2 bound2 eq2 hI
+  clear * - k seen hs hc hst hm hw f2 lo2 bound above2 bound2 eq2 hI
   refine SAhead.enterCall (show cert.prog[258]? = some t_2726_c258 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   dsimp only [t_2726_c258] at hs
@@ -248,14 +264,14 @@ theorem positionV {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
   step_spine_all
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
-  clear * - k same hc hst hm f2 lo2 bound above2 bound2 eq2 hI
+  clear * - k seen same hc hst hm hw f2 lo2 bound above2 bound2 eq2 hI
   simp only [List.set] at hst
   have hn : n.toNat < 2 ^ 64 := by omega
   have en2 : n2.toNat = n.toNat + 160 := by
     rw [eq2]
     exact (fmp_add_ge lo2 hn (by decide)).2
   refine k mid _ _ _ same hc hst hm (fmpOk_of_wordAt (M := M2.write 0x40 n2.toBytes) (by fmp_simp)
-    (FmpOk.set (by omega) bound2)) hI.symm (by omega) (by fmp_simp; omega) ?_
+    (FmpOk.set (by omega) bound2)) hw hI.symm (by omega) (by fmp_simp; omega) seen ?_
   rw [(fmp_add_ge lo2 hn (c := Bytes.toU256 [32]) (by decide)).2,
     (fmp_add_ge lo2 hn (c := Bytes.toU256 [64]) (by decide)).2,
     (fmp_add_ge lo2 hn (c := Bytes.toU256 [96]) (by decide)).2,
@@ -276,7 +292,7 @@ theorem positionS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
     (k : ∀ mid (a b : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = a :: b :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       SAhead F g S C mid none) : SAhead F g S C nd ek :=
-  positionV fmp hs hc hst hm hw fun mid _ _ _ same hc hst hm f _ _ _ _ => k mid _ _ _ same hc hst hm f
+  positionV fmp hs hc hst hm hw fun mid _ _ _ same hc hst hm f _ _ _ _ _ _ => k mid _ _ _ same hc hst hm f
 
 /-- The word decoder at `0x2f8d`, from the check's node: it reads one word of memory or reverts. -/
 theorem decodeWordS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext}

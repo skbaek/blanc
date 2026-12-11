@@ -60,29 +60,6 @@ theorem BurnRemovesAll.mono {hist : History} {a b : Nat} (h : BurnRemovesAll his
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
   exact h _ (getElem_mem_drop hj (by omega))
 
-/-- **An approved liquidity call of an action frame, with the filed key's preimage hashed** (route
-(ii), master decision 2026-12-12): `RequestPositionCall` whose approved case also has the frame hash,
-somewhere on its own spine, the preimage of the pool-key slot the record files at the check
-(`Posm.poolKeyPre w t`). Every approved handler reads the record's pool key
-(`getPoolAndPositionInfo`), which hashes that preimage. The consumer is the in-request carry: after
-an increase takes the position's liquidity from zero, the invariant's first case needs that
-preimage among what the position manager hashed in the history. -/
-def RequestPositionHashedCall (F x : Frame.Run.Node) (s : Spawn) : Prop :=
-  ∀ t : U256, s.child.message.context.recipient = manager →
-    calldataSelector s.child.message.context.calldata = selModifyLiquidity →
-    calldataWord s.child.message.context.calldata 8 = t.toNat →
-    CheckedBefore F x (fun w => LockerPasses F t w ∧ Lp.owner w t ≠ 0 ∧
-      SpawnNamesPosition s (Lp.position w t) ∧ Posm.poolKeyPre w t ∈ ownHashes F) ∨
-      CheckedBefore F x (Unminted t)
-
-/-- The hashed form gives `RequestPositionCall`. -/
-theorem RequestPositionHashedCall.call {F x : Frame.Run.Node} {s : Spawn}
-    (h : RequestPositionHashedCall F x s) : RequestPositionCall F x s := by
-  intro t recipient sel salt
-  rcases h t recipient sel salt with ⟨g, upto, quiet, passes, owned, names, -⟩ | unminted
-  · exact .inl ⟨g, upto, quiet, passes, owned, names⟩
-  · exact .inr unminted
-
 /-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
 decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
 at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. The in-request zero-spacing fact

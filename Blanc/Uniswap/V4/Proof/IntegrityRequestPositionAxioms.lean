@@ -30,3 +30,6 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.requestPosition_burnSpec [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.requestPositionWalk [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerPositionRead.PosmCallAtGuard.hashedKey [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.poolKeyPre_hashed [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.requestPositionHashed [propext, Classical.choice, Quot.sound]

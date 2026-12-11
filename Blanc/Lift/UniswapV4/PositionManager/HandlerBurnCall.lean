@@ -44,7 +44,8 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
       nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = x0.toNat →
       (∃ change hook, s.child.message.context.calldata =
-        posmCall (word F.start.context g.start.state.world) x0 change hook) → C x s)
+        posmCall (word F.start.context g.start.state.world) x0 change hook ∧
+        KeyHashed F g.start.state.world x0) → C x s)
     (pos : BurnPositionAt F g x0 M p1 tl info tu)
     (len : x4.toNat < 2 ^ 64) (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_425f_c317 ek) (hc : nd.start.context = F.start.context)
@@ -178,7 +179,7 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   refine SAhead.callE (rules ▸ rfl) hs hc hst hm ?_ ?_
   · intro loc pre s sp data
     obtain ⟨sel, _, salt, _, _, _, _, key, full, read⟩ := facts _ data
-    refine hCall nx s loc pre sp sel salt ⟨neg, F.start.context.calldata.sliceD x3.toNat x4.toNat 0, ?_⟩
+    refine hCall nx s loc pre sp sel salt ⟨neg, F.start.context.calldata.sliceD x3.toNat x4.toNat 0, ?_, pos.seen⟩
     rw [full, read ⟨pos.low, pos.high⟩, keyAt_posKeyMem pos.key, pos.record]
     rfl
   intro nx flag bytes hs hc hst _ hm

@@ -343,7 +343,8 @@ theorem burnWalkAt (rules : F.start.context.block.rules.stateGas = none)
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = x0.toNat →
       (∃ change hook, s.child.message.context.calldata =
-        HandlerModifyCall.posmCall (word F.start.context g.start.state.world) x0 change hook) → C x s)
+        HandlerModifyCall.posmCall (word F.start.context g.start.state.world) x0 change hook ∧
+        KeyHashed F g.start.state.world x0) → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xb1 →
       C x s)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}

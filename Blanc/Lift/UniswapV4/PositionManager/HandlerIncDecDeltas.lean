@@ -122,11 +122,12 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have yw := hw
   have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
+  intro mid i0 i1 M2 same hc hst hm f2 _ hI kb1 kb2 seen pkm
+  rw [← gw] at seen
   have hs := cont mid same
   have kb : KeyBelow M2 i1 := ⟨kb1, kb2⟩
   have key := keyAt_posKeyMem pkm
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f2 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f2 len kb key hI locG preY seen ykey yw gy
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F y S C mid ek
   dsimp only [t_4ac8_c264] at hs
@@ -139,7 +140,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have hs := cont mid same
   have key := (allocated_keyAt kept kb).trans key
   have kb := allocated_keyBelow kept kb
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f3 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f3 len kb key hI locG preY seen ykey yw gy
   obtain ⟨W3, hw⟩ : ∃ W3, mid.start.state.world = W3 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4b0d_c264] at hs
@@ -173,7 +174,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have hs := cont mid same
   have key := (allocated_keyAt kept kb).trans key
   have kb := allocated_keyBelow kept kb
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f4 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f4 len kb key hI locG preY seen ykey yw gy
   obtain ⟨W4, hw⟩ : ∃ W4, mid.start.state.world = W4 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4b41_c264] at hs
@@ -186,7 +187,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have hs := cont mid same
   have key := (allocated_keyAt kept kb).trans key
   have kb := allocated_keyBelow kept kb
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f5 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f5 len kb key hI locG preY seen ykey yw gy
   obtain ⟨W5, hw⟩ : ∃ W5, mid.start.state.world = W5 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_45d2_c264] at hs
@@ -217,7 +218,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
     obtain ⟨_, full, kq⟩ := data
     rw [kq kb, key, hI, ← yw] at full
     exact hLiq gN x s guard ownerNZ locG (preY.trans pre) sp sel salt hl hd
-      ⟨_, y, ykey, preY, pre, gy, full⟩
+      ⟨_, y, ykey, preY, pre, gy, seen, full⟩
   intro mid v1 v2 M6 same hc hst hm f6 _
   have hs := cont mid same
   have hw : mid.start.state.world = mid.start.state.world := rfl
