@@ -101,4 +101,27 @@ theorem f7_beforeHookPath : F7BeforeHookPath := by
 /-- **Outcome F7: liquidity calls are exact, at the manager's level.** -/
 theorem f7 : F7Statement := f7_of_paths f7_afterHookOutput f7_beforeHookPath
 
+/-- **F7's walk fact (a1)**: for a returning `modifyLiquidity` frame of the manager whose update
+segment starts at `n`, a call or finish `m` from `n` on, if a call, is the after-callback, and no
+node after it calls (`afterLast_beforeHook`, `afterLast_skipBefore`). -/
+theorem liquidity_afterLast {F : Frame.Run.Node} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (start : IsUpdateStart F (liquidityBeforeSel F) prev n) (ahead : m ∈ Frame.Run.spine n.run)
+    (bound : (IsCallNode m || IsFinishNode m) = true) : F7AfterLast F m := by
+  by_cases runs : hookRunsBefore F
+  · exact afterLast_beforeHook frame finished sized sel start ahead bound runs
+  · have addr := (manager_modifyLiquidity_before frame finished sized sel
+      (mem_spine_trans (isUpdateStart_mem start) ahead) bound).1
+    rw [hookRunsBefore_iff addr] at runs
+    refine afterLast_skipBefore frame finished sized sel ?_ start ahead bound
+    by_cases same : (frameKey F).hooks = F.start.context.caller
+    · exact Or.inl same
+    · exact Or.inr (by by_contra flag; exact runs ⟨same, flag⟩)
+
+/-- **F7's walk fact (a1) under `F7Statement`'s premises**, for the update segment's end. -/
+theorem f7_afterLast {F : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
+    {n m last : Frame.Run.Node} {G : Ghost} (h : F7Premises F S prev n m last G) : F7AfterLast F m :=
+  liquidity_afterLast h.1 h.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2.1 h.2.2.2.2.2.2.1.1 h.2.2.2.2.2.2.1.2.1
+
 end Blanc.V4.Proof

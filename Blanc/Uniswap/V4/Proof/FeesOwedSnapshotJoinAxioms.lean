@@ -27,3 +27,27 @@ the call-view bridges. A `sorry` anywhere under a proof shows here as `sorryAx`.
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.positionLast_after_eq_snapshotGrowth
   [propext, Classical.choice, Quot.sound]
+
+-- F7's walk fact (a1), exported (`F7SkipCore`, `F7BeforeHook`, `F7Assembly`).
+#expect_axioms Blanc.V4.Proof.afterLast_ofJoin
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.afterLast_skipBefore
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.beforeHook_join
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.f7Core_beforeHook
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.afterLast_beforeHook
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.liquidity_afterLast
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.f7_afterLast
+  [propext, Classical.choice, Quot.sound]
+
+-- The two walk facts at the snapshot join, proved (`FeesOwedSnapshotJoin`).
+#expect_axioms Blanc.V4.Headline.liquidity_afterLast_of_updated
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.callRan_afterWords
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.positionLast_after_eq_snapshotGrowth_ofWalk
+  [propext, Classical.choice, Quot.sound]

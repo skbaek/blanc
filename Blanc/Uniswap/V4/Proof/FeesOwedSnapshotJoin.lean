@@ -25,6 +25,9 @@ joins the two for a manager frame the call view shows.
   after-callback's call is a liquidity call on it.
 * `positionLast_after_eq_snapshotGrowth`: the snapshot conjunct of `FeesSettled` and
   `FeesSettledOnRemoval`, at the manager's call: the fees owed count afresh.
+* `liquidity_afterLast_of_updated`: `afterLast`, from F7's walk (`liquidity_afterLast`);
+  `callRan_afterWords`: `afterWords` for the call item of a node that called and resumed;
+  `positionLast_after_eq_snapshotGrowth_ofWalk`: the consequence without `afterLast`.
 -/
 
 namespace Blanc.V4.Headline
@@ -639,5 +642,97 @@ theorem positionLast_after_eq_snapshotGrowth {S₀ listed : List Bytes}
   rw [positionLast_after_updated_of apart idListed view facts seeded updated afterLast afterWords books quiet
     keyed tracked untouched i, snap holds i,
     snapshotWorld_growth_updated view facts inside updated afterLast afterWords, keyed]
+
+/-! ## The two walk facts, proved -/
+
+/-- **`afterLast` at the updated node** (`liquidity_afterLast`): for a returning manager frame
+whose calldata selects `modifyLiquidity`, if the updated node `m` is a call, it is the
+after-callback and the frame makes no call after it. The update segment starts at the entry, or at
+the node resuming from a before-callback, which ran code (`modifyLiquidity_beforeCall_world_ran`). -/
+theorem liquidity_afterLast_of_updated {F m : Frame.Run.Node} (frame : ManagerFrame F)
+    (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (hsel : calldataSelector F.start.context.calldata = selModifyLiquidity)
+    (updated : liquidityUpdatedNode F = some m) :
+    IsCallNode m = true → liquidityAfterCall F = some m ∧
+      ∀ x ∈ Frame.Run.spine m.run, x ≠ m → IsCallNode x = false := by
+  obtain ⟨u, hu, hm⟩ := liquidityUpdatedNode_spec updated
+  have mU : m ∈ Frame.Run.spine u.run := List.mem_of_find?_eq_some hm
+  have bound : (IsCallNode m || IsFinishNode m) = true :=
+    List.find?_some (p := fun x => IsCallNode x || IsFinishNode x) hm
+  have selW : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda :=
+    managerSelectorWord_of_selector (by decide) (hsel.trans selModifyLiquidity_eq)
+  cases hbc : beforeCall F (liquidityBeforeSel F) with
+  | none =>
+    have hu' : F.parentNext = some u := by
+      unfold liquidityUpdateNode updateNode at hu; rw [hbc] at hu; exact hu
+    have start : IsUpdateStart F (liquidityBeforeSel F) none F := by
+      simp only [IsUpdateStart, hbc]
+      exact ⟨trivial, trivial⟩
+    refine liquidity_afterLast frame finished sized selW start ?_ bound
+    rw [spine_of_parentNext_some hu']
+    exact List.mem_cons_of_mem _ mU
+  | some c =>
+    have hcNext : c.parentNext = some u := by
+      unfold liquidityUpdateNode updateNode at hu; rw [hbc] at hu; exact hu
+    obtain ⟨-, ran⟩ := modifyLiquidity_beforeCall_world_ran frame finished sized selW hbc hcNext
+    have start : IsUpdateStart F (liquidityBeforeSel F) (some c) u := by
+      simp only [IsUpdateStart, hbc, ran, ↓reduceIte]
+      exact ⟨trivial, hcNext⟩
+    exact liquidity_afterLast frame finished sized selW start mU bound
+
+/-- **`afterWords` for a call a frame made and resumed from**: at a node `n` whose step is a call
+that ran code (`.callRan f cr raw pc s`), at an account `a` holding code where `n` starts, the call
+item of `n`, when it succeeded, returns to a world holding `a`'s words as the child frame's exit
+left them (`return_keeps`). -/
+theorem callRan_afterWords {a : Address} {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running}
+    {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State} (head : n.head = .callRan f cr raw pc s)
+    (code : ((nodeWorldN n).state.get a).code.size ≠ 0)
+    {liq : CallMade} (made : liq ∈ callsAmong (nodeRawItems n)) (success : succeeded liq.call.result = true) :
+    ∀ e, raw = .ok e → ∀ k, sload a liq.after k = sload a e.state.world k := by
+  intro e hraw k
+  rcases n with ⟨running, out, run⟩
+  cases run with
+  | halt | next | callDone | callDoneEnd | callRanEnd =>
+    simp only [Frame.Run.Node.head, reduceCtorEq] at head
+  | @callRan _ f' pending pc' cr' raw' state _ stepped entered child returned rest =>
+    simp only [Frame.Run.Node.head, Frame.Run.Head.callRan.injEq] at head
+    obtain ⟨hf, hcr, hr, hpc, hs⟩ := head
+    subst hf hcr hr hpc hs
+    simp only [nodeRawItems, Frame.Run.Node.head, did, List.take_succ_cons, List.take_zero, callsAmong,
+      List.filterMap_cons, List.filterMap_nil, List.mem_singleton] at made
+    subst made
+    have commits : Frame.settlementCommits f' raw' = true := by
+      unfold Frame.settlementCommits
+      dsimp only at success
+      revert success
+      generalize raw' >>= settle f' = r
+      cases r with
+      | error => intro h; cases h
+      | ok v => cases v <;> first | (intro _; rfl) | (intro h; cases h)
+    have kept := (return_keeps a ⟨running, out, .callRan stepped entered child returned rest⟩ f' cr' raw' pc' state rfl).1 e hraw commits
+      (create_recipient_ne stepped code)
+    exact kept.sload_eq k
+
+/-- **The fees owed count afresh after a liquidity call, with the F7 walk's fact proved**:
+`positionLast_after_eq_snapshotGrowth` with `afterLast` from `liquidity_afterLast_of_updated`. -/
+theorem positionLast_after_eq_snapshotGrowth_ofWalk {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres)) {key : PoolKey} (idListed : key.idPre ∈ listed)
+    {liq : CallMade} {F m : Frame.Run.Node} {G₀ : Ghost}
+    (view : ManagerCallOnView liq.call F) (facts : FrameEntryFacts F) (inside : liq.inside = did F.run)
+    (ctxEq : liq.call.message.context = F.start.context)
+    (reply : ∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? liq.call.result = some out)
+    (seeded : HashedAmong S₀ (did F.run)) (hpoolId : (frameKey F).id = key.id)
+    (hsel : calldataSelector F.start.context.calldata = selModifyLiquidity)
+    (initial : RelOn (S₀ ++ listed) F.start.state.world G₀)
+    (updated : liquidityUpdatedNode F = some m)
+    (afterWords : ∀ e, F.exit = .ok e → ∀ k, sload manager liq.after k = sload manager e.state.world k)
+    (untouched : ∀ op ∈ opsOf key (nodeRawItems m), ¬ op.IsLiquidityCallOn (positionNamed liq.call))
+    (holds : 0 < positionLiquidity (nodeWorldN m) (positionNamed liq.call)) (i : Fin 2) :
+    positionLast liq.after (positionNamed liq.call) i =
+      feeGrowthInsideAt (snapshotWorld liq) (positionNamed liq.call).key i
+        (positionNamed liq.call).lo (positionNamed liq.call).hi :=
+  positionLast_after_eq_snapshotGrowth apart idListed view facts inside ctxEq reply seeded hpoolId hsel initial
+    updated (liquidity_afterLast_of_updated view.frame view.finished facts.sized' hsel updated) afterWords
+    untouched holds i
 
 end Blanc.V4.Headline
