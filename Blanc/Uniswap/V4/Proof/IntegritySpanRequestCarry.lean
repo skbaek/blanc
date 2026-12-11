@@ -448,7 +448,7 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
 keep the position and let nobody in, no permit is accepted, the callers' slots are apart, and no
 call to the position manager comes from the zero address. -/
 def OutPrem (hist : History) (read : World) (t : U256) (run : List Item) (c : CallMade) : Prop :=
-  KeptBy read t c.inside ∧ NoPermitAccepted (Lp.owner read t) t c.inside ∧
+  KeptBy hist read t run c.inside ∧ NoPermitAccepted (Lp.owner read t) t c.inside ∧
     CallersSlotsApartIn hist read t run c.inside ∧ NoCallFromZero c.inside
 
 /-- What is listed inside a listed call is listed. -/
@@ -533,7 +533,9 @@ theorem outsideCross {hist : History} {run : List Item} {read : World} {t : U256
         rcases inL _ member with h | h
         · cases h
           exact absurd runs notPosm
-        · exact keptBy m i a h runs (wk.2.2.2 _ (callers m i a h runs) may)
+        · obtain ⟨same, closedAfter, nested⟩ := keptBy m i a h runs (wk.2.2.2 _ (callers m i a h runs) may)
+          exact ⟨same, fun account apart => closedAfter account ((wk.slotsApart_iff _ run).mp apart),
+            fun n ni na nm account apart => nested n ni na nm account ((wk.slotsApart_iff _ run).mp apart)⟩
       noPermit := by
         intro m i a member accepted
         rcases inL _ member with h | h

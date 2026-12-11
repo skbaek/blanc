@@ -808,12 +808,26 @@ def KeptAt (hist : History) (read : World) (t : U256) (w : World) : Prop :=
     ∀ account, PosmSlotsApart hist read t account [] →
       Lp.ApprovedOrOwner w account t → Lp.ApprovedOrOwner read account t
 
+/-- **`KeptAt` with the hash premise over `run`**: as `KeptAt`, but the accounts whose operator
+word is kept apart are those apart from what the position manager hashed in the history *and in
+`run`* (`PosmSlotsApart hist read t account run`). `KeptAt` is its `[]` instance
+(`keptAt_iff_keptAtIn_nil`, `Proof/IntegrityInv.lean`, by `Iff.rfl`). The span's carry takes it with `run` the block so far
+and what the transaction tried: a frame there hashes preimages that are in no history block. -/
+def KeptAtIn (hist : History) (run : List Item) (read : World) (t : U256) (w : World) : Prop :=
+  SamePosition t read w ∧ RecordKept read t w ∧
+    ∀ account, PosmSlotsApart hist read t account run →
+      Lp.ApprovedOrOwner w account t → Lp.ApprovedOrOwner read account t
+
 /-- **C2, stated: the carry over one block.** With the frame rules, the code fact (C1's
 conclusion), the manager's callback fact (C3a's) and the filed key (read off the reading): if
 position `t` is kept at the end of block `n`, no earlier than the reading, and in block `n + 1`
 the accounts that may act at the reading keep it (`KeptBy`), no permit is accepted, no call comes
 from the zero address and the callers' slots are apart, then `t` is kept at the end of block
 `n + 1`, and nobody new may act on it where any call of that block starts.
+
+The hash premises, and so the accounts `KeptBy` and the conclusion speak of, are over `run`: what
+was hashed beyond the history (`[]` for the headline; for the companion, the block so far and what
+the transaction tried, since its `KeptBy` speaks only of accounts kept apart over that).
 
 It is stated at the grain the joining theorem needs. Its proof goes through a lemma about one
 call and what is inside it (the invariant at every node of a frame not nested in a call by an
@@ -825,21 +839,21 @@ in history form) and C5 (lane separation, from `PosmSlotsApart` to `PosmPreApart
 piece. -/
 def BlockCarryStatement : Prop :=
   PosmFrameRules →
-    ∀ (hist : History) (freshAt posmFreshAt readAt : Nat) (t : U256) (read : World) (n : Nat)
-      (inHist : n + 1 < hist.runs.length),
+    ∀ (hist : History) (run : List Item) (freshAt posmFreshAt readAt : Nat) (t : U256) (read : World)
+      (n : Nat) (inHist : n + 1 < hist.runs.length),
       UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
       ExistsAtBlockEnd hist readAt t read →
       (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeRunsIn (blockDid blk)) →
       (∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk)) →
       KeyFiled read t →
-      PositionSlotsApart hist read t (Lp.owner read t) → readAt ≤ n →
-      KeptBy read t (blockDid hist.runs[n + 1]) →
+      WithdrawalSlotsApart hist read t (Lp.owner read t) run → readAt ≤ n →
+      KeptBy hist read t run (blockDid hist.runs[n + 1]) →
       NoPermitAccepted (Lp.owner read t) t (blockDid hist.runs[n + 1]) →
       NoCallFromZero (blockDid hist.runs[n + 1]) →
-      CallersSlotsApartIn hist read t [] (blockDid hist.runs[n + 1]) →
-      KeptAt hist read t (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
-      KeptAt hist read t (stateWorld hist.runs[n + 1].post.state) ∧
-        NobodyNewIn hist read t [] (blockDid hist.runs[n + 1])
+      CallersSlotsApartIn hist read t run (blockDid hist.runs[n + 1]) →
+      KeptAtIn hist run read t (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
+      KeptAtIn hist run read t (stateWorld hist.runs[n + 1].post.state) ∧
+        NobodyNewIn hist read t run (blockDid hist.runs[n + 1])
 
 /-- **The companion's carry, stated**: `v4_position_kept_throughout` from the same frame rules,
 the walk hypothesis H-req (`PosmRequestSpares`, Neon finding 7: inside the owner's own request,

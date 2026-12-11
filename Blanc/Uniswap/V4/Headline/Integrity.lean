@@ -239,20 +239,24 @@ world `read` (its owner there, the address approved for it there, an operator of
    Without it an owner could hand the position to a contract that hands it back before the
    owner's call returns, and the contract could act on it in between.)
 
+An account whose operator word is not kept apart (`PosmSlotsApart`, with what the position manager
+hashed in `run`) is outside parts 2 and 3, as in `NobodyNewIn`.
+
 Calls by anyone else are not mentioned: that they can do none of this is the statement. An
 account that sends the position manager nothing makes this true of itself.
 
 It is phrased by what the calls do. `OwnersSideSendsNothing` (`Headline/Conduct.lean`) is the
 premise about what the accounts send, and is stated to give this one. -/
-def KeptBy (read : World) (t : U256) (items : List Item) : Prop :=
+def KeptBy (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
     SamePosition t made.start after ∧
-      (∀ account, Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t) ∧
+      (∀ account, PosmSlotsApart hist read t account run →
+        Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t) ∧
       ∀ nested nestedInside nestedAfter,
         Item.call nested nestedInside nestedAfter ∈ everywhere inside →
-        ∀ account, Lp.ApprovedOrOwner nested.start account t →
-          Lp.ApprovedOrOwner made.start account t
+        ∀ account, PosmSlotsApart hist read t account run →
+          Lp.ApprovedOrOwner nested.start account t → Lp.ApprovedOrOwner made.start account t
 
 /-- **After block `readAt`, position `t` is kept by the accounts that may act on it at the
 reading.**
@@ -269,7 +273,7 @@ reading.**
 3. In every block after `readAt`, no call reaches the position manager from the zero address.
    Virtually certain. -/
 def KeptAfter (hist : History) (readAt : Nat) (t : U256) (read : World) : Prop :=
-  (∀ blk ∈ hist.runs.drop (readAt + 1), KeptBy read t (blockDid blk)) ∧
+  (∀ blk ∈ hist.runs.drop (readAt + 1), KeptBy hist read t [] (blockDid blk)) ∧
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoPermitAccepted (Lp.owner read t) t (blockDid blk)) ∧
     ∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)
 
@@ -398,7 +402,8 @@ theorem leftAloneThroughout_iff_overWithdrawalSpan (hist : History) (readAt : Na
 The owner's own withdrawal is not in the span, so sending it does not break part 1. -/
 def KeptThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (read : World) (t : U256) : Prop :=
-  OverWithdrawalSpan hist readAt landing execution (KeptBy read t) ∧
+  OverWithdrawalSpan hist readAt landing execution
+      (KeptBy hist read t (didSoFar landing ++ [attempt execution])) ∧
     OverWithdrawalSpan hist readAt landing execution (NoPermitAccepted (Lp.owner read t) t)
 
 /-- **The hash premise for whoever calls the position manager**, in what code did: for each

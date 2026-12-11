@@ -33,15 +33,17 @@ What is evaluated, through the checks of `Exec/IntegrityCheck.lean`, each proved
    (`s2_fails_of_check`): the second conclusion's implication fails at those worlds, which are
    `SeenAfter.callStart` worlds of a block after the reading;
 4. repair (b), taken on 2026-12-10 (`KeptBy`'s third part, `Headline/Integrity.lean`):
-   `nestedViolationB` finds Bob at the nested starts, so `KeptBy` is false on this trace
-   (`not_keptBy_of_check`): the repaired premise excludes it;
+   `nestedViolationB` finds Bob at the nested starts, so `KeptBy` is false on this trace in any
+   history that keeps Bob's operator word apart (`not_keptBy_of_check`; since 2026-12-11 `KeptBy`'s
+   parts 2 and 3 speak only of such accounts): the repaired premise excludes it;
 5. the conclusion the withdrawal statement reads (`LeftTheSame`, section 6 of
    `Headline/Integrity.lean`) is false on this trace (`not_leftTheSame_of_check`): Bob's
    `transferFrom` is a call by an account that may act where it starts, and it changes the owner.
    So the first draft of the premise would have failed that conclusion as well.
 
 **The honest run.** Alice owns positions `1` and `2` (the reading) and sends an increase of
-position `2`. On it the repaired premise is true, `KeptBy read 1 [run]` (`keptBy_of_check`), with
+position `2`. On it the repaired premise is true, `KeptBy hist read 1 run [run]` for any history and
+`run` (`keptBy_of_check`), with
 `NoPermitAccepted` and `NoCallFromZero`; position `1` is the same at the end; nobody can act on
 it, where any call of the trace starts, who could not at the reading (checked for every account
 by `noNewActorB`, the content of `NobodyNewIn`); and `LeftTheSame 1 [run]` holds
@@ -185,7 +187,7 @@ def scenario (w0 : World) (name : String) (data : Bytes) : IO Unit := do
   let vs := nestedViolationB read t items
   for v in vs do
     IO.println s!"  (b) violation: inside Alice's call, the call {hexAddr (sentBy v.nested)} -> {hexAddr v.nested.message.context.recipient} selector 0x{String.ofList (Nat.toDigits 16 (selOf v.nested))} starts with {hexAddr v.account} able to act"
-  check (!vs.isEmpty && vs.all (·.account == bob)) s!"4. the repaired KeptBy is false on this trace (not_keptBy_of_check); {vs.length} violations, all Bob"
+  check (!vs.isEmpty && vs.all (·.account == bob)) s!"4. the repaired KeptBy is false on this trace where Bob's operator word is kept apart (not_keptBy_of_check); {vs.length} violations, all Bob"
   -- 5
   check (!leftTheSameB t items) "5. LeftTheSame 1 [run] is false on this trace (not_leftTheSame_of_check)"
 
@@ -219,7 +221,7 @@ def honest (w0 : World) : IO Unit := do
   let members := (callsOf items).filter fun (m, _, _) =>
     runsPosmB m.message.context && approvedOrOwnerB read (sentBy m) t
   check (!members.isEmpty) s!"calls to the position manager by an account that may act on 1 at read: {members.length}"
-  check (keptByB read t items && nestedClauseB read t items) "the repaired KeptBy read 1 [run] is true (keptBy_of_check)"
+  check (keptByB read t items && nestedClauseB read t items) "the repaired KeptBy hist read 1 run [run] is true, for any hist and run (keptBy_of_check)"
   check (nestedViolationB read t items).isEmpty "no violation of the nested clause is found"
   check (noPermitB alice t items) "NoPermitAccepted Alice 1 [run] (noPermit_of_check)"
   check (noCallFromZeroB items) "NoCallFromZero [run] (noCallFromZero_of_check)"
