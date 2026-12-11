@@ -901,6 +901,7 @@ SHARED += [
     "Lift.StepFacts",
     "Lift.GasReach",
     "Lift.GasWalk",
+    "Lift.GasWalkPriced",
     "Lift.CodeStarts",
     "Lift.SpinePrefix",
     "Lift.CallOrigin",
