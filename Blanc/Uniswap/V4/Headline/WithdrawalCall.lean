@@ -19,17 +19,31 @@ the amount, and the fees owed count afresh.
 
 ## Who relies on it
 
-It is an enabling result, shown because three results would use it as stated: the transaction
-statement (`v4_withdraws_headline`, where the call is the transaction's own); a withdrawal through
-`ALMProxy`; and a withdrawal through a Safe (`Headline/WithdrawalVia.lean`). A reader at the end
-of a block cannot settle its premises about the world where the call starts. They are for a
-theorem about the caller, and each is labelled so.
+It is an enabling result, shown because two results of the goal would use it as stated: the
+transaction statement (`v4_withdraws_headline`, `Headline/WithdrawalTx.lean`, where the call is
+the transaction's own) and a withdrawal through `ALMProxy` (`Headline/WithdrawalVia.lean`). A
+third, a withdrawal through a Safe, is parked by the user's decision of 2026-12-11 (goal
+`blanc-uniswap-v4-safe-holder-v1`). A reader at the end of a block cannot settle its premises
+about the world where the call starts. They are for a theorem about the caller, and each is
+labelled so.
 
 ## What it shares with the transaction statement, and how it differs
 
-What is asked of each currency (`CurrenciesBehave`), of the conduct inside the call
-(`LeftAloneInside`, `NoCallFromZero`), the hash premise (`WithdrawalSlotsApart`) and the outcome
+What is asked of each currency (`CurrenciesBehave`), the minima (`MinimaMet`) and the outcome
 (`WithdrawnIn`) are the transaction statement's own definitions, in `Headline/Withdrawal.lean`.
+The rest is the transaction statement's premises read over the call, built from the same parts:
+
+* the conduct inside the call (`KeptAsReadInside`) is its `KeptAsReadThroughout` read over what
+  outside code does inside the call, from `KeptBy` and `NoPermitAccepted`
+  (`Headline/Integrity.lean`), for the world the call starts in;
+* no call from the zero address (`NoCallFromZero`) is the part of its `CertainThroughout` that
+  falls inside the call;
+* the hash premises (`CallSlotsApart`) are `WithdrawalSlotsApart` for the position, and its
+  `CallersApartThroughout` read over the call's inside (`CallersApartInside`, from
+  `CallersSlotsApartIn`);
+* the subscriber's word (`SubscriberSetAt`) is its `SubscriberSetAtBlockEnd` read where the call
+  starts.
+
 This statement supplies them with other things:
 
 * **The call is found in what the transaction tried** (`callsTried`), kept or not, together with

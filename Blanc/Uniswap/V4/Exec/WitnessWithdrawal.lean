@@ -3,7 +3,7 @@ import Blanc.Uniswap.V4.Exec.WitnessReview2Setup
 /-!
 # The withdrawal statements' definitions, run on the deployed position manager (execute before proving)
 
-Goal rule 4.1.14 for `v4_withdraws_headline` (`Headline/Withdrawal.lean`) and
+Goal rule 4.1.14 for `v4_withdraws_headline` (`Headline/WithdrawalTx.lean`) and
 `v4_withdraws_in_call_headline` (`Headline/WithdrawalCall.lean`). Jaune runs the deployed position
 manager (`Posm.code` at `Posm.addr`) against the deployed manager in a constructed world
 (`Exec/WitnessAdditions.lean`'s `withPosm`, the harness's token and router), and this module

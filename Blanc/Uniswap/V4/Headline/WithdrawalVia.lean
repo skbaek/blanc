@@ -10,7 +10,9 @@ the holder's code.
 * `v4_withdraws_through_safe`, for a reader at a block's end: a Safe (version 1.4.1, no guard) owns
   the position, and a transaction to it carries `execTransaction` with the withdrawal request,
   signed or approved by as many owners as the Safe's threshold. Safes held at least 5.2% of the
-  position manager's liquidity by the goal's estimate.
+  position manager's liquidity by the goal's estimate. **Parked by the user on 2026-12-11**: no
+  longer an outcome of the Uniswap goal; it stays here as the starting point of the parked goal
+  `blanc-uniswap-v4-safe-holder-v1`, and the holder pass of that day left it unchanged.
 * `v4_withdraws_through_alm_proxy`, for a call: a call of `ALMProxy.doCall` by an account with the
   proxy's `CONTROLLER` role, forwarding the withdrawal request for a position the proxy owns.
   `ALMProxy` at `0x1601843c5e9bc251a3272907010afa41fa18347e` held 46.3% by the same estimate.
