@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.LiquidityCallRequest
+import Blanc.Uniswap.V4.Proof.LiquidityCallBytes
 import AxiomAudit
 
 /-! # Axiom audit for the at-most-one liquidity call (`Proof/LiquidityCallRequest.lean`) -/
@@ -24,3 +25,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.callback_last [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.eq_of_last [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.request_modifyOnce [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.keyWords_idPre [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.posmCall_eq [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.posmCall_add [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.posmCall_remove [propext, Classical.choice, Quot.sound]

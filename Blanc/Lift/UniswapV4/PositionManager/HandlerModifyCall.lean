@@ -462,6 +462,40 @@ def keyAt (M : Memory) (kp : U256) : List U256 :=
 def KeyBelow (M : Memory) (kp : U256) : Prop :=
   0x60 ≤ kp.toNat ∧ kp.toNat + 0xa0 ≤ (M.wordAt 0x40).toNat
 
+/-- **The pool-key words of the call, from the running account's storage `st`**: the encoder's words
+(`keyAt`) of the key the position read at `0x2669` lays from the three storage words at the record
+`info`'s key slot (`PosKeyMem`). -/
+def keyWords (st : U256 → U256) (info : U256) : List U256 :=
+  [((st (keySlot info)).and mask160).and mask160,
+    ((st (keySlot info + Bytes.toU256 [1])).and mask160).and mask160,
+    (((st (keySlot info + Bytes.toU256 [1])) >>> (Bytes.toU256 [160]).toNat).and
+      (Bytes.toU256 [255, 255, 255])).and (Bytes.toU256 [255, 255, 255]),
+    (Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend
+      ((st (keySlot info + Bytes.toU256 [1])) >>> (Bytes.toU256 [184]).toNat))),
+    (mask160.and (mask160.and (st (keySlot info + Bytes.toU256 [2])))).and mask160]
+
+/-- The encoder's words of the key the position read lays are `keyWords`. -/
+theorem keyAt_posKeyMem {M : Memory} {x info : U256} {st : U256 → U256} (h : PosKeyMem M x st info) :
+    keyAt M x = keyWords st info := by
+  unfold keyAt keyWords
+  rw [h.w0, h.w1, h.w2, h.w3, h.w4]
+  rfl
+
+/-- **The bytes of the increase's or decrease's call for token `t`, from the running account's
+storage `st`**: `callBytes` over the key words filed under the token's record (`keyWords`), the
+record's two ticks, the liquidity change `liq`, the token as salt and the hook data `d`. -/
+def posmCall (st : U256 → U256) (t liq : U256) (d : Bytes) : Bytes :=
+  callBytes (keyWords st (st (keccakTwoWords t (Bytes.toU256 [9]))))
+    (tickWord (st (keccakTwoWords t (Bytes.toU256 [9]))) (Bytes.toU256 [8]).toNat)
+    (tickWord (st (keccakTwoWords t (Bytes.toU256 [9]))) (Bytes.toU256 [32]).toNat) liq t d
+
+/-- **The node of `F` where the position read at `0x2669` starts, for token `t`**: on `F`'s spine,
+in `F`'s context, with `t` on top of the stack. The increase's and decrease's call reads its key and
+ticks from the storage of this node's world (`posmCall`). -/
+def PosmKeyAt (F y : Frame.Run.Node) (t : U256) : Prop :=
+  y ∈ Frame.Run.spine F.run ∧ y.start.pc = 0x2669 ∧ y.start.context = F.start.context ∧
+    y.start.state.stack.head? = some t
+
 /-- A word write at or above `kp + 0xa0`, or in the words `0x40`–`0x5f`, keeps `keyAt`. -/
 theorem keyAt_write {M : Memory} {kp : U256} {j : Nat} (v : U256) (hk : 0x60 ≤ kp.toNat)
     (hj : kp.toNat + 0xa0 ≤ j ∨ j + 32 ≤ 0x60) : keyAt (M.write j v.toBytes) kp = keyAt M kp := by

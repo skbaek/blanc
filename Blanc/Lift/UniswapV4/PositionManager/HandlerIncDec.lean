@@ -88,9 +88,10 @@ or the manager's `modifyLiquidity` called after the check's node for the token `
 calls between) with `0 - x1` (two's complement) as word 7, `x0` as the salt, and the hook data `x4`/`x5` (length word 10, bytes from `0x164`), or a call whose data begins with `0xd8`. It returns with a
 valid free-memory pointer. Its inputs are the entry's valid free-memory pointer (`fmp`) and the
 hook data's length bound (`len`). -/
-theorem decreaseWalkL (rules : F.start.context.block.rules.stateGas = none)
+theorem decreaseWalkLZ (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
-    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+    (hLiq : ∀ g x s, GuardAt F g x0 → (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 →
+      Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 7 = (Bytes.toU256 [] - x1).toNat →
@@ -132,8 +133,11 @@ theorem decreaseWalkL (rules : F.start.context.block.rules.stateGas = none)
       hwR.trans gw.symm⟩
   clear pcR hwR locR
   have gc := hc
-  refine guardWalk hs hc hst hm gw ?_
-  intro mid v M1 same hc hst hm hw pass fm1
+  refine guardWalkZ hs hc hst hm gw ?_
+  intro mid v M1 same hc hst hm hw pass owner fm1
+  have ownerNZ : (loadedOwner F.start.context gN.start.state.world x0).toU256 ≠ 0 := by
+    rw [gw]; exact owner
+  clear owner
   have f1 := fm1 fmp
   clear fm1 fmp
   have hs := cont mid same
@@ -153,7 +157,7 @@ theorem decreaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len
+  clear * - rules hLiq hNotify k hs hc hst hm hw guard ownerNZ f1 len
   show SAhead F gN S C nx ek
   dsimp only [t_4a48_c265] at hs
   step_spine_all
@@ -163,7 +167,7 @@ theorem decreaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   refine positionS f1 hs hc hst hm hw ?_
   intro mid i0 i1 M2 same hc hst hm f2
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len
+  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_4a65_c265] at hs
@@ -187,7 +191,7 @@ theorem decreaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295L rules
-    (fun x s loc pre sp sel liq word hl hd => hLiq gN x s guard loc pre sp sel liq word hl hd)
+    (fun x s loc pre sp sel liq word hl hd => hLiq gN x s guard ownerNZ loc pre sp sel liq word hl hd)
     hNotify
     len f2 hs hc hst hm hw ?_
   intro mid v1 v2 M3 same hc hst hm f3
@@ -217,6 +221,31 @@ theorem decreaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   intro mid same hc hst hm _
   exact EAhead.drop (k mid _ same hc hst hm f3)
 
+/-- **The decrease handler** (`decreaseWalkLZ` without the owner's being nonzero at the check). -/
+theorem decreaseWalkL (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 x5 ret : U256}
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = (Bytes.toU256 [] - x1).toNat →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      calldataWord s.child.message.context.calldata 10 = x5.toNat →
+      (s.child.message.context.calldata.drop 0x164).take x5.toNat =
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (fmp : FmpOk M) (len : x5.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4a0e_c265 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  decreaseWalkLZ rules (fun g x s gd _ => hLiq g x s gd) hNotify fmp len hs hc hst hm hw k
+
+
 /-- **The decrease handler** (`decreaseWalkL` without the liquidity word). -/
 theorem decreaseWalk (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
@@ -243,9 +272,10 @@ or the manager's `modifyLiquidity` called after the check's node for the token `
 calls between) with `x1` as word 7, `x0` as the salt, and the hook data `x4`/`x5` (length word 10, bytes from `0x164`), or a call whose data begins with `0xd8`. It returns with a
 valid free-memory pointer. Its inputs are the entry's valid free-memory pointer (`fmp`) and the
 hook data's length bound (`len`). -/
-theorem increaseWalkL (rules : F.start.context.block.rules.stateGas = none)
+theorem increaseWalkLZ (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
-    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+    (hLiq : ∀ g x s, GuardAt F g x0 → (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 →
+      Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 7 = x1.toNat →
@@ -287,8 +317,11 @@ theorem increaseWalkL (rules : F.start.context.block.rules.stateGas = none)
       hwR.trans gw.symm⟩
   clear pcR hwR locR
   have gc := hc
-  refine guardWalk hs hc hst hm gw ?_
-  intro mid v M1 same hc hst hm hw pass fm1
+  refine guardWalkZ hs hc hst hm gw ?_
+  intro mid v M1 same hc hst hm hw pass owner fm1
+  have ownerNZ : (loadedOwner F.start.context gN.start.state.world x0).toU256 ≠ 0 := by
+    rw [gw]; exact owner
+  clear owner
   have f1 := fm1 fmp
   clear fm1 fmp
   have hs := cont mid same
@@ -308,7 +341,7 @@ theorem increaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len
+  clear * - rules hLiq hNotify k hs hc hst hm hw guard ownerNZ f1 len
   show SAhead F gN S C nx ek
   dsimp only [t_4b9d_c262] at hs
   step_spine_all
@@ -318,7 +351,7 @@ theorem increaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   refine positionS f1 hs hc hst hm hw ?_
   intro mid i0 i1 M2 same hc hst hm f2
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len
+  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_4bb7_c262] at hs
@@ -334,7 +367,7 @@ theorem increaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295L rules
-    (fun x s loc pre sp sel liq word hl hd => hLiq gN x s guard loc pre sp sel liq word hl hd)
+    (fun x s loc pre sp sel liq word hl hd => hLiq gN x s guard ownerNZ loc pre sp sel liq word hl hd)
     hNotify
     len f2 hs hc hst hm hw ?_
   intro mid v1 v2 M3 same hc hst hm f3
@@ -363,6 +396,31 @@ theorem increaseWalkL (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_ret (R := EAhead F gN S C) hs hc hst hm hw ?_
   intro mid same hc hst hm _
   exact EAhead.drop (k mid _ same hc hst hm f3)
+
+/-- **The increase handler** (`increaseWalkLZ` without the owner's being nonzero at the check). -/
+theorem increaseWalkL (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 x5 ret : U256}
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = x1.toNat →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      calldataWord s.child.message.context.calldata 10 = x5.toNat →
+      (s.child.message.context.calldata.drop 0x164).take x5.toNat =
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (fmp : FmpOk M) (len : x5.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4b63_c262 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  increaseWalkLZ rules (fun g x s gd _ => hLiq g x s gd) hNotify fmp len hs hc hst hm hw k
+
 
 /-- **The increase handler** (`increaseWalkL` without the liquidity word). -/
 theorem increaseWalk (rules : F.start.context.block.rules.stateGas = none)

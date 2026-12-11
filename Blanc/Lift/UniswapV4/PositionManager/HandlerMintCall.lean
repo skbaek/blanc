@@ -63,9 +63,25 @@ theorem lowByte_and {I : U256} (h : I.toNat % 2 ^ 8 = 0) : (Bytes.toU256 [255]).
     Nat.and_two_pow_sub_one_eq_mod, h]
   rfl
 
+/-- **The pool-key words of the mint's call, from the call data**: the encoder's words (`keyAt`)
+of the key the decoder at `0x44d0` copies from the call data at `off` (`KeyCd`). -/
+def cdKey (cd : Bytes) (off : U256) : List U256 :=
+  [(Bytes.toU256 (cd.sliceD off.toNat 32 0)).and HandlerModifyCall.mask160,
+    (Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [32]).toNat 32 0)).and HandlerModifyCall.mask160,
+    (Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [64]).toNat 32 0)).and (Bytes.toU256 [255, 255, 255]),
+    (Bytes.toU256 [2]).signextend (Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [96]).toNat 32 0)),
+    (Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [128]).toNat 32 0)).and HandlerModifyCall.mask160]
+
+/-- The encoder's words of the key the decoder lays are `cdKey`. -/
+theorem keyAt_keyCd {M : Memory} {p off : U256} {cd : Bytes} (h : KeyCd M p cd off) :
+    HandlerModifyCall.keyAt M p = cdKey cd off := by
+  unfold HandlerModifyCall.keyAt cdKey
+  rw [h.w0, h.w1, h.w2, h.w3, h.w4]
+
 /-- **The mint from `0x4917` to its return, with every byte of its call** (`mintCallG`, by
-`HandlerModifyCall.modify295P`): `hCall` also gets the call's data as `callBytes` over some key
-words, the ticks of the record word `I`, the liquidity `L`, the salt `T` and the hook data. -/
+`HandlerModifyCall.modify295P`): `hCall` also gets the call's data as `callBytes` over the key
+words of the pool key in the call data at `a0` (`cdKey`), the ticks of the record word `I`, the
+liquidity `L`, the salt `T` and the hook data. -/
 theorem mintCallP (rules : F.start.context.block.rules.stateGas = none)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
     {L I a0 T a7 a8 a4 a5 ret : U256} {rest : List U256}
@@ -78,10 +94,10 @@ theorem mintCallP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = a8.toNat →
       (s.child.message.context.calldata.drop 0x164).take a8.toNat =
         F.start.context.calldata.sliceD a7.toNat a8.toNat 0 →
-      (∃ key, s.child.message.context.calldata = HandlerModifyCall.callBytes key
+      s.child.message.context.calldata = HandlerModifyCall.callBytes (cdKey F.start.context.calldata a0)
         (HandlerModifyCall.tickWord I (Bytes.toU256 [8]).toNat)
         (HandlerModifyCall.tickWord I (Bytes.toU256 [32]).toNat) L T
-        (F.start.context.calldata.sliceD a7.toNat a8.toNat 0)) →
+        (F.start.context.calldata.sliceD a7.toNat a8.toNat 0) →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 → MaxIn v2 a4 a5) →
       (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
         [TailWalk R] [TailCall G R],
@@ -104,18 +120,19 @@ theorem mintCallP (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine SAhead.enterCall (show cert.prog[302]? = some t_44d0_c302 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine decodeKeyS fmp hs hc hst hm hw ?_
-  intro mid K M1 same hc hst hm hw f1
+  refine decodeKeyV fmp hs hc hst hm hw ?_
+  intro mid K M1 same hc hst hm hw f1 kb1 kb2 kcd
   have hs := cont mid same
-  clear * - rules hCall len low hs hc hst hm hw f1 k
+  clear * - rules hCall len low hs hc hst hm hw f1 k kb1 kb2 kcd
   show SAhead F g S C mid ek
   dsimp only [t_491f_c319] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx e295 _ _ hs hc hst hm hw c295
   refine HandlerModifyCall.modify295P rules
-    (fun x s loc pre sp sel liq word hl hd t5 t6 ⟨key, full, _⟩ T TG =>
-      hCall x s loc pre sp sel t5 t6 liq word hl hd ⟨key, full⟩
+    (fun x s loc pre sp sel liq word hl hd t5 t6 ⟨_, full, kq⟩ T TG =>
+      hCall x s loc pre sp sel t5 t6 liq word hl hd
+        (by rw [full, kq ⟨kb1, kb2⟩, keyAt_keyCd kcd])
         (fun fin => (T _ (fun mid _ _ M' same hc hst hm _ rep => Ends.irr (mintTailR (c295 mid same)
           hc hst hm rfl fun _ _ _ _ _ maxs => Ends.of_true fun _ _ rep' => by
             obtain ⟨-, rfl⟩ := rep.unique rep'

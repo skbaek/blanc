@@ -462,7 +462,7 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
       incNamed A pay t ask frame sized scope.posmCodedStart settles data shortA fin c.node c.node_mem _
         c.nodeSpawn sel
     obtain ⟨atC, atRead, atAfter, ownerAfter, liqAtC, words, ownerAll⟩ :=
-      request_isolated rounds owners forks placed entry pay _ settles
+      request_isolated_keepsOwner rounds owners forks placed entry pay _ settles
         (by show (0x00 : UInt8).toNat ≤ 0x01; decide) short blk member
         made inside after hm posm request kept nonzero A i c scope frame fin toManager sel keptC liqEq t apart
     rw [atC] at callEq

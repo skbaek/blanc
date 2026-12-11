@@ -164,7 +164,7 @@ theorem removalRequestIsolated (rounds : LiquidityRoundCalls) (owners : RequestK
     RemovalRequestIsolated := by
   intro hist freshAt posmFreshAt readAt forks placed entry pay a settles low short blk member made inside
     after hm posm request kept nonzero A i c scopeA frameA finA toManager selC keptC liq _ t apart _
-  obtain ⟨h1, h2, h3, h4, h5, h6, -⟩ := request_isolated rounds owners forks placed entry pay a settles low
+  obtain ⟨h1, h2, h3, h4, h5, h6, -⟩ := request_isolated_keepsOwner rounds owners forks placed entry pay a settles low
     short blk member made inside after hm posm request kept nonzero A i c scopeA frameA finA toManager selC
     keptC liq t apart
   exact ⟨h1, h2, h3, h4, h5, h6⟩
@@ -433,7 +433,7 @@ theorem v4_removes_as_asked_of (rounds : LiquidityRoundCalls) (callNamed : Decre
   have namedC : positionNamed c.made = Lp.position (nodeWorldN c.node) t :=
     positionNamed_removeCalldata callEq callerC
   obtain ⟨atC, atRead, atAfter, ownerAfter, liqAtC, words, ownerAll⟩ :=
-    request_isolated rounds owners forks placed entry pay _ settles
+    request_isolated_keepsOwner rounds owners forks placed entry pay _ settles
       (by show (0x01 : UInt8).toNat ≤ 0x01; decide) short blk member
       made inside after hm posm request kept nonzero A i c scope frame fin toManager sel keptC liqEq t apart
   have namedP : positionNamed c.made = Lp.position made.start t := namedC.trans atC
