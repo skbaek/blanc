@@ -1460,7 +1460,7 @@ private theorem retainedManager_opChain {S₀ listed : List Bytes}
         · exact hcond ⟨.inl hs, hpool⟩
         · exact hcond ⟨.inr (.inl hd), hpool⟩)
 
-private theorem poolBooks_nonManagerSpine' {S : List Bytes} {F : Frame.Run.Node} (facts : FrameEntryFacts F)
+theorem poolBooks_nonManagerSpine' {S : List Bytes} {F : Frame.Run.Node} (facts : FrameEntryFacts F)
     (other : F.start.context.recipient ≠ manager)
     (resumeBooks : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
       ∀ G, RelOn S (nodeWorldN m) G →
