@@ -1,0 +1,10 @@
+import Blanc.Uniswap.V4.Usdc.ProxySuccess
+import AxiomAudit
+
+/-! # Axiom checks for the proxy's success propagation -/
+
+#expect_axioms Blanc.V4.Usdc.ProxySuccess.proxy_nonadmin_finish
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.Lift.delegatecallNode_success
+  [propext, Classical.choice, Quot.sound]
