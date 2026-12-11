@@ -21,7 +21,8 @@ run (any exit), in `Ahead F S (UnlockSends F)`, with memory tracked (`fromStart`
   `unlock`'s selector, the offset `0x20`, the `bytes` length word, the bytes, and zero padding.
 
 Every spawn of the frame meets `UnlockSends` (`modifyFrameSends`), hence `UnlockHead` (the call
-data's first byte is `0x48`, `modifyFrame`); the code after
+data's first byte is `0x48`, `modifyFrame`), and no node after it spawns (`TailNoSpawn`,
+`modifyFrameOnce`: the frame makes one call); the code after
 the call and every revert are crossed by their decided absence of a store or a message
 (`modQuiet`, `modClosed`). `S` is arbitrary: the walk meets no store.
 -/
@@ -192,6 +193,26 @@ theorem ahead_spawn_mono {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     (h : ∀ x s, C x s → C' x s) (a : Ahead F S C nd e) : Ahead F S C' nd e :=
   fun loc x hx => ⟨(a loc x hx).1, fun s sp => h x s ((a loc x hx).2 s sp)⟩
 
+/-- **No spawn after the node**: every node after it on its spine spawns nothing. -/
+def TailNoSpawn (x : Frame.Run.Node) : Prop :=
+  ∀ nx, x.parentNext = some nx → ∀ y ∈ Frame.Run.spine nx.run, nodeSpawn y = none
+
+/-- After a `CALL` whose continuation is quiet, no node spawns. -/
+theorem tailNoSpawn_of_call {nd : Frame.Run.Node} {f : SFunc}
+    (hs : SFunc.RunPrefix cert nd (.next (.message .call) f) none) (hf : f.aheadQuiet modQuiet = true) :
+    TailNoSpawn nd := by
+  intro nx hnx y hy
+  cases hs with
+  | cut _ hpn => rw [hpn] at hnx; cases hnx
+  | next _ _ hpn _ rest =>
+    rw [hpn] at hnx
+    cases hnx
+    cases sp : nodeSpawn y with
+    | none => rfl
+    | some s =>
+      exact (((rest.ahead_of_quiet (F := nx) (S := fun _ => True) (C := fun _ _ => False)
+        modQuiet_checked hf (fun _ h => by cases h)) List.suffix_rfl y hy).2 s sp).elim
+
 section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
@@ -209,89 +230,91 @@ set_option hygiene false in
 macro "mod_close" : tactic => `(tactic|
   (intro nx _ hs _ _ _ _; exact hs.ahead_of_closed modQuiet_checked modClosed_checked (by decide +kernel)))
 
-theorem modifyArm (rules : F.start.context.block.rules.stateGas = none) {nd : Frame.Run.Node}
+theorem modifyArm {C : Frame.Run.Node → Spawn → Prop}
+    (atCall : ∀ x s, TailNoSpawn x → UnlockSends F x s → C x s)
+    (rules : F.start.context.block.rules.stateGas = none) {nd : Frame.Run.Node}
     {M : Memory} {W : World} {st : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_01dc_c367 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
-    (hw : nd.start.state.world = W) : Ahead F S (UnlockSends F) nd none := by
+    (hw : nd.start.state.world = W) : Ahead F S C nd none := by
   dsimp only [t_01dc_c367] at hs
   step_spine_all
-  refine cpsPre_jump (R := Ahead F S (UnlockSends F)) (show cert.prog[108]? = some t_20c5_c108 from rfl)
+  refine cpsPre_jump (R := Ahead F S C) (show cert.prog[108]? = some t_20c5_c108 from rfl)
     hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_20c5_c108] at hs
   mod_walk
-  refine cpsPre_branch (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_ (by mod_close)
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (by mod_close)
   intro nx _ hs hc hst hm hw
   dsimp only [t_20d2_c108] at hs
   mod_walk
-  refine cpsPre_branch (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_ (by mod_close)
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (by mod_close)
   intro nx _ hs hc hst hm hw
   dsimp only [t_20e4_c108] at hs
   mod_walk
   refine Ahead.enterCall prog157 hs hc hst hm hw ?_
   intro nx ek hs hc hst hm hw cont
-  clear * - rules fmp hs hc hst hm hw cont
+  clear * - atCall rules fmp hs hc hst hm hw cont
   generalize hoff : Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [4]).toNat 32 0) = off
     at hst
   dsimp only [t_02b7_c157] at hs
   mod_walk
-  refine cpsPre_branch (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_ (by mod_close)
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (by mod_close)
   intro nx _ hs hc hst hm hw
-  clear * - rules fmp hs hc hst hm hw cont hoff
+  clear * - atCall rules fmp hs hc hst hm hw cont hoff
   dsimp only [t_02c4_c157] at hs
   mod_walk
-  refine cpsPre_branch (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_ (by mod_close)
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (by mod_close)
   intro nx short hs hc hst hm hw
   have lenBound := PoolManager.toNat_lt_64_of_gtCheck_max64_eq_zero short
-  clear * - rules fmp hs hc hst hm hw cont lenBound hoff
+  clear * - atCall rules fmp hs hc hst hm hw cont lenBound hoff
   dsimp only [t_02d6_c157] at hs
-  show Ahead F S (UnlockSends F) nx ek
+  show Ahead F S C nx ek
   mod_walk
-  refine cpsPre_branch (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_ (by mod_close)
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (by mod_close)
   intro nx _ hs hc hst hm hw
-  clear * - rules fmp hs hc hst hm hw cont lenBound hoff
+  clear * - atCall rules fmp hs hc hst hm hw cont lenBound hoff
   dsimp only [t_02e4_c157] at hs
-  refine cpsPre_ret (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  show Ahead F S (UnlockSends F) mid none
-  clear * - rules fmp hs hc hst hm hw lenBound hoff
+  show Ahead F S C mid none
+  clear * - atCall rules fmp hs hc hst hm hw lenBound hoff
   generalize hLd : Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [4] + off).toNat 32 0) = L
     at hst lenBound
   generalize hq : Bytes.toU256 [4] + off + Bytes.toU256 [32] = q at hst
   dsimp only [t_20f1_c108] at hs
   mod_walk
-  refine cpsPre_branch (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_ (by mod_close)
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (by mod_close)
   intro nx _ hs hc hst hm hw
-  show Ahead F S (UnlockSends F) nx none
-  clear * - rules fmp hs hc hst hm hw lenBound hoff hLd hq
+  show Ahead F S C nx none
+  clear * - atCall rules fmp hs hc hst hm hw lenBound hoff hLd hq
   dsimp only [t_2124_c108] at hs
   mod_walk
-  refine cpsPre_tstore (R := Ahead F S (UnlockSends F)) hs hc hst hm ?_
+  refine cpsPre_tstore (R := Ahead F S C) hs hc hst hm ?_
   intro nx hs hc hst hm _
   have hw : nx.start.state.world = nx.start.state.world := rfl
   mod_walk
-  refine cpsPre_branch (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_ (by mod_close)
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (by mod_close)
   intro nx _ hs hc hst hm hw
-  show Ahead F S (UnlockSends F) nx none
-  clear * - rules fmp hs hc hst hm hw lenBound hoff hLd hq
+  show Ahead F S C nx none
+  clear * - atCall rules fmp hs hc hst hm hw lenBound hoff hLd hq
   dsimp only [t_214e_c108] at hs
   mod_walk
   have fmpLo := fmp.1
   have fmpHi := fmp.2
   rw [show (Bytes.toU256 [64]).toNat = 0x40 by decide] at hst hm
   generalize M.wordAt 0x40 = P at hst hm fmpLo fmpHi
-  clear * - rules hs hc hst hm hw lenBound fmpLo fmpHi hoff hLd hq
+  clear * - atCall rules hs hc hst hm hw lenBound fmpLo fmpHi hoff hLd hq
   refine Ahead.enterCall prog166 hs hc hst hm hw ?_
   intro nx ek hs hc hst hm hw cont
   dsimp only [t_23c0_c166] at hs
   mod_walk
-  refine cpsPre_ret (R := Ahead F S (UnlockSends F)) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  show Ahead F S (UnlockSends F) mid none
-  clear * - rules hs hc hst hm hw lenBound fmpLo fmpHi hoff hLd hq
+  show Ahead F S C mid none
+  clear * - atCall rules hs hc hst hm hw lenBound fmpLo fmpHi hoff hLd hq
   dsimp only [t_218b_c108] at hs
   mod_walk
   have h4 : (P + Bytes.toU256 [4]).toNat = P.toNat + 4 := by
@@ -306,6 +329,7 @@ theorem modifyArm (rules : F.start.context.block.rules.stateGas = none) {nd : Fr
     rw [toNat_add_small (by rw [hL, show (Bytes.toU256 [32]).toNat = 32 by decide]; omega), hL]; rfl
   refine Ahead.call (hc ▸ rules) hs rfl hst hm ?_ ?_
   · intro s _ data
+    apply atCall _ s (tailNoSpawn_of_call hs (by decide +kernel))
     clear * - data fmpHi lenBound hoff hLd hq h4 h36 h68 hd
     unfold UnlockSends unlockWindow
     rw [data, hd, h68, h36, h4, size_eq fmpHi lenBound,
@@ -330,7 +354,7 @@ theorem modifyFrameSends (rules : F.start.context.block.rules.stateGas = none)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Ahead F S (UnlockSends F) nd none :=
   fromStart (idx := 367) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
-    fun _ _ _ fmp hs hc hst hm hw => modifyArm rules fmp hs hc hst hm hw
+    fun _ _ _ fmp hs hc hst hm hw => modifyArm (fun _ _ _ h => h) rules fmp hs hc hst hm hw
 
 /-- **`modifyLiquidities`, from the frame's first instruction**: every spawn of the frame sends
 call data beginning with `unlock`'s first byte (`0x48`). -/
@@ -344,6 +368,21 @@ theorem modifyFrame (rules : F.start.context.block.rules.stateGas = none)
     (hw : nd.start.state.world = W) : Ahead F S UnlockHead nd none :=
   ahead_spawn_mono (fun _ _ h => unlockHead_of_sends h)
     (modifyFrameSends rules selector long sized hs hc hst hm hw)
+
+
+/-- **`modifyLiquidities`, from the frame's first instruction, makes its one call last**: every
+spawn of the frame sends `unlockWindow` of the frame's call data, and no node after it spawns. -/
+theorem modifyFrameOnce (rules : F.start.context.block.rules.stateGas = none)
+    (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      ShellLock.Shell.selector .modify)
+    (long : 4 ≤ F.start.context.calldata.length) (sized : F.start.context.calldata.length < 2 ^ 128)
+    {nd : Frame.Run.Node} {mem : Memory} {W : World}
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W) :
+    Ahead F S (fun x s => UnlockSends F x s ∧ TailNoSpawn x) nd none :=
+  fromStart (idx := 367) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
+    fun _ _ _ fmp hs hc hst hm hw => modifyArm (fun _ _ t h => ⟨h, t⟩) rules fmp hs hc hst hm hw
 
 end
 
