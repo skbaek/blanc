@@ -1,3 +1,4 @@
+import Blanc.Chain.SlotOffset
 import Blanc.Uniswap.V4.Proof.IntegrityInterface
 
 /-! # The filed key, from the reading
@@ -10,18 +11,18 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Headline
 
 namespace Blanc.V4.Proof
 
+/-- The word after a hashed slot, with the preimage held abstract (rewriting under `keccakN` of a
+concrete-length preimage lets the kernel try to evaluate the hash). -/
+theorem hashSlot_zero_succ (pre : Bytes) : (hashSlot pre 0 + 1) % 2 ^ 256 = hashSlot pre 1 :=
+  hashSlot_add pre 1
+
 /-- A tick spacing decoded from zero bits is zero. -/
-private theorem tickSpacing_of_zero (n : Nat) (h : n = 0) :
+theorem tickSpacing_ofBits_zero {n : Nat} (h : n = 0) :
     (TickIndex.ofInt (Blanc.CL.wrapI 24 (n : Int))).val = 0 := by
   subst h
   have z : Blanc.CL.InI 24 0 := ⟨by omega, by omega⟩
   show Blanc.CL.wrapI 24 (Blanc.CL.wrapI 24 ((0 : Nat) : Int)) = 0
   rw [Int.natCast_zero, Blanc.CL.wrapI_of_inI (by omega) z, Blanc.CL.wrapI_of_inI (by omega) z]
-
-/-- The slot after a hashed slot, with the hash held abstract: rewriting under `keccakN` of a
-concrete-length preimage lets the kernel try to evaluate the hash, which exhausts memory. -/
-private theorem mod_succ_slot (k : Nat) : ((k + 0) % 2 ^ 256 + 1) % 2 ^ 256 = (k + 1) % 2 ^ 256 := by
-  rw [Nat.add_zero, Nat.mod_add_mod]
 
 /-- A position whose pool key decodes with a nonzero tick spacing has its key filed. -/
 theorem keyFiled_of_poolKey {w : World} {t : U256} {K : PoolKey} (pool : Lp.poolKey w t = K)
@@ -29,11 +30,11 @@ theorem keyFiled_of_poolKey {w : World} {t : U256} {K : PoolKey} (pool : Lp.pool
   intro h0
   apply spacing
   rw [← pool]
-  have slot : (hashSlot (Posm.poolKeyPre w t) 0 + 1) % 2 ^ 256 = filedSlot w t 1 := mod_succ_slot _
+  have slot : (hashSlot (Posm.poolKeyPre w t) 0 + 1) % 2 ^ 256 = filedSlot w t 1 := hashSlot_zero_succ _
   have h1 : bits (sload Posm.addr w ((hashSlot (Posm.poolKeyPre w t) 0 + 1) % 2 ^ 256)) 184 24 = 0 := by
     rw [slot]
     exact h0
-  exact tickSpacing_of_zero _ h1
+  exact tickSpacing_ofBits_zero h1
 
 /-- **The position read at the end of block `readAt` has its key filed there.** -/
 theorem keyFiled_of_read {hist : History} {freshAt posmFreshAt readAt : Nat} {held : Holding}
