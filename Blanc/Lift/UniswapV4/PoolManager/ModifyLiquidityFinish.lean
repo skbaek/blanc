@@ -3617,4 +3617,54 @@ theorem modifyNegative_successfulCallAt {f : Frame} {a : Address} {pLo pUp a0 a1
       highFits lowFits guard0 guard1
   exact ⟨length, running, out, allowance, meter, sub, trail, entered, run.nonempty, effects⟩
 
+/-- **The gas the removal's branch needs** of a frame entered with world `W` and context `ctx`: the
+budget `modifyNegative_successfulCallKeepsAt` asks for (the prefix's `spent`, the fees' `48924`, the
+clears' charges, `negativeRouteReserve` of the tick the route reads, and the `4609` of the event and
+both postings), named. -/
+def negativeModifyBudget (W : World) (ctx : CallContext) : Nat :=
+  let d := U256.signextend 0xf (cw ctx 0xe4)
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let salt := cw ctx 0x104
+  let slot := positionSlot base ctx.caller lo up salt
+  let tickWorld := tickFlagsWorld W ctx
+  let tickMemory := tickFlagsMemory W ctx
+  let old := sget tickWorld ctx slot
+  let in0 := insideWord tickWorld ctx.recipient base lo up 1
+  let in1 := insideWord tickWorld ctx.recipient base lo up 2
+  let scratch := insideScratch (insideScratch tickMemory base lo) base up
+  let m := positionLoadMemory (positionKeyMemory scratch ctx.caller lo up salt)
+    (positionKey ctx.caller lo up salt) base
+  let written := sstoreWorld tickWorld ctx.recipient slot
+    (positionLiquidityStoreWord old (positionLiquiditySum old d))
+  let spent := tickFlagsCharge W ctx + 2297 +
+    insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
+  let checkpoints := positionCheckpointWorld written ctx.recipient slot in0 in1
+  let lower := m.wordAt 0x280
+  let upper := m.wordAt 0x2c0
+  let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+  let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+  let lowerCost := if lower = 0 then 26 else 66461
+  let upperCost := if upper = 0 then 20 else 66455
+  let slot0 := sget W2 ctx base
+  let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+  spent + 48924 + (lowerCost + upperCost + 15 + negativeRouteReserve tick lo up) + 4609
+
+private theorem negativeModifyBudget_le_of (W : World) (ctx : CallContext)
+    (ct tick lo up lower upper : U256) :
+    tickFlagsCharge W ctx + 2297 + insideBranchReserve ct lo up + 2365 + 24387 + 48924 +
+        ((if lower = 0 then 26 else 66461) + (if upper = 0 then 20 else 66455) + 15 +
+          negativeRouteReserve tick lo up) + 4609 ≤ 363165 := by
+  have spentMax := negativePositionPrefixCharge_le W ctx ct lo up
+  have lowerMax : (if lower = 0 then 26 else 66461 : Nat) ≤ 66461 := by split <;> decide
+  have upperMax : (if upper = 0 then 20 else 66455 : Nat) ≤ 66455 := by split <;> decide
+  have routeMax := negativeRouteReserve_le tick lo up
+  omega
+
+/-- Every branch's need is at most the costliest branch's, `363165`. -/
+theorem negativeModifyBudget_le (W : World) (ctx : CallContext) :
+    negativeModifyBudget W ctx ≤ 363165 :=
+  negativeModifyBudget_le_of W ctx _ _ _ _ _ _
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
