@@ -280,6 +280,24 @@ theorem subscribe_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2d) := b
     · exact ((by decide : (9 : U256) ≠ 10) same).elim
     · exact ((by decide : (7 : U256) ≠ 10) same).elim
 
+/-- **Row B2d spares every owner word**: `subscribe`'s and `unsubscribe`'s stores are to a token's
+record word (base `9`) and subscriber word (base `7`), never to its owner word (base `2`). -/
+theorem subscribe_entries_sparesOwner : PosmSparesOwnerOn (· ∈ rowB2d) := by
+  intro F member frame ref t a apart w store
+  obtain ⟨entry, eq⟩ := subscribeEntryOf member
+  obtain ⟨tok, base, small, observed, key⟩ :=
+    subKey ((subscribeWalk entry (selectorWord entry eq) frame w store.1).1 store.2.1)
+  have preEq : Posm.tokenPre t Posm.ownerOfBase = pairPre t Posm.ownerOfBase.toU256 :=
+    Posm.tokenPre_eq t _
+  have mem : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
+    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+  unfold tokenSlot at store
+  rw [preEq] at mem store
+  have same := (alignWrite apart zeroOffset observed key mem store).2
+  rcases small with rfl | rfl
+  · exact ((by decide : (9 : U256) ≠ Posm.ownerOfBase.toU256) same).elim
+  · exact ((by decide : (7 : U256) ≠ Posm.ownerOfBase.toU256) same).elim
+
 /-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`, for every frame of
 the position manager, whatever its exit (prefix form). -/
 theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
