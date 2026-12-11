@@ -79,7 +79,9 @@ def IncreaseCallNamed : Prop :=
 code where it starts, entered with a mint request's actions
 `pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after` (as
 `modifyLiquiditiesWithoutUnlock`, or as `unlockCallback` called back with them), whose payment only
-settles, with call data shorter than `2^32` bytes, that finished: at every spawn `x` of its spine that
+settles, with call data shorter than `2^32` bytes, that finished, and whose own hashes are kept apart
+in the position manager's slots (`PosmPreApart (ownHashes F)`, which the assembly derives from the
+headline's `PositionSlotsApart`): at every spawn `x` of its spine that
 selects `modifyLiquidity` there is a node `y` of the frame (the mint's store of `nextTokenId`), with
 no store on the spine before it, such that, `T` the next number in `y`'s world: `T`'s record word at
 `x` holds the named key's 200-bit id prefix; `T`'s owner at `x` is the owner named, read as the
@@ -96,8 +98,8 @@ filed key to `y` (`keyFiledAsNamed_of_recordKept`). -/
 def MintPostState : Prop :=
   ∀ (F : Frame.Run.Node) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
     (ask : AddAsk),
-    PosmFrame F → FrameSized F → (F.start.state.world.state.get Posm.addr).code.size ≠ 0 →
-    pay.Settles →
+    PosmFrame F → PosmPreApart (ownHashes F) → FrameSized F →
+    (F.start.state.world.state.get Posm.addr).code.size ≠ 0 → pay.Settles →
     (F.start.context.calldata =
         actionsRequest .withoutUnlock (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) ∨
       F.start.context.calldata =
@@ -606,8 +608,9 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
     rw [(carry pre y split none).1] at callEqB gFree
     -- the record and the owner where the mint calls the manager
     obtain ⟨pre', y', split', none', namesC, ownC, recCond⟩ :=
-      post B pay key lo hi owner ask frameB sizedB scopeB.posmCodedStart settles dataB shortB finB d.node
-        d.node_mem _ d.nodeSpawn selB
+      post B pay key lo hi owner ask frameB
+        (posmApart_of_block (List.mem_of_mem_drop member) B scopeB.listed frameB _ apart.2).left_part
+        sizedB scopeB.posmCodedStart settles dataB shortB finB d.node d.node_mem _ d.nodeSpawn selB
     obtain ⟨atY', filedOf⟩ := carry pre' y' split' none'
     rw [atY'] at namesC ownC recCond
     have names : bits (Posm.info after (nextPositionNumber made.start)) 56 200 = bits key.id 56 200 :=
