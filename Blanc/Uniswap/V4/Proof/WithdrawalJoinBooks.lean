@@ -32,13 +32,15 @@ theorem Lp.tload_callbackWorld (W : World) (a : Address) {k : Nat}
     TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : Posm.addr ≠ manager)]
 
 /-- **The token invariant at the callback's world**, from the invariant where the request starts
-with the manager's transient words all zero: raising the two locks writes the position manager's
-lock word and the manager's lock flag, neither of which the books read. -/
+with the manager locked there: raising the two locks writes the position manager's lock word and
+the manager's lock flag, neither of which the books read. Nothing else of the manager's transient
+storage need be zero: the delta words are zero by the invariant while the manager is locked, and a
+currency it has synced (with its reserve) is carried across as it stands. -/
 theorem Headline.TokenState.callbackWorld {S : List Bytes} {c : Token} {W : World} {K : Nat}
-    (a : Address) (h : TokenState S c 0 W K) (empty : ∀ k, tload manager W k = 0)
+    (a : Address) (h : TokenState S c 0 W K) (locked : Locked W)
     (apart : PreApart (S ++ constantPres)) :
     TokenState S c 0 (Lp.callbackWorld W a) K := by
-  obtain ⟨-, -, G, related, le, -⟩ := h
+  obtain ⟨facts, -, G, related, le, synced⟩ := h
   have delta : ∀ x ∈ deltaPresOf S,
       tload manager (Lp.callbackWorld W a) (hashSlot x 0) = tload manager W (hashSlot x 0) := by
     intro x member
@@ -46,30 +48,30 @@ theorem Headline.TokenState.callbackWorld {S : List Bytes} {c : Token} {W : Worl
     rw [← eq] at inS ⊢
     exact Lp.tload_callbackWorld W a (deltaWord_ne_constants apart inS).2
   have words : ∀ k, sload manager (Lp.callbackWorld W a) k = sload manager W k := fun _ => rfl
-  have count : deltaCount (Lp.callbackWorld W a) = 0 := by
+  have count : deltaCount (Lp.callbackWorld W a) = deltaCount W := by
     unfold deltaCount
     rw [Lp.tload_callbackWorld W a (by
       rw [← PoolManager.countSlotU256_eq]
-      decide +kernel), empty]
-  have nonzero : nonzeroDeltas S (Lp.callbackWorld W a) = 0 := by
+      decide +kernel)]
+  have nonzero : nonzeroDeltas S (Lp.callbackWorld W a) = nonzeroDeltas S W := by
     unfold nonzeroDeltas
-    rw [List.filter_eq_nil_iff.mpr fun x member => by
-      rw [delta x member, empty]
-      exact fun h => (of_decide_eq_true h) rfl]
-    rfl
-  have synced : syncedCurrency (Lp.callbackWorld W a) = 0 := by
+    rw [List.filter_congr fun x member => by rw [delta x member]]
+  have syncedSame : syncedCurrency (Lp.callbackWorld W a) = syncedCurrency W := by
     unfold syncedCurrency
-    rw [Lp.tload_callbackWorld W a (by decide +kernel), empty]
-    rfl
+    rw [Lp.tload_callbackWorld W a (by decide +kernel)]
+  have reserveSame : syncedReserve (Lp.callbackWorld W a) = syncedReserve W := by
+    unfold syncedReserve
+    rw [Lp.tload_callbackWorld W a (by decide +kernel)]
   have balance : c.balance (Lp.callbackWorld W a) manager = c.balance W manager :=
     congrFun (c.balance_local (Lp.callbackWorld W a) W fun _ _ _ => by
       rw [Lp.callbackWorld_state]) manager
-  refine ⟨⟨count.trans nonzero.symm, fun _ x member => (delta x member).trans (empty _)⟩,
+  refine ⟨⟨count.trans (facts.count.trans nonzero.symm), fun _ x member =>
+      (delta x member).trans (facts.lockedZero locked x member)⟩,
     fun _ => rfl, G, relOn_sload words related, ?_, fun same => ?_⟩
   · rw [book_kept_deltas words delta, balance]
     exact le
-  · rw [synced] at same
-    exact absurd same.symm c.addr_ne_zero
+  · rw [book_kept_deltas words delta, reserveSame]
+    exact synced (syncedSame ▸ same)
 
 /-- **The token invariant reads its seeds by membership only.** -/
 theorem Headline.TokenState.congr {S S' : List Bytes} (same : ∀ x, x ∈ S ↔ x ∈ S') {c : Token} {U : Int}
@@ -305,7 +307,8 @@ theorem Lp.joinBooks_of_landing {hist : History} {freshAt readAt : Nat}
       B.allowance (Lp.callbackWorld W a) = B.allowance W :=
     B.allowance_local _ _ fun _ _ _ => by rw [Lp.callbackWorld_state]
   refine ⟨pool, ⟨Gh, related⟩, listedPos, facts, preApart, transient unlockedSlot, transient, ordered, ?_,
-    fun a => ⟨TokenState.callbackWorld a tokenState transient preApart, fun s => ?_, ?_⟩⟩
+    fun a => ⟨TokenState.callbackWorld a tokenState (transient unlockedSlot) preApart, fun s => ?_,
+      ?_⟩⟩
   · intro limit limit0 holds x part i
     have currency0 : Lp.currency W held.t 0 = held.pool.currency0 := by
       unfold Lp.currency
@@ -356,7 +359,7 @@ theorem Lp.joinBooks_of_landing {hist : History} {freshAt readAt : Nat}
       rw [Lp.callbackWorld_state]
       exact side0.1
     · rw [ite_eq_right ether] at side0 ⊢
-      exact ⟨TokenState.callbackWorld a side0.1 transient preApart, fun s => by
+      exact ⟨TokenState.callbackWorld a side0.1 (transient unlockedSlot) preApart, fun s => by
         rw [localAllowance]
         exact side0.2 s⟩
 
