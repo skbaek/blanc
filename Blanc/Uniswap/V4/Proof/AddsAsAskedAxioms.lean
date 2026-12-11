@@ -19,3 +19,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.actionEntry_of [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.v4_adds_as_asked_of [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.v4_removes_as_asked [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.mintRequestIsolated [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.bits_idPrefix_of_div [propext]
+#expect_axioms Blanc.V4.Proof.v4_adds_as_asked_of_named [propext, Classical.choice, Quot.sound]

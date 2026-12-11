@@ -1,5 +1,7 @@
 import Blanc.Uniswap.V4.Headline.IntegrityAdditions
 import Blanc.Uniswap.V4.Proof.AsAskedManagerMoves
+import Blanc.Uniswap.V4.Proof.IsolationMintRequest
+import Blanc.Uniswap.V4.Proof.MintAtCallRequest
 
 /-!
 # The additions assembly (WP6): an addition does what it asks, from its pending pieces
@@ -14,22 +16,24 @@ once:
 * `IncreaseCallNamed`: the increase handler's call to the manager is, byte for byte, the addition
   call for the position its record names where it calls; WSL's `increaseCallNamed`
   (`Proof/LiquidityCallData.lean`), stated here with its exact text.
-* `MintCallNamed`: the mint handler's call is the addition call for the position the mint asks for
-  in the world its action frame starts in; owed by the handler side (`request_mintCall` with the
-  salt from the mint's `nextTokenId` read).
 * `RequestKeepsOwner` (`IsolationRequest`): an increase's owner is kept across the request.
 * `TokenExistsAtGuard` (`RemovesAsAsked`): the increased token has an owner where its handler
   checks it.
-* `MintPostState`: where the mint calls the manager, the record of the new token names the position
-  asked for and its owner word holds the owner named; at some node of the frame the token had no
-  owner. Owed by the handler side (the mint's value walk).
-* `MintRequestIsolated`: across a mint request, the next number, the filed key, the new token's
-  record and owner after the mint, the lock's holder, and the manager's words of the position
-  change only as the mint and its liquidity call change them. Owed by request isolation.
+* `MintPostState`: where the mint calls the manager, `T` the next number at its first store, the
+  record of `T` holds the named key's id prefix and, the key filed as named there, names the
+  position asked for, and `T`'s owner is the owner named. Owed by the handler side (the parts of
+  WSL's `MintAtCall` not in `mintAtCallBase`).
+* `MintRequestIsolated`: a mint request's own action frame and liquidity call, across which the
+  next number, the filed key, the new token's record and owner after the mint, the lock's holder,
+  and the manager's words of the position change only as the mint and its liquidity call change
+  them. Proved as `mintRequestIsolated` from `LiquidityRoundCalls`, `MintAfterCallQuiet` (handler
+  side), `MintKeepsOwnerAfter` (transfer guard) and `MintOwnerBefore` (owner-store classification);
+  `v4_adds_as_asked_of_named` plugs it in.
 * `UnmintedEmpty`: the position a mint asks for is empty where the liquidity call reads the pool.
   **Pending the user's decision on the mint premise**; stated in the consumer form.
 
-Proved here, not assumed: the spine (`request_spine`), the request's isolation for an increase
+The mint's call bytes and its unminted token are WSL's `mintAtCallBase` (`MintAtCallRequest`), not
+assumed. Proved here, not assumed: the spine (`request_spine`), the request's isolation for an increase
 (`request_isolated`), `untouched` (`request_untouched`), the manager-side summary
 (`managerSide_adds`), the manager's liquidity accounting (`managerRemovalMoves`, for either sign),
 the maxima (`request_slippage`, `slip_addition`, `principal_bound_of_take`,
@@ -70,20 +74,25 @@ def IncreaseCallNamed : Prop :=
       calldataSelector s.child.message.context.calldata = selModifyLiquidity →
       s.child.message.context.calldata = addCalldata (Lp.position (nodeWorldN x) t) ask
 
-/-- **The mint handler's call is the addition call for the position the mint asks for**, numbered
-by `nextTokenId` where the frame starts. For a frame of the position manager holding code where it
-starts, entered with a mint request's actions
-`pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after` (as above), whose payment only
-settles, with call data shorter than `2^32` bytes, that finished: every spawn of its spine that
-selects `modifyLiquidity` carries exactly `addCalldata ((Addition.mint key lo hi owner).pos W) ask`,
-`W` the world the frame starts in (the key and range named, owned by the position manager, salt
-`nextPositionNumber W`).
+/-- **The mint's stores, where it calls the manager.** For a frame of the position manager holding
+code where it starts, entered with a mint request's actions
+`pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after` (as
+`modifyLiquiditiesWithoutUnlock`, or as `unlockCallback` called back with them), whose payment only
+settles, with call data shorter than `2^32` bytes, that finished: at every spawn `x` of its spine that
+selects `modifyLiquidity` there is a node `y` of the frame (the mint's store of `nextTokenId`), with
+no store on the spine before it, such that, `T` the next number in `y`'s world: `T`'s record word at
+`x` holds the named key's 200-bit id prefix; `T`'s owner at `x` is the owner named, read as the
+position manager reads it (`1`: the lock's holder at `x`; `2`: the position manager; any other:
+itself); and if the key named is filed or none is filed under its id prefix at `y`
+(`KeyFiledAsNamed`), the record of `T` at `x` names the position asked for (the key and range named,
+owned by the position manager, salt `T`).
 
-`[antecedent]`: owed by the handler side (WSL): `request_mintCall` (`Proof/LiquidityCallData.lean`)
-with `W0 := F.start.state.world`, its salt premise from the mint's read of slot `8` (`MintSlotOf`:
-the word `T` read at the mint's first store `y`, with no store on the spine before `y`, is slot `8`
-where the frame starts). -/
-def MintCallNamed : Prop :=
+`[antecedent]`: owed by the handler side (WSL, the mint's value walk, plan GAP 12): the parts of WSL's
+`MintAtCall` that `mintAtCallBase` (`Proof/MintAtCallRequest.lean`) does not yet give; the call's
+bytes and the unminted token are `mintAtCallBase`'s and are not assumed here. The id-prefix conjunct
+is GAP 12(i) (the record word from `decodeKeyS`'s value variant); the assembly needs it to carry the
+filed key to `y` (`keyFiledAsNamed_of_recordKept`). -/
+def MintPostState : Prop :=
   ∀ (F : Frame.Run.Node) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
     (ask : AddAsk),
     PosmFrame F → FrameSized F → (F.start.state.world.state.get Posm.addr).code.size ≠ 0 →
@@ -95,60 +104,97 @@ def MintCallNamed : Prop :=
     F.start.context.calldata.length < 2 ^ 32 → Frame.rawFinished F.exit = true →
     ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = selModifyLiquidity →
-      s.child.message.context.calldata =
-        addCalldata ((Addition.mint key lo hi owner).pos F.start.state.world) ask
+      ∃ (pre : List Frame.Run.Node) (y : Frame.Run.Node),
+        pre ++ Frame.Run.spine y.run = Frame.Run.spine F.run ∧ (∀ w ∈ pre, ¬ IsSStoreNode w) ∧
+        bits (Posm.info (nodeWorldN x) (nextPositionNumber (nodeWorldN y))) 56 200 = bits key.id 56 200 ∧
+        Lp.owner (nodeWorldN x) (nextPositionNumber (nodeWorldN y)) =
+          (if owner = 1 then locker (nodeWorldN x) else if owner = 2 then Posm.addr else owner) ∧
+        ((Addition.mint key lo hi owner).KeyFiledAsNamed (nodeWorldN y) →
+          Lp.position (nodeWorldN x) (nextPositionNumber (nodeWorldN y)) =
+            ⟨key, Posm.addr, lo, hi, nextPositionNumber (nodeWorldN y)⟩)
 
-/-- **The mint's stores, where it calls the manager.** For a frame as in `MintCallNamed`, `T` the
-next number where it starts, and the key named filed or none filed under its id prefix there
-(`KeyFiledAsNamed`): at some node of its spine `T` has no owner (the mint's `ALREADY_MINTED`
-check); and at every spawn of its spine that selects `modifyLiquidity`, the record of `T` names the
-position asked for (the key and range named, owned by the position manager, salt `T`), and `T`'s
-owner is the owner named, read as the position manager reads it (`1`: the lock's holder at that
-node; `2`: the position manager; any other: itself).
+/-- **The owner of the minted token where a mint request returns is as where its liquidity call
+starts** (named hypothesis, item (c) of the isolation plan, the mint twin of
+`RequestKeepsOwnerAfter`). For a kept call of a later block that runs the position manager's code
+with a mint request (the payment only settling, shorter than `2^32` bytes), sent from a nonzero
+address, and its liquidity call `lc` (the request's only one), `T` the next number where the call
+starts: the owner of `T` where the call returns is as where `lc` starts.
 
-`[antecedent]`: owed by the handler side (WSL, the mint's value walk, plan GAP 12: the record word
-from `decodeKeyS`'s value variant and the range words, the filed words when the tick spacing filed
-reads zero, the owner word from `_mint(_mapRecipient(owner), T)`, the holder from `msgSender()`).
-`nextTokenId = T + 1` is not needed by the assembly. -/
-def MintPostState : Prop :=
-  ∀ (F : Frame.Run.Node) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
-    (ask : AddAsk),
-    PosmFrame F → FrameSized F → (F.start.state.world.state.get Posm.addr).code.size ≠ 0 →
-    pay.Settles →
-    (F.start.context.calldata =
-        actionsRequest .withoutUnlock (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) ∨
-      F.start.context.calldata =
-        callbackRequest (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)) →
-    F.start.context.calldata.length < 2 ^ 32 → Frame.rawFinished F.exit = true →
-    (Addition.mint key lo hi owner).KeyFiledAsNamed F.start.state.world →
-    (∃ g ∈ Frame.Run.spine F.run, Lp.owner (nodeWorldN g) (nextPositionNumber F.start.state.world) = 0) ∧
-      ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s →
-        calldataSelector s.child.message.context.calldata = selModifyLiquidity →
-        Lp.position (nodeWorldN x) (nextPositionNumber F.start.state.world) =
-            (Addition.mint key lo hi owner).pos F.start.state.world ∧
-          Lp.owner (nodeWorldN x) (nextPositionNumber F.start.state.world) =
-            if owner = 1 then locker (nodeWorldN x) else if owner = 2 then Posm.addr else owner
+Not proved here: beyond `lc` the request runs the liquidity call's hooks and the settling actions
+after the mint, which call outside code; the position manager's transfers there store the owner
+word, and are refused only by the deployed `onlyIfPoolManagerLocked` check (the transfer guard, as
+for `RequestKeepsOwnerAfter`). The mint's own frame stores nothing after `lc` (`MintAfterCallQuiet`);
+once the frames the untouched carry walks spare the owner word, `tail_record` with the owner word as
+its extra slot proves this. -/
+def MintKeepsOwnerAfter : Prop :=
+  ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
+    ContractsInPlaceBy hist freshAt posmFreshAt readAt →
+    ∀ (entry : Headline.Entry) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
+      (ask : AddAsk), pay.Settles →
+    (actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)).length <
+      2 ^ 32 →
+    ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
+    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
+    made.message.context.calldata =
+      actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) →
+    succeeded made.result = true → sentBy made ≠ 0 →
+    ∀ (lc : Call) (ins : List Item) (w : World),
+    liquidityCallsIn (.call made inside after) = [⟨lc, ins, w⟩] →
+    Lp.owner after (nextPositionNumber made.start) = Lp.owner lc.start (nextPositionNumber made.start)
+
+/-- **A token owned where a mint request starts stays owned across the request's action frame**
+(named hypothesis, item (e) of the isolation plan). For a mint request as in `MintKeepsOwnerAfter`,
+any action frame `A` of it with its liquidity call `c` (`request_spine`'s conjuncts, as
+`RequestOwnerFact` takes them), `T` the next number where the call starts: if `T` has an owner where
+the call starts, it has one at every node of `A`.
+
+Not proved here: the owner word's stores in the frames the request walks are not yet classified.
+Why it holds: no burn runs in the request (the position manager's lock is held, so no other request
+runs), a transfer stores a nonzero owner (solmate's `INVALID_RECIPIENT`), and the mint stores the
+owner only where it read none (`ALREADY_MINTED`). -/
+def MintOwnerBefore : Prop :=
+  ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
+    ContractsInPlaceBy hist freshAt posmFreshAt readAt →
+    ∀ (entry : Headline.Entry) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
+      (ask : AddAsk), pay.Settles →
+    (actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)).length <
+      2 ^ 32 →
+    ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
+    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
+    made.message.context.calldata =
+      actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) →
+    succeeded made.result = true → sentBy made ≠ 0 →
+    ∀ (A : Frame.Run.Node) (i : Nat) (c : RanAt A i), ScopeFrame (blockDid blk) A → PosmFrame A →
+    Frame.rawFinished A.exit = true →
+    c.childNode.start.context.recipient = manager →
+    calldataSelector c.made.message.context.calldata = selModifyLiquidity →
+    succeeded c.made.result = true →
+    liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] →
+    Lp.owner made.start (nextPositionNumber made.start) ≠ 0 →
+    ∀ g ∈ Frame.Run.spine A.run, Lp.owner (nodeWorldN g) (nextPositionNumber made.start) ≠ 0
 
 /-- **A mint request is isolated.** For a kept call of a later block that runs the position
 manager's code with a mint request `pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ ::
-pay.after` (the payment only settling, shorter than `2^32` bytes), sent from a nonzero address,
-its action frame `A` and liquidity call `c` as `request_spine` gives them, `T` the next number
-where the call starts, under the headline's hash premise for `T` and its key premise:
+pay.after` (the payment only settling, shorter than `2^32` bytes), sent from a nonzero address, `T`
+the next number where the call starts, under the headline's key premise and hash premise for `T`:
+the request's own action frame `A` and liquidity call `c` exist, with `request_spine`'s conjuncts
+(the action frame of the scope, finished, entered with the request or its callback data, its call to
+the manager's `modifyLiquidity` kept, the request's liquidity calls `c` alone, every
+`modifyLiquidity` spawn of `A` at `c`'s node), such that:
 
-1. the next number where `A` starts is `T` (nothing mints before the action frame);
-2. the key named is filed or none is filed under its id prefix where `A` starts;
-3. the record of `T` where `c` reads the pool, and where the call returns, is as where `c` is sent;
+1. at every node `y` of `A` before which `A`'s own steps execute no `SSTORE`, the next number is `T`,
+   and, if `T`'s record where the call returns holds the named key's id prefix, the key named is
+   filed or none is filed under that prefix at `y`;
+2. the record of `T` where `c` is sent is as where the call returns (`RecordKept`);
+3. and so is the record where `c` reads the pool;
 4. `T`'s owner where the call returns is as where `c` is sent;
 5. the lock's holder where `c` is sent is the request's sender;
-6. if `T` had an owner where the call starts, it has one at every node of `A` (no burn runs in
-   the request);
-7. the position's three manager words where the call returns are as where `A` resumed after `c`.
+6. if `T` had an owner where the call starts, it has one at every node of `A`;
+7. the manager's three words of the position `T`'s record names where the call returns are, there,
+   as where `A` resumed after `c`.
 
-`[antecedent]`: owed by request isolation (Mac `v4-iso`): 1 is plan GAP 13 (`nextId_at_mint_of`,
-`callback_prefix_nextId`, and the `withoutUnlock` twin); 2 the filed words' carry
-(`PosmFrameStores.filed`); 3, 4 the record and owner carry from the mint's call (GAP 9, 10b); 5
-`request_lockHeld` / `withoutUnlock_lockHeld`; 6 the owner word's carry before the mint; 7
-`request_posWords_after` / `withoutUnlock_posWords_after`. -/
+Proved as `mintRequestIsolated` from `LiquidityRoundCalls`, `MintAfterCallQuiet` (2, 3),
+`MintKeepsOwnerAfter` (4) and `MintOwnerBefore` (6). -/
 def MintRequestIsolated : Prop :=
   ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
     ContractsInPlaceBy hist freshAt posmFreshAt readAt →
@@ -164,29 +210,67 @@ def MintRequestIsolated : Prop :=
     (Addition.mint key lo hi owner).KeyFiledAsNamed made.start →
     PositionSlotsApart hist after (nextPositionNumber made.start)
       (Lp.owner after (nextPositionNumber made.start)) →
-    ∀ (A : Frame.Run.Node) (i : Nat) (c : RanAt A i), ScopeFrame (blockDid blk) A → PosmFrame A →
-    Frame.rawFinished A.exit = true →
-    c.childNode.start.context.recipient = manager →
-    calldataSelector c.made.message.context.calldata = selModifyLiquidity →
-    succeeded c.made.result = true →
-    liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] →
-    (∀ x ∈ Frame.Run.spine A.run, ∀ sx, nodeSpawn x = some sx →
-      calldataSelector sx.child.message.context.calldata = selModifyLiquidity → x = c.node) →
-    nextPositionNumber A.start.state.world = nextPositionNumber made.start ∧
-      (Addition.mint key lo hi owner).KeyFiledAsNamed A.start.state.world ∧
-      Lp.position (readsPoolIn c.made (did c.child)) (nextPositionNumber made.start) =
-        Lp.position (nodeWorldN c.node) (nextPositionNumber made.start) ∧
-      Lp.position after (nextPositionNumber made.start) =
-        Lp.position (nodeWorldN c.node) (nextPositionNumber made.start) ∧
-      Lp.owner after (nextPositionNumber made.start) =
-        Lp.owner (nodeWorldN c.node) (nextPositionNumber made.start) ∧
-      locker (nodeWorldN c.node) = sentBy made ∧
-      (Lp.owner made.start (nextPositionNumber made.start) ≠ 0 →
-        ∀ g ∈ Frame.Run.spine A.run, Lp.owner (nodeWorldN g) (nextPositionNumber made.start) ≠ 0) ∧
-      ∀ j < 3, sload manager after
-          (hashSlot (positionPre ((Addition.mint key lo hi owner).pos made.start)) j) =
-        sload manager c.state.world
-          (hashSlot (positionPre ((Addition.mint key lo hi owner).pos made.start)) j)
+    ∃ A : Frame.Run.Node, ScopeFrame (blockDid blk) A ∧ PosmFrame A ∧
+      Frame.rawFinished A.exit = true ∧
+      (A.start.context.calldata =
+          actionsRequest .withoutUnlock (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) ∨
+        A.start.context.calldata =
+          callbackRequest (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)) ∧
+      A.start.context.calldata.length < 2 ^ 32 ∧
+      ∃ (i : Nat) (c : RanAt A i), c.childNode.start.context.recipient = manager ∧
+        calldataSelector c.made.message.context.calldata = selModifyLiquidity ∧
+        succeeded c.made.result = true ∧
+        liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] ∧
+        (∀ x ∈ Frame.Run.spine A.run, ∀ sx, nodeSpawn x = some sx →
+          calldataSelector sx.child.message.context.calldata = selModifyLiquidity → x = c.node) ∧
+        (∀ (pre : List Frame.Run.Node) (y : Frame.Run.Node),
+          pre ++ Frame.Run.spine y.run = Frame.Run.spine A.run → (∀ w ∈ pre, ¬ IsSStoreNode w) →
+          nextPositionNumber (nodeWorldN y) = nextPositionNumber made.start ∧
+            (bits (Posm.info after (nextPositionNumber made.start)) 56 200 = bits key.id 56 200 →
+              (Addition.mint key lo hi owner).KeyFiledAsNamed (nodeWorldN y))) ∧
+        RecordKept after (nextPositionNumber made.start) (nodeWorldN c.node) ∧
+        RecordKept after (nextPositionNumber made.start) (readsPoolIn c.made (did c.child)) ∧
+        Lp.owner after (nextPositionNumber made.start) =
+          Lp.owner (nodeWorldN c.node) (nextPositionNumber made.start) ∧
+        locker (nodeWorldN c.node) = sentBy made ∧
+        (Lp.owner made.start (nextPositionNumber made.start) ≠ 0 →
+          ∀ g ∈ Frame.Run.spine A.run, Lp.owner (nodeWorldN g) (nextPositionNumber made.start) ≠ 0) ∧
+        ∀ j < 3, sload manager after
+            (hashSlot (positionPre (Lp.position after (nextPositionNumber made.start))) j) =
+          sload manager c.state.world
+            (hashSlot (positionPre (Lp.position after (nextPositionNumber made.start))) j)
+
+/-- **A mint request is isolated** (`MintRequestIsolated`), from the liquidity round's walk, the
+mint's quiet after its liquidity call, and the two owner facts the transfer guard and the owner-store
+classification owe. -/
+theorem mintRequestIsolated (rounds : LiquidityRoundCalls) (quietAfter : MintAfterCallQuiet)
+    (ownerAfter : MintKeepsOwnerAfter) (ownerBefore : MintOwnerBefore) : MintRequestIsolated := by
+  intro hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles short blk member
+    made inside after hm posm request kept nonzero filed apart
+  obtain ⟨A, scope, frame, fin, data, shortA, i, c, toManager, sel, keptC, liq, only, carry, held, read,
+    atAfter, words⟩ :=
+    mintRequest_frame_own forks placed rounds quietAfter settles entry short member hm posm request kept
+      nonzero apart
+  have posmEntry : ∀ k, sload Posm.addr (nodeWorldN c.node) k = sload Posm.addr c.made.start k := fun k =>
+    ((callRan_entry_words (n := c.node) rfl (scope.posmCoded c.node_mem)).1 k).symm
+  refine ⟨A, scope, frame, fin, data, shortA, i, c, toManager, sel, keptC, liq, only,
+    fun pre y split none => ⟨(carry pre y split none).1,
+      fun names => keyFiledAsNamed_of_recordKept (carry pre y split none).2 names filed⟩,
+    (RecordAsUnder.refl _ _ _).recordKept atAfter.1, read.1.recordKept atAfter.1, ?_, held,
+    ownerBefore hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles short
+      blk member made inside after hm posm request kept nonzero A i c scope frame fin toManager sel keptC
+      liq, words⟩
+  rw [ownerAfter hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles short
+    blk member made inside after hm posm request kept nonzero c.made (did c.child) c.state.world liq]
+  unfold Lp.owner
+  rw [posmEntry]
+
+/-- A record word's id prefix is read above its flag byte. -/
+theorem bits_idPrefix_of_div {v v' : Nat} (h : v / 2 ^ 8 = v' / 2 ^ 8) :
+    bits v 56 200 = bits v' 56 200 := by
+  unfold bits
+  rw [show (2 : Nat) ^ 56 = 2 ^ 8 * 2 ^ 48 by norm_num only, ← Nat.div_div_eq_div_mul,
+    ← Nat.div_div_eq_div_mul, h]
 
 /-- **The position a mint asks for is empty where its liquidity call reads the pool** (plan item
 (e), consumer form), for a mint request, its action frame and its liquidity call as in
@@ -389,13 +473,13 @@ theorem actionEntry_of {A : Frame.Run.Node} {acts : List PosmAction}
 
 /-- **Uniswap v4: an addition of liquidity does what it asks** (`v4_adds_as_asked_headline`), from
 the named antecedents: the liquidity round's walk (`LiquidityRoundCalls`), the two handlers' call
-data (`IncreaseCallNamed`, `MintCallNamed`), the owner's carry across an increase request
+data (`IncreaseCallNamed`; the mint's is `mintAtCallBase`), the owner's carry across an increase request
 (`RequestKeepsOwner`), the increased token's existence at its handler's check
 (`TokenExistsAtGuard`), the mint's stores (`MintPostState`), a mint request's isolation
 (`MintRequestIsolated`) and the minted position's emptiness where its call reads the pool
 (`UnmintedEmpty`, pending the user's decision). An increase of figure zero is covered. -/
 theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseCallNamed)
-    (mintNamed : MintCallNamed) (owners : RequestKeepsOwner) (guarded : TokenExistsAtGuard)
+    (owners : RequestKeepsOwner) (guarded : TokenExistsAtGuard)
     (post : MintPostState) (mintIso : MintRequestIsolated) (empty : UnmintedEmpty) :
     v4_adds_as_asked_headline := by
   intro hist freshAt posmFreshAt readAt move ask entry pay forks placed settles short blk member made inside
@@ -493,29 +577,46 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
     exact ⟨_, out, asks, ⟨maxima, exact⟩, settled, atAfter, moved, ownerAfter,
       by rwa [ownerAll g gIn] at gOwned⟩
   | mint key lo hi owner =>
-    obtain ⟨atFrame, filedA, atRead, atAfter, ownerAfter, held, ownerKept, words⟩ :=
+    obtain ⟨B, scopeB, frameB, finB, dataB, shortB, k, d, -, selB, -, liqB, -, carry, recC', recRead',
+      ownerAfter, held, ownerKept, words⟩ :=
       mintIso hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles short blk
-        member made inside after hm posm request kept nonzero filed apart A i c scope frame fin toManager sel
-        keptC liqEq once
-    have callEq := mintNamed A pay key lo hi owner ask frame sized scope.posmCodedStart settles data shortA
-      fin c.node c.node_mem _ c.nodeSpawn sel
-    obtain ⟨⟨g, gIn, gFree⟩, atSpawn⟩ :=
-      post A pay key lo hi owner ask frame sized scope.posmCodedStart settles data shortA fin filedA
-    obtain ⟨recC, ownC⟩ := atSpawn c.node c.node_mem _ c.nodeSpawn sel
-    have posEq : (Addition.mint key lo hi owner).pos A.start.state.world =
+        member made inside after hm posm request kept nonzero filed apart
+    have same := liqEq.symm.trans liqB
+    simp only [List.cons.injEq, and_true, CallMade.mk.injEq] at same
+    obtain ⟨hmade, hdid, hstate⟩ := same
+    have sizedB : FrameSized B := scopeB.facts.frameSized_core
+    -- the call's bytes and the unminted token, at the mint's first store
+    obtain ⟨pre, y, split, none, callEqB, g, gIn, gFree⟩ :=
+      MintAtCallRequest.mintAtCallBase B pay key lo hi owner ask frameB sizedB scopeB.posmCodedStart settles
+        dataB shortB finB d.node d.node_mem _ d.nodeSpawn selB
+    rw [(carry pre y split none).1] at callEqB gFree
+    -- the record and the owner where the mint calls the manager
+    obtain ⟨pre', y', split', none', namesC, ownC, recCond⟩ :=
+      post B pay key lo hi owner ask frameB sizedB scopeB.posmCodedStart settles dataB shortB finB d.node
+        d.node_mem _ d.nodeSpawn selB
+    obtain ⟨atY', filedOf⟩ := carry pre' y' split' none'
+    rw [atY'] at namesC ownC recCond
+    have names : bits (Posm.info after (nextPositionNumber made.start)) 56 200 = bits key.id 56 200 :=
+      (bits_idPrefix_of_div recC'.1.symm).trans namesC
+    have recC := recCond (filedOf names)
+    have afterRec : Lp.position after (nextPositionNumber made.start) =
+        (Addition.mint key lo hi owner).pos made.start :=
+      (Lp.position_eq_of_recordKept recC').symm.trans recC
+    have readRec : Lp.position (readsPoolIn c.made (did c.child)) (nextPositionNumber made.start) =
         (Addition.mint key lo hi owner).pos made.start := by
-      simp only [Addition.pos, atFrame]
-    rw [atFrame] at recC ownC
-    rw [posEq] at recC
-    rw [posEq] at callEq
-    rw [atFrame] at gFree
+      rw [hmade, hdid]; exact (Lp.position_eq_of_recordKept recRead').trans afterRec
+    have callEq : c.made.message.context.calldata =
+        addCalldata ((Addition.mint key lo hi owner).pos made.start) ask := by
+      rw [hmade]; exact callEqB
+    have wordsC : ∀ j < 3, sload manager after
+        (hashSlot (positionPre ((Addition.mint key lo hi owner).pos made.start)) j) =
+        sload manager c.state.world (hashSlot (positionPre ((Addition.mint key lo hi owner).pos made.start)) j) := by
+      rw [← afterRec, hstate]; exact words
     have emptyR := empty hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles
       short blk member made inside after hm posm request kept nonzero A i c scope frame fin toManager sel
       keptC liqEq
-    have readRec := atRead.trans recC
-    have afterRec := atAfter.trans recC
     obtain ⟨asks, exact, settled, moved, feesRep, len⟩ :=
-      tail _ (nextPositionNumber made.start) rfl callEq readRec afterRec apart words 0 emptyR
+      tail _ (nextPositionNumber made.start) rfl callEq readRec afterRec apart wordsC 0 emptyR
     have replyOf : ReplyOf ⟨c.f, c.made.result, false, Frame.settlementCommits c.f c.raw⟩
         (Bytes.toU256 ((out.drop 32).take 32)) (Bytes.toU256 (out.take 32)) :=
       ⟨out, gl, sg, w', sub, tr, success, len, rfl, rfl⟩
@@ -533,6 +634,18 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
     · show Lp.owner made.start (nextPositionNumber made.start) = 0
       by_contra owned
       exact ownerKept owned g gIn gFree
+
+/-- **Uniswap v4: an addition of liquidity does what it asks**, with a mint request's isolation
+proved (`mintRequestIsolated`): from the liquidity round's walk, the increase handler's call data,
+the owner's carry across an increase request, the increased token's existence at its handler's
+check, the mint's stores, the mint's quiet after its liquidity call, the two owner facts of a mint
+request, and the minted position's emptiness where its call reads the pool (pending). -/
+theorem v4_adds_as_asked_of_named (rounds : LiquidityRoundCalls) (incNamed : IncreaseCallNamed)
+    (owners : RequestKeepsOwner) (guarded : TokenExistsAtGuard) (post : MintPostState)
+    (quietAfter : MintAfterCallQuiet) (ownerAfter : MintKeepsOwnerAfter) (ownerBefore : MintOwnerBefore)
+    (empty : UnmintedEmpty) : v4_adds_as_asked_headline :=
+  v4_adds_as_asked_of rounds incNamed owners guarded post
+    (mintRequestIsolated rounds quietAfter ownerAfter ownerBefore) empty
 
 /-- **The removals assembly, closed on the manager side**: `v4_removes_as_asked_of` with the
 manager's liquidity accounting proved (`managerRemovalMoves`). -/
