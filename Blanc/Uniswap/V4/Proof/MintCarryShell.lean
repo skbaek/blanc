@@ -267,4 +267,76 @@ theorem modifyShell_mintInv {hist : History} {freshAt posmFreshAt readAt : Nat} 
   exact ((shellCarry ctx member runs callsBack apartM scopeR recipientR entryR noShell cbRule).frame R
     (.inr (.inl rfl)) start).2.1
 
+/-! ## The request obligation from the action rule -/
+
+/-- **The action rule** of a block: an action frame of the scope, below a kept request shell `R`
+of the scope sent by a nonzero sender, entered where the mint invariant holds, leaves it holding
+at its finished exit (route Y, `actionMint_of`). -/
+def ActionRule (hist : History) (t : U256) (p : Pos) (blk : Block.Run hist.cfg) : Prop :=
+  ∀ {R A : Frame.Run.Node}, ScopeFrame (blockDid blk) R → R.start.context.recipient = Posm.addr →
+    entrySelector R ∈ shellSelectors → senderOf R ≠ 0 →
+    ScopeFrame (blockDid blk) A → A.start.context.recipient = Posm.addr →
+    (entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry) →
+    Frame.rawFinished A.exit = true → (∀ x ∈ everywhere (did A.run), x ∈ everywhere (did R.run)) →
+    MintInv hist t p A.start.state.world → ∀ e, A.exit = .ok e → MintInv hist t p e.state.world
+
+/-- **(a), the request obligation, from the action rule**: a kept request shell of a block after
+`max freshAt posmFreshAt`, entered where the mint invariant holds, leaves it holding. A
+`modifyLiquiditiesWithoutUnlock` shell is an action frame; a `modifyLiquidities` shell crosses by
+the shell carry, whose callbacks are action frames (`modifyShell_mintInv`). -/
+theorem request_of_rule {hist : History} {freshAt posmFreshAt readAt : Nat} {read : World} {t : U256}
+    {p : Pos} (ctx : MintCtx hist freshAt posmFreshAt readAt read t p) {blk : Block.Run hist.cfg}
+    (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1)) (rule : ActionRule hist t p blk)
+    {made : Call} {inside : List Item} {after : World}
+    (hm : Item.call made inside after ∈ everywhere (blockDid blk))
+    (shell : ShellCall made.message.context) (kept : succeeded made.result = true)
+    (start : MintInv hist t p made.start) : MintInv hist t p after := by
+  have placedMax : ContractsInPlaceBy hist freshAt posmFreshAt (max freshAt posmFreshAt) :=
+    ⟨ctx.placed.1, Nat.le_max_left _ _, Nat.le_max_right _ _⟩
+  have inHist : blk ∈ hist.runs := List.mem_of_mem_drop member
+  obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
+  have memberP : hist.runs[j] ∈ hist.runs.drop (posmFreshAt + 1) := getElem_mem_drop hj (by omega)
+  have memberF : hist.runs[j] ∈ hist.runs.drop (freshAt + 1) := getElem_mem_drop hj (by omega)
+  have callsBack : ManagerCallsBackToUnlocker (blockDid hist.runs[j]) :=
+    managerCallbackStatement hist freshAt posmFreshAt readAt ctx.forks ctx.placed _ memberF
+  have apartM : ManagerApartIn (blockDid hist.runs[j]) p := by
+    rw [← ctx.record]
+    exact managerApart_of_block inHist ctx.apart.1
+  obtain ⟨runs, -, reach⟩ := call_reached ctx.forks placedMax member
+  obtain ⟨G, reached⟩ := reach made inside after hm (.inr shell.1) kept
+  have recipient : G.start.context.recipient = Posm.addr := by rw [← reached.context]; exact shell.1
+  have entry : entrySelector G ∈ shellSelectors := by
+    unfold entrySelector
+    rw [← reached.context]
+    exact shell.2
+  have nonzero : senderOf G ≠ 0 := by
+    have runsPosm : Lp.RunsPosm made.message.context :=
+      ⟨shell.1, by rw [reached.context]; exact reached.scope.posmExec recipient⟩
+    unfold senderOf
+    rw [← reached.context]
+    exact ctx.noZero _ memberP made inside after hm runsPosm
+  have startG : MintInv hist t p G.start.state.world := reached.start ▸ start
+  obtain ⟨e, exit, same⟩ := reached.returns
+  refine mintInv_respect hist t p _ _ same ?_
+  simp only [shellSelectors, List.mem_cons, List.not_mem_nil, or_false] at entry
+  rcases entry with entryU | entryW
+  · refine modifyShell_mintInv ctx member runs callsBack apartM reached.scope recipient entryU nonzero
+      ?_ startG e exit reached.finished
+    intro made' inside' after' mem' cb kept' start'
+    obtain ⟨A, reachedA⟩ := reach made' inside' after' (reached.scope.listed _ mem') (.inr cb.1) kept'
+    have recipientA : A.start.context.recipient = Posm.addr := by rw [← reachedA.context]; exact cb.1
+    have entryA : entrySelector A = selCallbackEntry := by
+      unfold entrySelector
+      rw [← reachedA.context]
+      exact cb.2.1
+    have under : ∀ x ∈ everywhere (did A.run), x ∈ everywhere (did G.run) := by
+      rw [← reachedA.insideEq]
+      exact everywhere_inside _ mem'
+    obtain ⟨e', exit', same'⟩ := reachedA.returns
+    exact mintInv_respect hist t p _ _ same' (rule reached.scope recipient
+      (by rw [entryU]; exact List.mem_cons_self) nonzero reachedA.scope recipientA (.inr entryA)
+      reachedA.finished under (reachedA.start ▸ start') e' exit')
+  · exact rule reached.scope recipient (by rw [entryW]; exact List.mem_cons_of_mem _ List.mem_cons_self)
+      nonzero reached.scope recipient (.inl entryW) reached.finished (fun _ h => h) startG e exit
+
 end Blanc.V4.Proof

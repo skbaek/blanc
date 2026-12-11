@@ -12,3 +12,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.modify_child [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.shellCarry [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.modifyShell_mintInv [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.request_of_rule [propext, Classical.choice, Quot.sound]
