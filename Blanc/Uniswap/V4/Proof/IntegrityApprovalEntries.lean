@@ -313,6 +313,46 @@ theorem approval_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2a) := by
     exact not_nextId_of_pair apart outer atKey store
 
 
+/-- **No store of the frame's own spine is to token `t`'s owner word** (`ownerOf[t]`). -/
+def SparesOwner (F : Frame.Run.Node) (t : U256) : Prop :=
+  ∀ w, ¬ StoreTo F w (tokenSlot t Posm.ownerOfBase)
+
+/-- **The entries whose selector satisfies `S` spare every token's owner word**, in every frame of
+the position manager whatever its exit, under the hash premise for the frame's own preimages and
+the words of `t` as `ref` names them (the premise `PosmSparesRecordOn` takes). -/
+def PosmSparesOwnerOn (S : Nat → Prop) : Prop :=
+  ∀ F : Frame.Run.Node, S (entrySelector F) → PosmFrame F → ∀ (ref : World) (t : U256) (a : Address),
+    PosmPreApart (ownHashes F ++ watchedPre ref t a) → SparesOwner F t
+
+/-- A frame with no `SSTORE` on its spine spares every owner word. -/
+theorem sparesOwner_of_noSStore {F : Frame.Run.Node}
+    (none : ∀ w ∈ Frame.Run.spine F.run,
+      w.start.context.code.getOp w.start.pc ≠ some (.next (.plain .sstore))) (t : U256) :
+    SparesOwner F t :=
+  fun w store => none w store.1 store.2.1.1
+
+/-- **Row B2a spares every owner word**: every store is `approve`'s (base 4), an operator's or a
+nonce's, none of them `ownerOf` (base 2). -/
+theorem approval_entries_sparesOwner : PosmSparesOwnerOn (· ∈ rowB2a) := by
+  intro F member frame ref t a apart w store
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  have evidence : ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → WriteEvidence F w :=
+    fun _ hw st => positionManagerStores entry eq frame hw st
+  have preEq : Posm.tokenPre t Posm.ownerOfBase = pairPre t Posm.ownerOfBase.toU256 :=
+    Posm.tokenPre_eq t _
+  have mem : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
+    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+  rw [preEq] at mem
+  unfold tokenSlot at store
+  rw [preEq] at store
+  have width : Posm.plainSlots < 2 ^ 256 := by decide +kernel
+  have small : Posm.ownerOfBase < Posm.plainSlots := by decide
+  have less : Posm.ownerOfBase.toU256.toNat < Posm.plainSlots := by
+    rw [U256.toNat_toU256_of_lt (Nat.lt_trans small width)]
+    exact small
+  obtain ⟨-, base, -, -⟩ := plainWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
+  exact ((by decide : Posm.ownerOfBase.toU256 ≠ 4) base).elim
+
 /-- **Row B2a spares every record**: no store reaches a token's record word or a filed key (every
 store is `approve`'s, an operator's or a nonce's). -/
 theorem approval_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2a) := by
