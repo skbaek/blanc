@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Headline.IntegrityAdditions
 import Blanc.Uniswap.V4.Headline.FeesOwed
 import Blanc.Uniswap.V4.Headline.WithdrawalTx
+import Blanc.Uniswap.V4.Headline.WithdrawalCall
 
 /-!
 # Uniswap v4: the one conduct premise of the provider's statements
@@ -34,11 +35,13 @@ request leaves the other alone.
    that names the position; the owner names no operator; and the position manager accepts no
    permit for the position and no permit-for-all for its owner, which an owner who signs neither
    settles. The owner's side settles it from what it sends and signs.
-2. **Three lemmas, stated** (section 4): that premise gives each statement's own conduct premise,
+2. **Four lemmas, stated** (section 4): that premise gives each statement's own conduct premise,
    over the span that statement reads: `v4_conduct_gives_kept` (integrity's `KeptAfter`),
    `v4_conduct_gives_kept_throughout` (integrity's `KeptThroughout` over the withdrawal's span,
    which gives the withdrawal statement's `KeptAsReadThroughout` by
-   `keptAsReadThroughout_of_keptThroughout`, proved), and `v4_conduct_gives_undisturbed`. On
+   `keptAsReadThroughout_of_keptThroughout`, proved), and `v4_conduct_gives_undisturbed`. A
+   fourth, `v4_conduct_gives_kept_inside` (stated 2026-12-11), gives the call statement's
+   `KeptAsReadInside` from the same premise over what outside code did inside a withdrawal call. On
    2026-12-11 the second replaced `v4_conduct_gives_left_alone`, which concluded
    `LeftAloneThroughout`, a premise the withdrawal statement no longer asks; and the zero-address
    premise of the first and third now runs from the reading, as `KeptAfter`'s does.
@@ -353,6 +356,55 @@ theorem keptAsReadThroughout_of_keptThroughout {hist : History} {readAt : Nat}
   rw [otherEq, ← readEq]
   exact kept
 
+/-- **The one conduct premise gives the call statement's** (the call-rooted form of
+`v4_conduct_gives_kept_throughout`). If, in what outside code did inside a withdrawal call, the
+owner's side, as it stands where the call starts, sends nothing about the position, then the call
+statement's conduct premise holds (`KeptAsReadInside`, part 5 of `v4_withdraws_in_call_headline`):
+there, every call to the position manager by an account that may act on the position where the
+call starts leaves it as it was there and lets nobody in (`KeptBy`), and the position manager
+accepts no permit for it and no permit-for-all for its owner (`NoPermitAccepted`).
+
+The statement, part by part:
+
+1. `ReadForCall`: the forks of the history and both contracts in place. Read.
+2. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress.
+3. `Asks`: it carries the withdrawal request for the ask. Chosen, by the caller.
+4. `ReadyAt`: where it starts the position is as read, its sender owns it, and both contracts are
+   at rest. The caller.
+5. Over what outside code did inside the call (`InsideOutsideCode`), the owner's side sends nothing
+   about the position (`OwnersSideSendsNothing`, read in the world where the call starts).
+   Conduct.
+6. `CertainInside`: no call from the zero address, and the hash premises over the call's hash
+   list. Virtually certain.
+7. Then `KeptAsReadInside`.
+
+These are the call statement's own premises, with its conduct premise replaced by the one premise,
+as `v4_conduct_gives_kept_throughout` takes the transaction statement's. Parts 2 to 4 play the
+part of `Sends` and `IsRun` there: they fix the call, its request and the locks where it starts,
+so that inside a request of the owner's side the manager's call back runs only the request's
+actions.
+
+**Statement only.** -/
+def v4_conduct_gives_kept_inside : Prop :=
+  ∀ -- Any gas figure: `Asks` names one, and nothing here depends on which.
+    (gasFigure : Lp.GasFigure)
+    -- The chain so far, and the two blocks at whose ends the contracts are read fresh.
+    (hist : History) (freshAt posmFreshAt : Nat)
+    -- The position as read where the call starts, what is asked for, and the call depth.
+    (held : Holding) (ask : Ask) (depth : Nat)
+    -- The block in progress, its next transaction, and the run of that transaction's call.
+    (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
+    (execution : TopLevel.Execution)
+    -- The call, with what the transaction had done before it.
+    (c : CallTried),
+    ReadForCall hist freshAt posmFreshAt →
+    TriedInNext landing tx admitted execution c →
+    Asks gasFigure held ask depth c.made.call →
+    ReadyAt c held (sentBy c.made.call) →
+    InsideOutsideCode c.made.attempt (OwnersSideSendsNothing c.made.call.start held.t) →
+    CertainInside hist landing held c →
+    KeptAsReadInside c.made.call.start held.t c.made.attempt
+
 /-- **The one conduct premise gives the summed fee statement's.** If, in every block after the
 reading, the owner's side sends nothing about the position, then no liquidity call on the
 position takes effect at any moment of its pool after the reading (`Undisturbed`, part 6 of
@@ -475,5 +527,6 @@ end Blanc.V4.Headline
 
 #assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_kept
 #assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_kept_throughout
+#assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_kept_inside
 #assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_undisturbed
 #assert_surface_clean Blanc.V4.Headline.v4_kept_gives_left_alone
