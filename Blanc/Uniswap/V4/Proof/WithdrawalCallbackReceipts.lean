@@ -284,9 +284,9 @@ theorem withdrawalCallback_paidAsOwedAt_of_funded {min0 min1 : Nat} {running : F
     enclosed scope exactAt pending member ours pays pending0 member0 firstPays
   · intro arm amount found checked _ token0 take
     exact ⟨(checked.1 token0).coveredAt, checked.2.1,
-      fun _ _ _ paid => take.paymentFloors ((grants found take).1 (toAddress_toU256 _)) paid⟩
+      fun _ _ _ paid => (grants found take).1 (toAddress_toU256 _) _ _ _ paid⟩
   · intro arm amount found checked _ take
     exact ⟨checked.1.coveredAt, checked.2,
-      fun _ _ _ paid => take.paymentFloors ((grants found take).2 (toAddress_toU256 _)) paid⟩
+      fun _ _ _ paid => (grants found take).2 (toAddress_toU256 _) _ _ _ paid⟩
 
 end Blanc.V4.Headline

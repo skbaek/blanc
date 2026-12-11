@@ -158,14 +158,14 @@ def Lp.RemovalAccounting (W : World) (a : Address) (depth : Nat) (block : BlockC
     C.isStatic = false → C.depthLeft = depth - 2 → C.block = block →
     C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) r →
     callback.checkpoint.world = before →
-    except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+    except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
     callback.message.gas ≤ G →
     Sh before state [] Memory.empty callback.message.gas 0 →
     Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
     site.context = C →
     callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
     site.state.machine.gasLeft ≤ G →
-    access ≤ 2600 →
+    access ≤ 100 →
     step site = .ok (.spawn (modifyChild site.context before site.state
       (Lp.vals W a t x) site.state.machine.gasLeft access)
       ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -536,7 +536,7 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
       Lp.RemovalReady W1 ctx.caller (ctx.depthLeft - 1) ctx.block t x recipient deadline
         (Lp.withdrawalUntil W t x recipient deadline)
         (fun site access => Lp.NegativeModifyContinuation W1 ctx.caller t x site access g0 g1 d0 d1))
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ except64th (G - 237600)) :
     ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished bundleResults out))),
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished bundleResults out)) ∧
@@ -559,7 +559,9 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
     hcode hfork hcd (Lp.withdrawalUntil_length W t x recipient deadline) hstatic (by omega) hrec
     hposm ht hcw Rd F A Re installed lock returns (fun W1 h st2 P leg w => (ready W1 h st2 P leg w).posm) ?_ hfresh
     big (by omega)
-  intro W1 notified st2 P leg w _ _ _ _ c2 s2 G2 _ caller rec code cd static depth block lo hi fresh
+  intro W1 notified st2 P leg w _ _ _ spawn2 c2 s2 G2 enter2 caller rec code cd static depth block lo hi fresh
+  have warm2 : Posm.addr ∈ s2.accessedAddresses :=
+    warm_at_child_entry (r := ⟨0, ctx, s⟩) P spawn2 enter2 hwarm
   have rd := ready W1 notified st2 P leg w
   have floor2 : Lp.withdrawGasFloor false g0 g1 0 ≤ G2 := hgas.trans lo
   obtain ⟨out2, run2, _, _, _, _, opens⟩ :=
@@ -568,7 +570,8 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
       recipient deadline code (by rw [block]; exact hfork) (cd.trans rd.request.symm)
       (by rw [block]; exact hlive) hdl static (by rw [depth]; omega) rec rd.noRequest rd.locked
       rd.mgr rd.posm (by rw [caller]; exact rd.side) hx rd.part rd.quiet
-      (by rw [caller]; exact rd.flag) fresh (by omega) floor2
+      (by rw [caller]; exact rd.flag) fresh warm2 (by omega) (Lp.modifyWithin_max _ _ _ _)
+      ((Lp.withdrawGasFloorAt_le_false g0 g1).trans floor2)
       (by rw [caller, depth, block]; exact rd.accounting G2)
   rw [caller] at opens
   exact ⟨out2, run2, opens⟩
@@ -598,7 +601,7 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
       Lp.RemovalReady W1 ctx.caller (ctx.depthLeft - 1) ctx.block t 0 recipient deadline
         (Lp.withdrawalUntil W t 0 recipient deadline)
         (fun site access => Lp.ZeroModifyContinuation W1 ctx.caller t site access g0 g1 d0 d1))
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ except64th (G - 237600)) :
     ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished bundleResults out))),
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished bundleResults out)) ∧
@@ -621,7 +624,9 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
     hcode hfork hcd (Lp.withdrawalUntil_length W t 0 recipient deadline) hstatic (by omega) hrec
     hposm ht hcw Rd F A Re installed lock returns (fun W1 h st2 P leg w => (ready W1 h st2 P leg w).posm) ?_ hfresh
     big (by omega)
-  intro W1 notified st2 P leg w _ _ _ _ c2 s2 G2 _ caller rec code cd static depth block lo hi fresh
+  intro W1 notified st2 P leg w _ _ _ spawn2 c2 s2 G2 enter2 caller rec code cd static depth block lo hi fresh
+  have warm2 : Posm.addr ∈ s2.accessedAddresses :=
+    warm_at_child_entry (r := ⟨0, ctx, s⟩) P spawn2 enter2 hwarm
   have rd := ready W1 notified st2 P leg w
   have floor2 : Lp.withdrawGasFloor false g0 g1 0 ≤ G2 := hgas.trans lo
   obtain ⟨out2, run2, _, _, _, _, opens⟩ :=
@@ -630,7 +635,8 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
       recipient deadline code (by rw [block]; exact hfork) (cd.trans rd.request.symm)
       (by rw [block]; exact hlive) hdl static (by rw [depth]; omega) rec rd.noRequest rd.locked
       rd.mgr rd.posm (by rw [caller]; exact rd.side) rd.quiet
-      (by rw [caller]; exact rd.flag) fresh (by omega) floor2
+      (by rw [caller]; exact rd.flag) fresh warm2 (by omega) (Lp.modifyWithin_max _ _ _ _)
+      ((Lp.withdrawGasFloorAt_le_false g0 g1).trans floor2)
       (by rw [caller, depth, block]; exact rd.accounting G2)
   rw [caller] at opens
   exact ⟨out2, run2, opens⟩

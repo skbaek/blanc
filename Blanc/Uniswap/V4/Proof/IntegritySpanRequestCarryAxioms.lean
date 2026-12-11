@@ -6,5 +6,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.ReqFrm.unlockSent [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.ReqFrm.child [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.requestCarry [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.requestCarryX [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.everywhere_inside [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.outsideCross [propext, Classical.choice, Quot.sound]

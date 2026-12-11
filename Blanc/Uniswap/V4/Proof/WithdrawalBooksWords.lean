@@ -151,6 +151,41 @@ theorem Lp.modifyOwed_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
 
 /-! ### The two tick updates -/
 
+/-- **The two ticks' first words as the walk reads them** where the callback is entered: the
+lower tick's word and the upper tick's (read after the lower tick's is written, at a distinct
+word) are the records' first words where the withdrawal starts. -/
+theorem Lp.tickWords_callback {W : World} {a : Address} {t : U256} {x : Nat}
+    {ctx : CallContext} (apart : Lp.WordsApart W t)
+    (hcd : ctx.calldata = Lp.modifyCalldata W t x) (hrec : ctx.recipient = manager) :
+    lowerWord (Lp.callbackWorld W a) ctx =
+        PoolManager.liftWord W (PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
+          (intW (Lp.position W t).lo.val)) ∧
+      upperWord (Lp.callbackWorld W a) ctx =
+        PoolManager.liftWord W (PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
+          (intW (Lp.position W t).hi.val)) := by
+  have cLo : cw ctx 0xa4 = intW (Lp.position W t).lo.val :=
+    Lp.modify_cw W t x hcd 0xa4 5 _ (by decide +kernel) rfl
+  have cHi : cw ctx 0xc4 = intW (Lp.position W t).hi.val :=
+    Lp.modify_cw W t x hcd 0xc4 6 _ (by decide +kernel) rfl
+  have lowerAt : lowerSlot ctx = PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
+      (intW (Lp.position W t).lo.val) := by
+    unfold lowerSlot
+    rw [cLo, signextend_intW, Lp.modify_poolSlot hcd]
+    rfl
+  have upperAt : upperSlot ctx = PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
+      (intW (Lp.position W t).hi.val) := by
+    unfold upperSlot
+    rw [cHi, signextend_intW, Lp.modify_poolSlot hcd]
+    rfl
+  have slotsDiffer : upperSlot ctx ≠ lowerSlot ctx := by
+    rw [upperAt, lowerAt]
+    exact ne_of_nodup apart.records 7 4 rfl rfl (by decide)
+  refine ⟨?_, ?_⟩
+  · unfold lowerWord
+    rw [lowerAt, Lp.sget_callbackWorld W a hrec]
+  · unfold upperWord worldLower
+    rw [sget_sstoreWorld_ne _ _ slotsDiffer, upperAt, Lp.sget_callbackWorld W a hrec]
+
 /-- **The two tick updates' tests, from the books.** For a token whose position the books hold
 with liquidity, an amount `0 < x` at most that liquidity, and the two ticks' records at distinct
 words: each tick's gross liquidity covers the amount and is not zero, each tick's new net
@@ -171,39 +206,13 @@ theorem Lp.tickFacts_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
     unfold Blanc.CL.InI
     rw [show (128 : Nat) - 1 = 127 from rfl, negInt]
     constructor <;> omega
-  have cLo : cw ctx 0xa4 = intW (Lp.position W t).lo.val :=
-    Lp.modify_cw W t x hcd 0xa4 5 _ (by decide +kernel) rfl
-  have cHi : cw ctx 0xc4 = intW (Lp.position W t).hi.val :=
-    Lp.modify_cw W t x hcd 0xc4 6 _ (by decide +kernel) rfl
   have cD : cw ctx 0xe4 = intW (-(x : Int)) :=
     Lp.modify_cw W t x hcd 0xe4 7 _ (by decide +kernel) rfl
   have delta3 : U256.signextend 0xf (U256.signextend 0xf (U256.signextend 0xf (cw ctx 0xe4))) =
       intW (-(x : Int)) := by rw [cD, negExt, negExt, negExt]
   have delta2 : U256.signextend 0xf (U256.signextend 0xf (cw ctx 0xe4)) = intW (-(x : Int)) := by
     rw [cD, negExt, negExt]
-  have lowerAt : lowerSlot ctx = PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).lo.val) := by
-    unfold lowerSlot
-    rw [cLo, signextend_intW, Lp.modify_poolSlot hcd]
-    rfl
-  have upperAt : upperSlot ctx = PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).hi.val) := by
-    unfold upperSlot
-    rw [cHi, signextend_intW, Lp.modify_poolSlot hcd]
-    rfl
-  have slotsDiffer : upperSlot ctx ≠ lowerSlot ctx := by
-    rw [upperAt, lowerAt]
-    exact ne_of_nodup apart.records 7 4 rfl rfl (by decide)
-  have lowerIs : lowerWord (Lp.callbackWorld W a) ctx =
-      PoolManager.liftWord W (PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
-        (intW (Lp.position W t).lo.val)) := by
-    unfold lowerWord
-    rw [lowerAt, Lp.sget_callbackWorld W a hrec]
-  have upperIs : upperWord (Lp.callbackWorld W a) ctx =
-      PoolManager.liftWord W (PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
-        (intW (Lp.position W t).hi.val)) := by
-    unfold upperWord worldLower
-    rw [sget_sstoreWorld_ne _ _ slotsDiffer, upperAt, Lp.sget_callbackWorld W a hrec]
+  obtain ⟨lowerIs, upperIs⟩ := Lp.tickWords_callback (a := a) apart hcd hrec
   obtain ⟨lowerGrossIs, lowerNetIs⟩ :=
     tickInfo_halves W (Lp.poolKey W t) (Lp.position W t).lo
   obtain ⟨upperGrossIs, upperNetIs⟩ :=

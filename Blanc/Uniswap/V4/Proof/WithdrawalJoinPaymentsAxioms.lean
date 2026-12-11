@@ -34,3 +34,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.removalTracked [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.removalPaymentSite_of_books [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.removalPaymentSite_of_execution [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.removalPaymentSiteKept_of_execution [propext, Classical.choice, Quot.sound]

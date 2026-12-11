@@ -26,7 +26,7 @@ refuses the relay, which is no longer approved, and the call reverts. On that ca
   `UntouchedInside`): the subscriber's `approve` is a call by an account that may act on the
   position, and it `Keeps` it;
 * (b) the old conclusion fails: the call reverts, and `WithdrawnIn` on `CallMade.kept` is false;
-* (c) the repaired `ReadyAt` is false, at its part 2 alone (the caller is not the owner).
+* (c) the repaired `ReadyAt` is false, at its part 3 alone (the caller is not the owner).
 
 Controls: (1a) the same call on position `2`, whose subscriber accepts and does nothing (`subOk`):
 `ReadyAtOld` holds and the call succeeds with `WithdrawnIn`, so it is the subscriber's `approve`
@@ -201,8 +201,8 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
   check (Lp.liquidity (stateWorld σ) 1 == L) "(b) position 1 still holds 10^18 after the transaction"
   IO.println s!"  repaired ReadyAt parts: {partsOf (readyAtParts c h1 (sentBy c.made.call))}"
   check (!readyAtB c h1 (sentBy c.made.call)) "(c) the repaired ReadyAt is false (readyAtB_iff)"
-  check ((((readyAtParts c h1 (sentBy c.made.call)).filter fun p => !p.2).map (·.1)) == ["2 caller owns"])
-    "(c) at its part 2 alone: the caller is not the owner"
+  check ((((readyAtParts c h1 (sentBy c.made.call)).filter fun p => !p.2).map (·.1)) == ["3 caller owns"])
+    "(c) at its part 3 alone: the caller is not the owner"
   -- Control 1a
   IO.println "== control 1a: the same call on position 2, whose subscriber accepts and does nothing"
   let h2 := holdingAt (stateWorld σ) 2

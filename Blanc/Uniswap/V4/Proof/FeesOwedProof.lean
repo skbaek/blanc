@@ -4,15 +4,19 @@ import Blanc.Uniswap.V4.Proof.FeesOwedMoments
 /-!
 # Native proof of `Blanc.V4.Headline.v4_fees_owed_headline`
 
-Splices per-block `OpChain`s (`FeesOwedMoments.lean`) across `momentsOnPool hist x.key k`, proves:
+Chains of moments (`MomentChain`: a quiet stretch to the first moment, a `MomentStep` from each
+moment to the next and from the last to an end world) join end to start, and the operations of an
+`OpChain` (`FeesOwedMoments.lean`) form one. Over any chain of moments from a fresh manager this
+file proves (`feesOwed_of_momentChain`):
 1. Generalized Clause 1 (`positionLiquidity m.world y = replayedLiquidity moments y i`) for every
-   position `y` on `x.key` whose read preimages are in `managerHashed hist ++ x.readPre`;
+   position `y` on the pool whose read preimages are tracked;
 2. Clause 2 (`op.feesReported side = some (feesOwed op.reads x side : Int)`) from `OpStep.onModify`;
 3. Agreement of `positionsView moments i op.reads x.key` with the ghost model's `s.toView` on
    price, tick, fees, spacing, active liquidity, tick gross/net liquidity, and bitmap, bridging
    `callCredits` via `swapWith_congr_reads`, `swapWith_sim`, and `Blanc.CL.swapCredits_congr`;
-4. Clause 3 (`accruedGrowthAfter` across every adjacent moment pair while `x` holds liquidity);
-and exports `v4_fees_owed_headline_native : v4_fees_owed_headline`.
+4. Clause 3 (`accruedGrowthAfter` across every adjacent moment pair while `x` holds liquidity).
+The moments of a pool in a history are such a chain (`momentsOnPool_momentChain`, splicing the
+per-block `OpChain`s), which exports `v4_fees_owed_headline_native : v4_fees_owed_headline`.
 -/
 
 namespace Blanc.V4.Headline
@@ -20,122 +24,114 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof Blanc.Lift Blanc.Lift.Keys
 open Blanc.Lift.UniswapV4.PoolManager
 
-/-! ## 1. Moment transitions and block splicing -/
+/-! ## 1. Moment transitions and chains of moments -/
 
-/-- Transition relation from one moment to the next moment's world. -/
-private def MomentStep (S : List Bytes) (key : PoolKey) : Moment → World → Prop
+/-- **Transition relation from one moment to a world**: from a block end, a quiet stretch; from an
+operation, the operation's step and then a quiet stretch. -/
+def MomentStep (S : List Bytes) (key : PoolKey) : Moment → World → Prop
   | .blockEnd w, wNext => QuietOnPool S key w wNext
   | .op op, wNext => ∃ wAfter, OpStep S key op wAfter ∧ QuietOnPool S key wAfter wNext
 
-/-- The moment list of one block: its operations in effect order, followed by its block end. -/
-private def blockMoments (ops : List PoolOp) (wEnd : World) : List Moment :=
-  ops.map .op ++ [.blockEnd wEnd]
+theorem MomentStep.quiet {S : List Bytes} {key : PoolKey} {m : Moment} {w w' : World}
+    (step : MomentStep S key m w) (q : QuietOnPool S key w w') : MomentStep S key m w' := by
+  cases m with
+  | blockEnd _ => exact QuietOnPool.trans step q
+  | op _ =>
+    obtain ⟨wAfter, st, q'⟩ := step
+    exact ⟨wAfter, st, q'.trans q⟩
 
-/-- Invariant carried by a suffix of `momentsOnPool` starting from a world `w₀`. -/
-private structure ChainTail (S : List Bytes) (key : PoolKey) (w₀ : World) (ms : List Moment) : Prop where
+/-- **A chain of moments on pool `key`**, from world `w₀` to world `wEnd`: a quiet stretch from
+`w₀` to the first moment's world, a `MomentStep` from each moment to the next one's world, and one
+from the last moment to `wEnd` (a quiet stretch from `w₀` to `wEnd` if there is no moment). The
+moments of a pool (`momentsOnPool`) form one from the end of the block the manager is read fresh
+at; the generic fee statement `feesOwed_of_momentChain` reads clauses 1 to 3 off any. -/
+structure MomentChain (S : List Bytes) (key : PoolKey) (w₀ : World) (ms : List Moment) (wEnd : World) :
+    Prop where
   head : ∀ m, ms[0]? = some m → QuietOnPool S key w₀ m.world
   step : ∀ i m next, ms[i]? = some m → ms[i + 1]? = some next → MomentStep S key m next.world
-  opHasNext : ∀ i op, ms[i]? = some (.op op) → i + 1 < ms.length
+  last : ∀ i m, ms[i]? = some m → i + 1 = ms.length → MomentStep S key m wEnd
+  empty : ms = [] → QuietOnPool S key w₀ wEnd
 
-private theorem blockMoments_head {S : List Bytes} {key : PoolKey} {w₁ w₂ : World} {ops : List PoolOp}
-    (chain : OpChain S key w₁ w₂ ops) {m : Moment} (hm : (blockMoments ops w₂)[0]? = some m) :
-    QuietOnPool S key w₁ m.world := by
-  cases chain with
-  | quiet q =>
-    simp only [blockMoments, List.map_nil, List.nil_append, List.getElem?_cons_zero, Option.some.injEq] at hm
-    subst hm
-    exact q
-  | step q _ _ =>
-    simp only [blockMoments, List.map_cons, List.cons_append, List.getElem?_cons_zero, Option.some.injEq] at hm
-    subst hm
-    exact q
+theorem MomentChain.nil {S : List Bytes} {key : PoolKey} {w₀ wEnd : World}
+    (q : QuietOnPool S key w₀ wEnd) : MomentChain S key w₀ [] wEnd :=
+  ⟨fun _ hm => by simp only [List.getElem?_nil, reduceCtorEq] at hm,
+   fun _ _ _ hm => by simp only [List.getElem?_nil, reduceCtorEq] at hm,
+   fun _ _ hm => by simp only [List.getElem?_nil, reduceCtorEq] at hm,
+   fun _ => q⟩
 
-private theorem blockMoments_chainTail {S : List Bytes} {key : PoolKey} {w₁ w₂ : World}
-    {ops : List PoolOp} (chain : OpChain S key w₁ w₂ ops) :
-    ChainTail S key w₁ (blockMoments ops w₂) := by
-  induction chain with
-  | quiet q =>
-    refine ⟨fun m hm => blockMoments_head (.quiet q) hm, ?_, ?_⟩
-    · intro i m next hm hnext
-      simp only [blockMoments, List.map_nil, List.nil_append] at hnext
-      have hlt := (List.getElem?_eq_some_iff.mp hnext).1
-      simp only [List.length_singleton] at hlt
-      omega
-    · intro i op hm
-      simp only [blockMoments, List.map_nil, List.nil_append] at hm
-      cases i with
-      | zero => simp only [List.getElem?_cons_zero, Option.some.injEq, reduceCtorEq] at hm
-      | succ j => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at hm
-  | @step w₁ wAfter w₂ op restOps q st rest ih =>
-    refine ⟨fun m hm => blockMoments_head (.step q st rest) hm, ?_, ?_⟩
-    · intro i m next hm hnext
-      cases i with
-      | zero =>
-        simp only [blockMoments, List.map_cons, List.cons_append, List.getElem?_cons_zero,
-          Option.some.injEq] at hm
-        subst hm
-        simp only [blockMoments, List.map_cons, List.cons_append, List.getElem?_cons_succ] at hnext
-        exact ⟨wAfter, st, ih.head next hnext⟩
-      | succ j =>
-        simp only [blockMoments, List.map_cons, List.cons_append, List.getElem?_cons_succ] at hm hnext
-        exact ih.step j m next hm hnext
-    · intro i op' hm
-      cases i with
-      | zero =>
-        simp only [blockMoments, List.map_cons, List.cons_append, List.length_cons, List.length_append]
-        omega
-      | succ j =>
-        simp only [blockMoments, List.map_cons, List.cons_append, List.getElem?_cons_succ] at hm
-        have hlt := ih.opHasNext j op' hm
-        simp only [blockMoments, List.map_cons, List.cons_append, List.length_cons] at hlt ⊢
-        omega
-
-private theorem blockMoments_getLast {ops : List PoolOp} {wEnd : World} :
-    (blockMoments ops wEnd)[(blockMoments ops wEnd).length - 1]? = some (.blockEnd wEnd) := by
-  unfold blockMoments
-  rw [List.length_append, List.length_singleton, Nat.add_sub_cancel,
-    List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-  rfl
-
-private theorem chainTail_splice {S : List Bytes} {key : PoolKey} {w₀ w₁ : World}
-    {ops : List PoolOp} {tail : List Moment}
-    (chain : OpChain S key w₀ w₁ ops) (htail : ChainTail S key w₁ tail) :
-    ChainTail S key w₀ (blockMoments ops w₁ ++ tail) := by
-  have hbm := blockMoments_chainTail chain
-  have hlenPos : 0 < (blockMoments ops w₁).length := by
-    simp only [blockMoments, List.length_append, List.length_singleton]
+/-- One moment, from a quiet stretch to its world and its step to `wEnd`. -/
+theorem MomentChain.single {S : List Bytes} {key : PoolKey} {w₀ wEnd : World} {m : Moment}
+    (q : QuietOnPool S key w₀ m.world) (st : MomentStep S key m wEnd) :
+    MomentChain S key w₀ [m] wEnd := by
+  refine ⟨fun m' hm => ?_, fun i _ _ _ hnext => ?_, fun i m' hm hi => ?_, fun h => by cases h⟩
+  · simp only [List.getElem?_cons_zero, Option.some.injEq] at hm
+    subst hm; exact q
+  · have hlt := (List.getElem?_eq_some_iff.mp hnext).1
+    simp only [List.length_singleton] at hlt
     omega
-  refine ⟨?_, ?_, ?_⟩
-  · intro m hm
-    rw [List.getElem?_append_left hlenPos] at hm
-    exact hbm.head m hm
-  · intro i m next hm hnext
-    by_cases h1 : i + 1 < (blockMoments ops w₁).length
+  · simp only [List.length_singleton] at hi
+    obtain rfl : i = 0 := by omega
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hm
+    subst hm; exact st
+
+/-- **Two chains of moments join**, end world to start world. -/
+theorem MomentChain.append {S : List Bytes} {key : PoolKey} {w₀ w₁ w₂ : World} {a b : List Moment}
+    (ca : MomentChain S key w₀ a w₁) (cb : MomentChain S key w₁ b w₂) :
+    MomentChain S key w₀ (a ++ b) w₂ := by
+  refine ⟨fun m hm => ?_, fun i m next hm hnext => ?_, fun i m hm hi => ?_, fun h => ?_⟩
+  · rcases a with _ | ⟨x, a⟩
+    · exact (ca.empty rfl).trans (cb.head m hm)
+    · exact ca.head m hm
+  · by_cases h1 : i + 1 < a.length
     · rw [List.getElem?_append_left (Nat.lt_of_succ_lt h1)] at hm
       rw [List.getElem?_append_left h1] at hnext
-      exact hbm.step i m next hm hnext
-    · by_cases h2 : i < (blockMoments ops w₁).length
-      · have hi : i = (blockMoments ops w₁).length - 1 := by omega
-        rw [List.getElem?_append_left h2, hi, blockMoments_getLast, Option.some.injEq] at hm
-        subst hm
-        rw [List.getElem?_append_right (by omega), show i + 1 - (blockMoments ops w₁).length = 0 by omega] at hnext
-        exact htail.head next hnext
+      exact ca.step i m next hm hnext
+    · by_cases h2 : i < a.length
+      · rw [List.getElem?_append_left h2] at hm
+        rw [List.getElem?_append_right (by omega), show i + 1 - a.length = 0 by omega] at hnext
+        exact (ca.last i m hm (by omega)).quiet (cb.head next hnext)
       · rw [List.getElem?_append_right (by omega)] at hm
         rw [List.getElem?_append_right (by omega),
-          show i + 1 - (blockMoments ops w₁).length = (i - (blockMoments ops w₁).length) + 1 by omega] at hnext
-        exact htail.step (i - (blockMoments ops w₁).length) m next hm hnext
-  · intro i op hm
-    by_cases hlt : i < (blockMoments ops w₁).length
-    · rw [List.getElem?_append_left hlt] at hm
-      have := hbm.opHasNext i op hm
-      rw [List.length_append]
-      omega
-    · rw [List.getElem?_append_right (by omega)] at hm
-      have := htail.opHasNext (i - (blockMoments ops w₁).length) op hm
-      rw [List.length_append]
-      omega
+          show i + 1 - a.length = (i - a.length) + 1 by omega] at hnext
+        exact cb.step (i - a.length) m next hm hnext
+  · rw [List.length_append] at hi
+    rcases b with _ | ⟨y, b⟩
+    · rw [List.append_nil] at hm
+      exact (ca.last i m hm (by simpa only [List.length_nil, Nat.add_zero] using hi)).quiet
+        (cb.empty rfl)
+    · have hge : a.length ≤ i := by simp only [List.length_cons] at hi; omega
+      rw [List.getElem?_append_right hge] at hm
+      exact cb.last (i - a.length) m hm (by omega)
+  · obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.mp h
+    exact (ca.empty rfl).trans (cb.empty rfl)
 
-private theorem chainTail_blocks {S : List Bytes} {key : PoolKey} :
+/-- **The operations of an `OpChain` are a chain of moments**, with the same end worlds. -/
+theorem MomentChain.ofOpChain {S : List Bytes} {key : PoolKey} {w₁ w₂ : World} {ops : List PoolOp}
+    (chain : OpChain S key w₁ w₂ ops) : MomentChain S key w₁ (ops.map .op) w₂ := by
+  induction chain with
+  | quiet q => exact .nil q
+  | step q st _ ih =>
+    exact (MomentChain.single (m := .op _) q ⟨_, st, .refl _ _ _⟩).append ih
+
+/-- The operations of a block and its end, from the block's start to its end. -/
+theorem MomentChain.ofBlock {S : List Bytes} {key : PoolKey} {w₁ w₂ : World} {ops : List PoolOp}
+    (chain : OpChain S key w₁ w₂ ops) :
+    MomentChain S key w₁ (ops.map .op ++ [.blockEnd w₂]) w₂ :=
+  (MomentChain.ofOpChain chain).append
+    (MomentChain.single (m := .blockEnd w₂) (.refl _ _ _) (QuietOnPool.refl S key w₂))
+
+/-- **Every operation of a chain of moments has a step.** -/
+theorem MomentChain.opStep {S : List Bytes} {key : PoolKey} {w₀ wEnd : World} {ms : List Moment}
+    (chain : MomentChain S key w₀ ms wEnd) {i : Nat} {op : PoolOp} (hm : ms[i]? = some (.op op)) :
+    ∃ wAfter, OpStep S key op wAfter := by
+  have hlt := (List.getElem?_eq_some_iff.mp hm).1
+  by_cases hnext : i + 1 < ms.length
+  · obtain ⟨wAfter, st, _⟩ := chain.step i (.op op) ms[i + 1] hm (List.getElem?_eq_getElem hnext)
+    exact ⟨wAfter, st⟩
+  · obtain ⟨wAfter, st, _⟩ := chain.last i (.op op) hm (by omega)
+    exact ⟨wAfter, st⟩
+
+private theorem momentChain_blocks {S : List Bytes} {key : PoolKey} :
     ∀ (blocks : List (Block.Run cfg)) (w₀ : World),
       (∀ (j : Nat) (hj : j < blocks.length),
         OpChain S key (stateWorld blocks[j].parent.state) (stateWorld blocks[j].post.state)
@@ -143,11 +139,9 @@ private theorem chainTail_blocks {S : List Bytes} {key : PoolKey} :
       (∀ (h0 : 0 < blocks.length), stateWorld blocks[0].parent.state = w₀) →
       (∀ (j : Nat) (hj : j + 1 < blocks.length),
         (blocks[j]'(Nat.lt_of_succ_lt hj)).post = blocks[j + 1].parent) →
-      ChainTail S key w₀ (blocks.flatMap fun b => blockMoments (opsIn b key) (stateWorld b.post.state))
-  | [], w₀, _, _, _ => by
-    refine ⟨fun _ hm => by simp only [List.flatMap_nil, List.getElem?_nil, reduceCtorEq] at hm,
-      fun _ _ _ hm _ => by simp only [List.flatMap_nil, List.getElem?_nil, reduceCtorEq] at hm,
-      fun _ _ hm => by simp only [List.flatMap_nil, List.getElem?_nil, reduceCtorEq] at hm⟩
+      ∃ wEnd, MomentChain S key w₀
+        (blocks.flatMap fun b => (opsIn b key).map .op ++ [.blockEnd (stateWorld b.post.state)]) wEnd
+  | [], w₀, _, _, _ => ⟨w₀, .nil (.refl S key w₀)⟩
   | b :: rest, w₀, hchains, hstart, hlink => by
     rw [List.flatMap_cons]
     have hb : OpChain S key w₀ (stateWorld b.post.state) (opsIn b key) := by
@@ -155,72 +149,69 @@ private theorem chainTail_blocks {S : List Bytes} {key : PoolKey} :
       have hc := hchains 0 (by simp only [List.length_cons]; omega)
       simp only [List.getElem_cons_zero] at h0 hc
       rwa [h0] at hc
-    have hrest : ChainTail S key (stateWorld b.post.state)
-        (rest.flatMap fun r => blockMoments (opsIn r key) (stateWorld r.post.state)) :=
-      chainTail_blocks rest (stateWorld b.post.state)
-        (fun j hj => hchains (j + 1) (by simp only [List.length_cons]; omega))
-        (fun h0 => by
-          have hl := hlink 0 (by simp only [List.length_cons]; omega)
-          simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hl
-          exact congrArg (fun bc => stateWorld bc.state) hl.symm)
-        (fun j hj => hlink (j + 1) (by simp only [List.length_cons]; omega))
-    exact chainTail_splice hb hrest
+    obtain ⟨wEnd, hrest⟩ := momentChain_blocks rest (stateWorld b.post.state)
+      (fun j hj => hchains (j + 1) (by simp only [List.length_cons]; omega))
+      (fun h0 => by
+        have hl := hlink 0 (by simp only [List.length_cons]; omega)
+        simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hl
+        exact congrArg (fun bc => stateWorld bc.state) hl.symm)
+      (fun j hj => hlink (j + 1) (by simp only [List.length_cons]; omega))
+    exact ⟨wEnd, (MomentChain.ofBlock hb).append hrest⟩
 
-/-- Full transition structure of `momentsOnPool hist key k` after a fresh block end. -/
-private theorem momentsOnPool_structure {hist : History} (forks : UnderManagerForks hist)
+/-- **The moments of a pool from a fresh block end are a chain of moments**, over what the
+manager hashed in the history with the listed preimages, from the world at that block's end. -/
+theorem momentsOnPool_momentChain {hist : History} (forks : UnderManagerForks hist)
     {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
     {k : Nat} (fresh : FreshAtBlockEnd hist k) {key : PoolKey} (idListed : key.idPre ∈ listed) :
-    let S := managerHashed hist ++ listed
-    let moments := momentsOnPool hist key k
-    let w₀ := stateWorld (hist.runs[k]'fresh.1).post.state
-    moments[0]? = some (.blockEnd w₀) ∧
-    (∀ i op, moments[i]? = some (.op op) → ∃ next, moments[i + 1]? = some next) ∧
-    (∀ i m next, moments[i]? = some m → moments[i + 1]? = some next → MomentStep S key m next.world) := by
+    ∃ wEnd, MomentChain (managerHashed hist ++ listed) key
+      (stateWorld (hist.runs[k]'fresh.1).post.state) (momentsOnPool hist key k) wEnd := by
   let S := managerHashed hist ++ listed
   let w₀ := stateWorld (hist.runs[k]'fresh.1).post.state
   have books := poolBooks_fromFresh forks separated fresh
   have hk : k < hist.runs.length := fresh.1
-  have htail : ChainTail S key w₀
-      ((hist.runs.drop (k + 1)).flatMap fun b => blockMoments (opsIn b key) (stateWorld b.post.state)) := by
-    refine chainTail_blocks (hist.runs.drop (k + 1)) w₀ ?_ ?_ ?_
-    · intro j hj
-      have hj' : k + 1 + j < hist.runs.length := by rw [List.length_drop] at hj; omega
-      have hidx : (hist.runs.drop (k + 1))[j] = hist.runs[k + 1 + j] := List.getElem_drop
-      rw [hidx]
-      have blockMem : hist.runs[k + 1 + j] ∈ hist.runs := List.getElem_mem _
-      have atParent : hist.runs[k + 1 + j].parent.state.getCode manager = managerCode := by
-        have bnd := consecutive_block_boundary hist.isHistory (k + j) (by omega)
-        have hpeq : hist.runs[k + 1 + j].parent = (hist.runs[k + j]'(by omega)).post := by
-          simpa only [show k + j + 1 = k + 1 + j by omega] using bnd.symm
-        rw [hpeq]
-        exact (books (k + j) (by omega) (by omega)).1.1
-      have rbooks := (books (k + 1 + j) hj' (by omega)).2 (by omega)
-      exact recordedBlock_opChain forks separated blockMem atParent rbooks idListed
-    · intro h0
-      have hidx : (hist.runs.drop (k + 1))[0] = hist.runs[k + 1]'(by rw [List.length_drop] at h0; omega) :=
-        List.getElem_drop
-      rw [hidx]
-      have bnd := consecutive_block_boundary hist.isHistory k (by rw [List.length_drop] at h0; omega)
-      exact congrArg (fun bc => stateWorld bc.state) bnd.symm
-    · intro j hj
-      have hj' : k + 1 + j + 1 < hist.runs.length := by rw [List.length_drop] at hj; omega
-      have h1 : (hist.runs.drop (k + 1))[j]'(Nat.lt_of_succ_lt hj) = hist.runs[k + 1 + j]'(by omega) :=
-        List.getElem_drop
-      have h2 : (hist.runs.drop (k + 1))[j + 1] = hist.runs[k + 1 + j + 1] := by
-        simpa only [Nat.add_assoc] using (List.getElem_drop (xs := hist.runs) (i := k + 1) (j := j + 1))
-      rw [h1, h2]
-      exact consecutive_block_boundary hist.isHistory (k + 1 + j) hj'
-  have hfull := chainTail_splice (.quiet (QuietOnPool.refl S key w₀)) htail
-  have hmomEq : momentsOnPool hist key k =
-      blockMoments [] w₀ ++ (hist.runs.drop (k + 1)).flatMap fun b =>
-        blockMoments (opsIn b key) (stateWorld b.post.state) := by
-    unfold momentsOnPool blockMoments
+  have hchains : ∀ (j : Nat) (hj : j < (hist.runs.drop (k + 1)).length),
+      OpChain S key (stateWorld (hist.runs.drop (k + 1))[j].parent.state)
+        (stateWorld (hist.runs.drop (k + 1))[j].post.state) (opsIn (hist.runs.drop (k + 1))[j] key) := by
+    intro j hj
+    have hj' : k + 1 + j < hist.runs.length := by rw [List.length_drop] at hj; omega
+    have hidx : (hist.runs.drop (k + 1))[j] = hist.runs[k + 1 + j] := List.getElem_drop
+    rw [hidx]
+    have blockMem : hist.runs[k + 1 + j] ∈ hist.runs := List.getElem_mem _
+    have atParent : hist.runs[k + 1 + j].parent.state.getCode manager = managerCode := by
+      have bnd := consecutive_block_boundary hist.isHistory (k + j) (by omega)
+      have hpeq : hist.runs[k + 1 + j].parent = (hist.runs[k + j]'(by omega)).post := by
+        simpa only [show k + j + 1 = k + 1 + j by omega] using bnd.symm
+      rw [hpeq]
+      exact (books (k + j) (by omega) (by omega)).1.1
+    have rbooks := (books (k + 1 + j) hj' (by omega)).2 (by omega)
+    exact recordedBlock_opChain forks separated blockMem atParent rbooks idListed
+  have hstart : ∀ (h0 : 0 < (hist.runs.drop (k + 1)).length),
+      stateWorld (hist.runs.drop (k + 1))[0].parent.state = w₀ := by
+    intro h0
+    have hidx : (hist.runs.drop (k + 1))[0] = hist.runs[k + 1]'(by rw [List.length_drop] at h0; omega) :=
+      List.getElem_drop
+    rw [hidx]
+    have bnd := consecutive_block_boundary hist.isHistory k (by rw [List.length_drop] at h0; omega)
+    exact congrArg (fun bc => stateWorld bc.state) bnd.symm
+  have hlink : ∀ (j : Nat) (hj : j + 1 < (hist.runs.drop (k + 1)).length),
+      ((hist.runs.drop (k + 1))[j]'(Nat.lt_of_succ_lt hj)).post = (hist.runs.drop (k + 1))[j + 1].parent := by
+    intro j hj
+    have hj' : k + 1 + j + 1 < hist.runs.length := by rw [List.length_drop] at hj; omega
+    have h1 : (hist.runs.drop (k + 1))[j]'(Nat.lt_of_succ_lt hj) = hist.runs[k + 1 + j]'(by omega) :=
+      List.getElem_drop
+    have h2 : (hist.runs.drop (k + 1))[j + 1] = hist.runs[k + 1 + j + 1] := by
+      simpa only [Nat.add_assoc] using (List.getElem_drop (xs := hist.runs) (i := k + 1) (j := j + 1))
+    rw [h1, h2]
+    exact consecutive_block_boundary hist.isHistory (k + 1 + j) hj'
+  obtain ⟨wEnd, htail⟩ := momentChain_blocks (S := S) (key := key) (hist.runs.drop (k + 1)) w₀ hchains hstart hlink
+  refine ⟨wEnd, ?_⟩
+  have hmomEq : momentsOnPool hist key k = [.blockEnd w₀] ++ (hist.runs.drop (k + 1)).flatMap fun b =>
+      (opsIn b key).map .op ++ [.blockEnd (stateWorld b.post.state)] := by
+    unfold momentsOnPool
     rw [List.getElem?_eq_getElem hk]
     rfl
   rw [hmomEq]
-  refine ⟨rfl, fun i op hm => ?_, hfull.step⟩
-  have hlt := hfull.opHasNext i op hm
-  exact ⟨_, List.getElem?_eq_getElem hlt⟩
+  exact (MomentChain.single (m := .blockEnd w₀) (.refl S key w₀) (QuietOnPool.refl S key w₀)).append htail
 
 /-! ## 2. Generalized Clause 1: position liquidity equals replayed liquidity -/
 
@@ -294,7 +285,7 @@ private theorem momentStep_positionLiquidity {S : List Bytes} {key : PoolKey}
 private theorem replayedLiquidity_eq_positionLiquidity {S : List Bytes} {key : PoolKey}
     {moments : List Moment} {s₀ : State}
     (hfresh : FreshManager s₀) (apart : PreApart (S ++ constantPres))
-    (hhead : moments[0]? = some (.blockEnd (stateWorld s₀)))
+    (hhead : ∀ m, moments[0]? = some m → QuietOnPool S key (stateWorld s₀) m.world)
     (hsteps : ∀ i m next, moments[i]? = some m → moments[i + 1]? = some next → MomentStep S key m next.world)
     {y : Pos} (hyk : y.key = key) (hyS : ∀ b ∈ y.readPre, b ∈ S) :
     ∀ i m, moments[i]? = some m → (positionLiquidity m.world y : Int) = replayedLiquidity moments y i := by
@@ -302,9 +293,7 @@ private theorem replayedLiquidity_eq_positionLiquidity {S : List Bytes} {key : P
   induction i with
   | zero =>
     intro m hm
-    rw [hhead, Option.some.injEq] at hm
-    subst hm
-    rw [replayedLiquidity_zero]
+    rw [replayedLiquidity_zero, (hhead m hm).liq y hyk hyS]
     have hposS : positionPre y ∈ S := hyS _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true])
     exact congrArg (fun n : Nat => (n : Int)) (fresh_positionLiquidity_zero hfresh apart hposS)
   | succ i ih =>
@@ -329,8 +318,7 @@ private theorem kOf_posOf (key : PoolKey) (pk : Blanc.CL.Model.V4KeyW) :
   rw [h1, h2]
 
 private theorem positionsOn_props {S : List Bytes} {key : PoolKey} {moments : List Moment}
-    (hopNext : ∀ i op, moments[i]? = some (.op op) → ∃ next, moments[i + 1]? = some next)
-    (hsteps : ∀ i m next, moments[i]? = some m → moments[i + 1]? = some next → MomentStep S key m next.world)
+    (hop : ∀ (i : Nat) (op : PoolOp), moments[i]? = some (Moment.op op) → ∃ wAfter, OpStep S key op wAfter)
     {y : Pos} (hy : y ∈ positionsOn moments) :
     y.key = key ∧ ∀ b ∈ y.readPre, b ∈ S := by
   unfold positionsOn at hy
@@ -344,8 +332,7 @@ private theorem positionsOn_props {S : List Bytes} {key : PoolKey} {moments : Li
     · rw [ite_eq_left hmod, Option.some.injEq] at hmEq
       subst hmEq
       obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hmMem
-      obtain ⟨next, hnext⟩ := hopNext j op hj
-      obtain ⟨wAfter, hOp, _⟩ := hsteps j (.op op) next hj hnext
+      obtain ⟨wAfter, hOp⟩ := hop j op hj
       obtain ⟨hpk, hpS, _, _, _, _⟩ := hOp.onModify hmod
       exact ⟨hpk, hpS⟩
     · rw [ite_eq_right hmod] at hmEq
@@ -720,34 +707,38 @@ private theorem relOn_init_of_posLiq {S : List Bytes} {w : World} {G : Ghost} {x
     dsimp only at h0
     omega
 
-/-- Native proof of `Blanc.V4.Headline.v4_fees_owed_headline` directly on the recorded call view. -/
-theorem v4_fees_owed_headline_native : v4_fees_owed_headline := by
-  intro hist forks x side k fresh separated
-  let S := managerHashed hist ++ x.readPre
-  let moments := momentsOnPool hist x.key k
-  have apart : PreApart (S ++ constantPres) :=
-    separated.preApart fun b hb => by
-      rcases List.mem_append.mp hb with hleft | hc
-      · rcases List.mem_append.mp hleft with hm | hl
-        · exact List.mem_append_left _ (List.mem_append_left _ hm)
-        · exact List.mem_append_left _ (List.mem_append_right _ (Finset.mem_toList.mpr (List.mem_toFinset.mpr hl)))
-      · exact List.mem_append_right _ hc
-  have hxS : ∀ b ∈ x.readPre, b ∈ S := fun _ hb => List.mem_append_right _ hb
-  have hidListed : x.key.idPre ∈ x.readPre := by
-    simp only [Pos.readPre, List.mem_cons, true_or]
-  have hidS : x.key.idPre ∈ S := List.mem_append_right _ hidListed
+/-- **The fees owed to a position, over any chain of moments.** For moments that form a chain
+(`MomentChain`) on pool `key` over a list `S` of preimages that, with the manager's constants, is
+apart, starting from the world of a state where the manager is fresh, and a position on the pool
+whose preimages are in `S`, on each side: the three clauses of `v4_fees_owed_headline` hold of the
+moments. `v4_fees_owed_headline_native` reads it for the moments of a pool in a history. -/
+theorem feesOwed_of_momentChain {S : List Bytes} {key : PoolKey} {moments : List Moment}
+    {s₀ : State} {wEnd : World} (hfresh : FreshManager s₀) (apart : PreApart (S ++ constantPres))
+    (chain : MomentChain S key (stateWorld s₀) moments wEnd)
+    {x : Pos} (hxk : x.key = key) (hxS : ∀ b ∈ x.readPre, b ∈ S) (side : Side) :
+    (∀ (place : Nat) (moment : Moment), moments[place]? = some moment →
+        (positionLiquidity moment.world x : Int) = replayedLiquidity moments x place) ∧
+    (∀ (place : Nat) (call : PoolOp), moments[place]? = some (Moment.op call) →
+        call.IsLiquidityCallOn x →
+        call.feesReported side = some (feesOwed call.reads x side : Int)) ∧
+    (∀ (place : Nat) (moment next : Moment), moments[place]? = some moment →
+        moments[place + 1]? = some next →
+        0 < positionLiquidity next.world x →
+        accruedGrowthAfter moments place x side moment (accruedGrowth moment.world x side) =
+          .ok (accruedGrowth next.world x side)) := by
+  subst hxk
+  have hsteps := chain.step
+  have hidS : x.key.idPre ∈ S := hxS _ (by simp only [Pos.readPre, List.mem_cons, true_or])
   have hpoolS : poolPre x.key ∈ S := hxS _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true])
-  obtain ⟨hhead, hopNext, hsteps⟩ := momentsOnPool_structure forks separated fresh hidListed
   have hGen1 : ∀ y : Pos, y.key = x.key → (∀ b ∈ y.readPre, b ∈ S) →
       ∀ i m, moments[i]? = some m → (positionLiquidity m.world y : Int) = replayedLiquidity moments y i :=
-    fun y hyk hyS => replayedLiquidity_eq_positionLiquidity fresh.2 apart hhead hsteps hyk hyS
+    fun y hyk hyS => replayedLiquidity_eq_positionLiquidity hfresh apart chain.head hsteps hyk hyS
   have hPprops : ∀ y ∈ positionsOn moments, y.key = x.key ∧ ∀ b ∈ y.readPre, b ∈ S :=
-    fun y hy => positionsOn_props hopNext hsteps hy
+    fun y hy => positionsOn_props (fun _ _ hm => chain.opStep hm) hy
   refine ⟨hGen1 x rfl hxS, ?_, ?_⟩
   · -- Clause 2: fee report of every liquidity call on `x`.
     intro i op hm his
-    obtain ⟨next, hnext⟩ := hopNext i op hm
-    obtain ⟨wAfter, hOp, _⟩ := hsteps i (.op op) next hm hnext
+    obtain ⟨wAfter, hOp⟩ := chain.opStep hm
     obtain ⟨_, _, _, _, hfees, _⟩ := hOp.onModify his.1
     rw [← his.2]
     exact hfees side
@@ -849,5 +840,15 @@ theorem v4_fees_owed_headline_native : v4_fees_owed_headline := by
           rw [(hkp x rfl hxS).2 side.idx, hgrow, u256_add_sub_comm]
           rfl
         · exact (hmod hmd).elim
+
+/-- Native proof of `Blanc.V4.Headline.v4_fees_owed_headline` directly on the recorded call view:
+`feesOwed_of_momentChain` for the moments of the position's pool from the fresh block end. -/
+theorem v4_fees_owed_headline_native : v4_fees_owed_headline := by
+  intro hist forks x side k fresh separated
+  have hidListed : x.key.idPre ∈ x.readPre := by
+    simp only [Pos.readPre, List.mem_cons, true_or]
+  obtain ⟨_, chain⟩ := momentsOnPool_momentChain forks separated fresh hidListed
+  exact feesOwed_of_momentChain fresh.2 separated.preApart_listed chain rfl
+    (fun _ hb => List.mem_append_right _ hb) side
 
 end Blanc.V4.Headline

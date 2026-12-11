@@ -317,13 +317,13 @@ theorem root_finished {root : TopLevel.Execution} (kept : succeeded root.settled
 theorem filedKept_respect (read : World) (t : U256) : BooksRespect (FiledKept read t) :=
   fun _ _ same kept => kept.of_posm same.1
 
-theorem integrityInv_respect (hist : History) (read : World) (t : U256) :
-    BooksRespect (IntegrityInv hist read t) :=
+theorem integrityInv_respect (hist : History) (run : List Item) (read : World) (t : U256) :
+    BooksRespect (IntegrityInvIn hist run read t) :=
   fun _ _ same inv => inv.of_sameBooks same
 
 /-- **The filed-key carry over a recorded root.** -/
-theorem filedRootRule {hist : History} {read : World} {t : U256} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) (h : FiledHyps hist [] read t (blockDid block)) :
+theorem filedRootRule {hist : History} {run : List Item} {read : World} {t : U256}
+    {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs) (h : FiledHyps hist run read t (blockDid block)) :
     RootRule block (FiledKept read t) fun root => ∀ x ∈ everywhere [executionDid root], FiledSeen read t x := by
   intro root inBlock codeP codeM entry _ _ atCheckpoint
   obtain ⟨atEntry, settles⟩ := root_books codeP codeM entry
@@ -350,10 +350,10 @@ theorem root_mem_blockDid {cfg : ChainConfig} {block : Block.Run cfg} {root : To
 /-- **The integrity carry over a recorded root.** A kept root to the position manager sent by an
 account that may act at the reading is jumped (`KeptBy`); any other root's frame, if kept, is one
 the carry examines: its sender is neither contract. -/
-theorem integrityRootRule {hist : History} {read : World} {t : U256} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) (h : CarryHyps hist [] read t (blockDid block)) :
-    RootRule block (IntegrityInv hist read t)
-      fun root => ∀ x ∈ everywhere [executionDid root], IntegritySeen hist read t x := by
+theorem integrityRootRule {hist : History} {run : List Item} {read : World} {t : U256}
+    {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs) (h : CarryHyps hist run read t (blockDid block)) :
+    RootRule block (IntegrityInvIn hist run read t)
+      fun root => ∀ x ∈ everywhere [executionDid root], IntegritySeenIn hist run read t x := by
   intro root inBlock codeP codeM entry notP notM atCheckpoint
   obtain ⟨atEntry, settles⟩ := root_books codeP codeM entry
   have started := atCheckpoint.of_sameBooks atEntry
@@ -364,7 +364,7 @@ theorem integrityRootRule {hist : History} {read : World} {t : U256} {block : Bl
     obtain ⟨after, inside⟩ := integrityInv_jumped h (root_mem_blockDid inBlock kept) jumped started
     refine ⟨after, fun x member => ?_⟩
     rcases (mem_everywhere_executionDid_kept kept).mp member with rfl | inner
-    · exact IntegrityInv.seen (made := made) started _ _
+    · exact IntegrityInvIn.seen (made := made) started _ _
     · exact inside x inner
   · have sender : senderOf (rootNode root) = root.frame.message.context.caller := by
       change root.running.context.caller = _
@@ -374,7 +374,7 @@ theorem integrityRootRule {hist : History} {read : World} {t : U256} {block : Bl
       (fun kept exits => by
         obtain ⟨e, out, same⟩ := settles kept
         exact (exits e out).of_sameBooks same)
-      (fun started _ => IntegrityInv.seen (made := made) started _ _)
+      (fun started _ => IntegrityInvIn.seen (made := made) started _ _)
     refine ⟨ScopeFrame.ofRoot inHistory inBlock codeP codeM kept, root_finished kept,
       ⟨made, did root.run, settledWorld root, root_mem_blockDid inBlock kept, ctx.symm, kept⟩,
       ?_, ?_, ?_, ?_, ?_⟩
@@ -404,9 +404,9 @@ theorem integrityRootRule {hist : History} {read : World} {t : U256} {block : Bl
 /-- **The position manager's hash premise at a frame of a block** (C5): a frame's hashing steps are
 among what the block did, so its own hashes are among what the position manager hashed in the
 history. -/
-theorem posmApart_of_block {hist : History} {read : World} {t : U256} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) :
-    ∀ F, Listed (blockDid block) F → PosmFrame F → ∀ a, PosmSlotsApart hist read t a [] →
+theorem posmApart_of_block {hist : History} {run : List Item} {read : World} {t : U256}
+    {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs) :
+    ∀ F, Listed (blockDid block) F → PosmFrame F → ∀ a, PosmSlotsApart hist read t a run →
       PosmPreApart (ownHashes F ++ watchedPre read t a) :=
   fun F listed frame _ apart => frame.preApart_of_seen apart
     (.inl ⟨block, inHistory, fun n inSpine _ => listed _ (mem_everywhere (spine_step_mem_did F.run n inSpine))⟩)
@@ -450,7 +450,7 @@ theorem managerApart_of_block {hist : History} {read : World} {t : U256} {block 
 
 /-- **C2, proved: the carry over one block.** -/
 theorem blockCarryStatement : BlockCarryStatement := by
-  intro rules hist freshAt posmFreshAt readAt t read n inHist forks inPlace exists_ runs callsBack
+  intro rules hist run freshAt posmFreshAt readAt t read n inHist forks inPlace exists_ runs callsBack
     keyFiled slotsApart readLe keptBy noPermit noZero callers keptAt
   have inHistory : hist.runs[n + 1] ∈ hist.runs := List.getElem_mem _
   have persists : ∀ r ∈ hist.runs, CodePersistsFork r.fork :=
@@ -464,13 +464,13 @@ theorem blockCarryStatement : BlockCarryStatement := by
   have parent := consecutive_block_boundary hist.isHistory n inHist
   rw [parent] at codesN keptAt
   have fork := persists _ inHistory
-  have filedHyps : FiledHyps hist [] read t (blockDid hist.runs[n + 1]) :=
+  have filedHyps : FiledHyps hist run read t (blockDid hist.runs[n + 1]) :=
     ⟨rules, runs _ (getElem_mem_drop inHist (by omega)), keyFiled, slotsApart.2,
       posmApart_of_block inHistory⟩
   obtain ⟨-, filedRoots⟩ := block_books fork (filedKept_respect read t)
     (filedRootRule inHistory filedHyps) ⟨codesN, keptAt.filedKept⟩
   have filedSeen := seen_blockDid filedRoots
-  have carryHyps : CarryHyps hist [] read t (blockDid hist.runs[n + 1]) :=
+  have carryHyps : CarryHyps hist run read t (blockDid hist.runs[n + 1]) :=
     { filedHyps with
       exists_ := exists_.2.1
       keptBy := keptBy
@@ -478,9 +478,9 @@ theorem blockCarryStatement : BlockCarryStatement := by
       noZero := noZero
       callers := callers
       callsBack := callsBack _ (getElem_mem_drop inHist (by omega))
-      managerApart := managerApart_of_block inHistory slotsApart.1
+      managerApart := managerApart_of_block inHistory (WithdrawalSlotsApart.nil slotsApart).1
       filedAfter := fun made inside after member => filedSeen _ member }
-  obtain ⟨⟨-, inv⟩, roots⟩ := block_books fork (integrityInv_respect hist read t)
+  obtain ⟨⟨-, inv⟩, roots⟩ := block_books fork (integrityInv_respect hist run read t)
     (integrityRootRule inHistory carryHyps) ⟨codesN, keptAt, keptAt.filedKept⟩
   exact ⟨inv.1, fun made inside after member => seen_blockDid roots _ member⟩
 

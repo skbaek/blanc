@@ -357,18 +357,25 @@ The statement, part by part, with how a reader standing at the end of a block se
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read. Taking
    `readAt` at the position manager's own deployment covers every addition since.
 3. `Payment.Settles`: the payment named only settles. Chosen.
-4. A call among what a block after `readAt` did and kept.
-5. `CarriesAddition`: it runs the position manager's code with the request as its input, and
+4. The request is shorter than `2^32` bytes. Chosen. The position manager reads every offset and
+   length in a request through a 32-bit mask, so in a longer one an offset past `2^32` would be
+   read as pointing somewhere else. No request that fits in a block comes near that length.
+5. A call among what a block after `readAt` did and kept.
+6. `CarriesAddition`: it runs the position manager's code with the request as its input, and
    succeeded. The case the statement is about.
-6. `Addition.KeyFiledAsNamed`: for a minting, the key filed under the named key's id prefix is that
+7. The call was not sent from the zero address. Virtually certain: nobody is known to hold its
+   key. The position manager's lock is the sender's address, with zero meaning "not locked", so a
+   request from the zero address would leave the position manager open to a second request from
+   the outside code the first one calls.
+8. `Addition.KeyFiledAsNamed`: for a minting, the key filed under the named key's id prefix is that
    key or none. Virtually certain.
-7. `PositionSlotsApart`: the hash premise of the position, as it stands when the call returns.
+9. `PositionSlotsApart`: the hash premise of the position, as it stands when the call returns.
    Virtually certain.
-8. Then the addition is made as asked (`AddedAsAsked`).
+10. Then the addition is made as asked (`AddedAsAsked`).
 
 So a successful addition, carried by these exact bytes, does anything but what it asks only if
 two hashes land within 8 slots of each other, a different pool key is filed under the named key's
-id prefix, or the chain has moved to a fork not on the list. The charge is the specification's
+id prefix, the zero address sent it, or the chain has moved to a fork not on the list. The charge is the specification's
 amount only when the hook can take no share on the path the call takes.
 
 What it does not say: that the addition succeeds; who paid for it, or how much left the holder's
@@ -386,11 +393,12 @@ def v4_adds_as_asked_headline : Prop :=
     -- actions that pay for it.
     (move : Addition) (ask : AddAsk) (entry : Entry) (pay : Payment),
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt → pay.Settles →
+    (additionRequest entry move ask pay).length < 2 ^ 32 →
     -- A later block, and a call among what it did and kept: what its callee's code did, and the
     -- world its caller resumed in.
     ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
       Item.call made inside after ∈ everywhere (blockDid blk) →
-      CarriesAddition entry move ask pay made →
+      CarriesAddition entry move ask pay made → sentBy made ≠ 0 →
       move.KeyFiledAsNamed made.start →
       PositionSlotsApart hist after (move.tokenId made.start)
         (Lp.owner after (move.tokenId made.start)) →

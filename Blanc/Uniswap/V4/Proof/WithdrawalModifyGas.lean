@@ -8,7 +8,7 @@ import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
 # W12: the manager's `modifyLiquidity` frame of a withdrawal, walked to the tick flags
 
 The fourth frame of a withdrawal: the manager entered by the position manager with the call data
-`Lp.modifyCalldata W t x` (what `Lp.withdrawal_opens_modify`'s last child carries), on the world
+`Lp.modifyCalldata W t x` (what `Lp.callback_opens_modify`'s child carries), on the world
 that frame is entered from. This module connects that frame to the bounded gas walk of the
 deployed bytes (`PoolManager.GasModify`):
 
@@ -331,10 +331,10 @@ theorem Lp.withdrawGasFloor_bounds {hasSub : Bool} {g0 g1 gs G : Nat}
     let postModify :=
       if hasSub then 7962 + max (inv64 gs) (gs + 559 + takePair)
       else 841 + takePair
-    let floor := except64th (except64th (G - 4258) - 3690)
+    let floor := except64th (except64th (G - 4258) - 1190)
     64000 ≤ G ∧
     387136 + postModify ≤ floor ∧
-    363165 ≤ except64th (floor - 23971) := by
+    363165 ≤ except64th (floor - 21471) := by
   intro takePair postModify floor
   have htp : 85350 ≤ takePair := by
     dsimp only [takePair]
@@ -353,20 +353,132 @@ theorem Lp.withdrawGasFloor_bounds {hasSub : Bool} {g0 g1 gs G : Nat}
     (le_except64th_inv64 _).trans (except64th_mono (by omega))
   have h2 : 387136 + postModify ≤ floor :=
     (le_except64th_inv64 _).trans (except64th_mono (by omega))
-  have h3 : 363165 ≤ except64th (floor - 23971) := by
-    have hsub : 449356 ≤ floor - 23971 := by omega
+  have h3 : 363165 ≤ except64th (floor - 21471) := by
+    have hsub : 449356 ≤ floor - 21471 := by omega
     have hbase : 363165 ≤ except64th 449356 := by decide
     exact hbase.trans (except64th_mono hsub)
   exact ⟨hG64, h2, h3⟩
 
+/-- **The outer gas floor of an unsubscribed withdrawal, at the modification's need `M` and the
+take pair's `takePair`**, the manager's `CALL` of the callback (`1190 = 1090 + 100`) and the
+callback's `CALL` of `modifyLiquidity` (`21471 = 21371 + 100`) priced warm: the position manager is
+the transaction's recipient, warm from preparation, and the manager is warm from the position
+manager's `CALL` of `unlock`. `Lp.withdrawGasFloor false g0 g1 0`, both priced cold, covers this
+floor at the costliest branch's `363165` and the uniform take pair
+(`Lp.withdrawGasFloorAt_le_false`). -/
+def Lp.withdrawGasFloorAt (M takePair : Nat) : Nat :=
+  4258 + inv64 (1190 + inv64 (21471 + M + (841 + (650 + takePair))))
+
+theorem Lp.withdrawGasFloorAt_le_false (g0 g1 : Nat) :
+    Lp.withdrawGasFloorAt 363165 (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤
+      Lp.withdrawGasFloor false g0 g1 0 := by
+  unfold Lp.withdrawGasFloorAt Lp.withdrawGasFloor inv64 PositionManager.GasCallback.inv64
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  omega
+
+/-- What `Lp.withdrawGasFloorAt M takePair` leaves for the callback and the modification child,
+for `M` between the priced prefix's costliest (`78567`) and the costliest branch (`363165`), and a take
+pair of at least `4280`. -/
+theorem Lp.withdrawGasFloorAt_bounds {M takePair G : Nat} (prefixGas : 78567 ≤ M)
+    (within : M ≤ 363165) (pair : 4280 ≤ takePair) (hgas : Lp.withdrawGasFloorAt M takePair ≤ G) :
+    let floor := except64th (except64th (G - 4258) - 1190)
+    64000 ≤ G ∧
+    21471 + M + (841 + (650 + takePair)) ≤ floor ∧
+    M ≤ except64th (floor - 21471) := by
+  intro floor
+  have hwf : 4258 + inv64 (1190 + inv64 (21471 + M + (841 + (650 + takePair)))) ≤ G := hgas
+  have hG64 : 64000 ≤ G := by
+    unfold inv64 PositionManager.GasCallback.inv64 at hwf
+    omega
+  have h1 : 1190 + inv64 (21471 + M + (841 + (650 + takePair))) ≤ except64th (G - 4258) :=
+    (le_except64th_inv64 _).trans (except64th_mono (by omega))
+  have h2 : 21471 + M + (841 + (650 + takePair)) ≤ floor :=
+    (le_except64th_inv64 _).trans (except64th_mono (by omega))
+  have h3 : M ≤ except64th (floor - 21471) := by
+    have hsub : M + 1491 + takePair ≤ floor - 21471 := by omega
+    have hbase : M ≤ except64th (M + 1491 + takePair) := by
+      unfold except64th
+      omega
+    exact hbase.trans (except64th_mono hsub)
+  exact ⟨hG64, h2, h3⟩
+
+/-- **The removal's need within `M`**, for every modification child the withdrawal's callback can
+make (its caller the position manager, its recipient the manager, its call data the token's
+removal of `x`), entered from `Lp.callbackWorld W a`; and `M` lies between the priced prefix's costliest (`78567`)
+and the costliest branch. -/
+def Lp.ModifyWithin (W : World) (a : Address) (t : U256) (x M : Nat) : Prop :=
+  78567 ≤ M ∧ M ≤ 363165 ∧ ∀ C : CallContext, C.caller = Posm.addr → C.recipient = manager →
+    C.calldata = Lp.modifyCalldata W t x → negativeModifyBudget (Lp.callbackWorld W a) C ≤ M
+
+/-- Every removal's need is within the costliest branch's `363165`. -/
+theorem Lp.modifyWithin_max (W : World) (a : Address) (t : U256) (x : Nat) :
+    Lp.ModifyWithin W a t x 363165 :=
+  ⟨by decide, by decide, fun C _ _ _ => negativeModifyBudget_le _ C⟩
+
+theorem Lp.takePairBodyGas_ge (g0 g1 : Nat) :
+    4280 ≤ PositionManager.GasCallback.takePairBodyGas g0 g1 := by
+  unfold PositionManager.GasCallback.takePairBodyGas PositionManager.GasCallback.takePairSecondGas
+    PositionManager.GasCallback.takePairArmGas PositionManager.GasCallback.inv64
+  omega
+
+/-- **The take of the pair's need, by currency 0 and the send's tariff**: the walk's
+`takePairBodyGasAt` for currency 0 `c0` (ether iff it is address zero) with its send charged at
+most `T0`, and currency 1 a token. -/
+def Lp.pairNeed (c0 : Address) (T0 g0 g1 : Nat) : Nat :=
+  PositionManager.GasCallback.takePairBodyGasAt (decide (c0 = 0)) T0 false 36600 g0 g1
+
+theorem Lp.pairNeed_ge (c0 : Address) (T0 g0 g1 : Nat) : 4280 ≤ Lp.pairNeed c0 T0 g0 g1 := by
+  unfold Lp.pairNeed PositionManager.GasCallback.takePairBodyGasAt
+    PositionManager.GasCallback.takePairArmGasAt PositionManager.GasCallback.inv64
+  omega
+
+/-- At the worst tariff the need is at most the uniform take pair's. -/
+theorem Lp.pairNeed_le (c0 : Address) (T0 g0 g1 : Nat) :
+    Lp.pairNeed c0 T0 g0 g1 ≤ PositionManager.GasCallback.takePairBodyGas g0 g1 :=
+  PositionManager.GasCallback.takePairBodyGasAt_le _ _ _ _ _ _
+
+theorem Lp.withdrawGasFloorAt_mono {M P P' : Nat} (h : P ≤ P') :
+    Lp.withdrawGasFloorAt M P ≤ Lp.withdrawGasFloorAt M P' := by
+  unfold Lp.withdrawGasFloorAt inv64 PositionManager.GasCallback.inv64
+  omega
+
+/-- A floor at the uniform take pair covers the floor at any currency and tariff. -/
+theorem Lp.withdrawGasFloorAt_pairNeed {M g0 g1 G : Nat} (c0 : Address) (T0 : Nat)
+    (h : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G) :
+    Lp.withdrawGasFloorAt M (Lp.pairNeed c0 T0 g0 g1) ≤ G :=
+  (Lp.withdrawGasFloorAt_mono (Lp.pairNeed_le c0 T0 g0 g1)).trans h
+
+/-- `Lp.withdrawGasFloorAt_bounds` for a need within `M` and a take pair `P` of at least `4280`
+(the take pair's need `Lp.pairNeed`, or the uniform one). -/
+theorem Lp.ModifyWithin.floor_bounds {W : World} {a : Address} {t : U256} {x M P G : Nat}
+    (within : Lp.ModifyWithin W a t x M) (hgas : Lp.withdrawGasFloorAt M P ≤ G)
+    (pair : 4280 ≤ P := by
+      first | with_reducible exact Lp.pairNeed_ge _ _ _ _ | with_reducible exact Lp.takePairBodyGas_ge _ _) :
+    let floor := except64th (except64th (G - 4258) - 1190)
+    64000 ≤ G ∧
+    21471 + M + (841 + (650 + P)) ≤ floor ∧
+    M ≤ except64th (floor - 21471) :=
+  Lp.withdrawGasFloorAt_bounds within.1 within.2.1 pair hgas
+
+/-- The need of the modification child a callback makes, from `Lp.ModifyWithin`. -/
+theorem Lp.ModifyWithin.budget {W : World} {a : Address} {t : U256} {x M : Nat}
+    (within : Lp.ModifyWithin W a t x M) {child : Frame}
+    (caller : child.message.context.caller = Posm.addr)
+    (recipient : child.message.context.recipient = manager)
+    (packet : child.message.context.calldata = Lp.modifyCalldata W t x)
+    (world : child.checkpoint.world = Lp.callbackWorld W a) :
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M := by
+  rw [world]
+  exact within.2.2 _ caller recipient packet
+
 private theorem Lp.modifyChild_gasBounds {ctx : CallContext} {before : World} {s : Frame.State}
     {v : PositionManager.GasCallback.Vals} {acc cbGas G : Nat}
-    (hacc : acc ≤ 2600) (hlo : cbGas - 21371 ≤ s.machine.gasLeft)
-    (hhi : s.machine.gasLeft ≤ cbGas) (hcb : cbGas ≤ G) (hmin : 23971 ≤ cbGas) :
+    (hacc : acc ≤ 100) (hlo : cbGas - 21371 ≤ s.machine.gasLeft)
+    (hhi : s.machine.gasLeft ≤ cbGas) (hcb : cbGas ≤ G) (hmin : 21471 ≤ cbGas) :
     let child := modifyChild ctx before s v s.machine.gasLeft acc
-    cbGas - 23971 ≤ child.checkpoint.gasLeft + child.message.gas ∧
+    cbGas - 21471 ≤ child.checkpoint.gasLeft + child.message.gas ∧
       child.checkpoint.gasLeft + child.message.gas ≤ G := by
-  change cbGas - 23971 ≤
+  change cbGas - 21471 ≤
     (s.machine.gasLeft - (except64th (s.machine.gasLeft - acc) + acc)) +
       except64th (s.machine.gasLeft - acc) ∧
     (s.machine.gasLeft - (except64th (s.machine.gasLeft - acc) + acc)) +
@@ -405,7 +517,7 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeepsTo {ctx : CallContext}
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode)
     (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hfresh : Sh W s [] Memory.empty G 0) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
     (executeCallback : ∀ (child : Frame) (state : Frame.State),
       child.message.context.recipient = Posm.addr →
       child.message.context.code = Posm.code →
@@ -417,10 +529,11 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeepsTo {ctx : CallContext}
       child.message.context.calldata =
         Lp.callbackCalldataWith t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r →
       child.checkpoint.world = Lp.callbackWorld W ctx.caller →
-      except64th (except64th (G - 4258) - 3690) ≤ child.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ child.message.gas →
       child.message.gas ≤ G →
       child.message.gas < 2 ^ 256 →
       Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
+      manager ∈ state.accessedAddresses →
       Lp.ActualCallback ⟨0, ctx, s⟩ child state →
       ∃ out, RunKeeps ⟨0, child.message.context, state⟩
         (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)) (Qc out.world) ∧
@@ -479,9 +592,16 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeepsTo {ctx : CallContext}
           (except64th_le _).trans (by omega)
         have managerPrecompile : ¬ child.message.context.block.rules.isPrecompile manager :=
           (forks_notPrecompile _ hfork).1
+        -- The position manager, warm where the request starts, is warm in the `unlock` call's
+        -- checkpoint, so the callback's `CALL` prices it warm.
+        have unlockWarm : child.message.context.caller ∈ child.checkpoint.accessedAddresses := by
+          change ctx.recipient ∈ child.checkpoint.accessedAddresses
+          rw [hrec]
+          exact preCall.elim fun path => step_spawn_accessedAddresses spawn (path.warm hwarm)
         obtain ⟨running, rawOut, _, callbackOut, _, _, entered, run, relocked, _⟩ :=
           PoolManager.GasUnlock.unlock_successfulCallKeepsAt (Qc := Qc) managerReq rfl
-            (congrArg some managerWord_toAddress) managerPrecompile managerLocked ordinary room
+            (congrArg some managerWord_toAddress) managerPrecompile managerLocked ordinary unlockWarm
+            room
             managerGas width
             (by
               intro entered atCallback callbackAccess before enteredToCall actualCallback callbackSpawn
@@ -521,8 +641,10 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeepsTo {ctx : CallContext}
               obtain ⟨out, callbackRun, zero⟩ :=
                 executeCallback actualCallback state actualRec actualCode managerRecipient rfl
                   actualStatic actualDepth rfl actualPacket actualWorld
-                  ((except64th_mono (Nat.sub_le_sub_right floor 3690)).trans callbackFloor)
+                  ((except64th_mono (Nat.sub_le_sub_right floor 1190)).trans callbackFloor)
                   callbackLe callbackWidth initial
+                  (enteredToCall.elim fun path =>
+                    Lp.manager_warm_at_callback_entry before path callbackSpawn callbackEntry)
                   ⟨atCall, child, _, _, entered, atCallback, _, _, preCall, spawn,
                     .inl ⟨managerRecipient, mgrCode⟩, before, enteredToCall, callbackSpawn, callbackEntry⟩
               let reply := PositionManager.GasCallback.modifyLiquiditiesUnlockReply
@@ -569,7 +691,7 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode)
     (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hfresh : Sh W s [] Memory.empty G 0) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
     (executeCallback : ∀ (child : Frame) (state : Frame.State),
       child.message.context.recipient = Posm.addr →
       child.message.context.code = Posm.code →
@@ -581,19 +703,20 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
       child.message.context.calldata =
         Lp.callbackCalldataWith t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r →
       child.checkpoint.world = Lp.callbackWorld W ctx.caller →
-      except64th (except64th (G - 4258) - 3690) ≤ child.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ child.message.gas →
       child.message.gas ≤ G →
       child.message.gas < 2 ^ 256 →
       Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
+      manager ∈ state.accessedAddresses →
       ∃ out, RunKeeps ⟨0, child.message.context, state⟩
         (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)) Qc ∧
         (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
     ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Lp.WithdrawalEnvelopeCalls ctx Qc) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
   obtain ⟨out, run, rest⟩ := Lp.withdrawalUntil_finishesWithCallbackKeepsTo (Qc := fun _ => Qc)
-    w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hfresh hg hG
-    fun child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 _ =>
-      executeCallback child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12
+    w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hfresh hwarm hg hG
+    fun child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 _ =>
+      executeCallback child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13
   exact ⟨out, run.mono fun L hL => CallView.CallsAre.mono (.cons (fun _ _ ⟨a1, a2, a3, inner⟩ =>
       ⟨a1, a2, a3, CallView.CallsAre.mono (.cons (fun _ _ ⟨b1, b2, b3, _, _, q⟩ =>
         ⟨b1, b2, b3, q⟩) .nil) inner⟩) .nil) hL, rest⟩
@@ -610,7 +733,7 @@ private theorem Lp.withdrawalUntil_finishesWithCallbackBounded {ctx : CallContex
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode)
     (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hfresh : Sh W s [] Memory.empty G 0) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
     (executeCallback : ∀ (child : Frame) (state : Frame.State),
       child.message.context.recipient = Posm.addr →
       child.message.context.code = Posm.code →
@@ -622,20 +745,21 @@ private theorem Lp.withdrawalUntil_finishesWithCallbackBounded {ctx : CallContex
       child.message.context.calldata =
         Lp.callbackCalldataWith t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r →
       child.checkpoint.world = Lp.callbackWorld W ctx.caller →
-      except64th (except64th (G - 4258) - 3690) ≤ child.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ child.message.gas →
       child.message.gas ≤ G →
       child.message.gas < 2 ^ 256 →
       Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
+      manager ∈ state.accessedAddresses →
       ∃ out, Nonempty (Frame.Run ⟨0, child.message.context, state⟩
         (.exit (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)))) ∧
         (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
   obtain ⟨out, keeps, rest⟩ := Lp.withdrawalUntil_finishesWithCallbackKeeps (Qc := fun _ => True)
-    w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hfresh
-    hg hG (fun child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 => by
+    w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hfresh hwarm
+    hg hG (fun child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 => by
       obtain ⟨out, ⟨run⟩, zero⟩ :=
-        executeCallback child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12
+        executeCallback child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13
       exact ⟨out, ⟨run, trivial⟩, zero⟩)
   exact ⟨out, keeps.nonempty, rest⟩
 
@@ -649,7 +773,7 @@ private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode)
     (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hfresh : Sh W s [] Memory.empty G 0) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
     (executeCallback : ∀ (child : Frame) (state : Frame.State),
       child.message.context.recipient = Posm.addr →
       child.message.context.code = Posm.code →
@@ -661,10 +785,11 @@ private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s
       child.message.context.calldata =
         Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r →
       child.checkpoint.world = Lp.callbackWorld W ctx.caller →
-      except64th (except64th (G - 4258) - 3690) ≤ child.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ child.message.gas →
       child.message.gas ≤ G →
       child.message.gas < 2 ^ 256 →
       Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
+      manager ∈ state.accessedAddresses →
       ∃ out, Nonempty (Frame.Run ⟨0, child.message.context, state⟩
         (.exit (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)))) ∧
         (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
@@ -672,7 +797,7 @@ private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world :=
   Lp.withdrawalUntil_finishesWithCallbackBounded w t x r (2 ^ 256 - 1) hcode hfork
     (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
-    hdepth hrec hlock hlocked hmgr hposm hfresh hg hG executeCallback
+    hdepth hrec hlock hlocked hmgr hposm hfresh hwarm hg hG executeCallback
 
 /-- Accounting and transfer conditions for the actual zero-modification CALL.
 The two credit keys are those read by the deployed TAKE_PAIR decoder. -/
@@ -804,8 +929,9 @@ theorem Lp.withdrawalUntil_zero_finishesCountedKeeps {ctx : CallContext} {s : Fr
     (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info = 0)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -813,14 +939,14 @@ theorem Lp.withdrawalUntil_zero_finishesCountedKeeps {ctx : CallContext} {s : Fr
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -829,26 +955,27 @@ theorem Lp.withdrawalUntil_zero_finishesCountedKeeps {ctx : CallContext} {s : Fr
       (Lp.WithdrawalCalls W ctx t 0 0 0 recipient) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world := by
-  obtain ⟨outerMinimum, floorBound, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
+  obtain ⟨outerMinimum, floorBound, modGrant⟩ := within.floor_bounds hgas
+  have prefixM := within.1
   have floorBound' :
-      387136 + (841 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1)) ≤
-        except64th (except64th (G - 4258) - 3690) := by
-    simpa only [Bool.false_eq_true, ↓reduceIte] using floorBound
-  have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
+      21471 + M + (841 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1)) ≤
+        except64th (except64th (G - 4258) - 1190) := by
+    exact floorBound
+  have callbackMinimum : 21471 ≤ except64th (except64th (G - 4258) - 1190) := by omega
   refine Lp.withdrawalUntil_finishesWithCallbackKeeps
     (Qc := Lp.WithdrawalCallbackCalls W ctx.caller t 0 0 0 recipient) W t 0 recipient deadline hcode hfork hcd
     hlive hdl hstatic
-    (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
+    (by omega) hrec hlock hlocked hmgr hposm hfresh hwarm outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
-    callbackLe width fresh
+    callbackLe width fresh mgrWarm
   have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : 2 + max d0 d1 ≤ callback.message.context.depthLeft := by omega
-  have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
+  have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
       childFloor, _, _, childCaller, childRec, _, _, _, _, _, childPacket, childWorld, _, _, _, _,
       paid, access, accessBound, modeled, pendingEq⟩ :=
     Lp.callback_opens_modify (W := W) ctx.caller t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
-      code cbFork packet value (by omega) rec caller hside (Nat.zero_le _) hmgr fresh cbMin width
+      code cbFork packet value (by omega) rec caller hside (Nat.zero_le _) hmgr fresh mgrWarm cbMin width
   have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
       (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access := by
     simpa only [context] using modeled
@@ -857,7 +984,7 @@ theorem Lp.withdrawalUntil_zero_finishesCountedKeeps {ctx : CallContext} {s : Fr
   have enough : 76414 ≤
       (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
         (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access).message.gas := by
-    have hmod := (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
+    have hmod := (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 21471))).trans childFloor
     omega
   have siteLo' : callback.message.gas - 21371 ≤ site.state.machine.gasLeft := siteLo
   have siteHi' : site.state.machine.gasLeft ≤ callback.message.gas := siteHi
@@ -1020,8 +1147,9 @@ theorem Lp.withdrawalUntil_zero_finishesCounted {ctx : CallContext} {s : Frame.S
     (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info = 0)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -1029,14 +1157,14 @@ theorem Lp.withdrawalUntil_zero_finishesCounted {ctx : CallContext} {s : Frame.S
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -1046,7 +1174,7 @@ theorem Lp.withdrawalUntil_zero_finishesCounted {ctx : CallContext} {s : Frame.S
       Locked out.world := by
   obtain ⟨out, keeps, rest⟩ := Lp.withdrawalUntil_zero_finishesCountedKeeps t recipient deadline
     hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside
-    quiet flag hfresh hG hgas accounting
+    quiet flag hfresh hwarm hG within hgas accounting
   exact ⟨out, keeps.nonempty, rest⟩
 
 /-- `Lp.withdrawalUntil_zero_finishesCounted` at the largest deadline, `2^256 − 1`. -/
@@ -1059,8 +1187,9 @@ theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
     (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info = 0)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -1068,14 +1197,14 @@ theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -1085,7 +1214,7 @@ theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
       Locked out.world :=
   Lp.withdrawalUntil_zero_finishesCounted t recipient (2 ^ 256 - 1) hcode hfork
     (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
-    hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG hgas accounting
+    hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hwarm hG within hgas accounting
 
 /-- **What the zero-amount removal returns** (for the withdrawal run's after-world). The settled
 result `result` of the modification child at `site`, for the request of amount `0` by `a`, is a
@@ -1131,8 +1260,9 @@ theorem Lp.zeroModifyBooks_returns {W : World} {a : Address} {t : U256} {recipie
     {site : Frame.Running} {access G g g0 g1 : Nat}
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
-    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W a t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ g)
     (siteStatic : site.context.isStatic = false)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
@@ -1140,7 +1270,7 @@ theorem Lp.zeroModifyBooks_returns {W : World} {a : Address} {t : U256} {recipie
     {cr : Frame.Running} {raw : Except Fault Frame.Exit} :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
-    except64th (g - 23971) ≤ child.message.gas →
+    except64th (g - 21471) ≤ child.message.gas →
     child.message.context.caller = Posm.addr →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
@@ -1149,10 +1279,11 @@ theorem Lp.zeroModifyBooks_returns {W : World} {a : Address} {t : U256} {recipie
     enter child = .run cr → Frame.Run cr (.exit raw) →
     Lp.ZeroModifyReturns W a t site access (raw >>= settle child) := by
   intro child childFloor childCaller childRec childPacket childWorld inputs entered run
-  obtain ⟨_, _, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
+  obtain ⟨_, _, modGrant⟩ := within.floor_bounds hgas
+  have prefixM := within.1
   have enough : 75573 ≤ child.message.gas := by
     have hmod :=
-      (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
+      (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 21471))).trans childFloor
     omega
   unfold Lp.ZeroModifyBooks at inputs
   let C := child.message.context
@@ -1269,8 +1400,9 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
     {site : Frame.Running} {access G g g0 g1 d0 d1 : Nat}
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
-    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    {M : Nat} (within : Lp.ModifyWithin W a t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ g)
     (siteStatic : site.context.isStatic = false)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
@@ -1278,7 +1410,7 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
     {cr : Frame.Running} {raw : Except Fault Frame.Exit} :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
-    except64th (g - 23971) ≤ child.message.gas →
+    except64th (g - 21471) ≤ child.message.gas →
     child.message.context.caller = Posm.addr →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
@@ -1287,7 +1419,7 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
     enter child = .run cr → Frame.Run cr (.exit raw) →
     Lp.ZeroModifyReturns W a t site access (raw >>= settle child) := by
   intro _ childFloor childCaller childRec childPacket childWorld inputs entered run
-  exact Lp.zeroModifyBooks_returns hmgr quiet hgas callbackFloor siteStatic sitePacket request
+  exact Lp.zeroModifyBooks_returns hmgr quiet within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) callbackFloor siteStatic sitePacket request
     childFloor childCaller childRec childPacket childWorld inputs.books entered run
 
 /-! ### Negative-liquidity and notified withdrawals -/
@@ -1656,6 +1788,121 @@ private theorem clearTickWorld_state_preserves (W : World) (key : U256) :
     (sstoreWorld (sstoreWorld W manager key 0) manager (key + 1) 0) (key + 2) 0
   exact ⟨fun b => (h3.1 b).trans ((h2.1 b).trans (h1.1 b)), h3.2.trans (h2.2.trans h1.2)⟩
 
+/-! ### Writes of one account's words keep every other account
+
+The world the ether send is checkpointed on is built from the removal's start world by the
+manager's own writes: the walk names each (`sstoreWorld` and `tstoreWorld` of the manager, the
+tick updates and flips, the position's checkpoint, the cleared ticks, the delta postings, the
+take's posting). Each keeps every account but the writer's (`Lp.OthersKept`), so a recipient other
+than the manager keeps its account across all of them. -/
+
+/-- **Every account but `a` is the same in `w'` as in `w`.** -/
+def Lp.OthersKept (a : Address) (w w' : World) : Prop :=
+  ∀ r, r ≠ a → w'.state.get r = w.state.get r
+
+theorem Lp.OthersKept.refl (a : Address) (w : World) : Lp.OthersKept a w w := fun _ _ => rfl
+
+theorem Lp.OthersKept.trans {a : Address} {w w' w'' : World} (h : Lp.OthersKept a w w')
+    (h' : Lp.OthersKept a w' w'') : Lp.OthersKept a w w'' := fun r hr => (h' r hr).trans (h r hr)
+
+theorem Lp.OthersKept.of_state {a : Address} {w w' : World} (h : w'.state = w.state) :
+    Lp.OthersKept a w w' := fun _ _ => by rw [h]
+
+theorem Lp.OthersKept.ite {a : Address} {w x y : World} {c : Prop} [Decidable c]
+    (hx : Lp.OthersKept a w x) (hy : Lp.OthersKept a w y) :
+    Lp.OthersKept a w (if c then x else y) := by
+  split
+  · exact hx
+  · exact hy
+
+theorem Lp.othersKept_sstoreWorld (w : World) (a : Address) (k v : U256) :
+    Lp.OthersKept a w (sstoreWorld w a k v) := fun _ hr =>
+  State.setStorageValue_get_ne _ (Ne.symm hr) k v
+
+theorem Lp.othersKept_tstoreWorld (w : World) (a b : Address) (k v : U256) :
+    Lp.OthersKept a w (tstoreWorld w b k v) := Lp.OthersKept.of_state rfl
+
+theorem Lp.othersKept_takePostedWorld (w : World) (a b : Address) (key : U256) :
+    Lp.OthersKept a w (PoolManager.GasUnlock.takePostedWorld w b key) := by
+  unfold PoolManager.GasUnlock.takePostedWorld
+  exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
+
+theorem Lp.othersKept_callbackWorld (w : World) (a b : Address) :
+    Lp.OthersKept a w (Lp.callbackWorld w b) := Lp.OthersKept.of_state rfl
+
+theorem Lp.othersKept_flipTickWorld (w : World) (ctx : CallContext) (base tick spacing : U256) :
+    Lp.OthersKept ctx.recipient w (PoolManager.GasModify.flipTickWorld w ctx base tick spacing) :=
+  Lp.othersKept_sstoreWorld _ _ _ _
+
+theorem Lp.othersKept_tickFlagsWorld (w : World) (ctx : CallContext) :
+    Lp.OthersKept ctx.recipient w (PoolManager.GasModify.tickFlagsWorld w ctx) := by
+  have ticks : Lp.OthersKept ctx.recipient w (PoolManager.GasModify.worldTicks w ctx) :=
+    (Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)
+  unfold PoolManager.GasModify.tickFlagsWorld
+  dsimp only
+  split
+  · split
+    · exact ticks
+    · exact ticks.trans (Lp.othersKept_flipTickWorld _ _ _ _ _)
+  · refine Lp.OthersKept.trans ?_ (Lp.othersKept_flipTickWorld _ _ _ _ _)
+    split
+    · exact ticks
+    · exact ticks.trans (Lp.othersKept_flipTickWorld _ _ _ _ _)
+
+theorem Lp.othersKept_positionCheckpointWorld (w : World) (a : Address) (slot in0 in1 : U256) :
+    Lp.OthersKept a w (PoolManager.GasModify.positionCheckpointWorld w a slot in0 in1) :=
+  (Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)
+
+theorem Lp.othersKept_clearTickWorld (w : World) (a : Address) (key : U256) :
+    Lp.OthersKept a w (PoolManager.GasModify.clearTickWorld w a key) :=
+  ((Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)).trans
+    (Lp.othersKept_sstoreWorld _ _ _ _)
+
+theorem Lp.othersKept_accountDeltaWorld (w : World) (ctx : CallContext) (key signed : U256) (a : Address) :
+    Lp.OthersKept a w (PoolManager.GasModify.accountDeltaWorld w ctx key signed) := by
+  unfold PoolManager.GasModify.accountDeltaWorld PoolManager.GasModify.accountDeltaCountWorld
+  dsimp only
+  split
+  · exact Lp.OthersKept.refl _ _
+  · split
+    · exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
+    · split
+      · exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
+      · exact Lp.othersKept_tstoreWorld _ _ _ _ _
+
+/-- **The removal's writes keep every account but the manager's**: the world the walk names for
+the removal's return (`w2`) has every other account as the world the child starts in. -/
+private theorem modifyNegative_othersKept (W : World) (ctx : CallContext)
+    (hrec : ctx.recipient = manager)
+    (slot packed growth0 growth1 base lo up lower upper tick liquidityKey liquidityWord
+      key0 key1 high low : U256) :
+    let tickWorld := tickFlagsWorld W ctx
+    let written := sstoreWorld tickWorld ctx.recipient slot packed
+    let checkpoints := positionCheckpointWorld written ctx.recipient slot growth0 growth1
+    let W1 := if lower = 0 then checkpoints
+      else clearTickWorld checkpoints ctx.recipient (PoolManager.tickSlot base lo)
+    let W2 := if upper = 0 then W1
+      else clearTickWorld W1 ctx.recipient (PoolManager.tickSlot base up)
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then sstoreWorld W2 ctx.recipient liquidityKey liquidityWord
+      else W2
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    Lp.OthersKept manager W w2 := by
+  intro tickWorld written checkpoints W1 W2 finalWorld w1 w2
+  rw [← hrec]
+  have hCp : Lp.OthersKept ctx.recipient W checkpoints :=
+    ((Lp.othersKept_tickFlagsWorld W ctx).trans (Lp.othersKept_sstoreWorld _ _ _ _)).trans
+      (Lp.othersKept_positionCheckpointWorld _ _ _ _ _)
+  have hW1 : Lp.OthersKept ctx.recipient W W1 :=
+    Lp.OthersKept.ite hCp (hCp.trans (Lp.othersKept_clearTickWorld _ _ _))
+  have hW2 : Lp.OthersKept ctx.recipient W W2 :=
+    Lp.OthersKept.ite hW1 (hW1.trans (Lp.othersKept_clearTickWorld _ _ _))
+  have hF : Lp.OthersKept ctx.recipient W finalWorld :=
+    Lp.OthersKept.ite hW2 (Lp.OthersKept.ite (hW2.trans (Lp.othersKept_sstoreWorld _ _ _ _)) hW2)
+  exact (hF.trans (Lp.othersKept_accountDeltaWorld _ _ _ _ _)).trans
+    (Lp.othersKept_accountDeltaWorld _ _ _ _ _)
+
 private theorem modifyNegative_state_preserves (W : World) (ctx : CallContext)
     (hrec : ctx.recipient = manager)
     (slot packed growth0 growth1 base lo up lower upper tick liquidityKey liquidityWord
@@ -1827,8 +2074,8 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
     (PoolManager.positionKey C.caller lo up salt) base
   let written := sstoreWorld tickWorld C.recipient slot
     (positionLiquidityStoreWord old (positionLiquiditySum old d))
-  let spent := tickFlagsCharge V C + 2297 +
-    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 24387
+  let spent := tickFlagsChargePriced V C + 297 +
+    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 3187
   let fees := PoolManager.feesDeltaWord
     (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
     (feeMulDivWord (in1 - sget written C (slot + 2)) liq)
@@ -1841,8 +2088,8 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
   let W2 := if upper = 0 then W1
     else clearTickWorld W1 C.recipient (PoolManager.tickSlot base up)
   let m2 := if upper = 0 then m1 else insideScratch m1 base up
-  let lowerCost := if lower = 0 then 26 else 66461
-  let upperCost := if upper = 0 then 20 else 66455
+  let lowerCost := if lower = 0 then 26 else 15161
+  let upperCost := if upper = 0 then 20 else 15155
   let slot0 := sget W2 C base
   let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
   let sqrtP := slot0.and PoolManager.mask160W
@@ -1856,12 +2103,12 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
       sstoreWorld W2 C.recipient key (positionLiquidityStoreWord current new)
     else W2
   let routeCharge := if tick.toInt < lo.toInt then
-      2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
+      361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
         PoolManager.tickMathGas lo + PoolManager.tickMathGas up
     else if tick.toInt < up.toInt then
-      29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
+      6056 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
         PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
-    else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+    else 730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
   let charge := lowerCost + upperCost + 15 + routeCharge
   let events := modifyEventMemory m2
   let key0 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0)
@@ -1879,7 +2126,7 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
     let w2 := accountDeltaWorld w1 C key1 low
     let old0 := tget finalWorld C key0
     let old1 := tget w1 C key1
-    let finalCharge := spent + 48924 + charge + 3217 +
+    let finalCharge := spent + 44724 + charge + 3217 +
       accountDeltaGas old0 high + accountDeltaGas old1 low
     Lp.ModifyOwed W a t x C ∧
     TickFacts V C ∧
@@ -1963,15 +2210,33 @@ def Lp.ZeroModifyNotifiedContinuation (W : World) (a : Address) (t : U256)
   tget V C key0 = 0 ∧ tget V C key1 = 0 ∧ tget V C PoolManager.countSlotU256 = 0 ∧
   Lp.NotifiedTakePairTail site child final low g0 g1 gs d0 d1 ds
 
-/-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
+/-- `Lp.NegativeModifyCore` is monotone in its tail, read at the modification child it names. -/
+theorem Lp.NegativeModifyCore.mono {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat}
+    {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
+    (core : Lp.NegativeModifyCore W a t x min0 min1 site access tail)
+    (f : ∀ after low finalCharge,
+      tail (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
+        site.state.machine.gasLeft access) after low finalCharge →
+      tail' (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
+        site.state.machine.gasLeft access) after low finalCharge) :
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail' := by
+  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    tl⟩ := core
+  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    f _ _ _ tl⟩
+
+/-- **The settlement of the removal, keeping the walk's lets, with the fees word named, and every
+account but the manager's kept.** As
 `Lp.callback_negativeModify_settleKeep`, and the returned `fees` word is the core's fee word: the
 fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
 differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
-restated at the modification child the tail is read at). -/
-theorem Lp.callback_negativeModify_settleKeepFeesQuiet
+restated at the modification child the tail is read at).  Within the gas the branch needs: for a child given at least `M`
+gas, `M` covering the priced prefix's costliest `78567` and the branch's need
+(`negativeModifyBudget`), the receipt's charge is at most `M`. -/
+theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
     {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
-    {tail : Frame → World → U256 → Nat → Prop}
+    {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
     (hx : 0 < x)
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
@@ -1986,7 +2251,8 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    363165 ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
       ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
@@ -2013,7 +2279,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
         (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
       let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
       let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
-      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child' delta fees after finalCharge ∧
+      PositionManager.GasCallback.NegativeModifyCallbackReceiptAt M site child' delta fees after finalCharge ∧
       ChildKeeps child' (CallView.CallsAre · []) ∧
       U256.signextend 0xf upperDiff = upperDiff ∧
       U256.signextend 0xf lowerDiff = lowerDiff ∧
@@ -2023,8 +2289,9 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
       takeKey1 ≠ PoolManager.countSlotU256 ∧
       (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
       after.state.get Posm.addr = W.state.get Posm.addr ∧
+      Lp.OthersKept manager (Lp.callbackWorld W a) after ∧
       tail child' after (U256.signextend 0xf delta) finalCharge := by
-  intro child childCaller childRec childPacket childWorld spawned enough core
+  intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   have installed : ((Lp.callbackWorld W a).state.get managerWord.toAddress).code =
       PoolManager.code := by
     rw [Lp.callbackWorld_state, managerWord_toAddress, PoolManager.code_eq_managerCode]
@@ -2049,8 +2316,8 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
     (PoolManager.positionKey C.caller lo up salt) base
   let written := sstoreWorld tickWorld C.recipient slot
     (positionLiquidityStoreWord old (positionLiquiditySum old d))
-  let spent := tickFlagsCharge V C + 2297 +
-    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 24387
+  let spent := tickFlagsChargePriced V C + 297 +
+    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 3187
   let fees := PoolManager.feesDeltaWord
     (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
     (feeMulDivWord (in1 - sget written C (slot + 2)) liq)
@@ -2063,8 +2330,8 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
   let W2 := if upper = 0 then W1
     else clearTickWorld W1 C.recipient (PoolManager.tickSlot base up)
   let m2 := if upper = 0 then m1 else insideScratch m1 base up
-  let lowerCost := if lower = 0 then 26 else 66461
-  let upperCost := if upper = 0 then 20 else 66455
+  let lowerCost := if lower = 0 then 26 else 15161
+  let upperCost := if upper = 0 then 20 else 15155
   let slot0 := sget W2 C base
   let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
   let sqrtP := slot0.and PoolManager.mask160W
@@ -2078,12 +2345,12 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
       sstoreWorld W2 C.recipient key (positionLiquidityStoreWord current new)
     else W2
   let routeCharge := if tick.toInt < lo.toInt then
-      2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
+      361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
         PoolManager.tickMathGas lo + PoolManager.tickMathGas up
     else if tick.toInt < up.toInt then
-      29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
+      6056 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
         PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
-    else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+    else 730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
   let charge := lowerCost + upperCost + 15 + routeCharge
   let events := modifyEventMemory m2
   let key0 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0)
@@ -2105,7 +2372,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
   let w2 := accountDeltaWorld w1 C key1 low
   let old0 := tget finalWorld C key0
   let old1 := tget w1 C key1
-  let finalCharge := spent + 48924 + charge + 3217 +
+  let finalCharge := spent + 44724 + charge + 3217 +
     accountDeltaGas old0 high + accountDeltaGas old1 low
   have negIn : (U256.signextend 0xf (0 - (Lp.valsWith W a t x min0 min1).x)).toInt < 0 :=
     negativeInput_of_pos_small hx owed.small
@@ -2125,9 +2392,9 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
     dsimp only [up]
     rw [Lp.modify_cw W t x childPacket 0xc4 6 _ (by decide +kernel) rfl, signextend_intW]
   have loHi : (Lp.position W t).lo.val ≤ 887272 := by
-    have := owed.ordered; have := owed.hiMax; omega
+    have := owed.ordered; have := owed.hiMax; clear budget prefixGas enough; omega
   have upLo : -887272 ≤ (Lp.position W t).hi.val := by
-    have := owed.ordered; have := owed.loMin; omega
+    have := owed.ordered; have := owed.loMin; clear budget prefixGas enough; omega
   have loValid : U256.gtCheck (PoolManager.c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 := by
     rw [loEq]
     exact c164A_valid_of_tick_bounds _ owed.loMin loHi
@@ -2202,12 +2469,12 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
       exact ite_eq_left (show (0 : U256) = 0 from rfl)
     exact Eq.mp (congrArg (fun w : World => tget w C key1 = 0) zeroPosting) unchanged
   have receipt :=
-    PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeeps
+    PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeepsAt
       (r := site) (v := Lp.valsWith W a t x min0 min1) (before := Lp.callbackWorld W a)
       (L := site.state.machine.gasLeft) (acc := access)
       (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
       request siteStatic installed negIn spawned facts ticks lowerAligned upperAligned disabled
-      enough positionFits loValid upValid loPrice' upPrice' fits0 fits1
+      prefixGas enough budget positionFits loValid upValid loPrice' upPrice' fits0 fits1
       (fun h => ⟨lt_min pLoPos pUpPos, belowMath h⟩)
       (fun h1 h2 =>
         let ⟨hsp, hrest⟩ := insideMath h1 h2
@@ -2258,11 +2525,218 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuiet
   have hVState : V.state = W.state := by
     change V = Lp.callbackWorld W a at childWorld
     rw [childWorld, Lp.callbackWorld_state]
+  have hKept := modifyNegative_othersKept V C childRec slot
+    (positionLiquidityStoreWord old (positionLiquiditySum old d)) in0 in1 base lo up lower upper
+    tick key (positionLiquidityStoreWord current new) key0 key1 high low
   exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
     belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
     empty0, empty1, countEmpty, delta, fees, rfl, rfl, receipt.1, receipt.2, upperFits, lowerFits, upperOK,
     lowerOK, keys, keyCount0, keyCount1, fun b => (hStateV.1 b).trans (by rw [hVState]),
-    hStateV.2.trans (by rw [hVState]), tailGoal⟩
+    hStateV.2.trans (by rw [hVState]),
+    fun r hr => (hKept r hr).trans (by rw [hVState, Lp.callbackWorld_state]), tailGoal⟩
+
+
+/-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
+`Lp.callback_negativeModify_settleKeep`, and the returned `fees` word is the core's fee word: the
+fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
+differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
+restated at the modification child the tail is read at).  Within the gas the branch needs: for a child given at least `M`
+gas, `M` covering the priced prefix's costliest `78567` and the branch's need
+(`negativeModifyBudget`), the receipt's charge is at most `M`. -/
+theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
+    {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
+    {site : Frame.Running} {access : Nat}
+    {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
+    (hx : 0 < x)
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.valsWith W a t x min0 min1)) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    78567 ≤ M → M ≤ child.message.gas →
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
+      (let C := child'.message.context
+        let V := child'.checkpoint.world
+        let d := U256.signextend 0xf (cw C 0xe4)
+        let base := poolSlot C
+        let lo := U256.signextend 2 (cw C 0xa4)
+        let up := U256.signextend 2 (cw C 0xc4)
+        let slot := PoolManager.positionSlot base C.caller lo up (cw C 0x104)
+        let tickWorld := tickFlagsWorld V C
+        let old := sget tickWorld C slot
+        let liq := old.and PoolManager.mask128W
+        let in0 := PoolManager.insideWord tickWorld C.recipient base lo up 1
+        let in1 := PoolManager.insideWord tickWorld C.recipient base lo up 2
+        let written := sstoreWorld tickWorld C.recipient slot
+          (positionLiquidityStoreWord old (positionLiquiditySum old d))
+        fees = PoolManager.feesDeltaWord
+          (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
+          (feeMulDivWord (in1 - sget written C (slot + 2)) liq)) ∧
+      let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
+      let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
+      PositionManager.GasCallback.NegativeModifyCallbackReceiptAt M site child' delta fees after finalCharge ∧
+      ChildKeeps child' (CallView.CallsAre · []) ∧
+      U256.signextend 0xf upperDiff = upperDiff ∧
+      U256.signextend 0xf lowerDiff = lowerDiff ∧
+      U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
+      U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 ∧
+      takeKey0 ≠ takeKey1 ∧ takeKey0 ≠ PoolManager.countSlotU256 ∧
+      takeKey1 ≠ PoolManager.countSlotU256 ∧
+      (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
+      after.state.get Posm.addr = W.state.get Posm.addr ∧
+      tail child' after (U256.signextend 0xf delta) finalCharge := by
+  intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
+  refine (Lp.callback_negativeModify_settleKeepFeesQuietKept hx hmgr quiet siteStatic sitePacket
+    request childCaller childRec childPacket childWorld spawned prefixGas enough budget core).mono ?_
+  rintro after low finalCharge ⟨delta, fees, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
+    -, tl⟩
+  exact ⟨delta, fees, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, tl⟩
+
+/-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
+`Lp.callback_negativeModify_settleKeep`, and the returned `fees` word is the core's fee word: the
+fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
+differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
+restated at the modification child the tail is read at). -/
+theorem Lp.callback_negativeModify_settleKeepFeesQuiet
+    {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
+    {site : Frame.Running} {access : Nat}
+    {tail : Frame → World → U256 → Nat → Prop}
+    (hx : 0 < x)
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.valsWith W a t x min0 min1)) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    363165 ≤ child.message.gas →
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
+      (let C := child'.message.context
+        let V := child'.checkpoint.world
+        let d := U256.signextend 0xf (cw C 0xe4)
+        let base := poolSlot C
+        let lo := U256.signextend 2 (cw C 0xa4)
+        let up := U256.signextend 2 (cw C 0xc4)
+        let slot := PoolManager.positionSlot base C.caller lo up (cw C 0x104)
+        let tickWorld := tickFlagsWorld V C
+        let old := sget tickWorld C slot
+        let liq := old.and PoolManager.mask128W
+        let in0 := PoolManager.insideWord tickWorld C.recipient base lo up 1
+        let in1 := PoolManager.insideWord tickWorld C.recipient base lo up 2
+        let written := sstoreWorld tickWorld C.recipient slot
+          (positionLiquidityStoreWord old (positionLiquiditySum old d))
+        fees = PoolManager.feesDeltaWord
+          (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
+          (feeMulDivWord (in1 - sget written C (slot + 2)) liq)) ∧
+      let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
+      let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
+      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child' delta fees after finalCharge ∧
+      ChildKeeps child' (CallView.CallsAre · []) ∧
+      U256.signextend 0xf upperDiff = upperDiff ∧
+      U256.signextend 0xf lowerDiff = lowerDiff ∧
+      U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
+      U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 ∧
+      takeKey0 ≠ takeKey1 ∧ takeKey0 ≠ PoolManager.countSlotU256 ∧
+      takeKey1 ≠ PoolManager.countSlotU256 ∧
+      (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
+      after.state.get Posm.addr = W.state.get Posm.addr ∧
+      tail child' after (U256.signextend 0xf delta) finalCharge := by
+  intro child childCaller childRec childPacket childWorld spawned enough core
+  exact Lp.callback_negativeModify_settleKeepFeesQuietAt hx hmgr quiet siteStatic sitePacket request
+    childCaller childRec childPacket childWorld spawned (by decide) enough
+    (negativeModifyBudget_le _ _) core
+
+/-- As `Lp.callback_negativeModify_settleKeepFees`, within the gas the branch needs, `M`. -/
+theorem Lp.callback_negativeModify_settleKeepFeesAt
+    {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
+    {site : Frame.Running} {access : Nat}
+    {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
+    (hx : 0 < x)
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.valsWith W a t x min0 min1)) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    78567 ≤ M → M ≤ child.message.gas →
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
+      (let C := child'.message.context
+        let V := child'.checkpoint.world
+        let d := U256.signextend 0xf (cw C 0xe4)
+        let base := poolSlot C
+        let lo := U256.signextend 2 (cw C 0xa4)
+        let up := U256.signextend 2 (cw C 0xc4)
+        let slot := PoolManager.positionSlot base C.caller lo up (cw C 0x104)
+        let tickWorld := tickFlagsWorld V C
+        let old := sget tickWorld C slot
+        let liq := old.and PoolManager.mask128W
+        let in0 := PoolManager.insideWord tickWorld C.recipient base lo up 1
+        let in1 := PoolManager.insideWord tickWorld C.recipient base lo up 2
+        let written := sstoreWorld tickWorld C.recipient slot
+          (positionLiquidityStoreWord old (positionLiquiditySum old d))
+        fees = PoolManager.feesDeltaWord
+          (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
+          (feeMulDivWord (in1 - sget written C (slot + 2)) liq)) ∧
+      let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
+      let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
+      PositionManager.GasCallback.NegativeModifyCallbackReceiptAt M site child' delta fees after finalCharge ∧
+      U256.signextend 0xf upperDiff = upperDiff ∧
+      U256.signextend 0xf lowerDiff = lowerDiff ∧
+      U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
+      U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 ∧
+      takeKey0 ≠ takeKey1 ∧ takeKey0 ≠ PoolManager.countSlotU256 ∧
+      takeKey1 ≠ PoolManager.countSlotU256 ∧
+      (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
+      after.state.get Posm.addr = W.state.get Posm.addr ∧
+      tail child' after (U256.signextend 0xf delta) finalCharge := by
+  intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
+  obtain ⟨a0, a1, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14,
+      p15, p16, p17, delta, fees, low, accrued, receipt, _, rest⟩ :=
+    Lp.callback_negativeModify_settleKeepFeesQuietAt hx hmgr quiet siteStatic sitePacket request
+      childCaller childRec childPacket childWorld spawned prefixGas enough budget core
+  exact ⟨a0, a1, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14,
+    p15, p16, p17, delta, fees, low, accrued, receipt, rest⟩
 
 /-- Retain the accrued fees and accounting facts of the settled removal. -/
 theorem Lp.callback_negativeModify_settleKeepFees
@@ -2321,12 +2795,57 @@ theorem Lp.callback_negativeModify_settleKeepFees
       after.state.get Posm.addr = W.state.get Posm.addr ∧
       tail child' after (U256.signextend 0xf delta) finalCharge := by
   intro child childCaller childRec childPacket childWorld spawned enough core
-  obtain ⟨a0, a1, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14,
-      p15, p16, p17, delta, fees, low, accrued, receipt, _, rest⟩ :=
-    Lp.callback_negativeModify_settleKeepFeesQuiet hx hmgr quiet siteStatic sitePacket request
-      childCaller childRec childPacket childWorld spawned enough core
-  exact ⟨a0, a1, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14,
-    p15, p16, p17, delta, fees, low, accrued, receipt, rest⟩
+  exact Lp.callback_negativeModify_settleKeepFeesAt hx hmgr quiet siteStatic sitePacket request
+    childCaller childRec childPacket childWorld spawned (by decide) enough
+    (negativeModifyBudget_le _ _) core
+
+/-- As `Lp.callback_negativeModify_settleKeep`, within the gas the branch needs, `M`. -/
+theorem Lp.callback_negativeModify_settleKeepAt
+    {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
+    {site : Frame.Running} {access : Nat}
+    {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
+    (hx : 0 < x)
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.valsWith W a t x min0 min1)) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    78567 ≤ M → M ≤ child.message.gas →
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
+      let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
+      let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
+      PositionManager.GasCallback.NegativeModifyCallbackReceiptAt M site child' delta fees after finalCharge ∧
+      U256.signextend 0xf upperDiff = upperDiff ∧
+      U256.signextend 0xf lowerDiff = lowerDiff ∧
+      U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
+      U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 ∧
+      takeKey0 ≠ takeKey1 ∧ takeKey0 ≠ PoolManager.countSlotU256 ∧
+      takeKey1 ≠ PoolManager.countSlotU256 ∧
+      (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
+      after.state.get Posm.addr = W.state.get Posm.addr ∧
+      tail child' after (U256.signextend 0xf delta) finalCharge := by
+  intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
+  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    delta, fees, hlow, _, rest⟩ :=
+    Lp.callback_negativeModify_settleKeepFeesAt hx hmgr quiet siteStatic sitePacket request
+      childCaller childRec childPacket childWorld spawned prefixGas enough budget core
+  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    delta, fees, hlow, rest⟩
 
 /-- **The settlement of the removal, keeping the walk's lets.** As
 `Lp.callback_negativeModify_settleCore`, but the conclusion stays inside `Lp.NegativeModifyCore`:
@@ -2371,18 +2890,15 @@ theorem Lp.callback_negativeModify_settleKeep
       after.state.get Posm.addr = W.state.get Posm.addr ∧
       tail child' after (U256.signextend 0xf delta) finalCharge := by
   intro child childCaller childRec childPacket childWorld spawned enough core
-  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-    delta, fees, hlow, _, rest⟩ :=
-    Lp.callback_negativeModify_settleKeepFees hx hmgr quiet siteStatic sitePacket request
-      childCaller childRec childPacket childWorld spawned enough core
-  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-    delta, fees, hlow, rest⟩
+  exact Lp.callback_negativeModify_settleKeepAt hx hmgr quiet siteStatic sitePacket request
+    childCaller childRec childPacket childWorld spawned (by decide) enough
+    (negativeModifyBudget_le _ _) core
 
 /-- Shared settlement helper for both unnotified and notified negative-liquidity withdrawals. -/
 private theorem Lp.callback_negativeModify_settleCore
     {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
-    {tail : Frame → World → U256 → Nat → Prop}
+    {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
     (hx : 0 < x)
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
@@ -2397,7 +2913,8 @@ private theorem Lp.callback_negativeModify_settleCore
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    363165 ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     ∃ (delta fees : U256) (after : World) (finalCharge : Nat),
       let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
@@ -2406,7 +2923,7 @@ private theorem Lp.callback_negativeModify_settleCore
         (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
       let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
       let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
-      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child delta fees after finalCharge ∧
+      PositionManager.GasCallback.NegativeModifyCallbackReceiptAt M site child delta fees after finalCharge ∧
       U256.signextend 0xf upperDiff = upperDiff ∧
       U256.signextend 0xf lowerDiff = lowerDiff ∧
       U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
@@ -2416,16 +2933,16 @@ private theorem Lp.callback_negativeModify_settleCore
       (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
       after.state.get Posm.addr = W.state.get Posm.addr ∧
       tail child after (U256.signextend 0xf delta) finalCharge := by
-  intro child childCaller childRec childPacket childWorld spawned enough core
+  intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, delta, fees, _, rest⟩ :=
-    Lp.callback_negativeModify_settleKeep hx hmgr quiet siteStatic sitePacket request
-      childCaller childRec childPacket childWorld spawned enough core
+    Lp.callback_negativeModify_settleKeepAt hx hmgr quiet siteStatic sitePacket request
+      childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   exact ⟨delta, fees, _, _, rest⟩
 
 private theorem Lp.callback_negativeModify_settleCoreQuiet
     {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
-    {tail : Frame → World → U256 → Nat → Prop}
+    {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
     (hx : 0 < x)
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
@@ -2440,7 +2957,8 @@ private theorem Lp.callback_negativeModify_settleCoreQuiet
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    363165 ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     ∃ (delta fees : U256) (after : World) (finalCharge : Nat),
       let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
@@ -2449,7 +2967,7 @@ private theorem Lp.callback_negativeModify_settleCoreQuiet
         (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
       let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
       let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
-      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child delta fees after finalCharge ∧
+      PositionManager.GasCallback.NegativeModifyCallbackReceiptAt M site child delta fees after finalCharge ∧
       ChildKeeps child (CallView.CallsAre · []) ∧
       U256.signextend 0xf upperDiff = upperDiff ∧
       U256.signextend 0xf lowerDiff = lowerDiff ∧
@@ -2460,32 +2978,17 @@ private theorem Lp.callback_negativeModify_settleCoreQuiet
       (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
       after.state.get Posm.addr = W.state.get Posm.addr ∧
       tail child after (U256.signextend 0xf delta) finalCharge := by
-  intro child childCaller childRec childPacket childWorld spawned enough core
+  intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, delta, fees, _, _, rest⟩ :=
-    Lp.callback_negativeModify_settleKeepFeesQuiet hx hmgr quiet siteStatic sitePacket request
-      childCaller childRec childPacket childWorld spawned enough core
+    Lp.callback_negativeModify_settleKeepFeesQuietAt hx hmgr quiet siteStatic sitePacket request
+      childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   exact ⟨delta, fees, _, _, rest⟩
-
-/-- `Lp.NegativeModifyCore` is monotone in its tail, read at the modification child it names. -/
-theorem Lp.NegativeModifyCore.mono {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat}
-    {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
-    (core : Lp.NegativeModifyCore W a t x min0 min1 site access tail)
-    (f : ∀ after low finalCharge,
-      tail (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
-        site.state.machine.gasLeft access) after low finalCharge →
-      tail' (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
-        site.state.machine.gasLeft access) after low finalCharge) :
-    Lp.NegativeModifyCore W a t x min0 min1 site access tail' := by
-  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-    tl⟩ := core
-  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-    f _ _ _ tl⟩
 
 /-- **The removal returns in the world the walk computes** (for the withdrawal run's after-world).
 At the removal `CALL` of a withdrawal's callback frame (`site`, with the premises
 `Lp.withdrawalUntil_negative_finishesCounted` has there: the callback's request, its call data, not
 static, the child's caller, recipient, call data and checkpoint world, the gas floor
-`Lp.withdrawGasFloor` and the grants of the two outer calls), and the accounting conditions
+`Lp.withdrawGasFloorAt` at a need within `M` (`Lp.ModifyWithin`) and the grants of the two outer calls), and the accounting conditions
 `Lp.NegativeModifyCore` with any tail: for the same amounts `a0`, `a1`, any run of the entered
 modification child ends, once settled, in a success whose output is the two words `delta`, `fees`,
 whose world is the world `w2` the core's lets compute, and whose credit word `low` is `delta`'s
@@ -2495,8 +2998,9 @@ theorem Lp.negativeModify_returns {W : World} {a : Address} {t : U256} {x : Nat}
     {tail : Frame → World → U256 → Nat → Prop}
     (hx : 0 < x) (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
-    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    {M : Nat} (within : Lp.ModifyWithin W a t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ g)
     (siteStatic : site.context.isStatic = false)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
@@ -2504,7 +3008,7 @@ theorem Lp.negativeModify_returns {W : World} {a : Address} {t : U256} {x : Nat}
     {cr : Frame.Running} {raw : Except Fault Frame.Exit} :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
       (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
-    except64th (g - 23971) ≤ child.message.gas →
+    except64th (g - 21471) ≤ child.message.gas →
     child.message.context.caller = Posm.addr →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
@@ -2516,11 +3020,13 @@ theorem Lp.negativeModify_returns {W : World} {a : Address} {t : U256} {x : Nat}
       ∃ delta fees : U256, low = U256.signextend 0xf delta ∧ ∃ gas meter sub trail,
         raw >>= settle child' = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail) := by
   intro child childFloor childCaller childRec childPacket childWorld spawned core entered run
-  obtain ⟨_, _, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
-  have enough : 363165 ≤ child.message.gas :=
-    (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
-  refine (Lp.callback_negativeModify_settleKeep hx hmgr quiet siteStatic sitePacket request
-    childCaller childRec childPacket childWorld spawned enough core).mono ?_
+  obtain ⟨_, _, modGrant⟩ := within.floor_bounds hgas
+  have prefixM := within.1
+  have enough : M ≤ child.message.gas :=
+    (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 21471))).trans childFloor
+  refine (Lp.callback_negativeModify_settleKeepAt hx hmgr quiet siteStatic sitePacket request
+    childCaller childRec childPacket childWorld spawned within.1 enough
+    (within.budget childCaller childRec childPacket childWorld) core).mono ?_
   intro after low finalCharge ⟨delta, fees, hlow, receipt, _⟩
   obtain ⟨_, _, _, _, running, out, G', meter, sub, trail, entered', ⟨modRun⟩, settled, _⟩ :=
     receipt
@@ -2544,8 +3050,9 @@ theorem Lp.withdrawalUntil_negative_finishesCountedKeeps {ctx : CallContext} {s 
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -2553,14 +3060,14 @@ theorem Lp.withdrawalUntil_negative_finishesCountedKeeps {ctx : CallContext} {s 
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t x) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -2569,33 +3076,34 @@ theorem Lp.withdrawalUntil_negative_finishesCountedKeeps {ctx : CallContext} {s 
       (Lp.WithdrawalCalls W ctx t x 0 0 recipient) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world := by
-  obtain ⟨outerMinimum, floorBound, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
+  obtain ⟨outerMinimum, floorBound, modGrant⟩ := within.floor_bounds hgas
+  have prefixM := within.1
   have floorBound' :
-      387136 + (841 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1)) ≤
-        except64th (except64th (G - 4258) - 3690) := by
-    simpa only [Bool.false_eq_true, ↓reduceIte] using floorBound
-  have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
+      21471 + M + (841 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1)) ≤
+        except64th (except64th (G - 4258) - 1190) := by
+    exact floorBound
+  have callbackMinimum : 21471 ≤ except64th (except64th (G - 4258) - 1190) := by omega
   refine Lp.withdrawalUntil_finishesWithCallbackKeeps
     (Qc := Lp.WithdrawalCallbackCalls W ctx.caller t x 0 0 recipient) W t x recipient deadline hcode hfork hcd
     hlive hdl hstatic
-    (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
+    (by omega) hrec hlock hlocked hmgr hposm hfresh hwarm outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
-    callbackLe width fresh
+    callbackLe width fresh mgrWarm
   have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : 2 + max d0 d1 ≤ callback.message.context.depthLeft := by omega
-  have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
+  have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
       childFloor, _, _, childCaller, childRec, _, _, _, _, _, childPacket, childWorld, _, _, _, _,
       paid, access, accessBound, modeled, pendingEq⟩ :=
     Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
-      code cbFork packet value (by omega) rec caller hside hpart hmgr fresh cbMin width
+      code cbFork packet value (by omega) rec caller hside hpart hmgr fresh mgrWarm cbMin width
   have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
       (Lp.valsWith W ctx.caller t x 0 0) site.state.machine.gasLeft access := by
     simpa only [context] using modeled
   rw [model, pendingEq] at spawned
   rw [model] at childFloor childCaller childRec childPacket childWorld
   have enough := (modGrant.trans
-    (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
+    (except64th_mono (Nat.sub_le_sub_right callbackFloor 21471))).trans childFloor
   have siteLo' : callback.message.gas - 21371 ≤ site.state.machine.gasLeft := siteLo
   have siteHi' : site.state.machine.gasLeft ≤ callback.message.gas := siteHi
   have siteHiG : site.state.machine.gasLeft ≤ G := siteHi'.trans callbackLe
@@ -2613,7 +3121,8 @@ theorem Lp.withdrawalUntil_negative_finishesCountedKeeps {ctx : CallContext} {s 
   obtain ⟨delta, fees, after, finalCharge, receipt, noCalls, upperFits, lowerFits, upperOK, lowerOK,
       keys, keyCount0, keyCount1, _, _, tailData⟩ :=
     Lp.callback_negativeModify_settleCoreQuiet hx hmgr quiet siteStatic sitePacket request
-      childCaller childRec childPacket childWorld spawned enough core
+      childCaller childRec childPacket childWorld spawned within.1 enough
+      (within.budget childCaller childRec childPacket childWorld) core
   obtain ⟨_, obs0, obs1, obsCount, running, modOut, G', meter, sub, trail,
       entered, ⟨modRun⟩, settled, lowerGas, upperGas, chargeBound⟩ := receipt
   obtain ⟨stage0, skip0, transfer0, transfer1⟩ := tailData
@@ -2662,8 +3171,9 @@ theorem Lp.withdrawalUntil_negative_finishesCounted {ctx : CallContext} {s : Fra
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -2671,14 +3181,14 @@ theorem Lp.withdrawalUntil_negative_finishesCounted {ctx : CallContext} {s : Fra
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t x) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -2688,7 +3198,7 @@ theorem Lp.withdrawalUntil_negative_finishesCounted {ctx : CallContext} {s : Fra
       Locked out.world := by
   obtain ⟨out, keeps, rest⟩ := Lp.withdrawalUntil_negative_finishesCountedKeeps t x recipient deadline
     hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart
-    quiet flag hfresh hG hgas accounting
+    quiet flag hfresh hwarm hG within hgas accounting
   exact ⟨out, keeps.nonempty, rest⟩
 
 /-- `Lp.withdrawalUntil_negative_finishesCounted` at the largest deadline, `2^256 − 1`. -/
@@ -2702,8 +3212,9 @@ theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.St
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -2711,14 +3222,14 @@ theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.St
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t x) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -2728,7 +3239,7 @@ theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.St
       Locked out.world :=
   Lp.withdrawalUntil_negative_finishesCounted t x recipient (2 ^ 256 - 1) hcode hfork
     (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
-    hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG hgas accounting
+    hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hwarm hG within hgas accounting
 
 /-- Finish an actual notified negative-liquidity withdrawal and relock both frames.
 The scoped continuation supplies the accounting, subscriber call, and transfer conditions
@@ -2745,7 +3256,7 @@ theorem Lp.withdrawal_negative_notified_finishesCounted {ctx : CallContext} {s :
     (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info ≠ 0)
     (subPresent : (W.state.getCode (Lp.subscriber W t)).size.toU256 ≠ 0)
     (subOrdinary : getDelegatedCodeAddress (W.state.getCode (Lp.subscriber W t)) = none)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor true g0 g1 gs ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
@@ -2754,14 +3265,14 @@ theorem Lp.withdrawal_negative_notified_finishesCounted {ctx : CallContext} {s :
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t x) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -2772,28 +3283,28 @@ theorem Lp.withdrawal_negative_notified_finishesCounted {ctx : CallContext} {s :
   obtain ⟨outerMinimum, floorBound, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
   have floorBound' :
       387136 + (7962 + max (inv64 gs) (gs + 559 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1))) ≤
-        except64th (except64th (G - 4258) - 3690) := by
+        except64th (except64th (G - 4258) - 1190) := by
     simpa only [↓reduceIte] using floorBound
-  have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
+  have callbackMinimum : 21471 ≤ except64th (except64th (G - 4258) - 1190) := by omega
   refine Lp.withdrawal_finishesWithCallbackBounded W t x recipient hcode hfork hcd hstatic
-    (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
+    (by omega) hrec hlock hlocked hmgr hposm hfresh hwarm outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
-    callbackLe width fresh
+    callbackLe width fresh mgrWarm
   have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : max (2 + max d0 d1) (1 + ds) ≤ callback.message.context.depthLeft := by omega
-  have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
+  have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
       childFloor, _, _, childCaller, childRec, _, _, _, _, _, childPacket, childWorld, _, _, _, _,
       paid, access, accessBound, modeled, pendingEq⟩ :=
     Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
-      code cbFork packet value (by omega) rec caller hside hpart hmgr fresh cbMin width
+      code cbFork packet value (by omega) rec caller hside hpart hmgr fresh mgrWarm cbMin width
   have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
       (Lp.valsWith W ctx.caller t x 0 0) site.state.machine.gasLeft access := by
     simpa only [context] using modeled
   rw [model, pendingEq] at spawned
   rw [model] at childFloor childCaller childRec childPacket childWorld
   have enough := (modGrant.trans
-    (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
+    (except64th_mono (Nat.sub_le_sub_right callbackFloor 21471))).trans childFloor
   have siteLo' : callback.message.gas - 21371 ≤ site.state.machine.gasLeft := siteLo
   have siteHi' : site.state.machine.gasLeft ≤ callback.message.gas := siteHi
   have siteHiG : site.state.machine.gasLeft ≤ G := siteHi'.trans callbackLe
@@ -2812,7 +3323,8 @@ theorem Lp.withdrawal_negative_notified_finishesCounted {ctx : CallContext} {s :
   obtain ⟨delta, fees, after, finalCharge, receipt, upperFits, lowerFits, upperOK, lowerOK,
       keys, keyCount0, keyCount1, codeSame, posmSame, subscriberSuccess⟩ :=
     Lp.callback_negativeModify_settleCore hx hmgr quiet siteStatic sitePacket request
-      childCaller childRec childPacket childWorld spawned enough core
+      childCaller childRec childPacket childWorld spawned (by decide) enough
+      (negativeModifyBudget_le _ _) core
   obtain ⟨_, obs0, obs1, obsCount, running, modOut, G', meter, sub, trail,
       entered, ⟨modRun⟩, settled, lowerGas, upperGas, chargeBound⟩ := receipt
   have subWordEq :
@@ -2875,7 +3387,7 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
     (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info ≠ 0)
     (subPresent : (W.state.getCode (Lp.subscriber W t)).size.toU256 ≠ 0)
     (subOrdinary : getDelegatedCodeAddress (W.state.getCode (Lp.subscriber W t)) = none)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor true g0 g1 gs ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
@@ -2884,14 +3396,14 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
       C.calldata = Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient →
       callback.checkpoint.world = before →
-      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
       callback.message.gas ≤ G →
       Sh before state [] Memory.empty callback.message.gas 0 →
       Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
       site.context = C →
       callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
       site.state.machine.gasLeft ≤ G →
-      access ≤ 2600 →
+      access ≤ 100 →
       step site = .ok (.spawn (modifyChild site.context before site.state
         (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access)
         ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -2902,21 +3414,21 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
   obtain ⟨outerMinimum, floorBound, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
   have floorBound' :
       387136 + (7962 + max (inv64 gs) (gs + 559 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1))) ≤
-        except64th (except64th (G - 4258) - 3690) := by
+        except64th (except64th (G - 4258) - 1190) := by
     simpa only [↓reduceIte] using floorBound
-  have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
+  have callbackMinimum : 21471 ≤ except64th (except64th (G - 4258) - 1190) := by omega
   refine Lp.withdrawal_finishesWithCallbackBounded W t 0 recipient hcode hfork hcd hstatic
-    (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
+    (by omega) hrec hlock hlocked hmgr hposm hfresh hwarm outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
-    callbackLe width fresh
+    callbackLe width fresh mgrWarm
   have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : max (2 + max d0 d1) (1 + ds) ≤ callback.message.context.depthLeft := by omega
-  have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
+  have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
       childFloor, _, _, childCaller, childRec, _, _, _, _, _, childPacket, childWorld, _, _, _, _,
       paid, access, accessBound, modeled, pendingEq⟩ :=
     Lp.callback_opens_modify (W := W) ctx.caller t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
-      code cbFork packet value (by omega) rec caller hside (Nat.zero_le _) hmgr fresh cbMin width
+      code cbFork packet value (by omega) rec caller hside (Nat.zero_le _) hmgr fresh mgrWarm cbMin width
   have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
       (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access := by
     simpa only [context] using modeled
@@ -2925,7 +3437,7 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
   have enough : 75573 ≤
       (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
         (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access).message.gas := by
-    have hmod := (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
+    have hmod := (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 21471))).trans childFloor
     omega
   have siteLo' : callback.message.gas - 21371 ≤ site.state.machine.gasLeft := siteLo
   have siteHi' : site.state.machine.gasLeft ≤ callback.message.gas := siteHi

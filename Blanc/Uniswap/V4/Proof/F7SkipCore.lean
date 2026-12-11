@@ -407,4 +407,88 @@ theorem f7Core_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
     rfl finish final prior keepPrice apart fresh parse rel
     (mem_poolKeysOf_iff.mpr ⟨List.mem_append_right _ idSeen, List.mem_append_right _ baseSeen⟩) id
 
+/-! ## The after-callback, when the update segment ends at a call, is the frame's last call -/
+
+/-- **F7's walk fact (a1)** for a frame `F` and the end `m` of its update segment: if `m` is a call,
+it is the after-callback (`liquidityAfterCall`), and no node after it on the frame's spine calls. -/
+def F7AfterLast (F m : Frame.Run.Node) : Prop :=
+  IsCallNode m = true → liquidityAfterCall F = some m ∧
+    ∀ x ∈ Frame.Run.spine m.run, x ≠ m → IsCallNode x = false
+
+/-- **The walk fact (a1) from a delta join**, reached from a start node `R` of the frame (as in
+`f7Core_ofJoin`): after the join, either the after hook is called, at the segment's end, and the
+frame then runs quietly to its `RETURN`, or the segment ends at the `RETURN`, which is no call. -/
+theorem afterLast_ofJoin {F R ne nf nj m : Frame.Run.Node}
+    {r : Nat} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
+    (RF : R ∈ Frame.Run.spine F.run) (rcx : R.start.context = F.start.context)
+    (J : LiquidityJoinAtB R ne nf nj (frameKey F) (liquidityInputParams F.start.context.calldata) r off len liq
+      c0 c1 x y z pd Wf Wc)
+    (afterFrom : (Frame.Run.spine F.run).find? (afterCallTest F) = (Frame.Run.spine R.run).find? (afterCallTest F))
+    (ahead : m ∈ Frame.Run.spine R.run) (bound : (IsCallNode m || IsFinishNode m) = true) : F7AfterLast F m := by
+  intro mCall
+  obtain ⟨_, sameExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F R).mpr RF
+  have finishedR : Frame.rawFinished R.exit = true := sameExit ▸ finished
+  have rulesR : R.start.context.block.rules.stateGas = none := rcx ▸ frame.noStateGas
+  have aheadJ : m ∈ Frame.Run.spine nj.run := J.path.boundary ahead bound
+  obtain ⟨-, deltaWord⟩ := J.words rcx
+  by_cases called : F.start.context.caller.toU256 ≠ (nf.start.state.memory.wordAt 0x120).and mask160W ∧
+      ((nf.start.state.memory.wordAt 0x120).and mask160W).and
+        (liquidityAfterFlag (nf.start.state.memory.wordAt 0x180)) ≠ 0
+  · obtain ⟨site, sp, -, -, -, resumed, last', toSite, -, spawn, -, -, -, -, packet, nextSite, -, tail, ret,
+        -, -, -, -, -, -, which⟩ := J.afterHook_call finishedR aheadJ bound rulesR (rcx ▸ called)
+    rw [rcx] at packet
+    have siteCall := (callNode_resumed_kind spawn nextSite).1
+    have atSite : m = site := by
+      rcases which with here | atLast
+      · exact here
+      · subst atLast
+        rw [runSpine_last_isCallNode ret] at mCall
+        cases mCall
+    subst atSite
+    refine ⟨?_, fun x hx differ => ?_⟩
+    · rw [liquidityAfterCall_eq, afterFrom]
+      refine find_at_quiet_end (J.path.trans toSite) (afterCallTest_call F) ?_
+      unfold afterCallTest
+      rw [siteCall, spawn, Bool.true_and, decide_eq_true_iff, packet.selector, deltaWord]
+      rfl
+    · rw [spine_of_parentNext_some nextSite, List.mem_cons] at hx
+      rcases hx with same | hx
+      · exact absurd same differ
+      obtain ⟨pre, eq, quiet⟩ := tail
+      rw [← eq, spine_of_runSpine_last ret, List.mem_append, List.mem_singleton] at hx
+      rcases hx with early | atLast
+      · cases call : IsCallNode x with
+        | false => rfl
+        | true =>
+          have q := quiet x early
+          rw [call, Bool.true_or] at q
+          cases q
+      · rw [atLast]
+        exact runSpine_last_isCallNode ret
+  · have skipAfter : F.start.context.caller.toU256 = (nf.start.state.memory.wordAt 0x120).and mask160W ∨
+        ((nf.start.state.memory.wordAt 0x120).and mask160W).and
+          (liquidityAfterFlag (nf.start.state.memory.wordAt 0x180)) = 0 := by
+      by_cases same : F.start.context.caller.toU256 = (nf.start.state.memory.wordAt 0x120).and mask160W
+      · exact Or.inl same
+      · exact Or.inr (by by_contra flag; exact called ⟨same, flag⟩)
+    obtain ⟨-, -, -, ret, -, -, -⟩ := J.afterSkip_finish finishedR aheadJ bound (rcx ▸ skipAfter)
+    rw [runSpine_last_isCallNode ret] at mCall
+    cases mCall
+
+/-- **The walk fact (a1) for a frame that skips the before hook.** -/
+theorem afterLast_skipBefore {F : Frame.Run.Node} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (skip : (frameKey F).hooks = F.start.context.caller ∨
+      (UniswapV4.PoolManager.calldataWord F.start.context.calldata 132).and
+        (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0)
+    (start : IsUpdateStart F (liquidityBeforeSel F) prev n) (ahead : m ∈ Frame.Run.spine n.run)
+    (bound : (IsCallNode m || IsFinishNode m) = true) : F7AfterLast F m := by
+  obtain ⟨-, hn, -, -⟩ := liquidity_skip_update frame finished sized sel skip start
+  subst n
+  obtain ⟨_, _, _, B⟩ := manager_modifyLiquidity_body frame finished sized sel ahead bound skip
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, J⟩ := B.join ahead bound
+  exact afterLast_ofJoin frame finished (spine_self_mem F) rfl J rfl ahead bound
+
 end Blanc.V4.Proof

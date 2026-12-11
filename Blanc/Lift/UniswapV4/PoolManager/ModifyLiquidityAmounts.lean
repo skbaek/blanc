@@ -2248,6 +2248,79 @@ namespace Blanc.Lift.UniswapV4.PoolManager.GasModify
 open Jaune Blanc.Lift
 open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (nextAt_trie jumpAt_trie)
 
+/-- The stretch of `principal_readSlot0` before its read of slot0. -/
+private theorem principal_readSlot0_toRead {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (lo :: up :: d :: 0 :: S) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (gas : c + 7 ≤ G) (room : S.length + 12 < 1024)
+    (k : ∀ t, Sh W t (base :: lo :: up :: d :: 0 :: S) m G (c + 7) → Reach ⟨0x189c, ctx, t⟩ P) :
+    Reach ⟨0x1898, ctx, s⟩ P := by
+  have hc := R.code
+  have inside : memorySizeAfterAccess m.size 0x80 32 = m.size := by rw [paid]; decide
+  refine h.jumpdest hc (pc := 0x1898) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x1899) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x80 (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.mload hc (pc := 0x189b) (nextAt_trie (by decide +kernel)) inside
+    (by omega) (by simp only [List.length_cons]; omega) base baseWord
+    (c + 7) (by omega) fun _ h7 => ?_
+  exact k _ h7
+
+/-- The stretch of `principal_readSlot0` after its read of slot0. -/
+private theorem principal_readSlot0_after {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h2107 : Sh W s (sget W ctx base :: lo :: up :: d :: 0 :: S) m G c)
+    (gas : c + 40 ≤ G) (room : S.length + 12 < 1024)
+    (k :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t, Sh W t (tick :: sqrtP :: lo :: up :: d :: S) m G (c + 40) →
+        Reach ⟨0x18c0, ctx, t⟩ P) :
+    Reach ⟨0x189d, ctx, s⟩ P := by
+  have hc := R.code
+  let slot0 := sget W ctx base
+  let sqrtP := slot0.and mask160W
+  let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+  refine h2107.swap hc (pc := 0x189d) 2 (S' := d :: lo :: up :: slot0 :: 0 :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 3) (by omega) fun _ h2110 => ?_
+  refine h2110.swap hc (pc := 0x189e) 3 (S' := 0 :: lo :: up :: slot0 :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 6) (by omega) fun _ h2113 => ?_
+  refine h2113.pop hc (pc := 0x189f) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 8) (by omega) fun _ h2115 => ?_
+  refine h2115.swap hc (pc := 0x18a0) 0 (S' := up :: lo :: slot0 :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 11) (by omega) fun _ h2118 => ?_
+  refine h2118.swap hc (pc := 0x18a1) 1 (S' := slot0 :: lo :: up :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 14) (by omega) fun _ h2121 => ?_
+  refine h2121.push hc (pc := 0x18a2)
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons]; omega)
+    mask160W (c + 17) rfl (by omega) fun _ h2124 => ?_
+  refine h2124.dup hc (pc := 0x18b7) 1 (v := slot0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 20) (by omega) fun _ h2127 => ?_
+  refine h2127.bin hc (pc := 0x18b8) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) sqrtP rfl
+    (c + 23) (by omega) fun _ h2130 => ?_
+  refine h2130.swap hc (pc := 0x18b9) 0 (S' := slot0 :: sqrtP :: lo :: up :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 26) (by omega) fun _ h2133 => ?_
+  refine h2133.push hc (pc := 0x18ba) [0xa0] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xa0 (c + 29) rfl (by omega) fun _ h2136 => ?_
+  refine h2136.shr hc (pc := 0x18bc) (nextAt_trie (by decide +kernel)) (forks_opcodes _ R.fork).2
+    (by omega) (by simp only [List.length_cons]; omega) (c + 32) (by omega) fun _ h2139 => ?_
+  refine h2139.push hc (pc := 0x18bd) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    2 (c + 35) rfl (by omega) fun _ h2142 => ?_
+  exact h2142.binLow hc (pc := 0x18bf) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) tick rfl
+    (c + 40) (by omega) k
+
 /-- Load slot0 in the current world and separate its price and signed tick. -/
 private theorem principal_readSlot0 {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G c : Nat} {base lo up d : U256} {S : List U256}
@@ -2264,55 +2337,34 @@ private theorem principal_readSlot0 {ctx : CallContext} {s : Frame.State} {W : W
         Reach ⟨0x18c0, ctx, t⟩ P) :
     Reach ⟨0x1898, ctx, s⟩ P := by
   have hc := R.code
-  let slot0 := sget W ctx base
-  let sqrtP := slot0.and mask160W
-  let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
-  have inside : memorySizeAfterAccess m.size 0x80 32 = m.size := by rw [paid]; decide
-  refine h.jumpdest hc (pc := 0x1898) (jumpAt_trie (by decide +kernel))
-    (by omega) (c + 1) (by omega) fun _ h1 => ?_
-  refine h1.push hc (pc := 0x1899) [0x80] (by decide) (nextAt_trie (by decide +kernel))
-    (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x80 (c + 4) rfl (by omega) fun _ h4 => ?_
-  refine h4.mload hc (pc := 0x189b) (nextAt_trie (by decide +kernel)) inside
-    (by omega) (by simp only [List.length_cons]; omega) base baseWord
-    (c + 7) (by omega) fun _ h7 => ?_
+  refine principal_readSlot0_toRead R h paid baseWord (by omega) room fun _ h7 => ?_
   refine h7.sload hc (pc := 0x189c) (nextAt_trie (by decide +kernel)) R.fork
     (by omega) (by simp only [List.length_cons]; omega) (c + 2107) (by omega)
     fun _ G' lower upper h2107 => ?_
-  refine h2107.swap hc (pc := 0x189d) 2 (S' := d :: lo :: up :: slot0 :: 0 :: S)
-    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2110) (by omega) fun _ h2110 => ?_
-  refine h2110.swap hc (pc := 0x189e) 3 (S' := 0 :: lo :: up :: slot0 :: d :: S)
-    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2113) (by omega) fun _ h2113 => ?_
-  refine h2113.pop hc (pc := 0x189f) (nextAt_trie (by decide +kernel)) (by omega)
-    (c + 2115) (by omega) fun _ h2115 => ?_
-  refine h2115.swap hc (pc := 0x18a0) 0 (S' := up :: lo :: slot0 :: d :: S)
-    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2118) (by omega) fun _ h2118 => ?_
-  refine h2118.swap hc (pc := 0x18a1) 1 (S' := slot0 :: lo :: up :: d :: S)
-    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2121) (by omega) fun _ h2121 => ?_
-  refine h2121.push hc (pc := 0x18a2)
-    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
-    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
-    (by simp only [List.length_cons]; omega)
-    mask160W (c + 2124) rfl (by omega) fun _ h2124 => ?_
-  refine h2124.dup hc (pc := 0x18b7) 1 (v := slot0) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 2127) (by omega) fun _ h2127 => ?_
-  refine h2127.bin hc (pc := 0x18b8) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) sqrtP rfl
-    (c + 2130) (by omega) fun _ h2130 => ?_
-  refine h2130.swap hc (pc := 0x18b9) 0 (S' := slot0 :: sqrtP :: lo :: up :: d :: S)
-    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2133) (by omega) fun _ h2133 => ?_
-  refine h2133.push hc (pc := 0x18ba) [0xa0] (by decide) (nextAt_trie (by decide +kernel))
-    (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0xa0 (c + 2136) rfl (by omega) fun _ h2136 => ?_
-  refine h2136.shr hc (pc := 0x18bc) (nextAt_trie (by decide +kernel)) (forks_opcodes _ R.fork).2
-    (by omega) (by simp only [List.length_cons]; omega) (c + 2139) (by omega) fun _ h2139 => ?_
-  refine h2139.push hc (pc := 0x18bd) [0x02] (by decide) (nextAt_trie (by decide +kernel))
-    (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    2 (c + 2142) rfl (by omega) fun _ h2142 => ?_
-  exact h2142.binLow hc (pc := 0x18bf) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) tick rfl
-    (c + 2147) (by omega) fun t ready => k t G' lower upper ready
+  exact principal_readSlot0_after R h2107 (by omega) room fun t ready => k t G' lower upper ready
+
+/-- `principal_readSlot0` with the pool's first word already read in the frame: the read costs
+`100`, so `147` gas in place of `2147`. -/
+private theorem principal_readSlot0_warm {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (lo :: up :: d :: 0 :: S) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (hot : (ctx.recipient, base) ∈ s.accessedStorageKeys)
+    (gas : c + 147 ≤ G) (room : S.length + 12 < 1024)
+    (k :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t, Sh W t (tick :: sqrtP :: lo :: up :: d :: S) m G (c + 147) →
+        Reach ⟨0x18c0, ctx, t⟩ P) :
+    Reach ⟨0x1898, ctx, s⟩ P := by
+  have hc := R.code
+  refine Sh.warm (pc' := 0x189c) (R := fun t => Sh W t (base :: lo :: up :: d :: 0 :: S) m G (c + 7))
+    hot (fun kw => principal_readSlot0_toRead R h paid baseWord (by omega) room kw) fun _ h7 hot7 => ?_
+  refine h7.sload_warm hc (pc := 0x189c) (nextAt_trie (by decide +kernel)) R.fork hot7
+    (by omega) (by simp only [List.length_cons]; omega) (c + 107) (by omega) fun _ h107 => ?_
+  exact principal_readSlot0_after R h107 (by omega) room k
 
 private theorem principal_testLower {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G c : Nat} {tick sqrtP lo up d : U256} {S : List U256}
@@ -2467,5 +2519,59 @@ theorem principal_nonzero_route {ctx : CallContext} {s : Frame.State} {W : World
     · intro t noLt last
       exact above t G' lower upper ge noLt
         (last.regas (G' := G') (c' := c + 2233) (by omega) (by omega))
+
+/-- **The principal's route by the price's side, priced**: `principal_nonzero_route` with the
+pool's first word already read in the frame (the head reads it at `0x3577`, `head_walk_mark`), so
+its read here at `0x189c` costs `100`: `233` gas to each branch in place of `2233` (`199` in place
+of `2199` below). -/
+theorem principal_nonzero_route_priced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base head lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (head :: lo :: up :: d :: 0 :: S) m G c)
+    (nonzero : U256.signextend 0xf d ≠ 0)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (hot : (ctx.recipient, base) ∈ s.accessedStorageKeys)
+    (gas : c + 233 ≤ G) (room : S.length + 12 < 1024)
+    (below :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t G', G ≤ G' → G' ≤ G + 0 → tick.toInt < lo.toInt →
+        Sh W t (tick :: sqrtP :: lo :: up :: d :: S) m G' (c + 199) →
+        Reach ⟨0x18c8, ctx, t⟩ P)
+    (inside :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t G', G ≤ G' → G' ≤ G + 0 → ¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+        Sh W t (up :: lo :: sqrtP :: d :: S) m G' (c + 233) →
+        Reach ⟨0x190a, ctx, t⟩ P)
+    (above :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t G', G ≤ G' → G' ≤ G + 0 → ¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+        Sh W t (up :: lo :: sqrtP :: d :: S) m G' (c + 233) →
+        Reach ⟨0x19a9, ctx, t⟩ P) :
+    Reach ⟨0x1794, ctx, s⟩ P := by
+  refine Sh.warm (pc' := 0x1898) (R := fun t => Sh W t (lo :: up :: d :: 0 :: S) m G (c + 27)) hot
+    (fun kw => principal_deltaBranchHead R.code h (by omega) room fun _ h17 =>
+      h17.jumpi_taken R.code (pc := 0x179d) (jumpAt_trie (by decide +kernel)) nonzero
+        (by decide +kernel) (by omega) 0x1898 (c + 27) rfl (by omega) kw) fun _ h27 hot27 => ?_
+  refine principal_readSlot0_warm R h27 paid baseWord hot27 (by omega) room fun _ loaded => ?_
+  have h174 := loaded.regas (G' := G) (c' := c + 174) (by omega) (by omega)
+  refine principal_testLower R.code h174 (by omega) room ?_ ?_
+  · intro t lt ready
+    exact below t G (Nat.le_refl _) (by omega) lt
+      (ready.regas (G' := G) (c' := c + 199) (by omega) (by omega))
+  · intro _ ge ready
+    have h199 := ready.regas (G' := G) (c' := c + 199) (by omega) (by omega)
+    refine principal_testUpper R h199 (by omega) room ?_ ?_
+    · intro t lt last
+      exact inside t G (Nat.le_refl _) (by omega) ge lt
+        (last.regas (G' := G) (c' := c + 233) (by omega) (by omega))
+    · intro t noLt last
+      exact above t G (Nat.le_refl _) (by omega) ge noLt
+        (last.regas (G' := G) (c' := c + 233) (by omega) (by omega))
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify

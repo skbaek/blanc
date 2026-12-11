@@ -66,7 +66,7 @@ theorem CallersSlotsApartIn.nil {hist : History} {read : World} {t : U256} {run 
 may act: by `NobodyNewIn` (with the caller's hash premise) such a sender could act at the reading,
 and `KeptBy` (part 1) says its call leaves the position the same. -/
 theorem leftTheSame_of_nobodyNew {hist : History} {read : World} {t : U256} {run items : List Item}
-    (keptBy : KeptBy read t items) (callers : CallersSlotsApartIn hist read t run items)
+    (keptBy : KeptBy hist read t run items) (callers : CallersSlotsApartIn hist read t run items)
     (nobody : NobodyNewIn hist read t run items) : LeftTheSame t items :=
   fun made inside after mem runs may =>
     (keptBy made inside after mem runs
@@ -113,8 +113,8 @@ may act (over `run`), and whoever may act where their call starts leaves the pos
 structure SpanBlocks (hist : History) (readAt : Nat) (run : List Item) (read : World) (t : U256) :
     Prop where
   atEnds : ∀ later, readAt ≤ later → ∀ inHist : later < hist.runs.length,
-    KeptAt hist read t (stateWorld hist.runs[later].post.state)
-  atNow : KeptAt hist read t (stateWorld hist.now.state)
+    KeptAtIn hist run read t (stateWorld hist.runs[later].post.state)
+  atNow : KeptAtIn hist run read t (stateWorld hist.now.state)
   nobody : ∀ blk ∈ hist.runs.drop (readAt + 1), NobodyNewIn hist read t run (blockDid blk)
   same : ∀ blk ∈ hist.runs.drop (readAt + 1), LeftTheSame t (blockDid blk)
 
@@ -129,10 +129,11 @@ theorem NoCallFromZeroThroughout.of_le {hist : History} {early late : Nat}
   exact noZero.1.1 _ (getElem_mem_drop inHist (by omega))
 
 /-- **The companion's blocks after the reading** (U6 part 1, item 1): by `blockCarryStatement`,
-from the reading (`keptAt_read`), as `v4_position_kept_of_pieces` does, with the premises read off
-the companion's: `KeptBy` and `NoPermitAccepted` from `KeptThroughout`, no call from the zero
-address from `NoCallFromZeroThroughout`, the callers' hash premise from `SpanSlotsApart` (over
-the span's run, so over `[]`), and the position's from `SlotsApartAsRead`. -/
+from the reading (`keptAtIn_read`), as `v4_position_kept_of_pieces` does but over the span's run
+(`KeptBy` speaks of the accounts apart over it), with the premises read off the companion's:
+`KeptBy` and `NoPermitAccepted` from `KeptThroughout`, no call from the zero address from
+`NoCallFromZeroThroughout`, the callers' hash premise from `SpanSlotsApart`, and the position's from
+`SlotsApartAsRead`, all over the span's run. -/
 theorem spanBlocks (rules : PosmFrameRules) {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {landing : BlockInProgress hist} {execution : TopLevel.Execution} {read : World}
     (forks : UnderManagerForks hist) (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
@@ -145,27 +146,29 @@ theorem spanBlocks (rules : PosmFrameRules) {hist : History} {freshAt posmFreshA
     SpanBlocks hist readAt (didSoFar landing ++ [attempt execution]) read held.t := by
   have placed := readEnds.1
   obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
-  have slots : PositionSlotsApart hist read held.t (Lp.owner read held.t) := WithdrawalSlotsApart.nil slotsRun
   obtain ⟨readIn, readEq⟩ := existing.1
   have step : ∀ (n : Nat) (inHist : n + 1 < hist.runs.length), readAt ≤ n →
-      KeptAt hist read held.t (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
-      KeptAt hist read held.t (stateWorld hist.runs[n + 1].post.state) ∧
-        NobodyNewIn hist read held.t [] (blockDid hist.runs[n + 1]) := by
+      KeptAtIn hist (didSoFar landing ++ [attempt execution]) read held.t
+          (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
+      KeptAtIn hist (didSoFar landing ++ [attempt execution]) read held.t
+          (stateWorld hist.runs[n + 1].post.state) ∧
+        NobodyNewIn hist read held.t (didSoFar landing ++ [attempt execution]) (blockDid hist.runs[n + 1]) := by
     intro n inHist after before
     have member : hist.runs[n + 1] ∈ hist.runs.drop (readAt + 1) :=
       getElem_mem_drop inHist (Nat.succ_le_succ after)
-    exact blockCarryStatement rules hist freshAt posmFreshAt readAt held.t read n inHist forks placed
-      existing runs callsBack filed slots after (kept.1.1 _ member) (kept.2.1 _ member)
-      (noZero.1.1 _ member) (CallersSlotsApartIn.nil (apart.2.1 _ member)) before
+    exact blockCarryStatement rules hist _ freshAt posmFreshAt readAt held.t read n inHist forks placed
+      existing runs callsBack filed slotsRun after (kept.1.1 _ member) (kept.2.1 _ member)
+      (noZero.1.1 _ member) (apart.2.1 _ member) before
   have all : ∀ later : Nat, readAt ≤ later → ∀ inHist : later < hist.runs.length,
-      KeptAt hist read held.t (stateWorld hist.runs[later].post.state) := by
+      KeptAtIn hist (didSoFar landing ++ [attempt execution]) read held.t
+        (stateWorld hist.runs[later].post.state) := by
     intro later le
     induction later, le using Nat.le_induction with
     | base =>
       intro inHist
       have atRead : stateWorld (hist.runs[readAt]'inHist).post.state = read := readEq.symm
       rw [atRead]
-      exact keptAt_read hist read held.t
+      exact keptAtIn_read hist _ read held.t
     | succ n le ih =>
       intro inHist
       exact (step n inHist le (ih (Nat.lt_of_succ_lt inHist))).1
@@ -174,7 +177,7 @@ theorem spanBlocks (rules : PosmFrameRules) {hist : History} {freshAt posmFreshA
     intro blk member
     obtain ⟨j, inHist, le, rfl⟩ := exists_getElem_of_mem_drop member
     obtain ⟨n, rfl⟩ : ∃ n, j = n + 1 := ⟨j - 1, by omega⟩
-    exact NobodyNewIn.of_nil (step n inHist (by omega) (all n (by omega) (Nat.lt_of_succ_lt inHist))).2
+    exact (step n inHist (by omega) (all n (by omega) (Nat.lt_of_succ_lt inHist))).2
   have atLast := all (hist.runs.length - 1) (by omega) (by omega)
   rw [isHistory_last_post hist.isHistory (by omega)] at atLast
   exact ⟨all, atLast, nobody, fun blk member =>
@@ -657,7 +660,7 @@ theorem spanLanding (rules : PosmFrameRules) {hist : History} {freshAt posmFresh
       rw [executions_joined] at member
       exact integrityRootStep carryHyps ((roots root member).facts codeM) codeP codeM entry notP notM
         (listedRoot root member) atCheckpoint)
-    ⟨codesNow, IntegrityInv.toIn ⟨blocks.atNow, blocks.atNow.filedKept⟩ _⟩
+    ⟨codesNow, blocks.atNow, blocks.atNow.filedKept⟩
   rw [executions_joined] at integrityRoots
   have nobody : NobodyNewIn hist read held.t (didSoFar landing ++ [attempt execution]) (didSoFar landing) := by
     intro made inside after member

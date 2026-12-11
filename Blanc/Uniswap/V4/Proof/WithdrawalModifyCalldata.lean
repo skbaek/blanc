@@ -4,7 +4,7 @@ import Blanc.Lift.UniswapV4.PoolManager.LayoutBridge
 /-!
 # W12: the call data of the withdrawal's `modifyLiquidity`, read as fields
 
-`Lp.withdrawal_opens_modify` hands the manager's `modifyLiquidity` the call data
+`Lp.callback_opens_modify` hands the manager's `modifyLiquidity` the call data
 `Lp.modifyCalldata W t x`, written as the position manager's bytecode builds it: three storage
 words masked, shifted and sign-extended. This module reads it as what it encodes
 (`Lp.modifyCalldata_eq`): the ABI encoding of

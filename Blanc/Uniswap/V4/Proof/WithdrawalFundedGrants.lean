@@ -29,9 +29,9 @@ private theorem selector_of_take {c : Call} {inside : List Item} {ctx : CallCont
     calldataSelector_append_four (by rfl : ([0x0b, 0x0d, 0x9c, 0x09] : Bytes).length = 4)]
   decide +kernel
 
-/-- **Each raw positive take carries its arm's grant.** A take in currency 0 is the first arm, one
-in the token the second, so the actual manager call carries the grant and the depth checked in
-that arm. -/
+/-- **Each raw positive take carries its arm's payment floors.** A take in currency 0 is the first
+arm, one in the token the second, so the actual manager call's payment is given the gas and depth
+floors checked in that arm. -/
 theorem funded_take_grants {min0 min1 : Nat} {F P : World → Prop} {g0 d0 gas depth : Nat}
     {W : World} {a rword recipient c0 token : Address} {t : U256} {x : Nat} {items : List Item}
     {ctx : CallContext} {arm : CallMade} {cur amount : U256}
@@ -39,8 +39,8 @@ theorem funded_take_grants {min0 min1 : Nat} {F P : World → Prop} {g0 d0 gas d
     (currency0 : Lp.currency W t 0 = c0) (currency : Lp.currency W t 1 = token) (distinct : c0 ≠ token)
     (found : Item.call arm.call arm.inside arm.after ∈ items)
     (take : TakeCall ctx cur recipient.toU256 amount arm.call.start arm.call arm.inside) :
-    (cur.toAddress = c0 → TakeHasGasDepth g0 d0 arm.call) ∧
-      (cur.toAddress = token → TakeHasGasDepth gas depth arm.call) := by
+    (cur.toAddress = c0 → TakePaysFloor g0 d0 arm.inside) ∧
+      (cur.toAddress = token → TakePaysFloor gas depth arm.inside) := by
   obtain ⟨site, access, after, middle, delta, fees, _, _, packet, rows⟩ := recorded
   obtain ⟨row, member, atArm⟩ := CallsAre.row_of_mem rows found
   have sel := selector_of_take take

@@ -8,12 +8,14 @@ import Blanc.Lift.WordSigned
 
 The third frame of a withdrawal. The position manager entered by the manager with the call data
 of `unlockCallback(bytes)` on the request's two actions (`Lp.callbackCalldata`, what
-`Lp.withdrawal_opens_callback`'s child carries), on the world that frame is entered from
-(`Lp.callbackWorld W a`: the request's sender `a` in the position manager's lock), with at least
-`23971` gas, reaches its `CALL` of the manager's `modifyLiquidity` at pc `0x5791` after at most
-`21371` gas of its own code, every storage read priced cold, and opens the child with at least
-`except64th (g − 23971)` (`Lp.callback_opens_modify`). The walk is `GasCallback.to_modify_call_paid`;
-this module discharges what it asks:
+`Lp.unlock_opens_callback`'s child carries), on the world that frame is entered from
+(`Lp.callbackWorld W a`: the request's sender `a` in the position manager's lock), with the manager
+warm and at least `21471` gas, reaches its `CALL` of the manager's `modifyLiquidity` at pc
+`0x5791` after at most `21371` gas of its own code, every storage read priced cold, and opens the
+child with at least `except64th (g − 21471)` (`Lp.callback_opens_modify`; `21471 = 21371 + 100`,
+the access priced warm: the position manager's call of `unlock` warmed the manager, and the
+callback runs inside that call). The walk is `GasCallback.to_modify_call_paid_warm`; this module
+discharges what it asks:
 
 * of the frame (`GasCallback.Req`), from the call data's concrete shape: it is the selector and
   twenty words (`Lp.callbackWords`), of which only the token, the amount, the two currencies and
@@ -26,12 +28,8 @@ this module discharges what it asks:
   below `2^128`, so the cast to a signed word and the negation do not revert
   (`Lp.callback_facts`).
 
-Composed with the first two frames (`Lp.withdrawal_opens_modify`): a withdrawal request with at
-least `32744` gas reaches the entry of the manager's `modifyLiquidity` with at least
-`except64th (except64th (except64th (G − 4258) − 3690) − 23971)` gas, three sixty-fourths
-withheld, one at each `CALL`; `23971 = 21371 + 2600` is the callback's own code with its seven
-storage reads priced cold (the operator's path; the owner's is `14619`, the approved address's
-`16829`) and its `CALL`'s account access priced cold.
+`21371` is the callback's own code with its seven storage reads priced cold (the operator's path;
+the owner's is `14619`, the approved address's `16829`).
 
 The child's call data is `Lp.modifyCalldata W t x`: the selector of `modifyLiquidity`, the pool
 key and the range as the position manager's storage words give them (masked and sign-extended as
@@ -442,13 +440,15 @@ running the position manager's code as the position manager, called by the manag
 under a covered fork, with depth left, whose call data is `unlockCallback(bytes)` on the
 request's two actions (`Lp.callbackCalldata`); the sender on the token's holder's side in `W`
 (`Lp.ApprovedOrOwner`, `Lp.Eligible.side`) and the amount at most the token's liquidity
-(`Lp.Eligible.part`); the manager's code at its address; and `23971 ≤ g < 2^256`. Then the
+(`Lp.Eligible.part`); the manager's code at its address; the manager warm where the frame
+starts; and `21471 ≤ g < 2^256`. Then the
 frame's run reaches pc `0x5791` with at least `g − 21371` gas left (its own code, every storage
 read priced cold: seven reads on the operator's path), and its next step is the `CALL` that opens
 a child: a call of the manager's code as the manager, from the position manager, with no value,
 as static as the frame, one level deeper, in the same block, on the call data of
 `modifyLiquidity` for the token's position and the amount (`Lp.modifyCalldata W t x`), entered
-from the same world; the child's gas is at least `except64th (g − 23971)` and at most `g`; and
+from the same world; the child's gas is at least `except64th (g − 21471)` (the access priced
+warm, `100`) and at most `g`; and
 the child enters its code as a fresh frame `cr` with that gas. -/
 theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat} {W : World}
     (a : Address) (t : U256) (x : Nat) (c0 c1 r : Address) {min0 min1 : Nat}
@@ -457,12 +457,12 @@ theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat}
     (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
     (hcaller : ctx.caller = manager) (hside : Lp.ApprovedOrOwner W a t)
     (hpart : x ≤ Lp.liquidity W t) (hmgr : W.state.getCode manager = managerCode)
-    (hfresh : Sh (Lp.callbackWorld W a) s [] Memory.empty g 0) (hg : 23971 ≤ g)
-    (hG : g < 2 ^ 256) :
+    (hfresh : Sh (Lp.callbackWorld W a) s [] Memory.empty g 0)
+    (warm : manager ∈ s.accessedAddresses) (hg : 21471 ≤ g) (hG : g < 2 ^ 256) :
     Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x5791 ∧ q.context = ctx ∧
       g - 21371 ≤ q.state.gasLeft ∧ q.state.gasLeft ≤ g ∧
       ∃ child pending cr, step q = .ok (.spawn child pending 0x5792) ∧
-        except64th (g - 23971) ≤ child.message.gas ∧
+        except64th (g - 21471) ≤ child.message.gas ∧
         child.message.gas ≤ g ∧
         child.message.kind = .call ∧
         child.message.context.caller = Posm.addr ∧
@@ -477,7 +477,7 @@ theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat}
         enter child = .run cr ∧ cr.pc = 0 ∧ cr.context = child.message.context ∧
         Sh (Lp.callbackWorld W a) cr.state [] Memory.empty child.message.gas 0 ∧
         q.state.memory.size = 992 ∧
-        ∃ access, access ≤ 2600 ∧
+        ∃ access, access ≤ 100 ∧
           child = modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1)
             q.state.machine.gasLeft access ∧ pending = ⟨.call 0x240 64, false⟩ := by
   have hx : x < 2 ^ 255 :=
@@ -491,319 +491,27 @@ theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat}
     show getDelegatedCodeAddress (W.state.get manager).code = none
     rw [show (W.state.get manager).code = managerCode from hmgr]
     exact managerCode_not_designator
-  refine (to_modify_call_paid R Rd F (Lp.callback_case W a t x (min0 := min0) (min1 := min1) hside) hnd hdepth hfresh hg hG).mono ?_
-  rintro q ⟨hpc, hctx, hw, paid, L, acc, hlo, hhi, hgas, hacc, hstep⟩
+  refine (to_modify_call_paid_warm R Rd F (Lp.callback_case W a t x (min0 := min0) (min1 := min1) hside) hnd hdepth hfresh
+    (by rw [managerWord_toAddress]; exact warm) hg hG).mono ?_
+  rintro q ⟨hpc, hctx, hw, paid, L, hlo, hhi, hgas, hstep⟩
   subst hgas
   have hpre : ¬ (modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1)
-      q.state.machine.gasLeft acc).message.context.block.rules.isPrecompile manager := by
+      q.state.machine.gasLeft 100).message.context.block.rules.isPrecompile manager := by
     show manager ∉ ctx.block.rules.precompiles
     exact (forks_notPrecompile _ hfork).1
   obtain ⟨cr, hent, hpc0, hctx0, hsh0⟩ := enter_call_fresh
     (f := modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1) q.state.machine.gasLeft
-      acc) (a := manager)
+      100) (a := manager)
     rfl rfl (congrArg some managerWord_toAddress) hpre
   have hcw : (modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1)
-      q.state.machine.gasLeft acc).checkpoint.world = Lp.callbackWorld W a := hw
+      q.state.machine.gasLeft 100).checkpoint.world = Lp.callbackWorld W a := hw
   rw [hcw] at hsh0
   refine ⟨hpc, hctx, Nat.sub_le_iff_le_add.mpr hlo, hhi, _, _, cr, hstep,
-    modifyChild_gas_ge hlo hacc, Nat.le_trans modifyChild_gas_le hhi, rfl, hrec,
+    modifyChild_gas_ge_warm hlo, Nat.le_trans modifyChild_gas_le hhi, rfl, hrec,
     managerWord_toAddress, ?_, rfl, Bool.false_or _, rfl, rfl, Lp.modifyCalldata_vals W a t x, hcw,
-    hent, hpc0, hctx0, hsh0, paid, acc, hacc, rfl, rfl⟩
+    hent, hpc0, hctx0, hsh0, paid, 100, (Nat.le_refl 100), rfl, rfl⟩
   show ((Lp.callbackWorld W a).state.get managerWord.toAddress).code = managerCode
   rw [managerWord_toAddress]
   exact hmgr
-
-/-! ### The three frames composed -/
-
-/-- **A withdrawal request reaches the entry of the manager's `modifyLiquidity`, with a bounded
-grant.** A fresh frame (empty stack and memory, `G` gas, world `W`) running the position manager's
-code as the position manager, under a covered fork, not static, with three levels of depth left,
-whose call data is the withdrawal request `Lp.withdrawalWith w t x deadline min0 min1 r` with its deadline
-not past the block's timestamp (`timestamp ≤ deadline < 2^256`); no request in progress in `W`
-(`Lp.NoRequest`), the manager locked in `W` (`Locked`), each contract's code at its address, the
-request's sender on the token's holder's side in `W` (`Lp.ApprovedOrOwner`) and the amount at most
-the token's liquidity in `W`; and `32744 ≤ G < 2^256`. Then:
-
-* the frame's run reaches pc `0x21ba` with exactly `G − 1658` gas left, and its next step opens a
-  child that enters the manager's code as the manager (`cr`);
-* that frame's run reaches pc `0x234b` with exactly `1090` of its gas spent, and its next step
-  opens a child that enters the position manager's code as the position manager (`cr'`), its
-  `unlockCallback`;
-* that frame's run reaches pc `0x5791` with at most `21371` of its gas spent, and its next step
-  opens a child: a call of the manager's code as the manager, from the position manager, with no
-  value, not static, three levels deeper than the request, in the same block, on the call data of
-  `modifyLiquidity` for the token's position and the amount (`Lp.modifyCalldata W t x`);
-* that child's gas is at least
-  `except64th (except64th (except64th (G − 4258) − 3690) − 23971)` and at most `G`; and
-* it enters its code as a fresh frame `cr''` with that gas, on the world the callback was entered
-  from (`Lp.callbackWorld W ctx.caller`).
-
-The bound withholds one sixty-fourth at each of the three `CALL`s; `4258`, `3690` and `23971` are
-each frame's own code (`1658` and `1090`, exact; at most `21371`, its seven storage reads priced
-cold) and its `CALL`'s account access priced cold (`2600`, from above). -/
-theorem Lp.withdrawalUntil_opens_modify {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
-    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) {min0 min1 : Nat}
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawalWith w t x deadline min0 min1 r)
-    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
-    (hstatic : ctx.isStatic = false)
-    (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
-    (hlock : Lp.NoRequest W) (hlocked : Locked W)
-    (hmgr : W.state.getCode manager = managerCode)
-    (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
-    (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256) :
-    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧ q.state.gasLeft = G - 1658 ∧
-      ∃ child pending cr, step q = .ok (.spawn child pending 0x21bb) ∧ enter child = .run cr ∧
-        cr.pc = 0 ∧ cr.context = child.message.context ∧
-        cr.context.recipient = manager ∧ cr.context.code = managerCode ∧
-        Reach cr fun q' => q'.pc = 0x234b ∧ q'.context = cr.context ∧
-          q'.state.gasLeft = child.message.gas - 1090 ∧
-          ∃ child' pending' cr', step q' = .ok (.spawn child' pending' 0x234c) ∧
-            enter child' = .run cr' ∧ cr'.pc = 0 ∧ cr'.context = child'.message.context ∧
-            cr'.context.recipient = Posm.addr ∧ cr'.context.code = Posm.code ∧
-            Reach cr' fun q'' => q''.pc = 0x5791 ∧ q''.context = cr'.context ∧
-              child'.message.gas - 21371 ≤ q''.state.gasLeft ∧
-              q''.state.gasLeft ≤ child'.message.gas ∧
-              ∃ child'' pending'' cr'', step q'' = .ok (.spawn child'' pending'' 0x5792) ∧
-                except64th (except64th (except64th (G - 4258) - 3690) - 23971) ≤
-                  child''.message.gas ∧
-                child''.message.gas ≤ G ∧
-                child''.message.kind = .call ∧
-                child''.message.context.caller = Posm.addr ∧
-                child''.message.context.recipient = manager ∧
-                child''.message.context.code = managerCode ∧
-                child''.message.context.value = 0 ∧
-                child''.message.context.isStatic = false ∧
-                child''.message.context.depthLeft = ctx.depthLeft - 3 ∧
-                child''.message.context.block = ctx.block ∧
-                child''.message.context.calldata = Lp.modifyCalldata W t x ∧
-                child''.checkpoint.world = Lp.callbackWorld W ctx.caller ∧
-                enter child'' = .run cr'' ∧ cr''.pc = 0 ∧
-                cr''.context = child''.message.context ∧
-                Sh (Lp.callbackWorld W ctx.caller) cr''.state [] Memory.empty
-                  child''.message.gas 0 := by
-  refine (Lp.withdrawalUntil_opens_callback w t x r deadline hcode hfork hcd hlive hdl hstatic
-    (by omega) hrec hlock
-    hlocked hmgr hposm hfresh (by omega) hG).mono ?_
-  rintro q ⟨hpc, hctx, hgas, child, pending, cr, hstep, hent, hpc0, hctx0, hcrec, hccode, hreach⟩
-  refine ⟨hpc, hctx, hgas, child, pending, cr, hstep, hent, hpc0, hctx0, hcrec, hccode,
-    hreach.mono ?_⟩
-  rintro q' ⟨hpc', hctx', hgas', child', pending', cr', hstep', hlo, hhi, hk, hcal, hrcp, hcode',
-    hval, hst, hdl, hblk, hcdata, hworld, hent', hpc0', hctx0', hsh0'⟩
-  refine ⟨hpc', hctx', hgas', child', pending', cr', hstep', hent', hpc0', hctx0',
-    by rw [hctx0']; exact hrcp, by rw [hctx0']; exact hcode', ?_⟩
-  obtain ⟨pc, c, st⟩ := cr'
-  dsimp only at hpc0' hctx0' hsh0' ⊢
-  subst hpc0' hctx0'
-  have h1 : 28486 ≤ G - 4258 := by omega
-  have h2 : 28041 ≤ except64th (G - 4258) := by
-    unfold except64th
-    omega
-  have h3 : 24351 ≤ except64th (G - 4258) - 3690 := by omega
-  have hg' : 23971 ≤ child'.message.gas := by
-    refine Nat.le_trans ?_ hlo
-    unfold except64th at h3 ⊢
-    omega
-  refine (Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency w t 0) (Lp.currency w t 1)
-    r hcode' (by rw [hblk]; exact hfork) hcdata hval (by rw [hdl]; omega) hrcp hcal hside hpart
-    hmgr hsh0' hg' (Nat.lt_of_le_of_lt hhi hG)).mono ?_
-  rintro q'' ⟨hpc'', hctx'', hglo, hghi, child'', pending'', cr'', hstep'', hlo'', hhi'', hk'',
-    hcal'', hrcp'', hcode'', hval'', hst'', hdl'', hblk'', hcd'', hw'', hent'', hpc0'', hctx0'',
-    hsh0'', _, _⟩
-  exact ⟨hpc'', hctx'', hglo, hghi, child'', pending'', cr'', hstep'',
-    Nat.le_trans (except64th_mono (Nat.sub_le_sub_right hlo 23971)) hlo'',
-    Nat.le_trans hhi'' hhi, hk'', hcal'', hrcp'', hcode'', hval'', hst''.trans hst,
-    hdl''.trans (by rw [hdl]; omega), hblk''.trans hblk, hcd'', hw'', hent'', hpc0'', hctx0'',
-    hsh0''⟩
-
-
-/-- `Lp.withdrawalUntil_opens_modify` at the largest deadline, `2^256 − 1`. -/
-theorem Lp.withdrawal_opens_modify {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
-    (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
-    (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
-    (hlock : Lp.NoRequest W) (hlocked : Locked W)
-    (hmgr : W.state.getCode manager = managerCode)
-    (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
-    (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256) :
-    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧ q.state.gasLeft = G - 1658 ∧
-      ∃ child pending cr, step q = .ok (.spawn child pending 0x21bb) ∧ enter child = .run cr ∧
-        cr.pc = 0 ∧ cr.context = child.message.context ∧
-        cr.context.recipient = manager ∧ cr.context.code = managerCode ∧
-        Reach cr fun q' => q'.pc = 0x234b ∧ q'.context = cr.context ∧
-          q'.state.gasLeft = child.message.gas - 1090 ∧
-          ∃ child' pending' cr', step q' = .ok (.spawn child' pending' 0x234c) ∧
-            enter child' = .run cr' ∧ cr'.pc = 0 ∧ cr'.context = child'.message.context ∧
-            cr'.context.recipient = Posm.addr ∧ cr'.context.code = Posm.code ∧
-            Reach cr' fun q'' => q''.pc = 0x5791 ∧ q''.context = cr'.context ∧
-              child'.message.gas - 21371 ≤ q''.state.gasLeft ∧
-              q''.state.gasLeft ≤ child'.message.gas ∧
-              ∃ child'' pending'' cr'', step q'' = .ok (.spawn child'' pending'' 0x5792) ∧
-                except64th (except64th (except64th (G - 4258) - 3690) - 23971) ≤
-                  child''.message.gas ∧
-                child''.message.gas ≤ G ∧
-                child''.message.kind = .call ∧
-                child''.message.context.caller = Posm.addr ∧
-                child''.message.context.recipient = manager ∧
-                child''.message.context.code = managerCode ∧
-                child''.message.context.value = 0 ∧
-                child''.message.context.isStatic = false ∧
-                child''.message.context.depthLeft = ctx.depthLeft - 3 ∧
-                child''.message.context.block = ctx.block ∧
-                child''.message.context.calldata = Lp.modifyCalldata W t x ∧
-                child''.checkpoint.world = Lp.callbackWorld W ctx.caller ∧
-                enter child'' = .run cr'' ∧ cr''.pc = 0 ∧
-                cr''.context = child''.message.context ∧
-                Sh (Lp.callbackWorld W ctx.caller) cr''.state [] Memory.empty
-                  child''.message.gas 0 :=
-  Lp.withdrawalUntil_opens_modify w t x r (2 ^ 256 - 1) hcode hfork
-    (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
-    hdepth hrec hlock hlocked hmgr hposm hside hpart hfresh hg hG
-
-/-- Execute the two outer frames of a deployed withdrawal around the actual
-callback. The callback continuation is given its concrete packet, context,
-entry world and grant. This proof enters the callback and settles its checked
-return. Each outer frame uses its retained gas to finish even with no child refund. -/
-theorem Lp.withdrawal_finishesWithCallback {ctx : CallContext} {s : Frame.State}
-    {G : Nat} {W : World}
-    (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
-    (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
-    (hlock : Lp.NoRequest W) (hlocked : Locked W)
-    (hmgr : W.state.getCode manager = managerCode)
-    (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hfresh : Sh W s [] Memory.empty G 0) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
-    (executeCallback : ∀ (child : Frame) (state : Frame.State),
-      child.message.context.recipient = Posm.addr →
-      child.message.context.code = Posm.code →
-      child.message.context.caller = manager →
-      child.message.context.value = 0 →
-      child.message.context.isStatic = false →
-      child.message.context.depthLeft = ctx.depthLeft - 2 →
-      child.message.context.block = ctx.block →
-      child.message.context.calldata =
-        Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r →
-      child.checkpoint.world = Lp.callbackWorld W ctx.caller →
-      except64th (except64th (G - 4258) - 3690) ≤ child.message.gas →
-      child.message.gas < 2 ^ 256 →
-      Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
-      ∃ out, Nonempty (Frame.Run ⟨0, child.message.context, state⟩
-        (.exit (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)))) ∧
-        (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
-    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
-      out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
-  let deadline : U256 := 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
-  let c0 := Lp.currency w t 0
-  let c1 := Lp.currency w t 1
-  have request : PositionManager.GasToCall.Req ctx deadline := Lp.withdrawal_req w t x r hcode hfork hcd hstatic
-  have managerOrdinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
-    rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
-    exact managerCode_not_designator
-  obtain ⟨acc, unlockOut, out, _, run, lockedOut, ready, paid, cleared⟩ :=
-    PositionManager.GasCallback.modifyLiquidities_successfulRun (unlockPost := fun out => Locked out.world)
-      request (Lp.lockClear_of_noRequest hrec hlock) managerOrdinary (by omega) hfresh (by omega) hG
-      (by
-        intro atCall access preCall child spawn saved floor width
-        have managerRecipient : child.message.context.recipient = manager := managerWord_toAddress
-        have mgrCode : child.message.context.code = managerCode := by
-          change (W.state.get managerWord.toAddress).code = managerCode
-          rw [managerWord_toAddress]
-          exact hmgr
-        have packet : child.message.context.calldata = Lp.unlockCalldata t x 0 0 c0 c1 r := by
-          dsimp only [child, PositionManager.GasToCall.unlockChild, callMessage]
-          rw [hcd]
-          exact Lp.unlock_calldata w t x r
-        have static : child.message.context.isStatic = false := by
-          change (false || ctx.isStatic) = false
-          simp only [Bool.false_or, hstatic]
-        have managerReq := Lp.unlock_req t x 0 0 c0 c1 r mgrCode hfork packet rfl static
-        have ordinary : getDelegatedCodeAddress
-            (child.checkpoint.world.state.get child.message.context.caller).code = none := by
-          change getDelegatedCodeAddress (child.checkpoint.world.state.get ctx.recipient).code = none
-          rw [saved, hrec]
-          change getDelegatedCodeAddress (W.state.get Posm.addr).code = none
-          rw [show (W.state.get Posm.addr).code = Posm.code from hposm]
-          exact Posm.code_not_designator
-        have managerLocked : PoolManager.GasUnlock.FlagClear child.checkpoint.world child.message.context := by
-          rw [saved]
-          exact Lp.flagClear_of_locked managerRecipient (Lp.locked_lockedWorld hrec hlocked)
-        have room : child.message.context.depthLeft ≠ 0 := by
-          change ctx.depthLeft - 1 ≠ 0
-          omega
-        have managerGas : 58730 ≤ child.message.gas := by
-          apply Nat.le_trans _ floor
-          have lower : 59742 ≤ G - 4258 := by omega
-          exact Nat.le_trans (by decide : 58730 ≤ except64th 59742) (except64th_mono lower)
-        have managerPrecompile : ¬ child.message.context.block.rules.isPrecompile manager :=
-          (forks_notPrecompile _ hfork).1
-        obtain ⟨running, rawOut, _, callbackOut, _, _, entered, run, relocked, _⟩ :=
-          PoolManager.GasUnlock.unlock_successfulCall managerReq rfl
-            (congrArg some managerWord_toAddress) managerPrecompile managerLocked ordinary room
-            managerGas width
-            (by
-              intro entered atCallback callbackAccess before enteredToCall actualCallback callbackSpawn
-                callbackWorld callbackFloor callbackWidth
-              have actualRec : actualCallback.message.context.recipient = Posm.addr := hrec
-              have actualCode : actualCallback.message.context.code = Posm.code := by
-                change (child.checkpoint.world.state.get ctx.recipient).code = Posm.code
-                rw [saved, hrec]
-                exact hposm
-              have actualDepth : actualCallback.message.context.depthLeft = ctx.depthLeft - 2 := by
-                change (ctx.depthLeft - 1) - 1 = ctx.depthLeft - 2
-                omega
-              have actualStatic : actualCallback.message.context.isStatic = false := by
-                change (false || child.message.context.isStatic) = false
-                simp only [Bool.false_or, static]
-              have actualPacket : actualCallback.message.context.calldata =
-                  Lp.callbackCalldata t x c0 c1 r := by
-                dsimp only [actualCallback, PoolManager.GasUnlock.callbackChild, callMessage]
-                rw [packet]
-                exact Lp.callback_calldata t x 0 0 c0 c1 r
-              have actualWorld : actualCallback.checkpoint.world = Lp.callbackWorld W ctx.caller := by
-                rw [callbackWorld, saved]
-                unfold PoolManager.GasUnlock.unlockedWorld PositionManager.GasToCall.lockedWorld
-                rw [managerRecipient, hrec]
-                rfl
-              have callbackPrecompile : ¬ actualCallback.message.context.block.rules.isPrecompile Posm.addr :=
-                (forks_notPrecompile _ hfork).2
-              obtain ⟨⟨pc, actual, state⟩, callbackEntry, atEntry, sameContext, initial⟩ :=
-                enter_call_fresh (f := actualCallback) rfl rfl (congrArg some actualRec) callbackPrecompile
-              change pc = 0 at atEntry
-              change actual = actualCallback.message.context at sameContext
-              subst pc
-              subst actual
-              rw [actualWorld] at initial
-              obtain ⟨out, ⟨callbackRun⟩, zero⟩ :=
-                executeCallback actualCallback state actualRec actualCode managerRecipient rfl
-                  actualStatic actualDepth rfl actualPacket actualWorld
-                  ((except64th_mono (Nat.sub_le_sub_right floor 3690)).trans callbackFloor)
-                  callbackWidth initial
-              let reply := PositionManager.GasCallback.modifyLiquiditiesUnlockReply
-              let touched := out.recordTouch actualCallback.message.context.block.rules true
-                actualCallback.message.context.recipient
-              have settled : settle actualCallback (.finished reply out) =
-                  .ok (.success reply out.machine.gasLeft touched.machine.stateGas out.world
-                    touched.substate touched.trail) := by
-                exact MessageExecution.settle_ok_call actualCallback reply out rfl
-              exact ⟨_, _, _, _, _, _, _, callbackEntry, ⟨callbackRun⟩, settled, by
-                rw [managerRecipient]
-                exact zero⟩)
-        have lockedAfter : Locked rawOut.world := by
-          apply (PoolManager.v4_locked_iff_flag rawOut.world).2
-          rw [relocked, managerRecipient, ← unlockKey_word]
-          change ((callbackOut.transientStorage.setStorageValue manager
-            PoolManager.GasUnlock.unlockKey 0).getD manager .empty).get PoolManager.GasUnlock.unlockKey = 0
-          rw [getD_setStorageValue_self]
-        exact ⟨running, rawOut, entered, run, lockedAfter⟩)
-  refine ⟨out, run, paid, cleared, (PoolManager.v4_locked_iff_flag out.world).2 ?_⟩
-  rw [ready.world, hrec]
-  change ((unlockOut.world.transientStorage.setStorageValue Posm.addr lockKey 0).getD
-    manager .empty).get PoolManager.unlockedSlotU256 = 0
-  rw [TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : Posm.addr ≠ manager)]
-  exact (PoolManager.v4_locked_iff_flag unlockOut.world).1 lockedOut
 
 end Blanc.V4
