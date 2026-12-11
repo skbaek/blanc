@@ -103,13 +103,14 @@ theorem notify_successWorld {s : Frame.State} {W2 : World} {m1 : Memory} {Gr gra
 
 /-- **From the notification to the stop, with the world and the gas.** As `notify_toStop`: the
 position manager reaches the `STOP` at `0x21` in a world `NotifyAfter` names, having spent at most
-`157000` gas from the `CALL` on. -/
+`157000` gas from the `CALL` on; the one call made on the way is the notification (`NotifyMade`). -/
 theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     (R : Req ctx v) (notStatic : ctx.isStatic = false) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0)
     (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
     (gas : 157000 ≤ Gr) :
-    ReachAny ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
+    ReachKeeps ⟨0x326a, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [NotifyMade ctx v])
+      fun r => r.pc = 0x21 ∧ r.context = ctx ∧
       ∃ Wf m Gf, NotifyAfter W2 ctx.recipient v.subWord.toAddress Wf ∧ Gr ≤ Gf + 157000 ∧
         Sh Wf r.state [0xad0b27fb] m Gf 0 := by
   have hc := R.code
@@ -127,7 +128,8 @@ theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat
       obtain ⟨resumed, returned, hr⟩ := notify_successWorld (grant := grant) (access := access)
         (output := output) (childGas := childGas) (meter := meter) (after := after) (sub := sub)
         (trail := trail) fork size1 h
-      refine reach_spawn spawn hx hres returned (Reach.any ?_)
+      refine reachKeeps_spawn spawn hx hres returned (fun _ _ c => ⟨s, m1, grant, access, c⟩)
+        (Reach.keeps ?_)
       refine notifyOk_walk R size1 hr (by omega) fun s1 h1 => ?_
       refine (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + childGas - 197)
         (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, ?_⟩
@@ -141,17 +143,24 @@ theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat
     | halt => exact absurd hf (by simp only [Frame.Result.failed]; decide)
   · obtain ⟨resumed, returned, hr⟩ := notify_failure (grant := grant) (access := access)
       fork size1 h hf
-    refine reach_spawn spawn hx hres returned (Reach.any ?_)
+    refine reachKeeps_spawn spawn hx hres returned (fun _ _ c => ⟨s, m1, grant, access, c⟩)
+        (Reach.keeps ?_)
     refine notifyFail_walk R hr (by omega) fun s1 h1 => ?_
     refine (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + res.gasLeft - 36)
       (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, ?_⟩
     exact ⟨W2, _, Gr - (grant + access) + res.gasLeft - 36 - 1509, Or.inl rfl, by omega,
       c.regas (by omega) (by omega)⟩
 
+/-- **What `unsubscribe(t)`'s frame called**, at its own level: the PoolManager's lock query
+(`LockQuery`), then, when the subscriber has code, its `notifyUnsubscribe` (`NotifyMade`). -/
+def UnsubscribeCalls (ctx : CallContext) (v : Vals) (L : List Blanc.Chain.CallView.Item) : Prop :=
+  Blanc.Chain.CallView.CallsAre L [LockQuery ctx, NotifyMade ctx v] ∨
+    Blanc.Chain.CallView.CallsAre L [LockQuery ctx]
+
 /-- **`unsubscribe(t)` runs to its `STOP`, in the world `NotifyAfter` names.** Under the
 premises of `unsubscribe_run`, the frame stops with empty output, having spent at most `230000`
 gas, in a world that is `world2` (both words cleared) or the world a successful notification of
-the subscriber returned from `world2`. -/
+the subscriber returned from `world2`; what its run called is `UnsubscribeCalls`. -/
 theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
     (F : Facts v) (A : IsHolder v ∨ IsApproved v ∨ IsOperator v)
     (Re : Reads1 (world1 W ctx v) ctx v) (notStatic : ctx.isStatic = false)
@@ -161,41 +170,52 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
     (returns : SubscriberReturns v.subWord.toAddress)
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
-    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+    ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out))),
+      UnsubscribeCalls ctx v (Blanc.Chain.CallView.calls (Blanc.Chain.CallView.tried run)) ∧
       G ≤ out.machine.gasLeft + 230000 ∧
       NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress out.world := by
   have hc := R.code
-  have walk : ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
-      G ≤ r.state.machine.gasLeft + 230000 ∧
+  have walk : ReachKeeps ⟨0, ctx, s⟩ (UnsubscribeCalls ctx v) fun r => r.pc = 0x21 ∧
+      r.context = ctx ∧ G ≤ r.state.machine.gasLeft + 230000 ∧
       NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress r.state.world := by
-    refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
+    refine ((toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans
+      (Q' := fun L => Blanc.Chain.CallView.CallsAre L [NotifyMade ctx v] ∨
+        Blanc.Chain.CallView.CallsAre L []) ?_).mono
+      (fun _ ⟨_, _, hL, h1, h2⟩ => hL ▸ h2.elim (fun n => .inl (h1.append n))
+        fun n => .inr (by simpa only [List.append_nil] using h1.append n)) fun _ k => k
     rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
     change pc = 0x1c70 at hpc
     change context = ctx at hctx
     subst pc context
-    refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).transAny ?_
+    suffices mid : Reach ⟨0x1c70, ctx, s1⟩ fun q => ReachKeeps q
+        (fun L => Blanc.Chain.CallView.CallsAre L [NotifyMade ctx v] ∨
+          Blanc.Chain.CallView.CallsAre L []) fun r => r.pc = 0x21 ∧ r.context = ctx ∧
+        G ≤ r.state.machine.gasLeft + 230000 ∧
+        NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress r.state.world by
+      obtain ⟨q, ⟨path⟩, hq⟩ := mid
+      exact ReachKeeps.prefix path hq
+    refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).trans ?_
     rintro ⟨pc, context, s2⟩ ⟨hpc, hctx, Gq, lo2, up2, h2⟩
     change pc = 0x31ce at hpc
     change context = ctx at hctx
     subst pc context
-    refine ReachAny.of_reach ?_
     refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
     · intro s3 Gr3 lo3 _ _ h3
       refine Reach.here ?_
       refine (notify_toStopEnds R notStatic size1 h3 depth returns (by omega)).mono
-        fun r ⟨a, b, Wf, m, Gf, after, spent, hf⟩ => ⟨a, b, ?_, ?_⟩
+        (fun _ n => .inl n) fun r ⟨a, b, Wf, m, Gf, after, spent, hf⟩ => ⟨a, b, ?_, ?_⟩
       · rw [hf.gas, Nat.sub_zero]
         omega
       · rw [hf.world]
         exact after
     · intro s3 Gr3 lo3 _ _ h3
-      refine Reach.here (Reach.any ?_)
+      refine Reach.here (Reach.keeps ?_ |>.mono (fun _ n => .inr n) fun _ k => k)
       refine (logStop hc notStatic h3 (by omega)).mono fun r ⟨a, b, hf⟩ => ⟨a, b, ?_, ?_⟩
       · rw [hf.gas]
         omega
       · rw [hf.world]
         exact Or.inl rfl
-  obtain ⟨⟨pc, actual, out⟩, ⟨path⟩, atStop, sameContext, spent, after⟩ := walk
+  obtain ⟨⟨pc, actual, out⟩, path, calls, atStop, sameContext, spent, after⟩ := walk
   change pc = 0x21 at atStop
   change actual = ctx at sameContext
   subst pc actual
@@ -204,7 +224,13 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
     rfl
   have halted : step ⟨0x21, ctx, out⟩ = .ok (.exit (.finished [] out)) := by
     rw [step_of_halt (r := ⟨0x21, ctx, out⟩) decoded]; rfl
-  exact ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, spent, after⟩
+  let fin : Frame.Run ⟨0x21, ctx, out⟩ (.exit (.ok (.finished [] out))) := .halt halted
+  refine ⟨out, Frame.Run.append path fin, ?_, spent, after⟩
+  have last : Blanc.Chain.CallView.calls (Blanc.Chain.CallView.tried fin) = [] := by
+    unfold Blanc.Chain.CallView.tried
+    rfl
+  rw [Blanc.Chain.CallView.tried_append, Blanc.Chain.CallView.calls_append, last, List.append_nil]
+  exact calls
 
 /-- **The notification's call data**: the 36 bytes the `CALL` at `0x326a` sends are
 `notifyUnsubscribe(uint256)`'s selector `0xaf45dd14` and the token id. -/

@@ -356,13 +356,44 @@ theorem mc19_results (cd : Bytes) :
     mc19_we0, mc19_w100, mc19_w120, mc19_w140, mc19_w160, mc19_w180]
   simp only [bundleResults, List.append_assoc]
 
+/-- **A run whose first instruction halts tried no call.** -/
+theorem calls_tried_of_haltOp {r : Frame.Running} {l : HaltOp} {e : Except Fault Frame.Exit}
+    (h : HaltOp.At r.context.code r.pc l) (t : Frame.Run r (.exit e)) :
+    Blanc.Chain.CallView.CallsAre (Blanc.Chain.CallView.calls (Blanc.Chain.CallView.tried t)) [] := by
+  have hs := step_of_halt h
+  cases t with
+  | halt _ =>
+    unfold Blanc.Chain.CallView.tried
+    trivial
+  | next hn _ =>
+    rw [hs] at hn
+    revert hn
+    cases HaltOp.step r.context r.state l <;> intro hn <;> cases hn
+  | callDone hn _ _ _ =>
+    rw [hs] at hn
+    revert hn
+    cases HaltOp.step r.context r.state l <;> intro hn <;> cases hn
+  | callRan hn _ _ _ _ =>
+    rw [hs] at hn
+    revert hn
+    cases HaltOp.step r.context r.state l <;> intro hn <;> cases hn
+  | callDoneEnd hn _ _ =>
+    rw [hs] at hn
+    revert hn
+    cases HaltOp.step r.context r.state l <;> intro hn <;> cases hn
+  | callRanEnd hn _ _ _ =>
+    rw [hs] at hn
+    revert hn
+    cases HaltOp.step r.context r.state l <;> intro hn <;> cases hn
+
 /-- **From the second call's empty reply to the end**: the loop's last round and the results'
 encoding (911 gas from the call), and the `RETURN` at `0x4f6`, which ends the frame with
 `bundleResults` in the world it was handed. -/
 theorem bundle_toReturn {s : Frame.State} {G : Nat} {Wr : World} (R : MReq ctx)
     (h : Sh Wr s (1 :: [0x1, 0x2, 0x44, 0x80, 0xac9650d8]) (mc10 ctx.calldata) G 0)
     (reply : s.machine.returnData = []) (hg : 911 ≤ G) :
-    ∃ out, Nonempty (Frame.Run ⟨0x1be2, ctx, s⟩ (.exit (.ok (.finished bundleResults out)))) ∧
+    ∃ out, ∃ run : Frame.Run ⟨0x1be2, ctx, s⟩ (.exit (.ok (.finished bundleResults out))),
+      Blanc.Chain.CallView.CallsAre (Blanc.Chain.CallView.calls (Blanc.Chain.CallView.tried run)) [] ∧
       out.world = Wr ∧ out.machine.gasLeft = G - 911 := by
   have walk : Reach ⟨0x1be2, ctx, s⟩ fun q => q.pc = 0x4f6 ∧ q.context = ctx ∧
       Sh Wr q.state [0xe0, 0xc0, 0x2, 0x2, 0x44, 0x80, 0xac9650d8] (mc19 ctx.calldata) G 911 :=
@@ -377,6 +408,10 @@ theorem bundle_toReturn {s : Frame.State} {G : Nat} {Wr : World} (R : MReq ctx)
     rfl
   obtain ⟨out, ⟨tail⟩, world, gas⟩ := Sh.returnBytes hf decoded
     (by rw [mc19_size]; decide) (mc19_results ctx.calldata)
-  exact ⟨out, ⟨Frame.Run.append path tail⟩, world, gas⟩
+  refine ⟨out, Frame.Run.append path.1 tail, ?_, world, gas⟩
+  rw [Blanc.Chain.CallView.tried_append, Blanc.Chain.CallView.calls_append,
+    Blanc.Chain.CallView.calls_tried_callFree path.1 path.2, List.nil_append]
+  exact calls_tried_of_haltOp decoded tail
+
 
 end Blanc.Lift.UniswapV4.PositionManager.GasMulticall

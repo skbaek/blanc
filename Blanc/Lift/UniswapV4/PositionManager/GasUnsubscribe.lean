@@ -270,9 +270,19 @@ theorem query_reply {s : Frame.State} {rest : List U256} {m : Memory} {G c : Nat
     exact stepEq
   exact Reach.here ⟨rfl, rfl, h15⟩
 
+/-- **The lock query as a call made**: a call made in `ctx`, whose code ran, to the PoolManager,
+on `exttload(lockSlot)`'s call data, and making no call itself. -/
+def LockQuery (ctx : CallContext) (made : Blanc.Chain.CallView.Call)
+    (inside : List Blanc.Chain.CallView.Item) : Prop :=
+  made.caller = some ctx ∧ made.ranCode = true ∧
+    made.message.context.recipient = managerWord.toAddress ∧
+    made.message.context.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ lockSlot.toBytes ∧
+    Blanc.Chain.CallView.CallsAre (Blanc.Chain.CallView.calls inside) []
+
 /-- **The lock query, run.** From the prepared `STATICCALL`, the deployed PoolManager's
 `exttload` runs and the position manager resumes at `0x3019` with the lock's transient word at
-`0x80` of its memory. The world is unchanged; only the access charge varies. -/
+`0x80` of its memory. The world is unchanged; only the access charge varies. The one call made
+on the way is the query (`LockQuery`). -/
 theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (ready : Sh W s ((G - c).toU256 :: managerWord :: 0x80 :: 0x24 :: 0x80 :: 0x20 :: 0x80 :: rest)
@@ -280,7 +290,8 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     (gas : c + 3600 ≤ G) (width : G < 2 ^ 256) (room : rest.length + 10 < 1024)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
-    ReachAny ⟨0x2ffc, ctx, s⟩ fun r => r.pc = 0x3019 ∧ r.context = ctx ∧
+    ReachKeeps ⟨0x2ffc, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [LockQuery ctx])
+      fun r => r.pc = 0x3019 ∧ r.context = ctx ∧
       ∃ charge m0, charge ≤ 2600 ∧ m0.size = 192 ∧
         m0.wordAt (U256.toNat 0x80) =
           (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot ∧
@@ -308,11 +319,12 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     have margin : 900 ≤ remaining := by dsimp only [remaining]; omega
     exact Nat.le_trans (by decide : 859 ≤ except64th 900) (except64th_mono margin)
   have installedAtChild : child.message.context.code = PoolManager.code := installed
-  obtain ⟨running, out, meter, sub, trail, entered, ⟨childRun⟩, settled⟩ :=
-    PoolManager.GasUnlock.exttload_call (f := child) (key := lockSlot) rfl rfl notPrecompile
+  obtain ⟨running, out, meter, sub, trail, entered, childKeeps, settled⟩ :=
+    PoolManager.GasUnlock.exttload_callKeeps (f := child) (key := lockSlot) rfl rfl notPrecompile
       installedAtChild fork rfl rfl enoughGrant
   have savedWorld : child.checkpoint.world = W := ready.world
-  rw [savedWorld] at settled childRun
+  rw [savedWorld] at settled childKeeps
+  obtain ⟨childRun, queryQuiet⟩ := childKeeps
   let result : Frame.Result := .success output (grant - 859) meter W sub trail
   let saved := child.checkpoint
   let resumed := resumedState ctx.block.rules pending saved result
@@ -364,8 +376,13 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     rfl
   obtain ⟨done, ⟨continuation⟩, atEnd, sameContext, final⟩ :=
     query_reply hc fork current readData length (by rw [charged]; omega) (by omega)
-  exact ⟨done, ⟨.callRan spawning entered childRun restart continuation.1⟩, atEnd, sameContext,
+  refine ⟨done, .callRan spawning entered childRun restart continuation.1, ?_, atEnd, sameContext,
     charge, m0, bounded, m0Size, m0Word, final.regas (by omega) (by rw [charged]; omega)⟩
+  have calls := Blanc.Chain.CallView.calls_tried_callRan spawning entered childRun restart
+    continuation.1
+  rw [Blanc.Chain.CallView.calls_tried_callFree continuation.1 continuation.2] at calls
+  rw [calls]
+  exact ⟨⟨rfl, rfl, rfl, rfl, queryQuiet⟩, trivial⟩
 
 /-! ### The memory at the end of the approval check -/
 
@@ -464,6 +481,27 @@ theorem codeSize_step {pc : Nat} {s : Frame.State} {callee : U256} {S : List U25
       pragueGasSchedule, Nat.add_zero, enough, ↓reduceIte]
     rfl
 
+/-- **A call that returned, then a stretch that keeps `Ps`**: the call comes first, as the child's
+item (`ChildCall`, read as `C`), whether the child completed at entry or its code ran. -/
+theorem reachKeeps_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc : Nat}
+    {x : Except Fault Frame.Result} {res : Frame.Result} {s' : Frame.State}
+    {C : Blanc.Chain.CallView.Call → List Blanc.Chain.CallView.Item → Prop}
+    {Ps : List (Blanc.Chain.CallView.Call → List Blanc.Chain.CallView.Item → Prop)}
+    (hs : step r = .ok (.spawn child pending pc)) (hres : Frame.ChildResult child x)
+    (hx : x = .ok res)
+    (resumed : resumeCaller r.context.block.rules child pending (.ok res) = .ok s')
+    (row : ∀ made inside, ChildCall r.context child made inside → C made inside)
+    (rest : ReachKeeps ⟨pc, r.context, s'⟩ (Blanc.Chain.CallView.CallsAre · Ps) P) :
+    ReachKeeps r (Blanc.Chain.CallView.CallsAre · (C :: Ps)) P := by
+  cases hres with
+  | done he' =>
+    subst hx
+    exact ReachKeeps.doneAre hs he' resumed (row _ _ ⟨rfl, rfl, .inl ⟨rfl, he', rfl, rfl⟩⟩) rest
+  | @ran cr he' =>
+    obtain ⟨run⟩ := Frame.Run.nonempty cr
+    exact ReachKeeps.ranAre (Qc := fun _ => True) hs he' ⟨run, trivial⟩ (by rw [hx]; exact resumed)
+      (fun c _ => row _ _ ⟨rfl, rfl, .inr ⟨rfl, cr, _, c, he', rfl, rfl, rfl⟩⟩) rest
+
 /-- A child opened by `step` whose result is a `Frame.Result` (no fault), whichever way it is
 produced (at entry, or by a run of its frame), hands the caller on to its resumption. -/
 theorem reach_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc : Nat}
@@ -521,32 +559,39 @@ theorem toApproved {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
     (h : Sh W s [] Memory.empty G 0) (gas : 20000 ≤ G) (width : G < 2 ^ 256) :
-    ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧ ∃ m1 Gr, m1.size = 192 ∧
+    ReachKeeps ⟨0, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [LockQuery ctx])
+      fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧ ∃ m1 Gr, m1.size = 192 ∧
       m1.wordAt (U256.toNat 0x40) = 0xa0 ∧ G ≤ Gr + 13789 ∧ Gr ≤ G ∧
       Sh W r.state [0x0, v.t, 0xad0b27fb] m1 Gr 0 := by
   have hc := R.code
   have fork := R.fork
-  refine ReachAny.of_reach ?_
-  refine entry_walk hc fork hcd hsel h (by omega) fun s1 h1 => ?_
-  refine head_walk R h1 (by omega) fun s2 h2 => ?_
-  have room : ([0x1c60, v.t, 0xad0b27fb] : List U256).length + 10 < 1024 := by
-    simp only [List.length_cons, List.length_nil]; omega
-  refine Reach.here ((query_roundTrip hc fork h2 (by omega) width room installed depth).trans ?_)
-  rintro ⟨pc, context, s3⟩ ⟨hpc, hctx, charge, m0, bounded, h0, hret, h3⟩
-  change pc = 0x3019 at hpc
-  change context = ctx at hctx
-  subst pc context
-  rw [lock] at hret
-  refine Reach.any ?_
-  refine query_walk R Rd F h0 hret (h3.regas (G' := G - (905 + charge + 913)) (c' := 0) (by omega)
-    (by omega)) (by omega) fun s4 G4 l4 u4 h4 => ?_
-  refine approval_walk R Rd F A h0 (h4.regas (G' := G4 - 2553) (c' := 0) (by omega) (by omega))
-    (by omega) fun s5 m1 G5 l5 u5 size1 free1 h5 => ?_
-  have lo : G ≤ G5 - 6818 + 13789 := by clear * - gas bounded l4 u4 l5 u5; omega
-  have up : G5 - 6818 ≤ G :=
-    Nat.sub_le_iff_le_add.mpr (by clear * - gas bounded l4 u4 l5 u5; omega)
-  exact Reach.here ⟨rfl, rfl, m1, G5 - 6818, size1, free1, lo, up,
-    h5.regas (by omega) (by omega)⟩
+  have walked : Reach ⟨0, ctx, s⟩ fun q => ReachKeeps q
+      (Blanc.Chain.CallView.CallsAre · [LockQuery ctx]) fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧
+        ∃ m1 Gr, m1.size = 192 ∧ m1.wordAt (U256.toNat 0x40) = 0xa0 ∧ G ≤ Gr + 13789 ∧ Gr ≤ G ∧
+          Sh W r.state [0x0, v.t, 0xad0b27fb] m1 Gr 0 := by
+    refine entry_walk hc fork hcd hsel h (by omega) fun s1 h1 => ?_
+    refine head_walk R h1 (by omega) fun s2 h2 => ?_
+    have room : ([0x1c60, v.t, 0xad0b27fb] : List U256).length + 10 < 1024 := by
+      simp only [List.length_cons, List.length_nil]; omega
+    refine Reach.here (((query_roundTrip hc fork h2 (by omega) width room installed depth).transAre
+      (Ps' := []) ?_).mono (fun _ q => by rw [List.append_nil] at q; exact q) fun _ q => q)
+    rintro ⟨pc, context, s3⟩ ⟨hpc, hctx, charge, m0, bounded, h0, hret, h3⟩
+    change pc = 0x3019 at hpc
+    change context = ctx at hctx
+    subst pc context
+    rw [lock] at hret
+    refine Reach.keeps ?_
+    refine query_walk R Rd F h0 hret (h3.regas (G' := G - (905 + charge + 913)) (c' := 0) (by omega)
+      (by omega)) (by omega) fun s4 G4 l4 u4 h4 => ?_
+    refine approval_walk R Rd F A h0 (h4.regas (G' := G4 - 2553) (c' := 0) (by omega) (by omega))
+      (by omega) fun s5 m1 G5 l5 u5 size1 free1 h5 => ?_
+    have lo : G ≤ G5 - 6818 + 13789 := by clear * - gas bounded l4 u4 l5 u5; omega
+    have up : G5 - 6818 ≤ G :=
+      Nat.sub_le_iff_le_add.mpr (by clear * - gas bounded l4 u4 l5 u5; omega)
+    exact Reach.here ⟨rfl, rfl, m1, G5 - 6818, size1, free1, lo, up,
+      h5.regas (by omega) (by omega)⟩
+  obtain ⟨q, ⟨p⟩, hq⟩ := walked
+  exact ReachKeeps.prefix p hq
 
 /-- **The two writes and the first code read** (pc `0x1c70` to `0x31ce`): the subscriber read,
 `positionInfo[t]`'s flag cleared, `_subscriber[t]`'s address cleared, and the subscriber's code
@@ -777,6 +822,13 @@ def notifyChild (ctx : CallContext) (s : Frame.State) (v : Vals) (m1 : Memory)
     { callCheckpoint s v.subWord.toAddress [0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (grant + access)
         [((0xa0 : U256).toNat, (0x24 : U256).toNat), ((0xa0 : U256).toNat, (0 : U256).toNat)] with
       substate := (notifyAccess ctx s v).2.2.2.2.substate }⟩
+
+/-- **The notification as a call made**: a call made in `ctx`, whose item is that of the
+subscriber's `notifyUnsubscribe` frame `notifyChild ctx s v m1 grant access` for some caller state,
+memory, grant and access charge (`ChildCall`). -/
+def NotifyMade (ctx : CallContext) (v : Vals) (made : Blanc.Chain.CallView.Call)
+    (inside : List Blanc.Chain.CallView.Item) : Prop :=
+  ∃ s m1 grant access, ChildCall ctx (notifyChild ctx s v m1 grant access) made inside
 
 /-- **The notification enters fresh**: with the subscriber not a precompile (or its code
 delegated, which disables precompiles), the notification's frame runs its code at pc `0` in its
@@ -1033,7 +1085,7 @@ theorem unsubscribe_run {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads 
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) := by
   have hc := R.code
   have walk : ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx := by
-    refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
+    refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).any.trans ?_
     rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
     change pc = 0x1c70 at hpc
     change context = ctx at hctx
@@ -1080,7 +1132,7 @@ theorem unsubscribe_notifies {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : R
         step r = .ok (.spawn (notifyChild ctx r.state v m1 grant access)
           ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ 0x326b) := by
   have hc := R.code
-  refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
+  refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).any.trans ?_
   rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
   change pc = 0x1c70 at hpc
   change context = ctx at hctx

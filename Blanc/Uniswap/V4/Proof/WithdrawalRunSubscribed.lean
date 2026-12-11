@@ -45,7 +45,7 @@ open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bundleCalldata bundleChi
   bundleChild_caller bundleChild_recipient bundleChild_value bundleChild_code bundleChild_calldata
   bundleChild_static bundleChild_depth bundleChild_block)
 open Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe (world1 world2 NotifyAfter
-  SubscriberReturns lockSlot SelectorIs unsubscribe_runEnds)
+  SubscriberReturns lockSlot SelectorIs unsubscribe_runEnds UnsubscribeCalls)
 
 /-! ### The request -/
 
@@ -93,7 +93,9 @@ when the subscriber has code and is not a precompile, having inside it at pc `0x
 two levels deeper, at most `150000` gas, starting in `world2 W ctx v`, both subscriber words
 cleared); and
 later, again at pc `0x1be1`, the call of `request` in the same context, starting in `W1`, of which
-`Then` holds with `W1` and what its code tried. -/
+`Then` holds with `W1` and what its code tried. Around the two calls the frame makes no other call,
+and inside the first, `unsubscribe(t)`'s frame calls only the lock query and the notification
+(`UnsubscribeCalls`). -/
 def Lp.SubscribedCalls (W : World) (ctx : CallContext) (v : PositionManager.GasUnsubscribe.Vals)
     (t : U256) (request : Bytes) (Then : World → CallView.Call → List CallView.Item → Prop)
     (items : List CallView.Item) : Prop :=
@@ -101,6 +103,9 @@ def Lp.SubscribedCalls (W : World) (ctx : CallContext) (v : PositionManager.GasU
   ∃ pre q1 unsub inside1 after1 mid q2 removal inside2 after2 post,
     items = pre ++ .step q1 :: .call unsub inside1 after1 ::
       (mid ++ .step q2 :: .call removal inside2 after2 :: post) ∧
+    CallView.CallsAre (CallView.calls pre) [] ∧ CallView.CallsAre (CallView.calls mid) [] ∧
+    CallView.CallsAre (CallView.calls post) [] ∧
+    UnsubscribeCalls unsub.message.context v (CallView.calls inside1) ∧
     q1.pc = 0x1be1 ∧ q1.context = ctx ∧ unsub.caller = some ctx ∧ unsub.ranCode = true ∧
     unsub.message.kind = .call ∧
     unsub.message.context.caller = ctx.caller ∧
@@ -265,7 +270,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     rw [h']
     exact not_designator_of_size (by decide +kernel)
   -- To the first call.
-  obtain ⟨⟨pc1, k1, st1⟩, ⟨⟨p1, _⟩⟩, at1, same1, h1⟩ := bundle_toFirst R hfresh (by omega)
+  obtain ⟨⟨pc1, k1, st1⟩, ⟨⟨p1, free1⟩⟩, at1, same1, h1⟩ := bundle_toFirst R hfresh (by omega)
   change pc1 = 0x1be1 at at1
   change k1 = ctx at same1
   subst pc1 k1
@@ -295,7 +300,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
       w4 := by rw [cd1, Lp.unsubscribeCalldata_word, ht] }
   have grant1 : 230000 ≤ except64th (G - 1700 - acc1) := by unfold except64th; omega
   have grant1le : except64th (G - 1700 - acc1) ≤ G - 1700 - acc1 := by unfold except64th; omega
-  obtain ⟨out1, ⟨run1⟩, spent1, after1⟩ := unsubscribe_runEnds (ctx := f1.message.context)
+  obtain ⟨out1, run1, calls1, spent1, after1⟩ := unsubscribe_runEnds (ctx := f1.message.context)
     (W := W) (v := v) R1 ⟨Rd.owner, Rd.approved, Rd.operator, Rd.sub, Rd.info⟩ F A ⟨Re.sub2⟩
     (by show (false || ctx.isStatic) = false; rw [hstatic]; rfl)
     (by rw [cd1, Lp.unsubscribeCalldata_length]) (by rw [cd1]; exact Lp.unsubscribeCalldata_selector t)
@@ -342,7 +347,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     (g := out1.machine.gasLeft) (meter := meter1) (Wr := out1.world) (sub := sub1)
     (trail := trail1) R h1 (by rw [mc7_size]; decide) (by decide)
   -- To the second call.
-  obtain ⟨⟨pc2, k2, st2⟩, ⟨⟨p12, _⟩⟩, at2, same2, h2⟩ := bundle_toSecond R hrs1 reply1 (by omega)
+  obtain ⟨⟨pc2, k2, st2⟩, ⟨⟨p12, free12⟩⟩, at2, same2, h2⟩ := bundle_toSecond R hrs1 reply1 (by omega)
   change pc2 = 0x1be1 at at2
   change k2 = ctx at same2
   subst pc2 k2
@@ -409,7 +414,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
       out2.machine.gasLeft := by
     unfold except64th
     omega
-  obtain ⟨out, ⟨tail⟩, finalWorld, _⟩ := bundle_toReturn R hrs2 reply2 tailGas
+  obtain ⟨out, tail, tailCalls, finalWorld, _⟩ := bundle_toReturn R hrs2 reply2 tailGas
   -- The run.
   have hr2 : resumeCaller ctx.block.rules f2 ⟨.call (0 : U256).toNat (0 : U256).toNat, false⟩
       (.ok (.finished [] out2) >>= settle f2) = .ok rs2 := by
@@ -436,7 +441,9 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     rw [CallView.tried, CallView.tried_append, CallView.tried]
   refine ⟨out, run, fun e ⟨other⟩ => Frame.Run.exit_unique other run, out1.world, notified,
     CallView.tried p1, ⟨0x1be1, ctx, st1⟩, _, _, _, CallView.tried p12, ⟨0x1be1, ctx, st2⟩, _, _, _,
-    CallView.tried tail, tried, rfl, rfl, rfl, rfl, rfl, rfl, hrec, ?_, rfl,
+    CallView.tried tail, tried, by rw [CallView.calls_tried_callFree p1 free1]; trivial,
+    by rw [CallView.calls_tried_callFree p12 free12]; trivial, tailCalls, calls1,
+    rfl, rfl, rfl, rfl, rfl, rfl, hrec, ?_, rfl,
     by show (false || ctx.isStatic) = false; rw [hstatic]; rfl, rfl, rfl, cd1, sh1.world,
     ⟨_, _, _, _, settled1⟩, notifies, rfl, rfl, rfl, rfl, kind2, caller2, recip2, code2,
     value2, static2, depth2, f2block,
