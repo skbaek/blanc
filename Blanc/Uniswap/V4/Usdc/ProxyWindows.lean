@@ -128,6 +128,23 @@ def AdminSends (hist : History) (n0 : Nat) : Prop :=
     F.start.context.recipient = usdc → F.start.context.caller = usdcAdmin →
       ∃ w ∈ usdcWindows, n = w.opens ∧ CallsUsdc F.start.context ProxyWalk.selChangeAdmin w.upgrader
 
+/-- **The admin's frame in a window is the only one**: in the opening block of each window, any two
+frame starts into USDC with caller `usdcAdmin` are the same visit of the same root. With
+`AdminSends` (such frames only at the windows' opening blocks) and the opening edge reads (the
+admin moves to the upgrader there, which only an admin-path frame does), each window has exactly
+one admin-sent frame. Derived, like `AdminSends`, from `usdcAdmin`'s nonces (0 at `S*`, 3 at `F`)
+and its having no code: each transaction from a codeless sender is one root whose own frame is the
+only frame with that caller (no frame runs as `usdcAdmin` with code), so the three nonce steps are
+three roots, one in each window's opening block. -/
+def AdminSendsOnce (hist : History) (n0 : Nat) : Prop :=
+  ∀ w ∈ usdcWindows, ∀ r, hist.runs[w.opens - n0]? = some r →
+    ∀ (i j : Nat) (ri rj : TopLevel.Execution), r.body.executions[i]? = some ri →
+      r.body.executions[j]? = some rj →
+      ∀ u ∈ ri.run.visits, ∀ v ∈ rj.run.visits, u.frameStart = true → v.frameStart = true →
+        u.node.start.context.recipient = usdc → u.node.start.context.caller = usdcAdmin →
+        v.node.start.context.recipient = usdc → v.node.start.context.caller = usdcAdmin →
+        i = j ∧ u = v
+
 /-- **Window `w`'s upgrader conduct** (named: the upgrader lift on branch `claude/v4-upconduct`,
 `Usdc/UpgraderConduct.lean`, discharges it). For every frame entered fresh that runs the upgrader's
 code `codeU` as `w.upgrader`, every call made from the frame's own spine into USDC is, with `s`
@@ -214,6 +231,8 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
     NonceAtBlockEnd hist (proxyTo - n0) usdcAdmin 3 ∧ CodeAtBlockEnd hist (proxyTo - n0) usdcAdmin .empty
   /-- The admin's frames in range (obligation: from `adminNonces`). -/
   adminSends : AdminSends hist n0
+  /-- One admin-sent frame per window (obligation: from `adminNonces`, with `adminSends`). -/
+  adminOnce : AdminSendsOnce hist n0
   /-- Each upgrader's slots at the end of the block before its window: slot 2 the next
   implementation, slot 3 `usdcAdmin`. -/
   upgraderSlots : ∀ w ∈ usdcWindows, SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 2 w.new ∧
