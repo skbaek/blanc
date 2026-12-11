@@ -5,6 +5,9 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Proof.MintInv.of_words [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.MintFrm.descend [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintFrm.halt_posm [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintFrm.next_strangerCallback [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.mint_nested [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintCarry [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintRootRule [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintBlock [propext, Classical.choice, Quot.sound]
