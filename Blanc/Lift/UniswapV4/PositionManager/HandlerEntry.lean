@@ -211,20 +211,47 @@ end
 
 /-! ### What a handler is handed, and what it hands back -/
 
-/-- **A walk of a tree entered with `n` arguments satisfying `pre`.** From a node running `body`
-in `F`'s context, with `args ++ ret :: rest` on the stack and a memory with a valid free-memory
-pointer, every store and spawn ahead satisfies `S` and `C`, provided this holds from the return
-node on; the return node sees `rest` and a memory with a valid free-memory pointer. -/
-def BodySpec (F : Frame.Run.Node) (S : Frame.Run.Node → Prop) (C : Frame.Run.Node → Spawn → Prop)
-    (body : SFunc) (n : Nat) (pre : List U256 → Prop) : Prop :=
+/-- **A walk of a tree entered with `n` arguments satisfying `pre`, with one obligation ahead of
+its return and another from there on.** From a node running `body` in `F`'s context, with
+`args ++ ret :: rest` on the stack and a memory with a valid free-memory pointer, every store and
+spawn ahead satisfies `S` and `C`, provided every store and spawn from the return node on
+satisfies `S` and `C'`; the return node sees `rest` and a memory with a valid free-memory
+pointer. -/
+def BodySpec2 (F : Frame.Run.Node) (S : Frame.Run.Node → Prop)
+    (C C' : Frame.Run.Node → Spawn → Prop) (body : SFunc) (n : Nat) (pre : List U256 → Prop) : Prop :=
   ∀ (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (args : List U256) (ret : U256)
     (rest : List U256), args.length = n → pre args → FmpOk M →
     SFunc.RunPrefix cert nd body ek → nd.start.context = F.start.context →
     nd.start.state.stack = args ++ ret :: rest → nd.start.state.memory.ByteEq M →
     (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) →
+      Ahead F S C' mid none) →
     Ahead F S C nd ek
+
+/-- **A walk of a tree entered with `n` arguments satisfying `pre`** (`BodySpec2` with one
+obligation throughout). From a node running `body` in `F`'s context, with `args ++ ret :: rest` on
+the stack and a memory with a valid free-memory pointer, every store and spawn ahead satisfies `S`
+and `C`, provided this holds from the return node on; the return node sees `rest` and a memory
+with a valid free-memory pointer. -/
+def BodySpec (F : Frame.Run.Node) (S : Frame.Run.Node → Prop) (C : Frame.Run.Node → Spawn → Prop)
+    (body : SFunc) (n : Nat) (pre : List U256 → Prop) : Prop :=
+  BodySpec2 F S C C body n pre
+
+/-- `Ahead` asks less of a weaker obligation. -/
+theorem Ahead.mono_spawn {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C C' : Frame.Run.Node → Spawn → Prop} (hC : ∀ x s, C x s → C' x s) {nd : Frame.Run.Node}
+    {e : Option Frame.Run.Node} (h : Ahead F S C nd e) : Ahead F S C' nd e :=
+  fun loc x hx => ⟨(h loc x hx).1, fun s sp => hC x s ((h loc x hx).2 s sp)⟩
+
+/-- **A one-obligation walk is a two-obligation walk whose continuation's obligation implies
+it.** -/
+theorem BodySpec2.mono {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C C' : Frame.Run.Node → Spawn → Prop} {body : SFunc} {n : Nat} {pre : List U256 → Prop}
+    (spec : BodySpec F S C body n pre) (hC : ∀ x s, C' x s → C x s) :
+    BodySpec2 F S C C' body n pre :=
+  fun nd ek M args ret rest len h fmp hs hc hst hm k =>
+    spec nd ek M args ret rest len h fmp hs hc hst hm
+      fun mid M' same hc hst hm f => Ahead.mono_spawn hC (k mid M' same hc hst hm f)
 
 /-- **The interface of a liquidity handler**: a `BodySpec` of the handler's entry tree whose last
 argument, the hook data's length, is below `2^64` (the decoders mask it to 32 bits). -/
@@ -577,7 +604,7 @@ end
 
 section
 
-variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C C' : Frame.Run.Node → Spawn → Prop}
 
 /-- The handlers' shared return (`0x02b5`): back to the loop. -/
 theorem backToLoop {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {d : U256}
@@ -597,13 +624,13 @@ theorem backToLoop {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
 
 /-- The burn's path (`0x38ff`): decode with `263`, run the handler `272` (`0x41c1`). -/
 theorem burnPathH {p : U256}
-    (spec : BodySpec F S C t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+    (spec : BodySpec2 F S C C' t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_38ff_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = p :: q :: act :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
+      Ahead F S C' mid none) : Ahead F S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_38ff_c239] at hs
   step_spine_all
@@ -622,7 +649,7 @@ theorem burnPathH {p : U256}
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (burnList _ p (hookOff _ p (Bytes.toU256 [96])) (hookLen _ p (Bytes.toU256 [96]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C' mid ek))
 
 /-- The burn's path (`0x38ff`): decode with `263`, run the handler `272` (`0x41c1`). -/
 theorem burnPath {p : U256}
@@ -638,13 +665,13 @@ theorem burnPath {p : U256}
 
 /-- The increase's path (`0x380e`): decode with `261`, run the handler `262` (`0x4b63`). -/
 theorem increasePathH {p : U256}
-    (spec : BodySpec F S C t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+    (spec : BodySpec2 F S C C' t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_380e_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
+      Ahead F S C' mid none) : Ahead F S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_380e_c239] at hs
   step_spine_all
@@ -663,7 +690,7 @@ theorem increasePathH {p : U256}
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (incDecList _ p (hookOff _ p (Bytes.toU256 [128])) (hookLen _ p (Bytes.toU256 [128]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C' mid ek))
 
 /-- The increase's path (`0x380e`): decode with `261`, run the handler `262` (`0x4b63`). -/
 theorem increasePath {p : U256}
@@ -679,13 +706,13 @@ theorem increasePath {p : U256}
 
 /-- The increase-from-deltas path (`0x3830`): decode with `263`, run the handler `264` (`0x4a79`). -/
 theorem increaseDeltasPathH {p : U256}
-    (spec : BodySpec F S C t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+    (spec : BodySpec2 F S C C' t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_3830_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
+      Ahead F S C' mid none) : Ahead F S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_3830_c239] at hs
   step_spine_all
@@ -704,7 +731,7 @@ theorem increaseDeltasPathH {p : U256}
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (burnList _ p (hookOff _ p (Bytes.toU256 [96])) (hookLen _ p (Bytes.toU256 [96]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C' mid ek))
 
 /-- The increase-from-deltas path (`0x3830`): decode with `263`, run the handler `264` (`0x4a79`). -/
 theorem increaseDeltasPath {p : U256}
@@ -720,13 +747,13 @@ theorem increaseDeltasPath {p : U256}
 
 /-- The decrease's path (`0x384f`): decode with `261`, run the handler `265` (`0x4a0e`). -/
 theorem decreasePathH {p : U256}
-    (spec : BodySpec F S C t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+    (spec : BodySpec2 F S C C' t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_384f_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
+      Ahead F S C' mid none) : Ahead F S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_384f_c239] at hs
   step_spine_all
@@ -745,7 +772,7 @@ theorem decreasePathH {p : U256}
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (incDecList _ p (hookOff _ p (Bytes.toU256 [128])) (hookLen _ p (Bytes.toU256 [128]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C' mid ek))
 
 /-- The decrease's path (`0x384f`): decode with `261`, run the handler `265` (`0x4a0e`). -/
 theorem decreasePath {p : U256}
@@ -761,13 +788,13 @@ theorem decreasePath {p : U256}
 
 /-- The mint's path (`0x3871`): decode with `266`, map the recipient (`267`), run the handler `268` (`0x478a`). -/
 theorem mintPathH {p : U256}
-    (spec : BodySpec F S C t_478a_c268 9 (MintArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+    (spec : BodySpec2 F S C C' t_478a_c268 9 (MintArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_3871_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
+      Ahead F S C' mid none) : Ahead F S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_3871_c239] at hs
   step_spine_all
@@ -799,7 +826,7 @@ theorem mintPathH {p : U256}
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (mintList _ p m (hookOff _ p (Bytes.toU256 [1, 96]))
     (hookLen _ p (Bytes.toU256 [1, 96]))) _ _ rfl ⟨m, rfl⟩ fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C' mid ek))
 
 /-- The mint's path (`0x3871`): decode with `266`, map the recipient (`267`), run the handler `268` (`0x478a`). -/
 theorem mintPath {p : U256}
@@ -814,13 +841,13 @@ theorem mintPath {p : U256}
 
 /-- The mint-from-deltas path (`0x38a0`): decode with `269`, map the recipient (`267`), run the handler `270` (`0x4543`). -/
 theorem mintDeltasPathH {p : U256}
-    (spec : BodySpec F S C t_4543_c270 8 (MintDeltasArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+    (spec : BodySpec2 F S C C' t_4543_c270 8 (MintDeltasArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_38a0_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
+      Ahead F S C' mid none) : Ahead F S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_38a0_c239] at hs
   step_spine_all
@@ -852,7 +879,7 @@ theorem mintDeltasPathH {p : U256}
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (mintDeltasList _ p m (hookOff _ p (Bytes.toU256 [1, 64]))
     (hookLen _ p (Bytes.toU256 [1, 64]))) _ _ rfl ⟨m, rfl⟩ fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+    (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C' mid ek))
 
 /-- The mint-from-deltas path (`0x38a0`): decode with `269`, map the recipient (`267`), run the handler `270` (`0x4543`). -/
 theorem mintDeltasPath {p : U256}
@@ -918,30 +945,39 @@ structure ActionSpecsAt (F : Frame.Run.Node) (S : Frame.Run.Node → Prop)
   wrap : ∀ p q, ActOk 0x15 p → BodySpec F S C t_3a28_c239 3 fun args => ∃ c, args = [c, q, p]
   unwrap : ∀ p q, ActOk 0x16 p → BodySpec F S C t_3a82_c239 3 fun args => ∃ c, args = [p, q, c]
 
-/-- **`ActionSpecsAt`, each handler walked for the arguments its decoder hands it**: the hook data
-the parameters' own `bytes` field (`IncDecArgsH`, `BurnArgsH`, `MintArgsH`, `MintDeltasArgsH`). -/
-structure ActionSpecsAtH (F : Frame.Run.Node) (S : Frame.Run.Node → Prop)
-    (C : Frame.Run.Node → Spawn → Prop) (ActOk : U256 → U256 → Prop) : Prop where
+/-- **`ActionSpecsAt`, each handler walked for the arguments its decoder hands it, with one
+obligation `C` ahead of the action's return and another `C'` from there on** (`BodySpec2`): the
+hook data the parameters' own `bytes` field (`IncDecArgsH`, `BurnArgsH`, `MintArgsH`,
+`MintDeltasArgsH`). -/
+structure ActionSpecsAtH2 (F : Frame.Run.Node) (S : Frame.Run.Node → Prop)
+    (C C' : Frame.Run.Node → Spawn → Prop) (ActOk : U256 → U256 → Prop) : Prop where
   increase : ∀ p, ActOk 0x00 p →
-    BodySpec F S C t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)
+    BodySpec2 F S C C' t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)
   decrease : ∀ p, ActOk 0x01 p →
-    BodySpec F S C t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)
-  mint : ∀ p, ActOk 0x02 p → BodySpec F S C t_478a_c268 9 (MintArgsH F.start.context.calldata p)
-  burn : ∀ p, ActOk 0x03 p → BodySpec F S C t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)
+    BodySpec2 F S C C' t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)
+  mint : ∀ p, ActOk 0x02 p → BodySpec2 F S C C' t_478a_c268 9 (MintArgsH F.start.context.calldata p)
+  burn : ∀ p, ActOk 0x03 p → BodySpec2 F S C C' t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)
   increaseDeltas : ∀ p, ActOk 0x04 p →
-    BodySpec F S C t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)
+    BodySpec2 F S C C' t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)
   mintDeltas : ∀ p, ActOk 0x05 p →
-    BodySpec F S C t_4543_c270 8 (MintDeltasArgsH F.start.context.calldata p)
-  settle : ∀ p q, ActOk 0x0b p → BodySpec F S C t_3964_c239 3 fun args => ∃ c, args = [c, q, p]
-  settlePair : ∀ p q, ActOk 0x0d p → BodySpec F S C t_3920_c239 3 fun args => ∃ c, args = [c, q, p]
-  take : ∀ p q, ActOk 0x0e p → BodySpec F S C t_3998_c239 3 fun args => ∃ c, args = [c, q, p]
-  takePair : ∀ p q, ActOk 0x11 p → BodySpec F S C t_393c_c239 3 fun args => ∃ c, args = [c, q, p]
+    BodySpec2 F S C C' t_4543_c270 8 (MintDeltasArgsH F.start.context.calldata p)
+  settle : ∀ p q, ActOk 0x0b p → BodySpec2 F S C C' t_3964_c239 3 fun args => ∃ c, args = [c, q, p]
+  settlePair : ∀ p q, ActOk 0x0d p → BodySpec2 F S C C' t_3920_c239 3 fun args => ∃ c, args = [c, q, p]
+  take : ∀ p q, ActOk 0x0e p → BodySpec2 F S C C' t_3998_c239 3 fun args => ∃ c, args = [c, q, p]
+  takePair : ∀ p q, ActOk 0x11 p → BodySpec2 F S C C' t_393c_c239 3 fun args => ∃ c, args = [c, q, p]
   closeCurrency : ∀ p q, ActOk 0x12 p →
-    BodySpec F S C t_39ca_c239 3 fun args => ∃ c, args = [c, q, p]
-  clearOrTake : ∀ p q, ActOk 0x13 p → BodySpec F S C t_39e5_c239 3 fun args => ∃ c, args = [c, q, p]
-  sweep : ∀ p q, ActOk 0x14 p → BodySpec F S C t_3a01_c239 3 fun args => ∃ c, args = [c, q, p]
-  wrap : ∀ p q, ActOk 0x15 p → BodySpec F S C t_3a28_c239 3 fun args => ∃ c, args = [c, q, p]
-  unwrap : ∀ p q, ActOk 0x16 p → BodySpec F S C t_3a82_c239 3 fun args => ∃ c, args = [p, q, c]
+    BodySpec2 F S C C' t_39ca_c239 3 fun args => ∃ c, args = [c, q, p]
+  clearOrTake : ∀ p q, ActOk 0x13 p → BodySpec2 F S C C' t_39e5_c239 3 fun args => ∃ c, args = [c, q, p]
+  sweep : ∀ p q, ActOk 0x14 p → BodySpec2 F S C C' t_3a01_c239 3 fun args => ∃ c, args = [c, q, p]
+  wrap : ∀ p q, ActOk 0x15 p → BodySpec2 F S C C' t_3a28_c239 3 fun args => ∃ c, args = [c, q, p]
+  unwrap : ∀ p q, ActOk 0x16 p → BodySpec2 F S C C' t_3a82_c239 3 fun args => ∃ c, args = [p, q, c]
+
+/-- **`ActionSpecsAt`, each handler walked for the arguments its decoder hands it**: the hook data
+the parameters' own `bytes` field (`IncDecArgsH`, `BurnArgsH`, `MintArgsH`, `MintDeltasArgsH`);
+`ActionSpecsAtH2` with one obligation throughout. -/
+abbrev ActionSpecsAtH (F : Frame.Run.Node) (S : Frame.Run.Node → Prop)
+    (C : Frame.Run.Node → Spawn → Prop) (ActOk : U256 → U256 → Prop) : Prop :=
+  ActionSpecsAtH2 F S C C ActOk
 
 /-- The walks of `ActionSpecsAt` are walks for the decoders' exact arguments. -/
 theorem ActionSpecsAt.toH {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
@@ -999,15 +1035,17 @@ variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node 
 /-- **The dispatcher `239`** (`0x37fc`), entered with the action code `act`, the parameter slice
 `(p, q)` and the loop's return address `R2`: if `ActOk act p`, the action's walk runs (the handler,
 after its decoder, or the action's path), or the dispatcher reverts (`UnsupportedAction`); it
-returns to `R2` with a valid free-memory pointer. -/
-theorem dispatchWalkH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C ActOk)
+returns to `R2` with a valid free-memory pointer. The steps up to the action's return meet `C`,
+those from it on `C'`. -/
+theorem dispatchWalkH2{C' : Frame.Run.Node → Spawn → Prop} {ActOk : U256 → U256 → Prop}
+    (specs : ActionSpecsAtH2 F S C C' ActOk)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {act p q R2 : U256}
     {rest : List U256} (ok : ActOk act p) (fmp : FmpOk M) (hs : SFunc.RunPrefix cert nd t_37fc_c239 ek)
     (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: p :: q :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
+      Ahead F S C' mid none) : Ahead F S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_37fc_c239] at hs
   step_spine_all
@@ -1122,6 +1160,21 @@ theorem dispatchWalkH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F
 /-- **The dispatcher `239`** (`0x37fc`), entered with the action code `act`, the parameter slice
 `(p, q)` and the loop's return address `R2`: if `ActOk act p`, the action's walk runs (the handler,
 after its decoder, or the action's path), or the dispatcher reverts (`UnsupportedAction`); it
+returns to `R2` with a valid free-memory pointer (`dispatchWalkH2`, one obligation throughout). -/
+theorem dispatchWalkH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C ActOk)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {act p q R2 : U256}
+    {rest : List U256} (ok : ActOk act p) (fmp : FmpOk M) (hs : SFunc.RunPrefix cert nd t_37fc_c239 ek)
+    (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: p :: q :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  dispatchWalkH2 specs ok fmp hs hc hst hm k
+
+
+/-- **The dispatcher `239`** (`0x37fc`), entered with the action code `act`, the parameter slice
+`(p, q)` and the loop's return address `R2`: if `ActOk act p`, the action's walk runs (the handler,
+after its decoder, or the action's path), or the dispatcher reverts (`UnsupportedAction`); it
 returns to `R2` with a valid free-memory pointer. -/
 theorem dispatchWalk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {act p q R2 : U256}
@@ -1225,12 +1278,36 @@ def actionCode (cd : Bytes) (a0 j : U256) : U256 :=
 /-- The first round's loop head is the later rounds'. -/
 theorem head_eq : t_3778_c177 = t_3778_c240 := rfl
 
-/-- **The loop from its head** (`0x3778`, entry `240`), at index `i` with return address `RET`, the
-action bytes' offset `a0` and length `a1` and the parameters' offset `a2` and length `a3`. -/
-theorem loopHeadH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C ActOk)
+/-- **The steps after a round's action, back to the loop's head** (`0x379e`): the index goes up by
+one. -/
+theorem loopBack {L : Nat} {mid : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
+    {i RET a0 a3 a1 a2 : U256} {rest : List U256} (hs : SFunc.RunPrefix cert mid t_379e_c240 ek)
+    (hc : mid.start.context = F.start.context)
+    (hst : mid.start.state.stack = i :: Bytes.toU256 [1] :: RET :: a0 :: a3 :: a1 :: a2 :: rest)
+    (hm : mid.start.state.memory.ByteEq M)
+    (k : ∀ nx, SFunc.RunPrefix cert nx t_3778_c240 ek → nx.start.context = F.start.context →
+      nx.start.state.stack = (i + Bytes.toU256 [1]) :: RET :: a0 :: a3 :: a1 :: a2 :: rest →
+      nx.start.state.memory.ByteEq M → (Frame.Run.spine nx.run).length < L → Ahead F S C nx ek) :
+    AheadLt F S C L mid ek := by
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  dsimp only [t_379e_c240] at hs
+  repeat lt_step
+  refine cpsPre_jump (R := AheadLt F S C L) (show cert.prog[240]? = some t_3778_c240 from rfl)
+    hs hc hst hm hw ?_
+  intro nx hs hc hst hm _ hlt
+  exact k nx hs hc hst hm hlt
+
+/-- **The loop from its head, one obligation per round** (`0x3778`, entry `240`), at index `i` with
+return address `RET`, the action bytes' offset `a0` and length `a1` and the parameters' offset `a2`
+and length `a3`. The round at loop index `j` (a word) is round `j.toNat`: it runs the action whose
+code is `actionCode cd a0 j` on the slice at `paramOff cd a2 j`, by `specs j.toNat`; its steps up to
+the action's return meet `Cs j.toNat`, those from there on `Cs (j.toNat + 1)`. The loop leaves at
+index `max i a1`, whose obligation the continuation meets. -/
+theorem loopHeadI {Cs : Nat → Frame.Run.Node → Spawn → Prop} {ActOk : Nat → U256 → U256 → Prop}
+    (specs : ∀ r, ActionSpecsAtH2 F S (Cs r) (Cs (r + 1)) (ActOk r))
     {a0 a1 a2 a3 RET : U256} {rest : List U256}
     (ok : ∀ j : U256, j.toNat < a1.toNat →
-      ActOk (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j)) :
+      ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j)) :
     ∀ (N : Nat) (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (i : U256),
       (Frame.Run.spine nd.run).length < N → FmpOk M → SFunc.RunPrefix cert nd t_3778_c240 ek →
       nd.start.context = F.start.context →
@@ -1238,12 +1315,14 @@ theorem loopHeadH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C
       nd.start.state.memory.ByteEq M →
       (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
         mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-        Ahead F S C mid none) → Ahead F S C nd ek := by
+        Ahead F S (Cs (max i.toNat a1.toNat)) mid none) → Ahead F S (Cs i.toNat) nd ek := by
   intro N
   induction N with
   | zero => intro _ _ _ _ hN; exact absurd hN (Nat.not_lt_zero _)
   | succ N IH =>
     intro nd ek M i hN fmp hs hc hst hm k
+    have sp := specs i.toNat
+    generalize hC : Cs i.toNat = C at sp ⊢
     dsimp only [t_3778_c240] at hs
     cases hs with
     | cut hop hpn => exact SpineCut.cut (R := Ahead F S C) hop rfl (by intro h; cases h) hpn
@@ -1259,7 +1338,7 @@ theorem loopHeadH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C
     obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
     clear hop hpn hb hN
     generalize (Frame.Run.spine nd.run).length = L at hle
-    clear * - specs ok IH fmp k hs hc hst hm hw hle
+    clear * - sp hC ok IH fmp k hs hc hst hm hw hle
     repeat lt_step
     refine cpsPre_branch (R := AheadLt F S C L) hs hc hst hm hw ?_ ?_
     · intro nx hz hs hc hst hm hw
@@ -1275,33 +1354,55 @@ theorem loopHeadH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C
       intro mid same hc hst hm hw
       have hs := cont mid same
       show AheadLt F S C L mid ek
-      clear * - specs ok IH fmp k hs hc hst hm hw hle lt
+      clear * - sp ok IH fmp k hs hc hst hm hw hle lt
       dsimp only [t_3794_c240] at hs
       repeat lt_step
       refine AheadLt.enterCall (show cert.prog[239]? = some t_37fc_c239 from rfl) hs hc hst hm hw ?_
       intro nx ek' hs hc hst hm _ cont hlt
-      refine dispatchWalkH specs (ok i lt) fmp hs hc hst hm ?_
+      refine dispatchWalkH2 sp (ok i lt) fmp hs hc hst hm ?_
       intro mid M' same hc hst hm f
       subst same
       have shorter := hs.end_shorter
       have hs := cont mid rfl
-      show Ahead F S C mid ek
+      show Ahead F S (Cs (i.toNat + 1)) mid ek
       refine AheadLt.ahead (L := L) ?_ (shorter.trans hlt)
-      obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-      clear * - IH k hs hc hst hm hw hle f
-      dsimp only [t_379e_c240] at hs
-      repeat lt_step
-      refine cpsPre_jump (R := AheadLt F S C L) (show cert.prog[240]? = some t_3778_c240 from rfl)
-        hs hc hst hm hw ?_
-      intro nx hs hc hst hm _ hlt
-      exact IH nx ek M' _ (by omega) f hs hc hst hm k
-    · intro nx _ hs hc hst hm hw _
-      clear * - k fmp hs hc hst hm hw
+      refine loopBack hs hc hst hm ?_
+      intro nx hs hc hst hm hlt
+      have e : (i + Bytes.toU256 [1]).toNat = i.toNat + 1 :=
+        toNat_add_small (by rw [show (Bytes.toU256 [1]).toNat = 1 from rfl]; have := a1.toNat_lt; omega)
+      have m : max (i + Bytes.toU256 [1]).toNat a1.toNat = max i.toNat a1.toNat := by
+        rw [e, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
+      rw [← e]
+      exact IH nx ek M' _ (by omega) f hs hc hst hm (by rw [m]; exact k)
+    · intro nx hz hs hc hst hm hw _
+      have ge : a1.toNat ≤ i.toNat := Nat.le_of_not_lt fun h =>
+        U256.ltCheck_ne_zero_iff.mpr (U256.lt_iff_toNat_lt_toNat.mpr h) (U256.eqCheck_ne_zero_iff.mp hz)
+      clear * - k fmp hs hc hst hm hw hC ge
+      have : SpineStep fun nx ek => Ahead F S C nx ek := inferInstanceAs (SpineStep (Ahead F S C))
+      have : SpineCut fun nx ek => Ahead F S C nx ek := inferInstanceAs (SpineCut (Ahead F S C))
       dsimp only [t_37a4_c240] at hs
       step_spine_all
       refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
       intro mid same hc hst hm _
+      rw [← hC, ← Nat.max_eq_left ge]
       exact k mid M same hc hst hm fmp
+
+
+/-- **The loop from its head** (`0x3778`, entry `240`), at index `i` with return address `RET`, the
+action bytes' offset `a0` and length `a1` and the parameters' offset `a2` and length `a3`. -/
+theorem loopHeadH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C ActOk)
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j)) :
+    ∀ (N : Nat) (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (i : U256),
+      (Frame.Run.spine nd.run).length < N → FmpOk M → SFunc.RunPrefix cert nd t_3778_c240 ek →
+      nd.start.context = F.start.context →
+      nd.start.state.stack = i :: RET :: a0 :: a3 :: a1 :: a2 :: rest →
+      nd.start.state.memory.ByteEq M →
+      (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+        mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+        Ahead F S C mid none) → Ahead F S C nd ek :=
+  loopHeadI (Cs := fun _ => C) (ActOk := fun _ => ActOk) (fun _ => specs) ok
 
 /-- **The loop from its head** (`0x3778`, entry `240`), at index `i` with return address `RET`, the
 action bytes' offset `a0` and length `a1` and the parameters' offset `a2` and length `a3`. -/
@@ -1320,6 +1421,43 @@ theorem loopHead {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C A
   loopHeadH specs.toH ok
 
 
+/-- **The action loop `177`, one obligation per round** (`0x376b`), entered with the action bytes
+`(a0, a1)` and the parameters `(a2, a3)` (offsets and lengths) above its return address `RET`, a
+valid free-memory pointer, in `F`'s context: if the two lengths differ it reverts; else, for each
+index `j < a1`, round `j.toNat` runs the action whose code is the call data's byte at `a0 + j`
+(`actionCode`) on the `j`-th parameter slice (`paramOff`), by `specs j.toNat`, whose steps up to
+the action's return meet `Cs j.toNat` and from there on `Cs (j.toNat + 1)`. Every store and spawn
+ahead satisfies `S` and `Cs 0`, given that from the return on they satisfy `S` and `Cs a1.toNat`;
+the loop returns to `RET` with a valid free-memory pointer. -/
+theorem loopWalkAtI {Cs : Nat → Frame.Run.Node → Spawn → Prop} {ActOk : Nat → U256 → U256 → Prop}
+    (specs : ∀ r, ActionSpecsAtH2 F S (Cs r) (Cs (r + 1)) (ActOk r))
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j))
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_376b_c177 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: RET :: rest)
+    (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S (Cs a1.toNat) mid none) : Ahead F S (Cs 0) nd ek := by
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  dsimp only [t_376b_c177] at hs
+  step_spine_all
+  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    clear * - specs ok fmp k hs hc hst hm hw
+    dsimp only [t_3777_c177] at hs
+    refine cpsPre_push (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_
+    intro nx hs hc hst hm _
+    rw [head_eq] at hs
+    simp only [List.set] at hst
+    exact loopHeadI specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm fun mid M' same hc hst hm f => by
+      rw [show (Bytes.toU256 []).toNat = 0 from rfl, Nat.max_eq_right (Nat.zero_le _)]
+      exact k mid M' same hc hst hm f
+  · intro nx _ hs _ _ _ _
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+
 /-- **The action loop `177`** (`0x376b`), entered with the action bytes `(a0, a1)` and the
 parameters `(a2, a3)` (offsets and lengths) above its return address `RET`, a valid free-memory
 pointer, in `F`'s context: if the two lengths differ it reverts; else, for each index `i < a1`, it
@@ -1337,21 +1475,8 @@ theorem loopWalkAtH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S
     (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      Ahead F S C mid none) : Ahead F S C nd ek := by
-  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
-  dsimp only [t_376b_c177] at hs
-  step_spine_all
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
-  · intro nx _ hs hc hst hm hw
-    clear * - specs ok fmp k hs hc hst hm hw
-    dsimp only [t_3777_c177] at hs
-    refine cpsPre_push (R := Ahead F S C) hs hc hst hm hw ?_
-    intro nx hs hc hst hm _
-    rw [head_eq] at hs
-    simp only [List.set] at hst
-    exact loopHeadH specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm k
-  · intro nx _ hs _ _ _ _
-    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  loopWalkAtI (Cs := fun _ => C) (ActOk := fun _ => ActOk) (fun _ => specs) ok fmp hs hc hst hm k
 
 /-- **The action loop `177`** (`0x376b`), entered with the action bytes `(a0, a1)` and the
 parameters `(a2, a3)` (offsets and lengths) above its return address `RET`, a valid free-memory
