@@ -61,6 +61,25 @@ theorem Lp.tokenArmFigure_le (g : Nat) : Lp.tokenArmFigure g ≤ Lp.payArmFigure
   unfold Lp.tokenArmFigure Lp.payArmFigure
   exact Nat.add_le_add_left (Lp.passing_mono (max_le_max (by omega) (by omega))) 390
 
+/-- **The take of the pair by currency and tariff is at most the uniform one**, whatever the
+inputs: each arm at most the uniform arm, the first arm's spend at most `40123`, and the uniform
+second arm at least `36871`. -/
+theorem Lp.payPairFigureAt_le (ether0 : Bool) (tariff g0 g1 : Nat) :
+    Lp.payPairFigureAt ether0 tariff g0 g1 ≤ Lp.payPairFigure g0 g1 := by
+  have arm0 : (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0) ≤
+      Lp.payArmFigure g0 := by
+    split
+    · exact Lp.etherArmFigure_le tariff g0
+    · exact Lp.tokenArmFigure_le g0
+  have spend : (if ether0 then 35628 - (36600 - tariff) else 4073) ≤ 35628 := by
+    split <;> omega
+  have arm1 := Lp.tokenArmFigure_le g1
+  have big : 36871 ≤ Lp.payArmFigure g1 := by
+    unfold Lp.payArmFigure Lp.passing
+    omega
+  unfold Lp.payPairFigureAt Lp.payPairFigure
+  exact max_le_max (by omega) (by omega)
+
 /-- **The tight figure over plain inputs is at most the walks' figure**, whatever the inputs. -/
 theorem Lp.walkFigureOf_le (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (tariff amount : Nat) (tick lo hi : Int) (grossLo grossHi : Nat) :
     Lp.walkFigureOf subscribed g0 g1 ether0 tariff amount tick lo hi grossLo grossHi ≤
@@ -71,24 +90,13 @@ theorem Lp.walkFigureOf_le (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (ta
     split
     · exact Nat.le_refl _
     · exact Lp.modifyFigureAt_le _ _ _
-  have harm0 : (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0) ≤
-      Lp.payArmFigure g0 := by
-    split
-    · exact Lp.etherArmFigure_le tariff g0
-    · exact Lp.tokenArmFigure_le g0
-  have hpair : Lp.payPairFigureOf g0
-      (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0) (Lp.tokenArmFigure g1) ≤
-      Lp.payPairFigure g0 g1 := by
-    unfold Lp.payPairFigureOf Lp.payPairFigure
-    have := Lp.tokenArmFigure_le g1
-    exact max_le_max (by omega) (by omega)
+  have hpair : Lp.payPairFigureAt ether0 tariff g0 g1 ≤ Lp.payPairFigure g0 g1 :=
+    Lp.payPairFigureAt_le ether0 tariff g0 g1
   have hrem : 4258 + Lp.passing (3690 + Lp.passing (23971 +
       (if amount = 0 then Lp.modifyFigure
         else Lp.modifyFigureAt (Lp.MayClear grossLo amount) (Lp.MayClear grossHi amount)
           (Lp.priceSide tick lo hi)) +
-      (841 + (650 + Lp.payPairFigureOf g0
-        (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0)
-        (Lp.tokenArmFigure g1))))) ≤ Lp.removalFigure g0 g1 := by
+      (841 + (650 + Lp.payPairFigureAt ether0 tariff g0 g1)))) ≤ Lp.removalFigure g0 g1 := by
     unfold Lp.removalFigure
     exact Nat.add_le_add_left (Lp.passing_mono (Nat.add_le_add_left
       (Lp.passing_mono (by omega)) 3690)) 4258
@@ -425,21 +433,33 @@ theorem Lp.modifyWithin_figure {W : World} {a : Address} {t : U256} {x : Nat}
 
 end BranchFacts
 
-/-! ### The figures by branch (at `g0 = 0`, `g1 = 30000`, ether in currency 0, a token in currency 1)
+/-! ### The figures by branch (at `g0 = 0`, `g1 = 30000`, a token in currency 1)
 
-With the ether send at its costliest tariff (`36600`, a cold empty recipient): -/
+With ether in currency 0 and the send at its costliest tariff (`36600`, a cold empty recipient): -/
 
 /-- In range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 2 2 = 303529 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 2 2 = 305053 := by decide
 /-- Below the range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 (-20) (-10) 10 2 2 = 271355 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 (-20) (-10) 10 2 2 = 272880 := by decide
 /-- At or above the range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 20 (-10) 10 2 2 = 271069 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 20 (-10) 10 2 2 = 272594 := by decide
 /-- In range, both ticks cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 1 1 = 491056 := by decide
-/-- In range, no tick cleared, paying the sender (warm, existing, no delegation). -/
+example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 1 1 = 492582 := by decide
+/-- In range, no tick cleared, paying the sender (warm, existing, no delegation: `9100`). -/
 example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 0 (-10) 10 2 2 =
-    303529 := by decide
+    276674 := by decide
+/-- Below the range, paying the sender. -/
+example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 (-20) (-10) 10 2 2 =
+    244500 := by decide
+/-- At or above the range, paying the sender. -/
+example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 20 (-10) 10 2 2 =
+    244215 := by decide
+/-- In range, no tick cleared, a token in currency 0 (the tariff is not read). -/
+example : Lp.walkFigureOf false 0 30000 false 0 1 0 (-10) 10 2 2 = 272489 := by decide
+/-- Below the range, a token in currency 0. -/
+example : Lp.walkFigureOf false 0 30000 false 0 1 (-20) (-10) 10 2 2 = 240316 := by decide
+/-- At or above the range, a token in currency 0. -/
+example : Lp.walkFigureOf false 0 30000 false 0 1 20 (-10) 10 2 2 = 240029 := by decide
 /-- The walks' figure at the same budgets. -/
 example : Lp.removalFigure 0 30000 = 526619 := by decide
 

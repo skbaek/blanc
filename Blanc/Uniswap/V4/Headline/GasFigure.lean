@@ -130,15 +130,24 @@ def Lp.etherArmFigure (tariff g : Nat) : Nat :=
   390 + Lp.passing (max (39629 - (36600 - tariff)) (37901 - (36600 - tariff) + Lp.passing g))
 
 /-- **One paying arm, paying a token**, with its `transfer` given at least `g`: the position
-manager's `390` steps, then its call to the manager's `take`, which needs `9995` to run to its end,
-and in any case its own `3979` steps and enough to give the `transfer` at least `g`. -/
+manager's `390` steps, then its call to the manager's `take`, given at least `10206` (the `take`
+needs `9995` to run to its end, and the 64th the call keeps back must cover the position manager's
+`162` steps after it returns), and in any case its own `3979` steps and enough to give the
+`transfer` at least `g`. -/
 def Lp.tokenArmFigure (g : Nat) : Nat :=
-  390 + Lp.passing (max 9995 (3979 + Lp.passing g))
+  390 + Lp.passing (max 10206 (3979 + Lp.passing g))
 
-/-- **The take of the pair, by currency**: as `Lp.payPairFigure`, with each arm priced for its
-currency (`arm0`, `arm1`). -/
-def Lp.payPairFigureOf (g0 arm0 arm1 : Nat) : Nat :=
-  max (3943 + arm0) (40123 + g0 + (3928 + arm1))
+/-- **The take of the pair, by currency and tariff**, with `g0` and `g1` for the paying calls of
+currency 0 and currency 1, currency 0 ether (`ether0`) or a token, and the ether send charged
+`tariff`: the larger of what the first arm needs (after the `3943` steps that look up its delta) and
+what both arms need. The first arm spends its `390` steps, the manager's `take` (`35628` for ether,
+lowered with the tariff from `36600`, or `4073` for a token), `g0`, and `162` steps to resume; then
+`3928` steps look up the second delta before the second arm (a token), which is given at least
+`36871`, so that the 64th its call keeps back covers the steps after it returns. -/
+def Lp.payPairFigureAt (ether0 : Bool) (tariff g0 g1 : Nat) : Nat :=
+  max (3943 + (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0))
+    (3943 + 162 + 390 + (if ether0 then 35628 - (36600 - tariff) else 4073) + g0 +
+      (3928 + max (Lp.tokenArmFigure g1) 36871))
 
 /-- **The tight figure over plain inputs.**
 
@@ -160,9 +169,8 @@ def Lp.walkFigureOf (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (tariff am
   let modify := if amount = 0 then Lp.modifyFigure
     else Lp.modifyFigureAt (Lp.MayClear grossLo amount) (Lp.MayClear grossHi amount)
       (Lp.priceSide tick lo hi)
-  let arm0 := if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0
   let removal := 4258 + Lp.passing (3690 + Lp.passing (23971 + modify +
-    (841 + (650 + Lp.payPairFigureOf g0 arm0 (Lp.tokenArmFigure g1)))))
+    (841 + (650 + Lp.payPairFigureAt ether0 tariff g0 g1))))
   if subscribed then Lp.bundledFigure g0 g1 else removal
 
 /-- **What the ether send is charged in world `w`**, for a request from `held`'s owner paying

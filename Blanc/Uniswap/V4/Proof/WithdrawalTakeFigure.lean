@@ -5,10 +5,11 @@ import Blanc.Uniswap.V4.Headline.GasFigure
 /-!
 # The take of the pair within its figure
 
-`Lp.payPairFigureOf g0 arm0 arm1` (`Headline/GasFigure.lean`) prices the position manager's
-`TAKE_PAIR` with each arm priced for its currency: an ERC-20 arm by `Lp.tokenArmFigure`, an ether
-arm by `Lp.etherArmFigure` at the send's tariff. The walk's need for the pair by currency and
-tariff is `takePairBodyGasOf` (`GasCallbackContinue.lean`); here it is at most the figure
+`Lp.payPairFigureAt ether0 tariff g0 g1` (`Headline/GasFigure.lean`) prices the position manager's
+`TAKE_PAIR` by currency 0's kind and the send's tariff: an ERC-20 arm by `Lp.tokenArmFigure`, an
+ether arm by `Lp.etherArmFigure` at the tariff, and the first arm's spend by both. The walk's need
+for the pair by currency and tariff is `takePairBodyGasOf` (`GasCallbackContinue.lean`); here it is
+the figure
 (`Lp.takePairBodyGasAt_le_figure`), the ether send's charge at the `CALL` is at most
 `Lp.etherTariff` of the recipient's warmth, delegation and emptiness at the send
 (`Lp.takeNativeTariff_le_etherTariff`), and so at most `Lp.etherTariffIn` read where the transaction
@@ -27,58 +28,48 @@ open PoolManager.GasUnlock (takePostedWorld takeNativeTariff TakeTariffWithin)
 
 /-! ### The walk's need is the figure's -/
 
-/-- **An arm is ample** when its `take` is given at least `10206` by the figure, so that the `64`th
-the position manager's call keeps back covers its `162` steps after the `take` returns: an ether arm
-whose send's tariff is at least `7177` (every send's is at least `9100`, `Lp.etherTariff_ge`), a
-token arm whose `transfer` is to be given enough that the `take` is given `3979 + Lp.passing g ≥
-10206`. -/
-def Lp.ArmAmple (ether : Bool) (tariff g : Nat) : Prop :=
-  if ether then 7177 ≤ tariff else 6227 ≤ Lp.passing g
-
 /-- Every ether send's tariff is at least `9100`. -/
 theorem Lp.etherTariff_ge (warm delegated empty : Bool) : 9100 ≤ Lp.etherTariff warm delegated empty := by
   cases warm <;> cases delegated <;> cases empty <;> decide
 
-/-- An ample ERC-20 arm's caller gas is the token arm's figure. -/
-theorem Lp.takePairArmGasAt_token (tariff g : Nat) (ample : 6227 ≤ Lp.passing g) :
+/-- Every tariff read off a world is at least `9100`. -/
+theorem Lp.etherTariffIn_ge (w : World) (held : Holding) (ask : Ask) : 9100 ≤ Lp.etherTariffIn w held ask :=
+  Lp.etherTariff_ge _ _ _
+
+/-- An ERC-20 arm's caller gas is the token arm's figure. -/
+theorem Lp.takePairArmGasAt_token (tariff g : Nat) :
     takePairArmGasAt false tariff g = Lp.tokenArmFigure g := by
-  unfold takePairArmGasAt Lp.tokenArmFigure Lp.passing PositionManager.GasCallback.inv64 at *
+  unfold takePairArmGasAt Lp.tokenArmFigure Lp.passing PositionManager.GasCallback.inv64
   simp only [Bool.false_eq_true, ↓reduceIte]
   omega
 
-/-- An ether arm's caller gas at an ample tariff `tariff` is the ether arm's figure. -/
+/-- An ether arm's caller gas at a tariff `tariff` of at least `7177` (every send's is at least
+`9100`, `Lp.etherTariff_ge`) is the ether arm's figure: the `take` is then given at least `10206`
+anyway. -/
 theorem Lp.takePairArmGasAt_ether (tariff g : Nat) (ample : 7177 ≤ tariff) :
     takePairArmGasAt true tariff g = Lp.etherArmFigure tariff g := by
   unfold takePairArmGasAt Lp.etherArmFigure Lp.passing PositionManager.GasCallback.inv64
   simp only [↓reduceIte]
   omega
 
-/-- **The walk's need for the pair is at most the figure's**: the first arm priced by its currency
-(`ether0`, the ether arm at the send's tariff `tariff`), the second a token, both ample, the second
-so that the token arm's figure is at least the `36871` the walk gives the second arm (its `transfer`
-to be given enough that its `take` is given `3979 + Lp.passing g1 ≥ 35910`). -/
+/-- **The walk's need for the pair is the figure's**: the first arm priced by its currency
+(`ether0`, the ether arm at the send's tariff `tariff`, at least `7177` when it is ether), the
+second a token. -/
 theorem Lp.takePairBodyGasAt_le_figure (ether0 : Bool) (tariff tariff1 g0 g1 : Nat)
-    (ample0 : Lp.ArmAmple ether0 tariff g0) (ample1 : 31931 ≤ Lp.passing g1) :
-    takePairBodyGasAt ether0 tariff false tariff1 g0 g1 ≤
-      Lp.payPairFigureOf g0 (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0)
-        (Lp.tokenArmFigure g1) := by
-  have spend := takeSpendAt_le ether0 tariff
+    (ample : ether0 = true → 7177 ≤ tariff) :
+    takePairBodyGasAt ether0 tariff false tariff1 g0 g1 ≤ Lp.payPairFigureAt ether0 tariff g0 g1 := by
   have arm0 : takePairArmGasAt ether0 tariff g0 =
       (if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0) := by
-    unfold Lp.ArmAmple at ample0
     cases ether0
-    · exact Lp.takePairArmGasAt_token tariff g0 ample0
-    · exact Lp.takePairArmGasAt_ether tariff g0 ample0
-  have big : 36871 ≤ Lp.tokenArmFigure g1 := by
-    unfold Lp.tokenArmFigure Lp.passing at *
-    omega
-  have second : takePairSecondArmGasAt false tariff1 g1 = Lp.tokenArmFigure g1 := by
+    · exact Lp.takePairArmGasAt_token tariff g0
+    · exact Lp.takePairArmGasAt_ether tariff g0 (ample rfl)
+  have second : takePairSecondArmGasAt false tariff1 g1 = max (Lp.tokenArmFigure g1) 36871 := by
     unfold takePairSecondArmGasAt
-    rw [Lp.takePairArmGasAt_token tariff1 g1 (by omega)]
-    exact max_eq_left big
-  unfold takePairBodyGasAt Lp.payPairFigureOf
-  rw [arm0, second]
-  omega
+    rw [Lp.takePairArmGasAt_token]
+  have spend : takeSpendAt ether0 tariff = (if ether0 then 35628 - (36600 - tariff) else 4073) := by
+    cases ether0 <;> rfl
+  unfold takePairBodyGasAt Lp.payPairFigureAt
+  rw [arm0, second, spend]
 
 /-! ### The ether send's charge -/
 
@@ -210,23 +201,23 @@ theorem Lp.pairTariffs_of_landing {site : Frame.Running} {p : Nat} {currency0 cu
     (fun owner => hot owner cut take ⟨path⟩ atCut spawn world)
 
 /-- **The take of the pair runs within its figure**: `Lp.pair_finishTakePairKeptAt` with its budget
-`Lp.payPairFigureOf` at the arms the figure picks: the first arm the ether arm at the send's tariff
-`T0` when currency 0 (`c0`) is ether, else the token arm; the second the token arm. `PairTariffs`
-says the first take's send is charged at most `T0` (`Lp.pairTariffs_of_landing` gives it for
-`T0 = Lp.etherTariffIn landing held ask`). -/
+`Lp.payPairFigureAt` for currency 0 (`c0`, ether or a token) at the tariff read off `landing`,
+`Lp.etherTariffIn landing held ask`. `PairTariffs` says the first take's send is charged at most
+that tariff (`Lp.pairTariffs_of_landing`, `Lp.pairTariffs_of_kept`). Every tariff is at least
+`9100` (`Lp.etherTariffIn_ge`), so the ether arm's `take` is given the `10206` its return needs. -/
 theorem Lp.takePair_within_figure (query : QueryObservation) {root : CallMade}
     {site : Frame.Running} {C : CallContext} {before : World} {v : Vals}
     {prior : List (CallView.Call → List CallView.Item → Prop)} {m : Memory}
-    {G cost p g0 g1 d0 d1 T0 : Nat} {high low : U256} {r c0 : Address} {B0 B : RuleBook}
+    {G cost p g0 g1 d0 d1 : Nat} {high low : U256} {r c0 : Address} {B0 B : RuleBook}
     {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
+    {landing : World} {held : Holding} {ask : Ask}
     (req : Req site.context v)
     (reached : ReachKeeps site (CallView.CallsAre · prior) fun q =>
       q.pc = 0x379e ∧ q.context = site.context ∧ Sh before q.state ((callRest v).drop 11) m G cost)
     (notStatic : site.context.isStatic = false) (depth : 2 + max d0 d1 ≤ site.context.depthLeft)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256) (pointer : p = 0x280 ∨ p = 0x320)
-    (budget : cost + 650 + Lp.payPairFigureOf g0
-      (if c0 = 0 then Lp.etherArmFigure T0 g0 else Lp.tokenArmFigure g0) (Lp.tokenArmFigure g1) ≤ G)
-    (ample0 : Lp.ArmAmple (decide (c0 = 0)) T0 g0) (ample1 : 31931 ≤ Lp.passing g1) (width : G < 2 ^ 256)
+    (budget : cost + 650 + Lp.payPairFigureAt (decide (c0 = 0)) (Lp.etherTariffIn landing held ask) g0 g1 ≤ G)
+    (width : G < 2 ^ 256)
     (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
     (managerCtx : C.recipient = managerWord.toAddress) (fits : c0 = 0 → totalEther before.state < 2 ^ 256)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
@@ -252,7 +243,7 @@ theorem Lp.takePair_within_figure (query : QueryObservation) {root : CallMade}
     tget before C PoolManager.countSlotU256 = (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) →
     TakePairStage ctx before first selected → TakePairStage ctx before other selected →
     Lp.EtherTokenPaymentSites root site p before seeds B0 B r → Lp.EtherTokenKeepSites site p before carry →
-    PairTariffs site p first other selected before T0 36600 →
+    PairTariffs site p first other selected before (Lp.etherTariffIn landing held ask) 36600 →
     ∃ out W1, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (CallView.CallsAre · (prior ++ takePairObservedCallsAt query ctx first other selected high low before W1
         g0 d0 g1 d1)) ∧
@@ -261,20 +252,16 @@ theorem Lp.takePair_within_figure (query : QueryObservation) {root : CallMade}
       (carry before → carry out.world) := by
   intro ctx first other selected key0 key1 firstWord addr nonzeroToken code
     highRead lowRead count stage0 stage1 sites keeps tariffs
-  refine Lp.pair_finishTakePairKeptAt (T0 := T0) query req reached notStatic depth size free pointer
+  refine Lp.pair_finishTakePairKeptAt (T0 := Lp.etherTariffIn landing held ask) query req reached
+    notStatic depth size free pointer
     (le_trans (Nat.add_le_add_left ?_ (cost + 650)) budget) width siteGas managerCtx fits apart member0
     tokenMember covered0 pending0 covered pending zero ours admitted tokenOutside firstPays tokenPays rules
     posted firstWord addr nonzeroToken code highRead lowRead count stage0 stage1 sites keeps tariffs
   rw [takePairBodyGasOf_eq_toAddress]
-  change takePairBodyGasAt (decide (first.toAddress = 0)) T0 (decide (other.toAddress = 0)) 36600 g0 g1 ≤ _
+  change takePairBodyGasAt (decide (first.toAddress = 0)) _ (decide (other.toAddress = 0)) 36600 g0 g1 ≤ _
   rw [firstWord, addr, decide_eq_false nonzeroToken]
-  by_cases ether : c0 = 0
-  · have h := Lp.takePairBodyGasAt_le_figure true T0 36600 g0 g1
-      (by simpa only [ether, decide_true] using ample0) ample1
-    simpa only [ether, decide_true, ↓reduceIte] using h
-  · have h := Lp.takePairBodyGasAt_le_figure false T0 36600 g0 g1
-      (by simpa only [ether, decide_false] using ample0) ample1
-    simpa only [ether, decide_false, Bool.false_eq_true, ↓reduceIte] using h
+  exact Lp.takePairBodyGasAt_le_figure _ _ _ g0 g1 fun _ =>
+    le_trans (by decide) (Lp.etherTariffIn_ge landing held ask)
 
 /-- **The pair's send tariffs from the recipient's account where the transaction lands**:
 `Lp.pairTariffs_of_landing` when the recipient's account at the world the pair takes from is its
