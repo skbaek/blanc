@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.MintCarryWalks
+import Blanc.Uniswap.V4.Proof.MintCarryReduction
 
 /-!
 # Route Y: the mint invariant over an action frame
@@ -252,5 +253,156 @@ theorem ActFrame.stretch {A : Frame.Run.Node} (h : ActFrame A) {i' j : Nat} {g y
     rcases pStep k lt with same | st
     · exact same.trans (pIH k lt hk)
     · exact absurd st (noStore j le (by omega) x hx k hk)
+
+/-! ## Slots kept apart in the store step -/
+
+/-- An `SSTORE` node makes no call. -/
+theorem nodeSpawn_none_of_sstore {x : Frame.Run.Node} (h : Blanc.Lift.IsSStoreNode x) :
+    nodeSpawn x = none := by
+  obtain ⟨-, pc, s', head⟩ := h
+  rcases x with ⟨r, out, run⟩
+  cases run <;> first | rfl | cases head
+
+/-- A store is to one slot. -/
+theorem StoreTo.slot_eq {A x : Frame.Run.Node} {k k' : Nat} (h : StoreTo A x k) (h' : StoreTo A x k') :
+    k = k' :=
+  h.2.2.symm.trans h'.2.2
+
+/-- **The preimages route Y keeps apart**: what the position manager hashed in the history, and
+the words of the reading's position. -/
+def bigPre (hist : History) (read : World) (t : U256) : List Bytes :=
+  posmHashed hist ++ hashedBy Posm.addr [] ++
+    (Posm.listedPre read t (Lp.owner read t) ++ [asciiBytes "LockedBy"])
+
+/-- **What route Y's store step uses**: the action frame, finished, with the two named orders of
+its stores; the hash premise of the reading, the frame's hashes among the history's, and the
+reading's id bits those of `p`'s pool id. -/
+structure ActHyps (hist : History) (read : World) (t : U256) (p : Pos) (A : Frame.Run.Node) : Prop where
+  act : ActFrame A
+  finished : Frame.rawFinished A.exit = true
+  order : BurnStoreOrder A t
+  filing : FilingOrder A t
+  apart : PosmSlotsApart hist read t (Lp.owner read t) []
+  ownIn : ∀ x ∈ ownHashes A, x ∈ posmHashed hist
+  idBits : bits (Posm.info read t) 56 200 = bits p.key.id 56 200
+
+namespace ActHyps
+
+variable {hist : History} {read : World} {t : U256} {p : Pos} {A : Frame.Run.Node}
+
+/-- The hash premise for any list of the kept-apart preimages. -/
+theorem pre (h : ActHyps hist read t p A) {Q : List Bytes} (sub : ∀ x ∈ Q, x ∈ bigPre hist read t) :
+    PosmPreApart Q :=
+  hashSlotsApart_of_spacing h.apart.1 h.apart.2 sub
+
+theorem mem_hashed {x : Bytes} (hx : x ∈ posmHashed hist) : x ∈ bigPre hist read t :=
+  List.mem_append_left _ (List.mem_append_left _ hx)
+
+theorem mem_listed {x : Bytes} (hx : x ∈ Posm.listedPre read t (Lp.owner read t)) :
+    x ∈ bigPre hist read t :=
+  List.mem_append_right _ (List.mem_append_left _ hx)
+
+/-- The frame's hashes and the reading's watched words are kept apart. -/
+theorem preRead (h : ActHyps hist read t p A) :
+    PosmPreApart (ownHashes A ++ watchedPre read t (Lp.owner read t)) := by
+  refine h.pre fun x hx => ?_
+  rcases List.mem_append.mp hx with own | watched
+  · exact mem_hashed (h.ownIn x own)
+  · exact List.mem_append_right _ watched
+
+/-- Two kept-apart preimages that differ have no slot in common. -/
+theorem slot_ne (h : ActHyps hist read t p A) {x y : Bytes} (hx : x ∈ bigPre hist read t)
+    (hy : y ∈ bigPre hist read t) (ne : x ≠ y) {i j : Nat} (hi : i < 3) (hj : j < 3) :
+    hashSlot x i ≠ hashSlot y j := fun e =>
+  ne ((h.pre (Q := bigPre hist read t) fun _ m => m).1 x hx y hy i
+    (List.mem_append_left _ (List.mem_range.mpr (by omega))) j
+    (List.mem_append_left _ (List.mem_range.mpr (by omega))) e).1
+
+/-- Two kept-apart preimages with a slot in common are the same. -/
+theorem pre_eq_of_slot (h : ActHyps hist read t p A) {x y : Bytes} (hx : x ∈ bigPre hist read t)
+    (hy : y ∈ bigPre hist read t) {i j : Nat} (hi : i < 3) (hj : j < 3) (e : hashSlot x i = hashSlot y j) :
+    x = y :=
+  Classical.byContradiction fun ne => h.slot_ne hx hy ne hi hj e
+
+end ActHyps
+
+/-- A token word's preimage is no pool key's (their bases differ). -/
+theorem tokenPre_ne_poolKeyPre (w : World) (t : U256) {b : Nat} (hb : b.toU256 ≠ 10) :
+    Posm.tokenPre t b ≠ Posm.poolKeyPre w t := fun e => by
+  let ix := (bits (Posm.info w t) 56 200 * 2 ^ 56).toU256
+  have preEq : Posm.poolKeyPre w t = pairPre ix 10 := rfl
+  have tokEq : Posm.tokenPre t b = pairPre t b.toU256 := Posm.tokenPre_eq t b
+  rw [preEq, tokEq] at e
+  exact hb (pairPre_eq e).2
+
+/-! ## The invariant's two cases over words -/
+
+/-- **The invariant's first case** in world `w`. -/
+def MintFirst (hist : History) (t : U256) (p : Pos) (w : World) : Prop :=
+  Lp.owner w t ≠ 0 ∧ Lp.position w t = p ∧ Posm.poolKeyPre w t ∈ posmHashed hist ∧
+    p.key.tickSpacing.val ≠ 0
+
+/-- **The first case is kept** where the owner word, the record word, and the three words the
+record files are kept. -/
+theorem MintFirst.of_words {hist : History} {t : U256} {p : Pos} {w w' : World} (h : MintFirst hist t p w)
+    (owner : sload Posm.addr w' (tokenSlot t Posm.ownerOfBase) = sload Posm.addr w (tokenSlot t Posm.ownerOfBase))
+    (info : sload Posm.addr w' (tokenSlot t Posm.infoBase) = sload Posm.addr w (tokenSlot t Posm.infoBase))
+    (filed : ∀ j < 3, sload Posm.addr w' (filedSlot w t j) = sload Posm.addr w (filedSlot w t j)) :
+    MintFirst hist t p w' := by
+  obtain ⟨ownerNe, position, hashedPre, spacing⟩ := h
+  have infoEq : Posm.info w' t = Posm.info w t := by
+    show sload Posm.addr w' (tokenSlot t Posm.infoBase) = sload Posm.addr w (tokenSlot t Posm.infoBase)
+    exact info
+  have posEq : Lp.position w' t = Lp.position w t :=
+    Lp.position_eq_of_recordKept ⟨by rw [infoEq], filed⟩
+  have preEq : Posm.poolKeyPre w' t = Posm.poolKeyPre w t := by
+    unfold Posm.poolKeyPre
+    rw [infoEq]
+  refine ⟨?_, posEq.trans position, ?_, spacing⟩
+  swap
+  · rw [preEq]
+    exact hashedPre
+  show wordAddr (sload Posm.addr w' (tokenSlot t Posm.ownerOfBase)) ≠ 0
+  rw [owner]
+  exact ownerNe
+
+/-- **The second case is kept** where the three words filed under the reading's id prefix, which
+is `p`'s, are kept. -/
+theorem FiledOther.of_words {read : World} {t : U256} {p : Pos} {w w' : World}
+    (idBits : bits (Posm.info read t) 56 200 = bits p.key.id 56 200) (h : FiledOther p w)
+    (filed : ∀ j < 3, sload Posm.addr w' (filedSlot read t j) = sload Posm.addr w (filedSlot read t j)) :
+    FiledOther p w' := by
+  have filedJ : filedUnder w' (bits p.key.id 56 200) = filedUnder w (bits p.key.id 56 200) := by
+    apply filedUnder_eq_of_slots
+    intro j lt
+    have e := filed j lt
+    unfold filedSlot Posm.poolKeyPre at e
+    rw [idBits] at e
+    exact e
+  unfold FiledOther
+  rw [filedJ]
+  exact h
+
+/-- **Where the filed tick spacing under the reading's prefix reads zero, the second case fails.** -/
+theorem not_filedOther_of_unfiled {read : World} {t : U256} {p : Pos} {w : World}
+    (idBits : bits (Posm.info read t) 56 200 = bits p.key.id 56 200) (unfiled : Unfiled read t w) :
+    ¬ FiledOther p w :=
+  fun other => spacingBits_ne_of_filedUnder idBits other.1 unfiled
+
+/-- **Where the filed tick spacing under the record's prefix reads zero, the first case fails**
+(`p`'s key, which the record files, has a nonzero tick spacing). -/
+theorem not_mintFirst_of_unfiled {hist : History} {t : U256} {p : Pos} {w ref : World}
+    (ids : bits (Posm.info ref t) 56 200 = bits (Posm.info w t) 56 200) (unfiled : Unfiled ref t w) :
+    ¬ MintFirst hist t p w := by
+  rintro ⟨-, position, -, spacing⟩
+  have key : filedUnder w (bits (Posm.info w t) 56 200) = p.key := congrArg Pos.key position
+  exact spacingBits_ne_of_filedUnder ids (by rw [key]; exact spacing) unfiled
+
+/-- The invariant at a world, by its cases. -/
+theorem MintInv.cases {hist : History} {t : U256} {p : Pos} {w : World} (inv : MintInv hist t p w) :
+    positionLiquidity w p = 0 ∨ MintFirst hist t p w ∨ FiledOther p w := by
+  by_cases z : positionLiquidity w p = 0
+  · exact .inl z
+  · exact .inr (inv z)
 
 end Blanc.V4.Proof

@@ -115,17 +115,23 @@ def BurnCallAt (A : Frame.Run.Node) (t : U256) (p : Pos) (k : Nat) : Prop :=
     calldataWord s.child.message.context.calldata 8 = t.toNat ∧ SpawnNamesPosition s p ∧
     succeeded s.result = true ∧ Lp.owner (nodeWorldN y) t = 0
 
+/-- **The burn's record clear at index `i`** of frame `A`'s spine: a store to token `t`'s record
+word, where the record's position holds no liquidity, or after which the next state-changing call
+is the burn's call naming that position (`BurnCallAt`), with only static calls between. -/
+def RecordClearAt (A : Frame.Run.Node) (t : U256) (i : Nat) (x : Frame.Run.Node) : Prop :=
+  StoreTo A x (tokenSlot t Posm.infoBase) ∧
+    (Lp.liquidity (nodeWorldN x) t = 0 ∨
+      ∃ k, i < k ∧ StaticFromTo A i k ∧ BurnCallAt A t (Lp.position (nodeWorldN x) t) k)
+
 /-- **The order of an action frame's stores to a token's owner and record words** (master
 decisions (b), G1, G2; Mac-proved, `Proof/MintCarryBurnOrder.lean`), in a frame `A` that finishes,
 by index on its spine. A store at index `i` to token `t`'s owner or record word is one of:
 
 * **the mint's**: after a node at index `i' ≤ i` where `t` has no owner (`ALREADY_MINTED`), with
   only stores to balance words and `t`'s owner word, and no call, between;
-* **the burn's record clear**: then the record's position holds no liquidity where the store is
-  made, or the next state-changing call is the burn's call (`BurnCallAt`) naming that position,
-  with only static calls between;
-* **the burn's owner clear**: after the record clear at an index `i₁ < i`, with only stores to
-  balance words, and no call, between.
+* **the burn's record clear** (`RecordClearAt`);
+* **the burn's owner clear**: after the burn's record clear at an index `i₁ < i`, with only stores
+  to balance words, and no call, between.
 
 The consumer is route Y's induction over an action frame: the record clear opens the burn window
 (`BurnCallAt` is the window's end), the owner clear lies inside it, and the mint's stores keep
@@ -136,12 +142,10 @@ def BurnStoreOrder (A : Frame.Run.Node) (t : U256) : Prop :=
     (StoreTo A x (tokenSlot t Posm.ownerOfBase) ∨ StoreTo A x (tokenSlot t Posm.infoBase)) →
     (∃ i' g, i' ≤ i ∧ (Frame.Run.spine A.run)[i']? = some g ∧ Unminted t (nodeWorldN g) ∧
         OnlyStoresFromTo A (fun y => BalanceStore A y ∨ StoreTo A y (tokenSlot t Posm.ownerOfBase)) i' i) ∨
-      (StoreTo A x (tokenSlot t Posm.infoBase) ∧
-        (Lp.liquidity (nodeWorldN x) t = 0 ∨
-          ∃ k, i < k ∧ StaticFromTo A i k ∧ BurnCallAt A t (Lp.position (nodeWorldN x) t) k)) ∨
+      RecordClearAt A t i x ∨
       (StoreTo A x (tokenSlot t Posm.ownerOfBase) ∧
-        ∃ i₁ x₁, i₁ < i ∧ (Frame.Run.spine A.run)[i₁]? = some x₁ ∧
-          StoreTo A x₁ (tokenSlot t Posm.infoBase) ∧ OnlyStoresFromTo A (BalanceStore A) (i₁ + 1) i)
+        ∃ i₁ x₁, i₁ < i ∧ (Frame.Run.spine A.run)[i₁]? = some x₁ ∧ RecordClearAt A t i₁ x₁ ∧
+          OnlyStoresFromTo A (BalanceStore A) (i₁ + 1) i)
 
 /-- **A pool-key filing is one unit** (master decision G3; Mac-proved,
 `Proof/MintCarryBurnOrder.lean`): in a frame `A` that finishes, under the hash premise for a
