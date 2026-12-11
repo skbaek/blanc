@@ -16,7 +16,7 @@ theorem keyFiled_of_poolKey {w : World} {t : U256} {K : PoolKey} (pool : Lp.pool
   intro h0
   apply spacing
   rw [← pool]
-  unfold KeyFiled spacingBits filedSlot Posm.poolKeyPre at h0
+  unfold spacingBits filedSlot Posm.poolKeyPre at h0
   simp only [Lp.poolKey, filedUnder, TickIndex.ofInt, hashSlot, Nat.zero_add, Nat.add_mod_mod] at h0 ⊢
   rw [h0]
   decide
