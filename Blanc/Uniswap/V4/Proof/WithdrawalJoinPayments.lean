@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinSites
 import Blanc.Uniswap.V4.Proof.WithdrawalReachedChild
 import Blanc.Chain.FrameInProgress
+import Blanc.Uniswap.V4.Proof.WithdrawalJoinBooks
 
 /-!
 # What the actual removal site owes the two takes, from the execution
@@ -279,5 +280,52 @@ theorem Lp.etherTokenReachedSites_of_scope {root : CallMade} {seeds : List Bytes
   · intro _ _ _ cut take path _ spawn _ _ pair _
     obtain ⟨path⟩ := path
     exact Lp.take_reached facts scope hashed (Frame.Run.append walk path) spawn (toManager pair) _ _
+
+/-- The transaction's seeds list what the manager hashed in what its call tried. -/
+theorem Lp.landingSeeds_hashed {hist : History} (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (w : World) (t : U256) :
+    ∀ pre ∈ hashedBy manager [(ownCall execution).made.attempt], pre ∈ Lp.landingSeeds landing execution w t := by
+  intro pre member
+  obtain ⟨item, seen, hashedIt⟩ := List.mem_filterMap.mp member
+  refine List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨item, ?_, hashedIt⟩))
+  exact CallView.mem_everywhere_append.mpr (.inr seen)
+
+section
+open Blanc.Lift.UniswapV4 PositionManager.GasCallback
+open PoolManager.GasModify (cw)
+
+/-- **What an actual removal site owes the two takes, but the takes' stages and words.** At the
+removal site of the actual callback of a request frame run with the entry facts inside `root`'s
+scope, with seeds listing what the manager hashed in what `root` tried: the site's gas measure
+fits 63 bits, the removal child is tracked by the seeds, and the two take sites are the payments
+recorded under `root`, given each take's stage at `after`, the TAKE_PAIR's selected recipient
+`r`, and its currencies (a token first currency `B0`'s, the second `B`'s). -/
+theorem Lp.removalPaymentSite_of_scope {root : CallMade} {W : World} {ctx : CallContext}
+    {s : Frame.State} {G : Nat} {t : U256} {x min0 min1 : Nat} {rword r : Address} {B0 B : RuleBook}
+    {seeds : List Bytes} {callback : Frame} {state : Frame.State} {site : Frame.Running} {access : Nat}
+    {after : World} {e : Except Fault Frame.Exit} {run : Frame.Run ⟨0, ctx, s⟩ (.exit e)}
+    (facts : FrameEntryFacts ⟨_, e, run⟩)
+    (scope : ∀ i ∈ ownCalls (tried run), i ∈ ownCalls root.inside)
+    (hashed : ∀ pre ∈ hashedBy manager [root.attempt], pre ∈ seeds)
+    (atSite : Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access)
+    (actual : Lp.ActualCallback ⟨0, ctx, s⟩ callback state)
+    (stage0 : TakePairStage site.context after (cw site.context 0x224)
+      (takePairRecipient site.context after (cw site.context 0x264)))
+    (stage1 : TakePairStage site.context after (cw site.context 0x244)
+      (takePairRecipient site.context after (cw site.context 0x264)))
+    (recipient : (takePairRecipient site.context after (cw site.context 0x264)).toAddress = r)
+    (token0 : (cw site.context 0x224).and addrMask ≠ 0 →
+      (cw site.context 0x224).toAddress = B0.token.addr)
+    (token1 : (cw site.context 0x244).toAddress = B.token.addr) :
+    Lp.RemovalPaymentSite root W ctx.caller t x min0 min1 r B0 B seeds site access after := by
+  obtain ⟨rec, code, _, _, _, _, _, _, _, _, _, _, ⟨walk⟩, _, _, _, _, _, spawned⟩ := atSite
+  obtain ⟨_, cbRun, cbFacts, cbScope⟩ := actual.scope facts scope (.inr ⟨rec, code⟩)
+  exact ⟨(Frame.Run.Prefix.gasMeasure_le walk).trans_lt cbFacts.entered.gas,
+    ⟨.inl rfl, Lp.spawn_tracked cbFacts cbScope hashed walk spawned⟩, stage0, stage1,
+    Lp.EtherTokenPaymentSites.of_reached
+      (Lp.etherTokenReachedSites_of_scope cbFacts cbScope hashed walk 0x280 after)
+      recipient token0 token1⟩
+
+end
 
 end Blanc.V4

@@ -13,3 +13,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.spawn_tracked [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.take_reached [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.etherTokenReachedSites_of_scope [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.landingSeeds_hashed [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.removalPaymentSite_of_scope [propext, Classical.choice, Quot.sound]
