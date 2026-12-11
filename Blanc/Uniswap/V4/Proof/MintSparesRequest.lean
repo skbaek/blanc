@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.LiquidityCallRequest
+import Blanc.Uniswap.V4.Proof.LiquidityCallData
 import Blanc.Lift.UniswapV4.PositionManager.Permit2Chains
 
 /-! # Nothing stores before a mint's store of `nextTokenId`
@@ -21,7 +21,7 @@ namespace Blanc.V4.Proof.MintSparesRequest
 
 open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Headline Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager (cert cert_check t_0000_c0 t_478a_c268)
-open Blanc.Lift.UniswapV4.PositionManager.HandlerEntry (BodySpec BodySpecR ActionSpecsR LoopWalk
+open Blanc.Lift.UniswapV4.PositionManager.HandlerEntry (BodySpec BodySpecR ActionSpecsR LoopWalk MintBodySpecR
   actionCode paramOff)
 open Blanc.Lift.UniswapV4.PositionManager.CallbackActions (callbackData callbackCount callbackParams)
 open Blanc.Lift.UniswapV4.PositionManager.ShellLoop (wuActions wuCount wuParams)
@@ -32,6 +32,7 @@ open Blanc.Lift.UniswapV4.PositionManager.ActionBodies
   (body0b body0d body0e body11 body12 body13 body14 body15 body16)
 open Blanc.V4.Proof.SlippageRequest (code_toNat)
 open Blanc.V4.Proof.LiquidityCallRequest (RoundOk round_low noMod_of_head)
+open Blanc.V4.Proof.LiquidityCallData (RoundP)
 
 /-! ### Stores behind a node -/
 
@@ -161,21 +162,21 @@ theorem mintSpare {F : Frame.Run.Node} (rules : F.start.context.block.rules.stat
           lt low f hs hc hst hm hw fun mid M' same hc hst hm f =>
             k mid M' same hc hst hm f fun le => absurd le (by omega)
 
-/-- **Every round's walk in a relation family, for a mint request** `pay.before ++ a :: pay.after`
-whose payment only settles (the mint is round `pay.before.length`): the mint's round by `hmint`,
-the settling rounds by `hbody` from their walks for every obligation. -/
-theorem mintRoundSpecs {F : Frame.Run.Node} {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop}
+/-- Use the mint handler's exact arguments when the round obligation also carries the
+parameter slice. All other accepted rounds are settling bodies. -/
+theorem mintRoundSpecsFor {F : Frame.Run.Node} {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop}
     (rules : F.start.context.block.rules.stateGas = none) {pay : Payment} (settles : pay.Settles)
-    {a : PosmAction} (mint : a.code = 0x02)
-    (hmint : ∀ p, BodySpecR F (Rs pay.before.length) (Rs (pay.before.length + 1)) t_478a_c268 9
-      (Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.MintArgsH F.start.context.calldata p))
+    {a : PosmAction} (mint : a.code = 0x02) (r : Nat) {ActOk : U256 → U256 → Prop}
+    (round : ∀ c p, ActOk c p → RoundOk (pay.before ++ a :: pay.after) r c p)
+    (hmint : ∀ p, ActOk 0x02 p → MintBodySpecR F (Rs pay.before.length) (Rs (pay.before.length + 1)) p)
     (hbody : ∀ r {body : SFunc} {m : Nat} {P : List U256 → Prop},
       (∀ (S : Frame.Run.Node → Prop) (C : Frame.Run.Node → Spawn → Prop), SendsSafe C →
-        BodySpec F S C body m P) → BodySpecR F (Rs r) (Rs (r + 1)) body m P)
-    (r : Nat) : ActionSpecsR F (Rs r) (Rs (r + 1)) (RoundOk (pay.before ++ a :: pay.after) r) :=
+        BodySpec F S C body m P) → BodySpecR F (Rs r) (Rs (r + 1)) body m P) :
+    ActionSpecsR F (Rs r) (Rs (r + 1)) ActOk :=
   have liq : ∀ {k : Nat} {p : U256}, k ≤ 0x05 → k < 256 →
-      RoundOk (pay.before ++ a :: pay.after) r (Nat.toU256 k) p → r = pay.before.length ∧ k = 2 :=
-    fun {k p} hk k256 ⟨act, get, code⟩ => by
+      ActOk (Nat.toU256 k) p → r = pay.before.length ∧ k = 2 :=
+    fun {k p} hk k256 h => by
+      obtain ⟨act, get, code⟩ := round _ _ h
       have c := code_toNat k256 code
       obtain ⟨e, rfl⟩ := round_low settles get (by omega)
       have two : (0x02 : UInt8).toNat = 2 := rfl
@@ -185,7 +186,7 @@ theorem mintRoundSpecs {F : Frame.Run.Node} {Rs : Nat → Frame.Run.Node → Opt
     decrease := fun _ h => absurd (liq (k := 0x01) (by decide) (by decide) h).2 (by decide)
     mint := fun p h => by
       obtain ⟨rfl, -⟩ := liq (k := 0x02) (by decide) (by decide) h
-      exact hmint p
+      exact hmint p h
     burn := fun _ h => absurd (liq (k := 0x03) (by decide) (by decide) h).2 (by decide)
     increaseDeltas := fun _ h => absurd (liq (k := 0x04) (by decide) (by decide) h).2 (by decide)
     mintDeltas := fun _ h => absurd (liq (k := 0x05) (by decide) (by decide) h).2 (by decide)
@@ -198,6 +199,20 @@ theorem mintRoundSpecs {F : Frame.Run.Node} {Rs : Nat → Frame.Run.Node → Opt
     sweep := fun _ _ _ => hbody r fun _ _ safe => (body14 rules safe).mono fun _ _ => trivial
     wrap := fun _ _ _ => hbody r fun _ _ safe => (body15 rules safe).mono fun _ _ => trivial
     unwrap := fun _ _ _ => hbody r fun _ _ safe => (body16 rules safe).mono fun _ _ => trivial }
+
+/-- **Every round's walk in a relation family, for a mint request** `pay.before ++ a :: pay.after`
+whose payment only settles (the mint is round `pay.before.length`): the mint's round by `hmint`,
+the settling rounds by `hbody` from their walks for every obligation. -/
+theorem mintRoundSpecs {F : Frame.Run.Node} {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop}
+    (rules : F.start.context.block.rules.stateGas = none) {pay : Payment} (settles : pay.Settles)
+    {a : PosmAction} (mint : a.code = 0x02)
+    (hmint : ∀ p, BodySpecR F (Rs pay.before.length) (Rs (pay.before.length + 1)) t_478a_c268 9
+      (Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.MintArgsH F.start.context.calldata p))
+    (hbody : ∀ r {body : SFunc} {m : Nat} {P : List U256 → Prop},
+      (∀ (S : Frame.Run.Node → Prop) (C : Frame.Run.Node → Spawn → Prop), SendsSafe C →
+        BodySpec F S C body m P) → BodySpecR F (Rs r) (Rs (r + 1)) body m P)
+    (r : Nat) : ActionSpecsR F (Rs r) (Rs (r + 1)) (RoundOk (pay.before ++ a :: pay.after) r) :=
+  mintRoundSpecsFor rules settles mint r (fun _ _ h => h) (fun p _ => .of_weak (hmint p)) hbody
 
 /-- **Every round's walk** in `SpareRel`, for a request `pay.before ++ a :: pay.after` whose payment
 only settles and whose action `a` is a mint (round `pay.before.length`). -/
@@ -212,9 +227,11 @@ theorem spareSpecs {F : Frame.Run.Node} (frame : PosmFrame F) {pay : Payment} (s
 
 /-- **`modifyLiquiditiesWithoutUnlock` with the actions `acts`, from the frame's first node, in any
 walk relation family the action loop carries**, given every round's walk. -/
-theorem withoutUnlock_rel {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
+theorem withoutUnlock_relFor {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
     {acts : List PosmAction} {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop}
-    [∀ r, LoopWalk (Rs r)] (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (RoundOk acts r))
+    [∀ r, LoopWalk (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
+    (accepted : ∀ r c p, RoundP F.start.context.calldata acts r c p → ActOk r c p)
+    (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
     (e : F.start.context.calldata = actionsRequest .withoutUnlock acts)
     (short : F.start.context.calldata.length < 2 ^ 32) : Rs 0 F none := by
   have sel : entrySelector F = 0x4afe393c := by
@@ -229,13 +246,14 @@ theorem withoutUnlock_rel {F : Frame.Run.Node} (frame : PosmFrame F) (sized : Fr
   have four := Blanc.Lift.UniswapV4.PositionManager.ShellLock.four_le_length
     (S := [0x4a, 0xfe, 0x39, 0x3c]) rfl (by decide) (sel.trans (by decide +kernel))
   have ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
-      RoundOk acts j.toNat (actionCode F.start.context.calldata
+      ActOk j.toNat (actionCode F.start.context.calldata
         (wuActions F.start.context.calldata) j) (paramOff F.start.context.calldata
           (wuParams F.start.context.calldata) j) := by
     intro j lt
+    apply accepted
     rw [e] at lt ⊢
-    obtain ⟨hj, code, -⟩ := withoutUnlock_slices _ (by rw [← e]; exact short) j lt
-    exact ⟨_, List.getElem?_eq_getElem hj, code⟩
+    obtain ⟨hj, code, pre⟩ := withoutUnlock_slices _ (by rw [← e]; exact short) j lt
+    exact ⟨_, List.getElem?_eq_getElem hj, code, pre⟩
   obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
   have memory : F.start.state.memory.ByteEq Memory.empty :=
@@ -243,11 +261,20 @@ theorem withoutUnlock_rel {F : Frame.Run.Node} (frame : PosmFrame F) (sized : Fr
   exact Blanc.Lift.UniswapV4.PositionManager.ShellLoop.withoutUnlockFrameR (Rs := Rs) specs ok word four
     sized.1 spine rfl frame.entered.stack memory rfl
 
-/-- **`unlockCallback` called back with the actions `acts`, from the frame's first node, in any walk
-relation family the action loop carries**, given every round's walk. -/
-theorem callback_rel {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
+theorem withoutUnlock_rel {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
     {acts : List PosmAction} {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop}
     [∀ r, LoopWalk (Rs r)] (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (RoundOk acts r))
+    (e : F.start.context.calldata = actionsRequest .withoutUnlock acts)
+    (short : F.start.context.calldata.length < 2 ^ 32) : Rs 0 F none :=
+  withoutUnlock_relFor frame sized (fun _ _ _ ⟨a, get, code, _⟩ => ⟨a, get, code⟩) specs e short
+
+/-- **`unlockCallback` called back with the actions `acts`, from the frame's first node, in any walk
+relation family the action loop carries**, given every round's walk. -/
+theorem callback_relFor {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
+    {acts : List PosmAction} {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [∀ r, LoopWalk (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
+    (accepted : ∀ r c p, RoundP F.start.context.calldata acts r c p → ActOk r c p)
+    (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
     (e : F.start.context.calldata = callbackRequest acts)
     (short : F.start.context.calldata.length < 2 ^ 32) : Rs 0 F none := by
   have sel : entrySelector F = 0x91dd7346 := by
@@ -261,19 +288,27 @@ theorem callback_rel {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSi
   have four := Blanc.Lift.UniswapV4.PositionManager.ShellLock.four_le_length
     (S := [0x91, 0xdd, 0x73, 0x46]) rfl (by decide) (sel.trans (by decide +kernel))
   have ok : ∀ j : U256, j.toNat < (callbackCount F.start.context.calldata).toNat →
-      RoundOk acts j.toNat (actionCode F.start.context.calldata
+      ActOk j.toNat (actionCode F.start.context.calldata
         (callbackData F.start.context.calldata + Bytes.toU256 [96]) j) (paramOff F.start.context.calldata
           (callbackParams F.start.context.calldata) j) := by
     intro j lt
+    apply accepted
     rw [e] at lt ⊢
-    obtain ⟨hj, code, -⟩ := callback_slices _ (by rw [← e]; exact short) j lt
-    exact ⟨_, List.getElem?_eq_getElem hj, code⟩
+    obtain ⟨hj, code, pre⟩ := callback_slices _ (by rw [← e]; exact short) j lt
+    exact ⟨_, List.getElem?_eq_getElem hj, code, pre⟩
   obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
   have memory : F.start.state.memory.ByteEq Memory.empty :=
     frame.entered.memory ▸ Memory.ByteEq.refl _
   exact Blanc.Lift.UniswapV4.PositionManager.CallbackActions.callbackFrameOkR (Rs := Rs) specs ok word four
     sized.1 spine rfl frame.entered.stack memory rfl
+
+theorem callback_rel {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
+    {acts : List PosmAction} {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop}
+    [∀ r, LoopWalk (Rs r)] (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (RoundOk acts r))
+    (e : F.start.context.calldata = callbackRequest acts)
+    (short : F.start.context.calldata.length < 2 ^ 32) : Rs 0 F none :=
+  callback_relFor frame sized (fun _ _ _ ⟨a, get, code, _⟩ => ⟨a, get, code⟩) specs e short
 
 theorem withoutUnlock_spares {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
     {pay : Payment} (settles : pay.Settles) {a : PosmAction} (mint : a.code = 0x02)
