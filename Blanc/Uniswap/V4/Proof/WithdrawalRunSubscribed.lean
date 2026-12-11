@@ -184,6 +184,24 @@ structure Lp.RemovalReady (W1 : World) (a : Address) (depth : Nat) (block : Bloc
   flag : U256.and 0xff (Lp.vals W1 a t x).info = 0
   accounting : ∀ G, Lp.RemovalAccounting W1 a depth block t x r G Cont
 
+/-! ### The gas -/
+
+/-- **The gas floor of a subscribed position's withdrawal**, the bundle: the multicall forwards
+to its second leg, the removal request, at least `except64th (G − 237600)` of the `G` it is given
+(`Lp.subscribed_run`: the first leg, `unsubscribe(t)`, spends at most `230000`, the subscriber's
+`150000` included, and the multicall's own steps the rest), so `G` must leave the unsubscribed
+removal its floor `Lp.withdrawGasFloor false g0 g1 0` there. The removal runs with no subscriber,
+so its floor is the unsubscribed one. -/
+def Lp.withdrawGasFloorBundled (g0 g1 : Nat) : Nat :=
+  237600 + PositionManager.GasCallback.inv64 (Lp.withdrawGasFloor false g0 g1 0)
+
+/-- The bundled floor leaves the removal its floor in what the multicall forwards. -/
+theorem Lp.withdrawGasFloor_of_bundled {g0 g1 G : Nat} (h : Lp.withdrawGasFloorBundled g0 g1 ≤ G) :
+    Lp.withdrawGasFloor false g0 g1 0 ≤ except64th (G - 237600) := by
+  refine (PositionManager.GasCallback.le_except64th_inv64 _).trans (except64th_mono ?_)
+  unfold Lp.withdrawGasFloorBundled at h
+  omega
+
 /-! ### The run -/
 
 /-- A finished frame of a plain call settles to a success with its output, gas and world. -/
