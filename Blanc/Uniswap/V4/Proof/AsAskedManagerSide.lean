@@ -35,6 +35,17 @@ theorem liq_in_moments {hist : History} {key : PoolKey} {freshAt : Nat} {blk : B
   obtain ⟨place, atPlace⟩ := List.mem_iff_getElem?.mp inMoments
   exact ⟨place, atPlace⟩
 
+/-- The call's hashes and the position's manager keys are covered even when the caller
+has already cleared its own token record. -/
+theorem managerSeeds_of_noSlotCollision {hist : History} {blk : Block.Run hist.cfg}
+    (inHist : blk ∈ hist.runs) {made : Call} {inside : List Item} {after : World}
+    (member : Item.call made inside after ∈ everywhere (blockDid blk)) {p : Pos}
+    (apart : NoSlotCollision hist p.readPre.toFinset) :
+    HashedAmong (managerHashed hist) inside ∧
+      PreApart (managerHashed hist ++ p.readPre ++ constantPres) ∧ p.key.idPre ∈ p.readPre :=
+  ⟨hashedAmong_of_retained inHist fun _ seen => mem_everywhere_nested seen _ member,
+    apart.preApart_listed, List.mem_cons_self⟩
+
 /-- **The headlines' hash premise covers a call made in a block of the history**: for a call item
 found anywhere in what a block of the history did, what the manager hashed in what its code did is
 among what it hashed in the history; and `PositionSlotsApart` for position `t` of world `w` keeps
@@ -48,7 +59,6 @@ theorem managerSeeds_of_positionSlotsApart {hist : History} {blk : Block.Run his
     HashedAmong (managerHashed hist) inside ∧
       PreApart (managerHashed hist ++ (Lp.position w t).readPre ++ constantPres) ∧
       (Lp.position w t).key.idPre ∈ (Lp.position w t).readPre :=
-  ⟨hashedAmong_of_retained inHist fun _ seen => mem_everywhere_nested seen _ member,
-    (noSlotCollision_of_positionSlotsApart apart).preApart_listed, List.mem_cons_self⟩
+  managerSeeds_of_noSlotCollision inHist member (noSlotCollision_of_positionSlotsApart apart)
 
 end Blanc.V4.Proof
