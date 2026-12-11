@@ -17,3 +17,5 @@ principal's cases -/
 #expect_axioms Blanc.V4.Proof.principal_bound_min [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.principal_bound_of_take [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.principal_bound_min_of_take [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.principal_bound_mint [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.principal_bound_mint_of_take [propext, Classical.choice, Quot.sound]

@@ -16,7 +16,9 @@ bound is the maximum or the minimum named.
 * `principal_bound`: an increase's check gives `Charged`'s first clause,
   `∀ side, -netOfFees out side ≤ ask.maxOn side`;
 * `principal_bound_min`: a decrease's check gives `Credited`'s first clause,
-  `∀ side, (ask.minOn side : Int) ≤ netOfFees out side`.
+  `∀ side, (ask.minOn side : Int) ≤ netOfFees out side`;
+* `principal_bound_mint`: the mint compares the reply's first word itself with the maxima, and
+  gives `Charged`'s first clause when the reply reports no fees.
 
 Each takes the reply words as `replyWord out 0` and `replyWord out 1`; `replyWords_of_take`
 reads them from `ModReply`'s form, and `principal_bound_of_take` / `principal_bound_min_of_take`
@@ -263,5 +265,51 @@ theorem principal_bound_min_of_take {ask : Headline.RemoveAsk} {out : Bytes} {v1
     ∀ side, (ask.minOn side : Int) ≤ Headline.netOfFees out side :=
   let r := replyWords_of_take len h2 h1
   principal_bound_min fits checked r.1 r.2 a0 a1
+
+/-- A zero word has no part on either side. -/
+private theorem balanceDeltaPart_zero (i : Fin 2) : balanceDeltaPart 0 i = 0 := by
+  unfold balanceDeltaPart bits Blanc.CL.wrapI
+  split <;> simp only [Nat.zero_div, Nat.zero_mod, Nat.cast_zero, Int.zero_emod] <;> decide
+
+/-- **A mint's checked reply is within the maxima** (`Charged`, clause 1). The mint handler compares
+the reply's first word `v2` itself with the maxima words `m0`, `m1` (`validateMaxIn`), which are the
+asked maxima; with no fees reported (the reply's second word zero), that word is the charge net of
+fees. -/
+theorem principal_bound_mint {ask : Headline.AddAsk} {out : Bytes} {v2 m0 m1 : U256}
+    (checked : MaxIn v2 m0 m1) (r2 : v2.toNat = replyWord out 0) (noFees : replyWord out 1 = 0)
+    (a0 : m0.toNat = ask.max0.val) (a1 : m1.toNat = ask.max1.val) :
+    ∀ side, -Headline.netOfFees out side ≤ ask.maxOn side := by
+  have i0 : Blanc.CL.InI 128 (amt0 v2).toInt := by rw [amt0_toInt]; exact inI_part _ _
+  have i1 : Blanc.CL.InI 128 (amt1 v2).toInt := by rw [amt1_toInt]; exact inI_part _ _
+  obtain ⟨c0, c1⟩ := checked
+  rw [amt1_of_inI i0] at c0
+  have b0 := neg_le_of_maxIn (negWord_toNat i0) c0
+  have b1 := neg_le_of_maxIn (fun neg => by
+    have h := negWord_toNat i1 neg
+    have b := i1
+    unfold Blanc.CL.InI at b
+    norm_num only at b
+    rw [toNat_and_mask]
+    omega) c1
+  rw [amt0_toInt, a0, Nat.mod_eq_of_lt ask.max0.isLt, r2] at b0
+  rw [amt1_toInt, a1, Nat.mod_eq_of_lt ask.max1.isLt, r2] at b1
+  intro side
+  cases side
+  · unfold Headline.netOfFees
+    rw [noFees, balanceDeltaPart_zero, Int.sub_zero]
+    exact b0
+  · unfold Headline.netOfFees
+    rw [noFees, balanceDeltaPart_zero, Int.sub_zero]
+    exact b1
+
+/-- `principal_bound_mint`, with the reply words in `ModReply`'s form and the fees word zero. -/
+theorem principal_bound_mint_of_take {ask : Headline.AddAsk} {out : Bytes} {v1 v2 m0 m1 : U256}
+    (checked : MaxIn v2 m0 m1) (len : 64 ≤ out.length)
+    (h2 : v2 = Bytes.toU256 (out.take 32)) (h1 : v1 = Bytes.toU256 ((out.drop 32).take 32))
+    (noFees : v1 = 0) (a0 : m0.toNat = ask.max0.val) (a1 : m1.toNat = ask.max1.val) :
+    ∀ side, -Headline.netOfFees out side ≤ ask.maxOn side := by
+  obtain ⟨r2, r1⟩ := replyWords_of_take len h2 h1
+  rw [noFees] at r1
+  exact principal_bound_mint checked r2 r1.symm a0 a1
 
 end Blanc.V4.Proof
