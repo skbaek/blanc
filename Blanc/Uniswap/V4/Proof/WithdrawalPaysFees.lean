@@ -124,8 +124,9 @@ removal (`Lp.RemovalCallIs` at the world `W0` where the position is the one read
 (`Lp.RemovalCallIs.liquidity_read`); and what it is owed is the principal there plus the fees from
 the reading (`Lp.RemovalCallIs.paid_fees`).
 
-`undisturbed` is the second clause, taken as a premise: for the removal's place among the
-moments, no liquidity call on the position is among the moments between the reading and it. -/
+`undisturbed` is the second clause, taken as a premise: for the removal's first place among the
+moments after the reading, no liquidity call on the position is among the moments between the
+reading and it. -/
 theorem paidFromReading_of_undisturbed {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -142,16 +143,23 @@ theorem paidFromReading_of_undisturbed {hist : History} {freshAt posmFreshAt rea
     (undisturbed : ∀ (count : Nat) (removal : PoolOp),
       (momentsThrough hist held.pool freshAt landing execution)[
         blockEndPlace hist held.pool freshAt readAt + count]? = some (.op removal) →
+      (∀ k < count, (momentsThrough hist held.pool freshAt landing execution)[
+        blockEndPlace hist held.pool freshAt readAt + k]? ≠ some (.op removal)) →
       liquidityCallsIn (executionDid execution) = [⟨removal.call, removal.inside, removal.after⟩] →
       Undisturbed (momentsThrough hist held.pool freshAt landing execution)
         (Lp.position read held.t) (blockEndPlace hist held.pool freshAt readAt) count) :
     PaidFromReading held ask read (momentsThrough hist held.pool freshAt landing execution)
       (blockEndPlace hist held.pool freshAt readAt) (executionDid execution) := by
   obtain ⟨⟨⟨-, le, -⟩, ⟨inHist, -⟩, -⟩, -⟩ := id readWorld
-  obtain ⟨count, removal, atRemoval, only⟩ :=
+  obtain ⟨count0, removal, atRemoval0, only⟩ :=
     removal_place_of_removalCallIs (landing := landing) le inHist withdrawn is
-  have quiet := undisturbed count removal atRemoval only
-  refine ⟨count, removal, ⟨atRemoval, only⟩, quiet, ?_, ?_⟩
+  classical
+  have placed : ∃ n, (momentsThrough hist held.pool freshAt landing execution)[
+      blockEndPlace hist held.pool freshAt readAt + n]? = some (.op removal) := ⟨count0, atRemoval0⟩
+  have atRemoval := Nat.find_spec placed
+  have quiet := undisturbed (Nat.find placed) removal atRemoval
+    (fun k lt => Nat.find_min placed lt) only
+  refine ⟨Nat.find placed, removal, ⟨atRemoval, only⟩, quiet, ?_, ?_⟩
   · exact is.liquidity_read (r := ⟨removal.call, removal.inside, removal.after⟩) only
       readWorld.1 same
   · exact is.paid_fees forks readWorld certain admits run same distinct atRemoval only quiet
