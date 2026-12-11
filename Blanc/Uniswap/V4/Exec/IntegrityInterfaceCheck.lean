@@ -5,13 +5,14 @@ import Blanc.Uniswap.V4.Proof.IntegrityInterface
 /-!
 # The integrity interface's frame rules, checked by execution
 
-Goal rule 4.1.14 for `PosmFrameRules`, `PosmPastRules`, `PosmDelegatesToSelf` and
-`PosmRequestSpares` (`Proof/IntegrityInterface.lean`), the hypotheses the position manager's code
+Goal rule 4.1.14 for `PosmFrameRules`, `PosmDelegatesToSelf` and `PosmRequestSpares`
+(`Proof/IntegrityInterface.lean`), the hypotheses the position manager's code
 walks are to prove. Jaune runs the deployed position manager against the deployed manager, and
 every frame of it, whatever its exit (the prefix form, revised 2026-12-11), is read against the
 clauses: each `SSTORE` of the frame's own steps to a watched word, each call it makes to the
 manager's `modifyLiquidity` or `unlock`, the lock, and each message instruction it executes. The
-clauses of `PosmFramePast` are read on the frames that stop, as `PosmPastRules` asks.
+clauses `minted` and `recordChange` of the former candidate `PosmFramePast` (C4's, deleted on
+2026-12-11 with C4 by the user's decision) are still read, on the frames that stop.
 
 **The runs.** Three mintings (the first files the pool key, in four stores to its three words;
 the others find it filed and store nothing to it), `setApprovalForAll`, `approve` by an operator,
@@ -78,9 +79,9 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.Head
 open Blanc.V4.Witness (testEOA)
 open Blanc.V4.Witness.Additions (check frameOf)
 
-/-- What a verdict is about: a clause of `PosmFrameStores`, `PosmFrameShape` or `PosmFramePast`,
-the hash antecedent, `PosmDelegatesToSelf`, or (`subscriberQuiet`) the `subscriber` clause read
-with `CheckedBefore` in place of `CheckedEarlier`, which is not asked. -/
+/-- What a verdict is about: a clause of `PosmFrameStores`, `PosmFrameShape` or the former
+`PosmFramePast`, the hash antecedent, `PosmDelegatesToSelf`, or (`subscriberQuiet`) the
+`subscriber` clause read with `CheckedBefore` in place of `CheckedEarlier`, which is not asked. -/
 inductive Clause where
   | owner | approved | operator | subscriber | info | filed
   | liquidityCalls | unlockCalls | lockRestored | delegates | preApart | subscriberQuiet
@@ -201,7 +202,8 @@ def storeVerdicts (F : Node) (ref : World) (t : U256) (a : Address) : List (Clau
         match clause with
         | .owner => (clause, (transferSelectors.contains sel && checkedBefore upTo sender) ||
             (wordAddr val == 0 && checkedBefore upTo lockerG) || checkedBefore upTo unminted) ::
-          -- `PosmFramePast.minted`, with the two tick spacings equal (which gives its last part)
+          -- the former `PosmFramePast.minted`, with the two tick spacings equal (which gives its
+          -- last part)
           (if !stops F || transferSelectors.contains sel || wordAddr val == 0 || !Frame.rawFinished F.exit then []
            else [(.minted, after.any fun c =>
               match nodeSpawn c with

@@ -131,17 +131,17 @@ no hash premise for the callers.
   code lets nobody in while it serves the request is for the proof. A form for any transaction
   would need a premise about the request it carries, and none is drafted.
 
-## The zero address before the reading (2026-12-10)
+## The pool read as initialized (2026-12-11)
 
-That a position read at a block's end has its pool key filed is proved from the past, back to the
-fresh position manager. Solmate's `transferFrom` does not ask the token to have an owner: a call
-from the zero address, or from an operator of the zero address, can transfer a token that was
-never minted into existence, with no record and no filed key. The user chose to widen the premise
-the statement already had: no call reaches the position manager from the zero address in every
-block after `posmFreshAt` (`KeptAfter`, part 3; in the companion, `NoCallFromZeroThroughout` read
-from `posmFreshAt`). The zero address's operator words, for each account that called the position
-manager between the fresh block and the reading, join the hash premise (`PastCallersSlotsApart`).
-Both are virtually certain.
+That a position's pool and range are never rewritten needs its pool key to be filed: the position
+manager rewrites a filed key only while its tick spacing reads zero. Proving that from the past
+fails: code at the zero address that answers ERC-1271 lets a permit and `transferFrom(0, …)` give a
+token that was never minted an owner, with no filed key. So, by the user's decision of 2026-12-11,
+the reading includes it: at the end of block `readAt` the position's pool key has a tick spacing
+that is not zero (`ExistsAtBlockEnd`), as every pool that can be initialized has. The premises the
+proof from the past needed (no call from the zero address before the reading, and the hash premise
+for the zero address's operator words) are gone; the zero-address premise is asked from the
+reading on, as the withdrawal statement asks it.
 
 ## Why the position manager is read fresh
 
@@ -187,9 +187,11 @@ def SamePosition (t : U256) (before after : World) : Prop :=
 
 /-! ## 2. What is read -/
 
-/-- **At the end of block `readAt` the position exists, in world `w`.** How it is settled: read. -/
+/-- **At the end of block `readAt` the position exists, in world `w`, in a pool that can be
+initialized**: it has an owner, and its pool key's tick spacing is not zero (every pool that can be
+initialized has a tick spacing of at least 1). How it is settled: read. -/
 def ExistsAtBlockEnd (hist : History) (readAt : Nat) (t : U256) (w : World) : Prop :=
-  AtBlockEnd hist readAt w ∧ Lp.owner w t ≠ 0
+  AtBlockEnd hist readAt w ∧ Lp.owner w t ≠ 0 ∧ (Lp.poolKey w t).tickSpacing.val ≠ 0
 
 /-! ## 3. The conduct asked, and what is virtually certain -/
 
@@ -264,16 +266,12 @@ reading.**
    holds the owner's key: sign neither. For an owner that has signed one, the statement does not
    speak. Any other signature is free. (That nobody else can produce the owner's signature is
    virtually certain.)
-3. In every block after `posmFreshAt`, the block at whose end the position manager is read
-   fresh, no call reaches the position manager from the zero address. So also in the blocks
-   before the reading, back to the fresh position manager (widened on 2026-12-10 by the user's
-   decision: a call from the zero address can transfer a token that was never minted, since
-   solmate's `transferFrom` does not ask for an owner, and the proof that a position read at a
-   block's end has its pool key filed reads the blocks before the reading). Virtually certain. -/
-def KeptAfter (hist : History) (posmFreshAt readAt : Nat) (t : U256) (read : World) : Prop :=
+3. In every block after `readAt`, no call reaches the position manager from the zero address.
+   Virtually certain. -/
+def KeptAfter (hist : History) (readAt : Nat) (t : U256) (read : World) : Prop :=
   (∀ blk ∈ hist.runs.drop (readAt + 1), KeptBy read t (blockDid blk)) ∧
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoPermitAccepted (Lp.owner read t) t (blockDid blk)) ∧
-    ∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)
+    ∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)
 
 /-- **The hash premise of a position**: for the manager and for the position manager, what it
 hashed in the history, the storage words that hold position `t` as read in `w` (with the operator
@@ -292,30 +290,6 @@ def CallersSlotsApart (hist : History) (readAt : Nat) (read : World) (t : U256) 
   ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ made inside after,
     Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
     PosmSlotsApart hist read t (sentBy made) []
-
-/-- **The words of position `t` as world `w` names them, with the zero address as owner**: those
-of `Posm.listedPre w t a`, but the two operator words are the zero address's
-(`isApprovedForAll[0]` and `isApprovedForAll[0][a]`). They are the words a token that does not
-exist depends on: whoever is an operator of the zero address may transfer it into existence. -/
-def zeroOwnerPre (w : World) (t : U256) (a : Address) : List Bytes :=
-  [Posm.tokenPre t Posm.ownerOfBase, Posm.tokenPre t Posm.approvedBase,
-    Posm.tokenPre t Posm.subscriberBase, Posm.tokenPre t Posm.infoBase, Posm.operatorInnerPre 0,
-    Posm.operatorPre 0 a, Posm.poolKeyPre w t]
-
-/-- **The hash premise for whoever called the position manager before the reading**: for each
-account that sent it a call in a block after `posmFreshAt` and no later than `readAt`, the position
-manager's storage slots are kept apart with that account's operator word for the zero address
-among the words of the position (`zeroOwnerPre`). So no write lands on the word that would let
-that account act on a token nobody owns. Virtually certain, for the accounts that did call: it
-fails only if a hash lands within 8 slots of another. Added on 2026-12-10 by the user's decision
-(the zero address's operator words join the hash premise); it is the past's twin of
-`CallersSlotsApart`. -/
-def PastCallersSlotsApart (hist : History) (posmFreshAt readAt : Nat) (read : World) (t : U256) :
-    Prop :=
-  ∀ blk ∈ (hist.runs.take (readAt + 1)).drop (posmFreshAt + 1), ∀ made inside after,
-    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
-    AccountSlotsApart Posm.addr Posm.plainSlots hist []
-      (zeroOwnerPre read t (sentBy made) ++ [asciiBytes "LockedBy"])
 
 /-! ## 4. Where the second conclusion is read -/
 
@@ -346,23 +320,22 @@ The statement, part by part, with how a reader standing at the end of a block se
 1. `UnderManagerForks`. Read, for the blocks so far; for those to come it bounds how far ahead the
    statement speaks.
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read.
-3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists. Read.
+3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists, and its pool key's tick
+   spacing is not zero. Read.
 4. `KeptAfter`: afterwards the accounts that may act on it at the reading leave it alone and let
    nobody in, at the ends of their calls and inside them; no permit for the position and no
-   permit-for-all for its owner is accepted; and, from the fresh position manager on, no call
-   comes from the zero address. Conduct, and virtually certain.
+   permit-for-all for its owner is accepted; and no call comes from the zero address. Conduct, and
+   virtually certain.
 5. `PositionSlotsApart`: the hash premise of the position. Virtually certain.
-6. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards, and
-   `PastCallersSlotsApart`, the same with the zero address's operator words for whoever called it
-   between the fresh position manager and the reading. Virtually certain.
+6. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards.
+   Virtually certain.
 7. Then at the end of every later block the position is the same (`SamePosition`), and
 8. in every world seen afterwards (`SeenAfter`), an account whose operator word is kept apart may
    act on the position only if it could at the reading.
 
 So a position changes, or lets somebody new in, only if an account that could act on it at the
 reading does that; the owner signed a permit for it, or a permit-for-all; two hashes land within
-8 slots of each other; a call comes from the zero address after the position manager was read
-fresh; or the chain has moved to a fork not on the list.
+8 slots of each other; a call comes from the zero address after the reading; or the chain has moved to a fork not on the list.
 
 What it does not say: that the fees owed stay the same (they grow as the pool trades); and who the
 accounts that may act at the reading are, beyond what a reader reads of any one account.
@@ -378,9 +351,8 @@ def v4_position_kept_headline : Prop :=
     (t : U256) (read : World),
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ExistsAtBlockEnd hist readAt t read →
-    KeptAfter hist posmFreshAt readAt t read →
+    KeptAfter hist readAt t read →
     PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
-    PastCallersSlotsApart hist posmFreshAt readAt read t →
     -- A later block, and the world at its end.
     (∀ (later : Nat) (atEnd : World), readAt ≤ later → AtBlockEnd hist later atEnd →
         SamePosition t read atEnd) ∧
@@ -540,17 +512,14 @@ The statement, part by part, with how a reader standing at the end of a block se
    Chosen. It fixes what the position manager's own code does inside the transaction.
 5. `IsRun`: `execution` is the run of that transaction's call.
 6. `KeptThroughout`: integrity's conduct premise, over the span. Conduct.
-7. `NoCallFromZeroThroughout`, from the fresh position manager on (`posmFreshAt` in place of
-   `readAt`, widened on 2026-12-10 as in `KeptAfter`). Virtually certain.
-8. `SpanSlotsApart`: the hash premises over the span, and `PastCallersSlotsApart` before the
-   reading. Virtually certain.
+7. `NoCallFromZeroThroughout`: no call reaches the position manager from the zero address, from
+   the reading on. Virtually certain.
+8. `SpanSlotsApart`: the hash premises over the span. Virtually certain.
 9. Then `ClosedAndSameThroughout`: integrity's conclusion, over the span.
 
-Parts 1 to 5 and the first half of 8 are premises of the withdrawal statement itself, and so is 7
-for the blocks after the reading; part 7 asks it from the fresh position manager on. Parts 6 and 8
-are the premises of `v4_position_kept_headline` (`KeptAfter`, `PositionSlotsApart`,
-`CallersSlotsApart`, `PastCallersSlotsApart`), asked over the span and with what is hashed in the
-block in progress.
+Parts 1 to 5, 7 and the first half of 8 are premises of the withdrawal statement itself. Parts 6
+and 8 are the premises of `v4_position_kept_headline` (`KeptAfter`, `PositionSlotsApart`,
+`CallersSlotsApart`), asked over the span and with what is hashed in the block in progress.
 
 So an owner who has the withdrawal statement's other premises needs only this statement's conduct
 premise in place of the withdrawal's: `v4_kept_gives_left_alone` (`Headline/Conduct.lean`, proved)
@@ -576,9 +545,8 @@ def v4_position_kept_throughout : Prop :=
     AtBlockEnd hist readAt read →
     Sends gasFigure landing tx held ask → IsRun landing tx execution →
     KeptThroughout hist readAt landing execution read held.t →
-    NoCallFromZeroThroughout hist posmFreshAt landing execution →
+    NoCallFromZeroThroughout hist readAt landing execution →
     SpanSlotsApart hist readAt landing execution held read →
-    PastCallersSlotsApart hist posmFreshAt readAt read held.t →
     ClosedAndSameThroughout hist readAt landing execution read held.t
 
 end Blanc.V4.Headline
