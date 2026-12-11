@@ -80,7 +80,7 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ y, PosmKeyAt F y x0 ∧ x ∈ Frame.Run.spine y.run ∧ s.child.message.context.calldata =
+      (∃ y, PosmKeyAt F y x0 ∧ StaticPrefix y x ∧ s.child.message.context.calldata =
         posmCall (word F.start.context y.start.state.world) x0 (Bytes.toU256 [] - x1)
           (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
@@ -185,7 +185,7 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
       hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, pre.mem, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+        ⟨y, ykey, pre, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (decreaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits mins => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -347,7 +347,7 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ y, PosmKeyAt F y x0 ∧ x ∈ Frame.Run.spine y.run ∧ s.child.message.context.calldata =
+      (∃ y, PosmKeyAt F y x0 ∧ StaticPrefix y x ∧ s.child.message.context.calldata =
         posmCall (word F.start.context y.start.state.world) x0 x1
           (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
@@ -444,7 +444,7 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
       hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, pre.mem, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+        ⟨y, ykey, pre, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (increaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits maxs => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'

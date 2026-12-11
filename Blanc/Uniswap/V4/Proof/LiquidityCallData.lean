@@ -1,5 +1,7 @@
 import Blanc.Uniswap.V4.Proof.LiquidityCallRequest
 import Blanc.Uniswap.V4.Proof.LiquidityCallBytes
+import Blanc.Uniswap.V4.Proof.IntegrityPosmStep
+import Blanc.Lift.StaticStepStorage
 
 /-! # The liquidity call's data at the request level
 
@@ -42,7 +44,7 @@ open Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall (selBytes)
 open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (word)
 open Blanc.Lift.UniswapV4.PositionManager.CallbackActions (callbackData callbackCount callbackParams)
 open Blanc.Lift.UniswapV4.PositionManager.ShellLoop (wuActions wuCount wuParams)
-open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (SendsSafe)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (SendsSafe StaticPrefix)
 open Blanc.Lift.UniswapV4.PositionManager.ActionBodies
   (body0b body0d body0e body11 body12 body13 body14 body15 body16)
 open Blanc.Lift.UniswapV4.PoolManager (tickOf intW intW_tickOf tickOf_intW intW_toBytes)
@@ -295,11 +297,11 @@ account's storage at a read node `y` for `t` from which `F` reaches `x`; for a m
 headline's encoding of the position named with the salt `T` the mint takes from `nextTokenId`. -/
 def LiqCall (F : Frame.Run.Node) (a : PosmAction) (x : Frame.Run.Node) (cd : Bytes) : Prop :=
   (∀ t (ask : RemoveAsk), a = ⟨0x01, decreaseParamsFor t ask⟩ →
-    ∃ y, PosmKeyAt F y t ∧ x ∈ Frame.Run.spine y.run ∧
+    ∃ y, PosmKeyAt F y t ∧ StaticPrefix y x ∧
       cd = posmCall (word F.start.context y.start.state.world) t
         (Bytes.toU256 [] - Nat.toU256 ask.liquidity.val) ask.hookData) ∧
   (∀ t (ask : AddAsk), a = ⟨0x00, increaseParams t ask⟩ →
-    ∃ y, PosmKeyAt F y t ∧ x ∈ Frame.Run.spine y.run ∧
+    ∃ y, PosmKeyAt F y t ∧ StaticPrefix y x ∧
       cd = posmCall (word F.start.context y.start.state.world) t
         (Nat.toU256 ask.liquidity.val) ask.hookData) ∧
   (∀ key lo hi owner (ask : AddAsk), a = ⟨0x02, mintParams key lo hi owner ask⟩ →
@@ -505,6 +507,61 @@ theorem callback_liq {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} (frame :
 
 /-! ### The request -/
 
+/-- **The liquidity call's data at the request level, with the static stretch from the read**:
+as `request_liqCall`, the read node `y` reaching the call's node `x` with only static calls between
+(`StaticPrefix y x`). In a frame of the position manager
+entered with a request `pay.before ++ a :: pay.after` (`modifyLiquidities`,
+`modifyLiquiditiesWithoutUnlock` or `unlockCallback`) whose payment only settles and whose action
+`a` is an increase, a decrease or a mint (code at most `0x02`), every `modifyLiquidity` spawn on
+the frame's spine at node `x` carries, by the action's form as the headline's parameters:
+
+1. for a decrease of `t` by `ask`, the call bytes of the running account's storage at a node `y`
+   where the position read at `0x2669` starts for `t` and from which the frame reaches `x`, with
+   the negated amount and the hook data asked;
+2. for an increase of `t` by `ask`, the same with the figure asked;
+3. for a minting, the headline's encoding of the position in the key and range named, owned by
+   the position manager, with the salt `T` the mint takes from `nextTokenId` (`MintSlotAt`), which
+   is the call's word `8`.
+
+`short` bounds the frame's own call data. Entered with `modifyLiquidities` the frame makes no such
+call (`modify_spawn_head`). -/
+theorem request_liqCallS {F : Frame.Run.Node} (frame : PosmFrame F) (sized : FrameSized F)
+    (entry : Headline.Entry) {pay : Payment} (settles : pay.Settles) {a : PosmAction}
+    (low : a.code.toNat ≤ 0x02)
+    (data : F.start.context.calldata = actionsRequest entry (pay.before ++ a :: pay.after) ∨
+      F.start.context.calldata = callbackRequest (pay.before ++ a :: pay.after))
+    (short : F.start.context.calldata.length < 2 ^ 32) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+      (∀ t (ask : RemoveAsk), a = ⟨0x01, decreaseParamsFor t ask⟩ →
+        ∃ y, PosmKeyAt F y t ∧ StaticPrefix y x ∧
+          s.child.message.context.calldata = posmCall (word F.start.context y.start.state.world) t
+            (Bytes.toU256 [] - Nat.toU256 ask.liquidity.val) ask.hookData) ∧
+      (∀ t (ask : AddAsk), a = ⟨0x00, increaseParams t ask⟩ →
+        ∃ y, PosmKeyAt F y t ∧ StaticPrefix y x ∧
+          s.child.message.context.calldata = posmCall (word F.start.context y.start.state.world) t
+            (Nat.toU256 ask.liquidity.val) ask.hookData) ∧
+      (∀ key lo hi owner (ask : AddAsk), a = ⟨0x02, mintParams key lo hi owner ask⟩ →
+        ∃ g T, MintSlotAt F g T ∧ calldataWord s.child.message.context.calldata 8 = T.toNat ∧
+          s.child.message.context.calldata = addCalldata ⟨key, Posm.addr, lo, hi, T⟩ ask) := by
+  have liq : ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → LiqC F a x s := by
+    rcases data with e | e
+    · cases entry with
+      | unlocking deadline =>
+        have selE : entrySelector F = selModifyLiquidities := by
+          unfold entrySelector
+          rw [e, actionsRequest, List.append_assoc, List.append_assoc,
+            calldataSelector_append_four (by simp only [List.length_drop, wordOf, U256.length_toBytes])]
+          decide +kernel
+        intro x hx s sp
+        exact liqC_of_noMod (noMod_of_head (by rw [modify_spawn_head selE frame sized x hx s sp]; decide))
+      | withoutUnlock => exact fun x hx =>
+          (withoutUnlock_liq (S := fun _ => True) frame sized settles low (fun _ _ => trivial) e short
+            x hx).2
+    · exact fun x hx =>
+        (callback_liq (S := fun _ => True) frame sized settles low (fun _ _ => trivial) e short x hx).2
+  exact liq
+
 /-- **The liquidity call's data at the request level.** In a frame of the position manager
 entered with a request `pay.before ++ a :: pay.after` (`modifyLiquidities`,
 `modifyLiquiditiesWithoutUnlock` or `unlockCallback`) whose payment only settles and whose action
@@ -540,23 +597,13 @@ theorem request_liqCall {F : Frame.Run.Node} (frame : PosmFrame F) (sized : Fram
       (∀ key lo hi owner (ask : AddAsk), a = ⟨0x02, mintParams key lo hi owner ask⟩ →
         ∃ g T, MintSlotAt F g T ∧ calldataWord s.child.message.context.calldata 8 = T.toNat ∧
           s.child.message.context.calldata = addCalldata ⟨key, Posm.addr, lo, hi, T⟩ ask) := by
-  have liq : ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → LiqC F a x s := by
-    rcases data with e | e
-    · cases entry with
-      | unlocking deadline =>
-        have selE : entrySelector F = selModifyLiquidities := by
-          unfold entrySelector
-          rw [e, actionsRequest, List.append_assoc, List.append_assoc,
-            calldataSelector_append_four (by simp only [List.length_drop, wordOf, U256.length_toBytes])]
-          decide +kernel
-        intro x hx s sp
-        exact liqC_of_noMod (noMod_of_head (by rw [modify_spawn_head selE frame sized x hx s sp]; decide))
-      | withoutUnlock => exact fun x hx =>
-          (withoutUnlock_liq (S := fun _ => True) frame sized settles low (fun _ _ => trivial) e short
-            x hx).2
-    · exact fun x hx =>
-        (callback_liq (S := fun _ => True) frame sized settles low (fun _ _ => trivial) e short x hx).2
-  exact liq
+  intro x hx s sp sel
+  obtain ⟨d, i, m⟩ := request_liqCallS frame sized entry settles low data short x hx s sp sel
+  refine ⟨fun t ask e => ?_, fun t ask e => ?_, m⟩
+  · obtain ⟨y, ky, pre, eq⟩ := d t ask e
+    exact ⟨y, ky, pre.mem, eq⟩
+  · obtain ⟨y, ky, pre, eq⟩ := i t ask e
+    exact ⟨y, ky, pre.mem, eq⟩
 
 /-- **A request whose liquidity action is an increase or a decrease stores nothing in the
 position manager's frame**: in a frame entered with `modifyLiquiditiesWithoutUnlock` or
@@ -631,5 +678,67 @@ theorem request_mintCall {F : Frame.Run.Node} (frame : PosmFrame F) (sized : Fra
     exact w8.symm.trans salt
   rw [eq, hT]
   rfl
+
+/-! ### The calls against the world at the call -/
+
+/-- **The read before the call reads the world at the call**: in a frame of the position manager
+holding code where it starts, with no `SSTORE` on the frame's spine, the running account's storage
+at a read node `y` for `t` from which only static calls lead to `x` is, word for word, the position
+manager's storage at `x`. -/
+theorem word_at_call {F x y : Frame.Run.Node} {t : U256} (frame : PosmFrame F)
+    (coded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0)
+    (noStore : ∀ z ∈ Frame.Run.spine F.run, ¬ IsSStoreNode z) (ky : PosmKeyAt F y t)
+    (pre : StaticPrefix y x) (k : U256) :
+    word F.start.context y.start.state.world k = Posm.word (nodeWorldN x) k := by
+  have recip : F.start.context.recipient = Posm.addr := beq_iff_eq.mp frame.runsAs
+  obtain ⟨P, eq, static⟩ := pre
+  have inF : ∀ z ∈ P, z ∈ Frame.Run.spine F.run := fun z hz =>
+    (spine_suffix_of_mem ky.1).subset (eq ▸ List.mem_append_left _ hz)
+  unfold word Posm.word nodeWorldN
+  rw [recip]
+  exact (storage_of_static_stretch P y x eq (fun z hz => noStore z (inF z hz)) static
+    (spine_coded coded y ky.1) k).symm
+
+/-- **A removal request's liquidity call is the headline's removal encoding of the position as
+the world at the call files it** (the antecedent `DecreaseCallNamed` of the removals assembly): in
+a frame of the position manager holding code where it starts, entered with
+`modifyLiquiditiesWithoutUnlock` or `unlockCallback` and the removal request, every
+`modifyLiquidity` spawn at node `x` carries `removeCalldata (Lp.position (nodeWorldN x) t) ask`. -/
+theorem decreaseCallNamed : ∀ (F : Frame.Run.Node) (pay : Payment) (t : U256) (ask : RemoveAsk),
+    PosmFrame F → FrameSized F → (F.start.state.world.state.get Posm.addr).code.size ≠ 0 →
+    pay.Settles →
+    (F.start.context.calldata =
+        actionsRequest .withoutUnlock (pay.before ++ ⟨0x01, decreaseParamsFor t ask⟩ :: pay.after) ∨
+      F.start.context.calldata = callbackRequest (pay.before ++ ⟨0x01, decreaseParamsFor t ask⟩ :: pay.after)) →
+    F.start.context.calldata.length < 2 ^ 32 → Frame.rawFinished F.exit = true →
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+      s.child.message.context.calldata = removeCalldata (Lp.position (nodeWorldN x) t) ask := by
+  intro F pay t ask frame sized coded settles data short _ x hx s sp sel
+  have noStore := request_noStore frame sized settles (by simp only [UInt8.toNat_ofNat]; decide) data short
+  obtain ⟨y, ky, pre, eq⟩ :=
+    (request_liqCallS frame sized .withoutUnlock settles (by simp only [UInt8.toNat_ofNat]; decide)
+      data short x hx s sp sel).1 t ask rfl
+  rw [eq, posmCall_congr fun k _ => word_at_call frame coded noStore ky pre k, posmCall_remove]
+
+/-- **An increase request's liquidity call is the headline's addition encoding of the position as
+the world at the call files it**: as `decreaseCallNamed`, for `⟨0x00, increaseParams t ask⟩` and
+`addCalldata`. -/
+theorem increaseCallNamed : ∀ (F : Frame.Run.Node) (pay : Payment) (t : U256) (ask : AddAsk),
+    PosmFrame F → FrameSized F → (F.start.state.world.state.get Posm.addr).code.size ≠ 0 →
+    pay.Settles →
+    (F.start.context.calldata =
+        actionsRequest .withoutUnlock (pay.before ++ ⟨0x00, increaseParams t ask⟩ :: pay.after) ∨
+      F.start.context.calldata = callbackRequest (pay.before ++ ⟨0x00, increaseParams t ask⟩ :: pay.after)) →
+    F.start.context.calldata.length < 2 ^ 32 → Frame.rawFinished F.exit = true →
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+      s.child.message.context.calldata = addCalldata (Lp.position (nodeWorldN x) t) ask := by
+  intro F pay t ask frame sized coded settles data short _ x hx s sp sel
+  have noStore := request_noStore frame sized settles (by simp only [UInt8.toNat_ofNat]; decide) data short
+  obtain ⟨y, ky, pre, eq⟩ :=
+    (request_liqCallS frame sized .withoutUnlock settles (by simp only [UInt8.toNat_ofNat]; decide)
+      data short x hx s sp sel).2.1 t ask rfl
+  rw [eq, posmCall_congr fun k _ => word_at_call frame coded noStore ky pre k, posmCall_add]
 
 end Blanc.V4.Proof.LiquidityCallData
