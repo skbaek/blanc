@@ -133,7 +133,7 @@ private theorem plainStore {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
   rw [preEq] at mem
   unfold tokenSlot at store
   rw [preEq] at store
-  obtain ⟨tok, W, guard, h9, h7, written⟩ := sub
+  obtain ⟨tok, W, -, guard, h9, h7, written⟩ := sub
   rcases written with ⟨key, world, value⟩ | ⟨key, keep⟩
   · obtain ⟨rfl, base⟩ := alignWrite apart zeroOffset h9 key mem store
     exact ⟨W, guard, h9, Or.inl ⟨base.symm, world, value⟩⟩
@@ -144,7 +144,7 @@ private theorem plainStore {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
 private theorem subKey {F w : Frame.Run.Node} (sub : SubWrite F w) :
     ∃ tok base : U256, (base = 9 ∨ base = 7) ∧ pairPre tok base ∈ ownHashes F ∧
       SStoreKey w = keccakTwoWords tok base := by
-  obtain ⟨tok, W, -, h9, h7, written⟩ := sub
+  obtain ⟨tok, W, -, -, h9, h7, written⟩ := sub
   rcases written with ⟨key, -⟩ | ⟨key, -⟩
   · exact ⟨tok, 9, Or.inl rfl, h9, key⟩
   · exact ⟨tok, 7, Or.inr rfl, h7, key⟩
@@ -254,5 +254,32 @@ theorem subscribe_entries_spawns {F : Frame.Run.Node} (member : entrySelector F 
     ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → SubCall x s := by
   obtain ⟨entry, eq⟩ := subscribeEntryOf member
   exact fun x hx => (subscribeWalk entry (selectorWord entry eq) frame x hx).2
+
+/-- **Row B2d names its token** (W1, `Proof/ConductInterface.lean`): in a frame of `subscribe` or
+`unsubscribe`, under the hash premise for `t`, a store to one of `t`'s owner, approval, subscriber
+or record words is made only if the call data names `t` (its first argument word). -/
+theorem subscribe_entries_name {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2d)
+    (frame : PosmFrame F) {ref : World} {t : U256} {a : Address}
+    (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) (w : Frame.Run.Node) (b : Nat)
+    (which : b ∈ [Posm.ownerOfBase, Posm.approvedBase, Posm.subscriberBase, Posm.infoBase])
+    (store : StoreTo F w (tokenSlot t b)) :
+    Blanc.Chain.calldataWord F.start.context.calldata 0 = t.toNat := by
+  obtain ⟨entry, eq⟩ := subscribeEntryOf member
+  have sub := (subscribeWalk entry (selectorWord entry eq) frame w store.1).1 store.2.1
+  have mem : Posm.tokenPre t b ∈ watchedPre ref t a := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at which
+    rcases which with rfl | rfl | rfl | rfl <;>
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+  have preEq : Posm.tokenPre t b = pairPre t b.toU256 := Posm.tokenPre_eq t b
+  rw [preEq] at mem
+  unfold tokenSlot at store
+  rw [preEq] at store
+  obtain ⟨tok, W, named, -, h9, h7, written⟩ := sub
+  have same : tok = t := by
+    rcases written with ⟨key, -⟩ | ⟨key, -⟩
+    · exact (alignWrite apart zeroOffset h9 key mem store).1
+    · exact (alignWrite apart zeroOffset h7 key mem store).1
+  rw [← Blanc.Lift.UniswapV4.PoolManager.calldataWord_eq, ← same, named]
+  rfl
 
 end Blanc.V4.Proof

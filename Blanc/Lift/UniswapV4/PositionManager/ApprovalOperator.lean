@@ -7,17 +7,34 @@ namespace Blanc.Lift.UniswapV4.PositionManager.ApprovalWalk
 open Jaune Blanc.Lift Blanc.Chain
 open ApprovalSites
 
-/-- The actual key and two observed hash inputs of the operator store. -/
+/-- The actual key and two observed hash inputs of the operator store; and, when the call data's
+flag (its second argument word, at byte 36) is zero, the word stored has a zero low byte: the
+store names no operator. -/
 def OperatorWrite (F w : Frame.Run.Node) : Prop :=
   ∃ operator : Address,
     F.start.context.caller.toU256.toBytes ++ (5 : U256).toBytes ∈
       (Frame.Run.spine F.run).filterMap (fun y => hashedAt? (bare y)) ∧
     operator.toU256.toBytes ++ (keccakTwoWords F.start.context.caller.toU256 5).toBytes ∈
       (Frame.Run.spine F.run).filterMap (fun y => hashedAt? (bare y)) ∧
-    SStoreKey w = keccakTwoWords operator.toU256 (keccakTwoWords F.start.context.caller.toU256 5)
+    SStoreKey w = keccakTwoWords operator.toU256 (keccakTwoWords F.start.context.caller.toU256 5) ∧
+    (Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0) = 0 → (SStoreVal w).toNat % 2 ^ 8 = 0)
+
+/-- A cleared flag stores a word whose low byte is zero, whatever the word in place. -/
+theorem cleared_lowByte (S : U256) :
+    (((((0 : U256).eqCheck 0).eqCheck 0).and (Bytes.toU256 [255])).or
+      (S.and (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0]))).toNat %
+      2 ^ 8 = 0 := by
+  rw [show (((0 : U256).eqCheck 0).eqCheck 0) = 0 from by decide, U256.toNat_or, U256.toNat_and,
+    U256.toNat_and, show (0 : U256).toNat = 0 from rfl, Nat.zero_and, Nat.zero_or,
+    ← Nat.and_two_pow_sub_one_eq_mod, Nat.and_assoc,
+    show (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0]).toNat &&&
+      (2 ^ 8 - 1) = 0 from by decide, Nat.and_zero]
 
 private theorem operatorBitmap {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
     {endN : Option Frame.Run.Node} {operator flag ret : U256} {rest : List U256}
+    (flagArg : flag = Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0))
     (hs : SFunc.RunPrefix cert nd t_36b8_c174 endN) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = F.start.context.caller.toU256 :: operator :: flag :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
@@ -40,7 +57,12 @@ private theorem operatorBitmap {F w nd : Frame.Run.Node} {mem : Memory} {W : Wor
   apply BeforeStore.atStore (F := F) (w := w) (P := OperatorWrite F w) storeFree_checked hs (by decide +kernel) after
   intro atTarget
   subst w
-  exact ⟨operator.toAddress, inner, outer, by rw [SStoreKey, hst, List.headD_cons, show Bytes.toU256 [5] = (5 : U256) from rfl]⟩
+  refine ⟨operator.toAddress, inner, outer,
+    by rw [SStoreKey, hst, List.headD_cons, show Bytes.toU256 [5] = (5 : U256) from rfl], fun zero => ?_⟩
+  rw [← flagArg] at zero
+  subst zero
+  rw [SStoreVal, hst]
+  exact cleared_lowByte _
 
 /-- Every persistent store reached by `setApprovalForAll` is keyed by the frame caller. -/
 theorem setApprovalForAll_body {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
@@ -74,7 +96,7 @@ theorem setApprovalForAll_body {F w nd : Frame.Run.Node} {mem : Memory} {W : Wor
         apply BeforeStore.enterCall (F := F) (w := w) (P := OperatorWrite F w)
           (show cert.prog[174]? = some t_36b8_c174 from rfl) hs hc hst hm hw
         intro inner endN hs hc hst hm hw tail
-        exact operatorBitmap (F := F) (w := w) hs hc hst hm hw (fun mid he => noStore (tail mid he) (by decide +kernel))
+        exact operatorBitmap (F := F) (w := w) rfl hs hc hst hm hw (fun mid he => noStore (tail mid he) (by decide +kernel))
       · intro nx _ hs _ _ _ _
         exact BeforeStore.close storeFree_checked hs (by decide +kernel) (fun _ h => by cases h)
     · intro nx _ hs _ _ _ _

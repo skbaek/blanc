@@ -140,14 +140,15 @@ private theorem plainWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
     (small : base.toNat < Posm.plainSlots) (offset : j ∈ slotOffsets)
     (watch : pairPre key base ∈ watchedPre ref t a)
     (store : StoreTo F w (hashSlot (pairPre key base) j)) :
-    entrySelector F = selApprove ∧ base = 4 ∧ ApproveAllowed F.start.context (nodeWorldN w) key := by
+    entrySelector F = selApprove ∧ base = 4 ∧ ApproveAllowed F.start.context (nodeWorldN w) key ∧
+      key = Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0) := by
   cases evidence with
   | approval entry write =>
-    obtain ⟨tok, observed, atKey, allowed⟩ := write
+    obtain ⟨tok, named, observed, atKey, allowed⟩ := write
     obtain ⟨rfl, sameBase⟩ := alignWrite apart offset observed atKey watch store
-    exact ⟨entry, sameBase.symm, allowed⟩
+    exact ⟨entry, sameBase.symm, allowed, named⟩
   | operator _ write =>
-    obtain ⟨op, inner, outer, atKey⟩ := write
+    obtain ⟨op, inner, outer, atKey, -⟩ := write
     exact (nestedBase_ne_plain apart inner small (alignWrite apart offset outer atKey watch store).2).elim
   | nonce write =>
     obtain ⟨holder, index, inner, outer, atKey⟩ := write
@@ -156,7 +157,8 @@ private theorem plainWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
 private theorem operatorWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) (evidence : WriteEvidence F w)
     (store : StoreTo F w (operatorSlot (Lp.owner ref t) a)) :
-    entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t := by
+    (entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t) ∧
+      (Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0) = 0 → (SStoreVal w).toNat % 2 ^ 8 = 0) := by
   let h := Lp.owner ref t
   have watchedInner : pairPre h.toU256 5 ∈ watchedPre ref t a := by
     change Posm.operatorInnerPre h ∈ watchedPre ref t a
@@ -178,14 +180,15 @@ private theorem operatorWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a
       0 zeroOffset 0 zeroOffset same).1
   cases evidence with
   | approval _ write =>
-    obtain ⟨token, observed, atKey, _⟩ := write
+    obtain ⟨token, -, observed, atKey, _⟩ := write
     have same := (alignWrite apart zeroOffset observed atKey watchedOuter store).2
     exact (apart.2 _ (List.mem_append_right _ watchedInner) 0 zeroOffset 4 (by decide)
       ((pairPre_zero _ _).trans (congrArg U256.toNat same.symm))).elim
   | operator entry write =>
-    obtain ⟨op, inner, outer, atKey⟩ := write
+    obtain ⟨op, inner, outer, atKey, cleared⟩ := write
     have same := (sameInner inner (alignWrite apart zeroOffset outer atKey watchedOuter store).2).1
     have addresses := congrArg U256.toAddress same
+    refine ⟨?_, cleared⟩
     simpa only [toAddress_toU256, h, senderOf] using And.intro entry addresses
   | nonce write =>
     obtain ⟨holder, index, inner, outer, atKey⟩ := write
@@ -217,7 +220,7 @@ private theorem approvalStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
     have less : b.toU256.toNat < Posm.plainSlots := by
       rw [U256.toNat_toU256_of_lt (Nat.lt_trans small width)]
       exact small
-    obtain ⟨entry, base, guard⟩ := plainWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
+    obtain ⟨entry, base, guard, -⟩ := plainWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
     exact ⟨entry, base, approvedPasses frame guard⟩
   constructor
   · intro w store
@@ -233,7 +236,7 @@ private theorem approvalStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
     · intro x hx _ _ s spawned
       exact (noSpawn x (spine_mem_spine_trans store.1 hx) s spawned).elim
   · intro w store
-    exact Or.inl (operatorWrite apart (evidence w store.1 store.2.1) store)
+    exact Or.inl (operatorWrite apart (evidence w store.1 store.2.1) store).1
   · intro w store
     have h := plain w Posm.subscriberBase (by decide)
       (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
@@ -278,5 +281,52 @@ theorem approval_entries_no_spawn {F : Frame.Run.Node} (member : entrySelector F
   obtain ⟨entry, eq⟩ := approvalEntryOf member
   exact (approvalShape fun x hx => entry_spine entry frame.code frame.entered.pc frame.entered.stack
     (selectorWord entry eq) (x := x) hx).2
+
+/-- **Row B2a names its token** (W1, `Proof/ConductInterface.lean`). In a frame of `approve`,
+`setApprovalForAll` or `revokeNonce`, under the hash premise for `t`:
+
+1. a store to one of `t`'s owner, approval, subscriber or record words is made only by `approve`,
+   whose call data names `t` (its second argument word);
+2. a store to the operator word of `t`'s owner for `a` with the call data's flag clear stores a
+   word whose low byte is zero. -/
+theorem approval_entries_name {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2a)
+    (frame : PosmFrame F) {ref : World} {t : U256} {a : Address}
+    (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) :
+    (∀ w (b : Nat), b ∈ [Posm.ownerOfBase, Posm.approvedBase, Posm.subscriberBase, Posm.infoBase] →
+        StoreTo F w (tokenSlot t b) →
+        entrySelector F = selApprove ∧ Blanc.Chain.calldataWord F.start.context.calldata 1 = t.toNat) ∧
+      ∀ w, StoreTo F w (operatorSlot (Lp.owner ref t) a) →
+        Blanc.Chain.calldataWord F.start.context.calldata 1 = 0 → bits (storedWord w) 0 8 = 0 := by
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  have evidence := fun w => positionManagerStores entry eq frame (w := w)
+  refine ⟨fun w b which store => ?_, fun w store zero => ?_⟩
+  · have small : b < Posm.plainSlots := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at which
+      rcases which with rfl | rfl | rfl | rfl <;> decide
+    have mem : Posm.tokenPre t b ∈ watchedPre ref t a := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at which
+      rcases which with rfl | rfl | rfl | rfl <;>
+        simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    have preEq : Posm.tokenPre t b = pairPre t b.toU256 := Posm.tokenPre_eq t b
+    rw [preEq] at mem
+    unfold tokenSlot at store
+    rw [preEq] at store
+    have width : Posm.plainSlots < 2 ^ 256 := by decide +kernel
+    have less : b.toU256.toNat < Posm.plainSlots := by
+      rw [U256.toNat_toU256_of_lt (Nat.lt_trans small width)]
+      exact small
+    obtain ⟨selected, -, -, named⟩ :=
+      plainWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
+    refine ⟨selected, ?_⟩
+    rw [← Blanc.Lift.UniswapV4.PoolManager.calldataWord_eq, named]
+    rfl
+  · have cleared := (operatorWrite apart (evidence w store.1 store.2.1) store).2
+    have flag : Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0) = 0 := by
+      apply U256.toNat_inj
+      rw [show U256.toNat 0 = 0 from rfl, ← zero, ← Blanc.Lift.UniswapV4.PoolManager.calldataWord_eq]
+      rfl
+    unfold bits storedWord
+    rw [Nat.pow_zero, Nat.div_one]
+    exact cleared flag
 
 end Blanc.V4.Proof
