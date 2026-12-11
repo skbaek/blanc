@@ -7,6 +7,7 @@ import Blanc.Uniswap.V4.Headline.IntegrityAdditions
 import Blanc.Uniswap.V4.Headline.Conduct
 import Blanc.Uniswap.V4.Headline.IntegrityRemovals
 import Blanc.Uniswap.V4.Headline.WithdrawalPays
+import Blanc.Uniswap.V4.Headline.WithdrawalTx
 
 /-!
 # The newer statements: what they reach of Jaune's record of one call's execution
