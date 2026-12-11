@@ -50,6 +50,11 @@ the holder's code.
   another (`ProxyReadyAt`): nine parts, the conclusion included.
 * **The proxy's runtime is in the tree** (`almProxyCode`, its Keccak-256 hash checked by `#guard`),
   and the statement's docstring says what the gas figure has to cover.
+* **Only the request with the stated bytes** (the cross-family review, item 8). `RequestBy` picked
+  every plain call by the holder to the position manager inside the outer call, however deep and
+  whatever it asked, so the minima premise was asked also of a request about another position,
+  made from inside a callback. It now picks only a call whose data is the withdrawal request for
+  the position and the ask (`requestOf held ask`), the bytes `Asks` names for the call statement.
 
 ## Why one is for a transaction and the other for a call
 
@@ -64,7 +69,7 @@ caller's. The theorem that would use it is one about `MainnetController`, the co
 a transaction by an account with that contract's `RELAYER` role to its
 `decreaseLiquidityUniswapV4` makes the call this statement is about, for a position without a
 subscriber, with the proxy as the recipient and the block's timestamp as the deadline. That
-theorem would supply parts 5 and 6 of the statement and settle the controller's rate limit. It is
+theorem would supply parts 3 and 4 of the statement and settle the controller's rate limit. It is
 not planned: the role has passed to a new contract nine times in two years.
 
 ## What was read, and where
@@ -160,12 +165,16 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
 /-! ## 1. The withdrawal call a holder's code makes -/
 
-/-- **`inner` is a call to the position manager that account `a`'s code makes inside `outer`**:
-one of the calls tried inside `outer`, sent by `a`, a plain call to the position manager running
-its code. -/
-def RequestBy (outer : CallTried) (a : Address) (inner : CallTried) : Prop :=
+/-- **`inner` is a withdrawal request for the position and the ask that account `a`'s code makes
+inside `outer`**: one of the calls tried inside `outer`, sent by `a`, a plain call to the position
+manager running its code, whose data is the withdrawal request for the position and the ask
+(`requestOf held ask`, as in `Asks`). A call of `a` to the position manager with other data, about
+another position or asking something else, is not one. -/
+def RequestBy (outer : CallTried) (a : Address) (held : Holding) (ask : Ask) (inner : CallTried) :
+    Prop :=
   inner ∈ callsTried outer.before outer.made.inside ∧ sentBy inner.made.call = a ∧
-    IsPlainCallTo inner.made.call Posm.addr ∧ Lp.RunsPosm inner.made.call.message.context
+    IsPlainCallTo inner.made.call Posm.addr ∧ Lp.RunsPosm inner.made.call.message.context ∧
+    inner.made.call.message.context.calldata = requestOf held ask
 
 /-! ## 2. Through a Safe, for a reader at a block's end -/
 
@@ -417,9 +426,9 @@ def ZeroAndOneQuiet (hist : History) (readAt : Nat) (landing : BlockInProgress h
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoDelegationBy 1 blk.body.transactions) ∧
     NoDelegationBy 1 landing.earlier
 
-/-- **What is asked inside the transaction**, of each call to the position manager the holder `a`
-makes in it. The calls are found in what the transaction tried, so this is asked also of a
-withdrawal that would fail.
+/-- **What is asked inside the transaction**, of each withdrawal request for the position and the
+ask that the holder `a` makes in it (`RequestBy`). The calls are found in what the transaction
+tried, so this is asked also of a withdrawal that would fail.
 
 1. Inside it nobody who may act on the position touches it, and no call comes from the zero
    address (`UntouchedInside`). Conduct, and virtually certain.
@@ -431,7 +440,7 @@ withdrawal that would fail.
 def BehavesInsideAsRead (books : RuleBooks) (hist : History) (freshAt readAt : Nat)
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding) (ask : Ask)
     (depth : Nat) (a : Address) : Prop :=
-  ∀ inner, RequestBy (ownCall execution) a inner →
+  ∀ inner, RequestBy (ownCall execution) a held ask inner →
     UntouchedInside held.t inner.made.attempt ∧
       CurrenciesBehave books hist freshAt landing inner held ask depth
         (PlainRecipient hist readAt landing ask.recipient) ∧
@@ -549,12 +558,13 @@ def v4_withdraws_through_safe (code : SafeCode) (gasFigure : SafeGasFigure) : Pr
 
 /-! ## 3. Through `ALMProxy`, for a call -/
 
-/-- **`P` holds of each call to the position manager that the holder `a` makes inside `outer`**
-(`RequestBy`). Each premise of the `ALMProxy` statement about what happens inside the proxy's call
-is one of the call statement's premises, asked of each such call in this form, one kind per
-premise. -/
-def ForEachRequest (outer : CallTried) (a : Address) (P : CallTried → Prop) : Prop :=
-  ∀ inner, RequestBy outer a inner → P inner
+/-- **`P` holds of each withdrawal request for the position and the ask that the holder `a` makes
+inside `outer`** (`RequestBy`: a call to the position manager carrying `requestOf held ask`). Each
+premise of the `ALMProxy` statement about what happens inside the proxy's call is one of the call
+statement's premises, asked of each such call in this form, one kind per premise. -/
+def ForEachRequest (outer : CallTried) (a : Address) (held : Holding) (ask : Ask)
+    (P : CallTried → Prop) : Prop :=
+  ∀ inner, RequestBy outer a held ask inner → P inner
 
 /-- **The withdrawal is made through the holder's call.**
 
@@ -700,13 +710,15 @@ Keccak-256 `0xb126…6331`, checked by `#guard`).
    `almProxyCode` is that code, by its hash).
 4. `ProxyReadyAt c held`. About the call's start: the caller's antecedent (the role Read at `B` for
    the present holders and kept by the role admin's conduct; `ReadyAt` as in the call statement).
-5. `ForEachRequest c almProxy (KeptAsReadInside …)`. Conduct of the owner's side, here the proxy
-   and whoever it let in: an antecedent, in outcome form (the statement's part 5 says why).
-6. `ForEachRequest c almProxy (CurrenciesBehave …)`. The token's member of `Ts`; ether virtually
-   certain, with `PlainAt` the caller's antecedent.
-7. `ForEachRequest c almProxy (MinimaMet …)`. Chosen: an antecedent; minima of zero make it hold.
-8. `ForEachRequest c almProxy (CertainInside …)`. Virtually certain about the continuation,
-   labelled.
+5. `ForEachRequest c almProxy held ask (KeptAsReadInside …)`. Conduct of the owner's side, here
+   the proxy and whoever it let in: an antecedent, in outcome form (the statement's part 5 says
+   why).
+6. `ForEachRequest c almProxy held ask (CurrenciesBehave …)`. The token's member of `Ts`; ether
+   virtually certain, with `PlainAt` the caller's antecedent.
+7. `ForEachRequest c almProxy held ask (MinimaMet …)`. Chosen: an antecedent; minima of zero make
+   it hold. Only the requests with the stated bytes are asked, so the minima are those of the ask.
+8. `ForEachRequest c almProxy held ask (CertainInside …)`. Virtually certain about the
+   continuation, labelled.
 
 **Winning line.** `H; Ts ⊢ ∀ landing tx admitted execution c, TriedInNext … → AsksAlmProxy … →
 ProxyReadyAt … → [parts 5 to 8] → WithdrawnThrough books held ask c almProxy`: for the
@@ -730,7 +742,7 @@ owns, made where no frame of the manager is in progress, succeeds, and the withd
 it and kept by it.
 
 It is a statement for a call, and an enabling one: the accounts that hold the role are contracts,
-so its premises about the world where the call starts (parts 5 and 6) are for a theorem about the
+so its premises about the world where the call starts (parts 3 and 4) are for a theorem about the
 controller's code, which is not read.
 
 It reads two worlds: the position where the proxy's call starts (`ProxyReadyAt`, part 4), and the
@@ -751,7 +763,9 @@ The statement, part by part, with how each is settled:
    caller.
 
 Parts 5 to 8 are asked of each call to the position manager that `ALMProxy` tried inside its call
-(`ForEachRequest`, over `RequestBy`), each the call statement's premise of one kind:
+with the withdrawal request for the position and the ask as its data (`ForEachRequest`, over
+`RequestBy`), each the call statement's premise of one kind. A call the proxy makes to the
+position manager with other data is asked nothing:
 
 5. `KeptAsReadInside`, read where that call starts. Conduct. It is asked in this outcome form: the
    premise about what the owner's side sends (`OwnersSideSendsNothing`) would give it by
@@ -795,19 +809,19 @@ def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure)
     -- The caller.
     ProxyReadyAt c held →
     -- For any rule books for the pool's two currencies, of each call `ALMProxy` makes to the
-    -- position manager inside `c`:
+    -- position manager inside `c` with the request for the position and the ask as its data:
     ∀ books : RuleBooks,
       -- the position is kept as read where it starts, and no permit for it is accepted. Conduct.
-      ForEachRequest c almProxy (fun inner =>
+      ForEachRequest c almProxy held ask (fun inner =>
         KeptAsReadInside hist inner.made.call.start held.t (callHashed landing inner) inner.made.attempt) →
       -- each of the pool's currencies behaves in it. The token.
-      ForEachRequest c almProxy (fun inner =>
+      ForEachRequest c almProxy held ask (fun inner =>
         CurrenciesBehave books hist freshAt landing inner held ask depth
           (PlainAt inner.made.call.start ask.recipient)) →
       -- where its removal starts, the principal meets the minima. Chosen.
-      ForEachRequest c almProxy (fun inner => MinimaMet held ask inner.made.attempt) →
+      ForEachRequest c almProxy held ask (fun inner => MinimaMet held ask inner.made.attempt) →
       -- no call from the zero address, and the hash premises. Virtually certain.
-      ForEachRequest c almProxy (fun inner => CertainInside hist landing held inner) →
+      ForEachRequest c almProxy held ask (fun inner => CertainInside hist landing held inner) →
       WithdrawnThrough books held ask c almProxy
 
 end Blanc.V4.Headline

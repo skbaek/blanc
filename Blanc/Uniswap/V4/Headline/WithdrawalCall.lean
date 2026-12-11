@@ -189,15 +189,16 @@ noncomputable def CallMade.kept (c : CallMade) : Item :=
 /-! ## 2. The request -/
 
 /-- **A plain call to account `a`**: (1) it goes to `a`, (2) it is not a delegate call, (3) it
-carries no value, and (4) it is not static.
+carries no value, (4) it is not static, and (5) it is a call, not a creation.
 
 Part 2 holds of a `CALL` and of a `CALLCODE` alike (Jaune sets `transfersValue` for both). A
 `CALLCODE` goes to the account that makes it, so this holds of one only when `a` itself makes it; the
 statements here ask besides which code runs (`Lp.RunsPosm`, or the code's hash), which a
-`CALLCODE` into other code fails. -/
+`CALLCODE` into other code fails. Part 5 is asked as `PaysEther`, `PaysToken` and
+`SentByManagerCode` ask it. -/
 def IsPlainCallTo (made : Call) (a : Address) : Prop :=
   GoesTo made a ∧ made.message.transfersValue = true ∧ made.message.context.value = 0 ∧
-    made.message.context.isStatic = false
+    made.message.context.isStatic = false ∧ made.message.kind = .call
 
 /-- **The ask fits the position as read.** Chosen, and read off the pool's key.
 
