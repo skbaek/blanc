@@ -33,7 +33,9 @@ theorem NestedZeroSpacing.mono {hist : History} {a b : Nat} (h : NestedZeroSpaci
 
 /-- **The burn's manager call removes all of the burned record's liquidity before it returns** (W-B
 remainder, brief `v4-mac-mintcarry7-20261212`; named, WSL proves the burn): in every block from
-`start` on, inside every kept request shell of the position manager, every kept call the position
+`start` on, inside every kept request shell of the position manager sent by a nonzero sender
+(which `MintCtx.noZero` gives the consumer; WSL's proof uses it to keep nested requests out while
+the shell holds the lock), every kept call the position
 manager sends to the manager selecting `modifyLiquidity` with salt word `t`, where `t` has no owner
 as the call starts, leaves the position it names (the record of `t` before the burn cleared it,
 `BurnRequestPositionSpec`) without liquidity where it returns. Only the burn sends such a call: a
@@ -44,7 +46,7 @@ cleared), and this fact closes the window. -/
 def BurnRemovesAll (hist : History) (start : Nat) : Prop :=
   ∀ blk ∈ hist.runs.drop (start + 1), ∀ (made : Call) (inside : List Item) (after : World),
     Item.call made inside after ∈ everywhere (blockDid blk) → ShellCall made.message.context →
-    succeeded made.result = true →
+    sentBy made ≠ 0 → succeeded made.result = true →
     ∀ (m : Call) (mInside : List Item) (mAfter : World), Item.call m mInside mAfter ∈ everywhere inside →
     succeeded m.result = true → m.message.context.recipient = manager →
     m.message.context.caller = Posm.addr →
@@ -59,6 +61,30 @@ theorem BurnRemovesAll.mono {hist : History} {a b : Nat} (h : BurnRemovesAll his
   intro blk member
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
   exact h _ (getElem_mem_drop hj (by omega))
+
+/-- **The order of an action frame's stores to a token's owner and record words** (master decision
+(b), brief `v4-mac-mintcarry10-20261212`; named, its prover is the burn walk's): every store of
+frame `F`'s own steps to token `t`'s owner word or record word is either the mint's, after its
+`ALREADY_MINTED` check (`Unminted t`) with no state-changing call between; or the burn's clear,
+after a check node `g` where `t` has an owner, with no state-changing call between, and then
+either the record's position held no liquidity at `g` (the burn makes no manager call when the
+liquidity it reads is zero), or the next state-changing call after the store is the burn's
+`modifyLiquidity` to the manager with salt `t`, naming the record's position at `g`, and kept. Stated for a frame that finishes
+(an interrupted burn can stop between the store and the call; a failed call is bubbled as a
+revert); the consumer, the kept carry, meets only finished frames. The consumer is the in-request carry's
+induction over an action frame (route Y): from the clear to that call's return the invariant is
+the burn window, and the call's return closes it by `BurnRemovesAll`. -/
+def BurnStoreOrder (F : Frame.Run.Node) (t : U256) : Prop :=
+  Frame.rawFinished F.exit = true →
+  ∀ x, (StoreTo F x (tokenSlot t Posm.ownerOfBase) ∨ StoreTo F x (tokenSlot t Posm.infoBase)) →
+    CheckedBefore F x (Unminted t) ∨
+      ∃ g, Upto F g x ∧ QuietUpto g x ∧ Lp.owner (nodeWorldN g) t ≠ 0 ∧
+        (Lp.liquidity (nodeWorldN g) t = 0 ∨
+          ∃ y s, y ∈ Frame.Run.spine x.run ∧ QuietUpto x y ∧ nodeSpawn y = some s ∧
+            s.child.message.context.recipient = manager ∧
+            calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
+            calldataWord s.child.message.context.calldata 8 = t.toNat ∧
+            SpawnNamesPosition s (Lp.position (nodeWorldN g) t) ∧ succeeded s.result = true)
 
 /-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
 decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
@@ -76,6 +102,11 @@ structure MintCarryWalks : Prop where
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
     PosmFrame F → AllStaticProtectedKept F → FrameSized F →
     ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → RequestPositionHashedCall F x s
+  /-- Every action frame, for any action list, orders its stores to a token's owner and record
+  words as `BurnStoreOrder` says (named, master decision (b); the burn walk's prover gives it). -/
+  burnStoreOrder : ∀ {F : Frame.Run.Node},
+    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
+    PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, BurnStoreOrder F t
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
