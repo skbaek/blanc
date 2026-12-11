@@ -52,17 +52,24 @@ That the transaction keeps the withdrawal. A caller that reverts after the call 
 
 ## What the second review changed (2026-12-10)
 
-* **The caller is the position's owner** (`ReadyAt`, part 2). The draft took any account that may
+* **The caller is the position's owner** (`ReadyAt`, part 3). The draft took any account that may
   act on the position, and was false for one that is approved but does not own it. For a position
   with a subscriber the request first removes the subscriber, and the position manager tells the
   subscriber. While it is told, the owner's side can call `approve(0, t)`: that keeps the owner,
   the liquidity and the subscriber flag, so every premise held, and the decrease that follows then
   refused the caller. An owner cannot lose its standing that way, since the conduct asked keeps
   the owner. The three results that use this statement are about owners.
-* **No frame of the manager is in progress where the call is made** (`ReadyAt`, part 5). The
+* **No frame of the manager is in progress where the call is made** (`ReadyAt`, part 6). The
   manager is locked in places reached from inside its own code: in a hook that `initialize`
   calls, in a token that `collectProtocolFees` calls or that `sync` reads. A call made from such a
   place is outside the statement. None of the three results calls from one.
+
+## What changed on 2026-12-11
+
+* **The subscriber's word** (`ReadyAt`, part 2; `SubscriberSetAt`). A position with a subscriber
+  has its subscriber's address recorded where the call starts. It is the transaction statement's
+  `SubscriberSetAtBlockEnd`, read where the call starts: the deployed `unsubscribe` reverts on a
+  zero word, and the flag alone does not give it.
 
 ## A limit
 
@@ -178,23 +185,36 @@ def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (depth : Nat)
 
 /-! ## 3. Where the call starts -/
 
+/-- **In world `w`, a position with a subscriber has its subscriber's address recorded**: if the
+flag `held` reads is set, the position manager's subscriber word for the position
+(`subscriber(t)`) is not zero. The deployed `unsubscribe` reverts when that word is zero, and the
+flag alone does not give it.
+
+It is `SubscriberSetAtBlockEnd` read where a call starts, in the same form: a read, phrased as the
+conclusion a history invariant tying the flag to the word would give, so that such an invariant
+can discharge it. -/
+def SubscriberSetAt (w : World) (held : Holding) : Prop :=
+  held.subscribed = true → Lp.subscriber w held.t ≠ 0
+
 /-- **Where call `c` starts the position is as read, `caller` owns it, both contracts are at
 rest, and no frame of the manager is in progress.** How it is settled: the caller, by a theorem
 about the code that makes the call. For a transaction's own call it follows from the transaction
 statement's premises.
 
 1. The position is held as `held` says.
-2. `caller` is its owner. An account that is only approved for the position, or is an operator of
+2. If it has a subscriber, its subscriber's address is recorded (`SubscriberSetAt`). Read, as the
+   transaction statement reads `SubscriberSetAtBlockEnd`.
+3. `caller` is its owner. An account that is only approved for the position, or is an operator of
    its owner, is not covered: the owner's side can withdraw that standing while a subscriber is
    being told of its removal.
-3. The manager is locked: the call is not made inside a session of the manager.
-4. No request of the position manager is in progress.
-5. No frame of the manager is in progress where the call is made (`NoFrameInProgress`): the call
+4. The manager is locked: the call is not made inside a session of the manager.
+5. No request of the position manager is in progress.
+6. No frame of the manager is in progress where the call is made (`NoFrameInProgress`): the call
    is not made from a hook that `initialize` calls, or from a token that `collectProtocolFees`
    calls or that `sync` reads, where the manager is locked too. -/
 def ReadyAt (c : CallTried) (held : Holding) (caller : Address) : Prop :=
-  HeldAs c.made.call.start held ∧ caller = held.owner ∧ Locked c.made.call.start ∧
-    Lp.NoRequest c.made.call.start ∧ NoFrameInProgress manager c
+  HeldAs c.made.call.start held ∧ SubscriberSetAt c.made.call.start held ∧ caller = held.owner ∧
+    Locked c.made.call.start ∧ Lp.NoRequest c.made.call.start ∧ NoFrameInProgress manager c
 
 /-- **In world `w` account `r` is a plain account that has sent a transaction**: it has no code,
 its nonce is not zero, and it is not a precompile under any of the manager's forks. Nothing can
@@ -237,8 +257,9 @@ The statement, part by part, with how each is settled:
    call; nothing is asked.
 4. `Asks`: the call carries the withdrawal request for the ask, whose deadline has not passed,
    with the gas and the depth. Chosen, by the caller.
-5. `ReadyAt`: where the call starts the position is as read, the caller owns it, both contracts
-   are at rest, and no frame of the manager is in progress. The caller.
+5. `ReadyAt`: where the call starts the position is as read, with its subscriber's address
+   recorded if it has one, the caller owns it, both contracts are at rest, and no frame of the
+   manager is in progress. The caller.
 6. `TriedAsAsked`: inside the call nobody who may act on the position touches it, and no call
    comes from the zero address (`UntouchedInside`; conduct, and virtually certain); and where the
    removal starts, the principal meets the request's minima (`MinimaMet`; chosen, against the
