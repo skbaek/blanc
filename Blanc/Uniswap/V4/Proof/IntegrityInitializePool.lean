@@ -72,6 +72,33 @@ theorem other_entry_sparesNextId : PosmSparesNextIdOn OtherEntry := by
     (residual_of_parts (P := fun F => PosmFrame F → PosmPreApart (ownHashes F) → SparesNextId F)
       permit2_sparesNextId initializePool_sparesNextId) fallback
 
+/-- **The pool initializer spares every record**: it stores nothing. -/
+theorem initializePool_sparesRecord : PosmSparesRecordOn (· = Entry.initializePool.selector) :=
+  fun _ selector frame ref t _ _ => sparesRecord_of_noSStore (initializePool_parts selector frame).1 ref t
+
+/-- **B2g spares every record**: every entry selector outside rows B2a–B2f and B2h stores nothing. -/
+theorem other_entry_sparesRecord : PosmSparesRecordOn OtherEntry := by
+  have views : ∀ F : Frame.Run.Node,
+      entrySelector F ∈ Blanc.Lift.UniswapV4.PositionManager.ViewSites.selectors →
+        PosmFrame F → ∀ (ref : World) (t : U256) (a : Address),
+          PosmPreApart (ownHashes F ++ watchedPre ref t a) → SparesRecord F ref t := by
+    intro F member frame ref t _ _
+    have permitted := view_quiet member frame
+    exact sparesRecord_of_noSStore (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h) ref t
+  have fallback : ∀ F : Frame.Run.Node,
+      entrySelector F ∉ Blanc.Lift.UniswapV4.PositionManager.FallbackDispatch.dispatchedSelectors →
+        PosmFrame F → ∀ (ref : World) (t : U256) (a : Address),
+          PosmPreApart (ownHashes F ++ watchedPre ref t a) → SparesRecord F ref t := by
+    intro F absent frame ref t _ _
+    have quiet := fallback_quiet absent frame
+    exact sparesRecord_of_noSStore (fun w hw op => by have h := quiet w hw; rw [op] at h; cases h) ref t
+  exact otherEntry_of_parts (P := fun F => PosmFrame F → ∀ (ref : World) (t : U256) (a : Address),
+      PosmPreApart (ownHashes F ++ watchedPre ref t a) → SparesRecord F ref t)
+    views external_views_sparesRecord
+    (residual_of_parts (P := fun F => PosmFrame F → ∀ (ref : World) (t : U256) (a : Address),
+        PosmPreApart (ownHashes F ++ watchedPre ref t a) → SparesRecord F ref t)
+      permit2_sparesRecord initializePool_sparesRecord) fallback
+
 /-- **B2g**: the frame rules for every entry selector outside rows B2a–B2f and B2h. -/
 theorem other_entry_frame_rules : PosmFrameRulesOn OtherEntry :=
   other_entry_rules_of_initializePool initializePool_frame_rules

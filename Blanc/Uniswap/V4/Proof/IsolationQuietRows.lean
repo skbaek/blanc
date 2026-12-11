@@ -50,6 +50,22 @@ theorem posm_sparesNextId_off_requests : PosmSparesNextIdOn (· ∉ rowB2ef) := 
   · exact multicall_sparesNextId F hh
   exact other_entry_sparesNextId F ⟨ha, hb, hc, hd, notRequest, hh⟩
 
+/-- **Every entry outside the request's row spares every record** (`SparesRecord`), under the hash
+premise for the frame's own preimages and the words of the token, whatever the frame's exit. -/
+theorem posm_sparesRecord_off_requests : PosmSparesRecordOn (· ∉ rowB2ef) := by
+  intro F notRequest
+  by_cases ha : entrySelector F ∈ rowB2a
+  · exact approval_entries_sparesRecord F ha
+  by_cases hb : entrySelector F ∈ rowB2b
+  · exact permit_entries_sparesRecord F hb
+  by_cases hc : entrySelector F ∈ rowB2c
+  · exact transfer_entries_sparesRecord F hc
+  by_cases hd : entrySelector F ∈ rowB2d
+  · exact subscribe_entries_sparesRecord F hd
+  by_cases hh : entrySelector F ∈ rowB2h
+  · exact multicall_sparesRecord F hh
+  exact other_entry_sparesRecord F ⟨ha, hb, hc, hd, notRequest, hh⟩
+
 /-- The selectors of the two request shells, which take and clear the lock. -/
 def shellSelectors : List Nat := [selModifyLiquidities, selModifyLiquiditiesWithoutUnlock]
 

@@ -86,6 +86,15 @@ theorem external_views_sparesNextId :
   · exact sparesNextId_of_noSStore (external_view_parts .positionLiquidity positionLiquidity_safe
       (List.mem_singleton.mp liquidity) frame).1
 
+/-- **Both views that make external calls spare every record**: they store nothing. -/
+theorem external_views_sparesRecord :
+    PosmSparesRecordOn (· ∈ [View.tokenURI.selector, View.positionLiquidity.selector]) := by
+  intro F member frame ref t _ _
+  rcases List.mem_cons.mp member with tokenURI | liquidity
+  · exact sparesRecord_of_noSStore (external_view_parts .tokenURI tokenURI_safe tokenURI frame).1 ref t
+  · exact sparesRecord_of_noSStore (external_view_parts .positionLiquidity positionLiquidity_safe
+      (List.mem_singleton.mp liquidity) frame).1 ref t
+
 /-- **Both views that make external calls are quiet**: no transient write, and their one call
 is not a liquidity action. -/
 theorem external_views_quiet :
