@@ -9,7 +9,7 @@ import Blanc.Chain.CodePersists
 
 The join of a withdrawal (`withdrawal_join_of_frame_books`) asks that the seeds track the position
 manager's two delta words and the bitmap words of the range's ticks, and the transaction's join
-(`withdrawn_of_carries`) asks that both contracts hold their code where the block's next
+(`v4_withdrawn_of_sends`) asks that both contracts hold their code where the block's next
 transaction starts. Here:
 
 * `Lp.flipWordPos_aligned`: the word position `flipTick` computes is the model's

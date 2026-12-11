@@ -14,6 +14,7 @@ hook quiet at removal. (The contracts' code and the removal's words apart are in
 * `Lp.positionParts_of_same`: the pool, the sender's right, the amount and the hook at `W`, from
   what is read (`ReadAtBlockEnds`), what is sent (`SendsAs`) and the position being at `W` as read
   (`SamePosition`, the conclusion of integrity's `v4_position_kept_throughout`).
+* `Lp.subscriberAt_of_same`: the position's subscriber flag at `W` is the one read.
 -/
 
 namespace Blanc.V4
@@ -40,5 +41,16 @@ theorem Lp.positionParts_of_same {hist : History} {freshAt posmFreshAt readAt : 
   have liquidityW : Lp.liquidity W held.t = held.liquidity := liquiditySame.trans liquidity
   refine ⟨poolW, by rw [poolW]; exact quiet, ⟨by rw [ownerSame, owner]; exact nonzero, nonzero,
     Or.inl (by rw [ownerSame, owner])⟩, liquidityW ▸ atMost, liquidityW ▸ holds⟩
+
+/-- **The position's subscriber flag at the world the transaction's call starts in is the one
+read**: it is held as read at the end of block `readAt` (`HeldAtBlockEnd`), and the position is at
+`W` what it was there (`SamePosition`, whose fifth part is the flag). -/
+theorem Lp.subscriberAt_of_same {hist : History} {readAt : Nat} {held : Holding} {W : World}
+    (read : HeldAtBlockEnd hist readAt held)
+    (same : ∀ inHist : readAt < hist.runs.length,
+      SamePosition held.t (stateWorld hist.runs[readAt].post.state) W) :
+    Lp.hasSubscriber W held.t = held.subscribed := by
+  obtain ⟨inHist, -, -, -, -, subscribed⟩ := read
+  exact (same inHist).2.2.2.2.1.trans subscribed
 
 end Blanc.V4

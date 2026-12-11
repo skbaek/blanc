@@ -6,7 +6,7 @@ import Blanc.Uniswap.V4.Proof.WithdrawalJoinSeeds
 `Lp.joinPremises_of_headline` assembles, from the parts of `v4_withdraws_headline` (what is read at
 block ends, what the owner sends, the run of the transaction's call, the currencies' conduct and
 what is virtually certain) and the integrity premise `SamePosition` (the position at the call is
-the one read), every premise of the transaction's join (`withdrawn_of_carries`) about where the
+the one read), every premise of the transaction's join (`v4_withdrawn_of_sends`) about where the
 contracts and the position stand, and every premise of the withdrawal's join
 (`withdrawal_join_of_frame_books`) about the books, the seeds and the token, at the world
 `W := execution.running.state.world` the transaction's call starts in, with the seeds
