@@ -277,6 +277,139 @@ theorem callback_posWords_after (runs : PosmCodeRunsIn L) (callsBack : ManagerCa
   tail_posWords runs callsBack nonzero owner apart
     (callback_tailHyps runs nonzero scope recipient entry held c once)
 
+/-- **A call reached with no call before it is not beyond another call of the frame.** -/
+theorem _root_.Blanc.Chain.CallView.RanAt.not_beyond_of_quietPrefix {A : Frame.Run.Node} {i k : Nat}
+    (c : RanAt A i) (d : RanAt A k) (quiet : Blanc.Lift.QuietPrefix A d.node) : ¬ i < k := by
+  intro beyond
+  obtain ⟨pre, split, plain⟩ := quiet
+  have dropK := spine_drop A.run k d.node d.onSpine
+  rw [dropK] at split
+  have preEq : pre = (Frame.Run.spine A.run).take k := by
+    have := List.take_append_drop k (Frame.Run.spine A.run)
+    exact (List.append_cancel_right (this.trans split.symm)).symm
+  have inPre : c.node ∈ pre := by
+    rw [preEq]
+    exact List.mem_iff_getElem?.mpr ⟨i, by rw [List.getElem?_take_of_lt beyond]; exact c.onSpine⟩
+  have call : IsCallNode c.node = true := rfl
+  have := plain _ inPre
+  rw [call, Bool.true_or] at this
+  cases this
+
+/-- **A frame of the manager that finishes keeps `p`'s words at a plain step**, unless it is a
+`modifyLiquidity` sent by the position manager (F2, `positionStoresOwned`). -/
+theorem manager_next_posWords {p : Pos} (owner : p.owner = Posm.addr)
+    (apart : ManagerApartIn L p) {F : Frame.Run.Node} (scope : ScopeFrame L F)
+    (mgr : F.start.context.recipient = manager) (finished : Frame.rawFinished F.exit = true)
+    (notLiquidity : entrySelector F = selModifyLiquidity → senderOf F ≠ Posm.addr) {k : Nat}
+    (n : NextAt F k) : PosWordsAs p n.r.state.world n.state.world := by
+  let node : Frame.Run.Node := ⟨n.r, n.out, .next n.stepped n.rest⟩
+  have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? n.onSpine
+  intro m lt
+  by_cases hs : n.r.context.code.getOp n.r.pc = some (.next (.plain .sstore)) ∧
+      n.r.state.stack.headD 0 = (hashSlot (positionPre p) m).toU256
+  · exfalso
+    have isStore : Blanc.Lift.IsSStoreNode node := ⟨hs.1, _, _, rfl⟩
+    have key : (Blanc.Lift.SStoreKey node).toNat = hashSlot (positionPre p) m := by
+      have key' : Blanc.Lift.SStoreKey node = (hashSlot (positionPre p) m).toU256 := hs.2
+      rw [key']
+      exact U256.toNat_toU256_of_lt (Nat.mod_lt _ (by decide))
+    have frame : ManagerFrame F := ⟨beq_iff_eq.mpr mgr, scope.facts.executes mgr, scope.facts.entered,
+      scope.facts.noStateGas⟩
+    have sized := scope.facts.frameSized_core
+    obtain ⟨sel, pos⟩ := positionStoresOwned F frame finished sized p m node member isStore lt key
+      (apart F scope.listed frame finished sized)
+    exact notLiquidity sel ((congrArg Pos.owner pos).trans owner)
+  · unfold sload
+    exact congrArg U256.toNat (Blanc.Lift.next_sload_eq (.inl (scope.managerCoded member))
+      n.stepped fun op _ eq => hs ⟨op, eq⟩)
+
+/-- **The manager's `unlock` frame's rest after the callback gives `TailHyps`**: its plain steps
+keep `p`'s words (it is no `modifyLiquidity`), and it makes no call after the callback
+(`unlock_call_quietPrefix`). -/
+theorem unlock_tailHyps {s : Address} {p : Pos} (owner : p.owner = Posm.addr)
+    (apart : ManagerApartIn L p) {M : Frame.Run.Node} (scope : ScopeFrame L M)
+    (mgr : M.start.context.recipient = manager) (entry : entrySelector M = selUnlockSent)
+    (finished : Frame.rawFinished M.exit = true) {j : Nat} (cb : RanAt M j) : TailHyps L s p cb where
+  scope := scope
+  own n _ := manager_next_posWords owner apart scope mgr finished
+    (fun sel => absurd (entry.symm.trans sel) (by decide +kernel)) n
+  child d beyond _ := absurd beyond
+    (cb.not_beyond_of_quietPrefix d (unlock_call_quietPrefix scope mgr entry finished d))
+
+/-- **A `modifyLiquidities` frame's rest after its call gives `TailHyps`**: it does not run as the
+manager, and its one call is its first (`RanAt.modifyFirstCall`). -/
+theorem modify_tailHyps {s : Address} {p : Pos} {R : Frame.Run.Node} (scope : ScopeFrame L R)
+    (recipient : R.start.context.recipient = Posm.addr) (entry : entrySelector R = selModifyLiquidities)
+    {i : Nat} (u : RanAt R i) : TailHyps L s p u where
+  scope := scope
+  own := by
+    intro k n _ m _
+    let node : Frame.Run.Node := ⟨n.r, n.out, .next n.stepped n.rest⟩
+    have member : node ∈ Frame.Run.spine R.run := List.mem_of_getElem? n.onSpine
+    have ctx : n.r.context = R.start.context := spine_context R.run node member
+    exact n.sload_other (scope.managerCoded member)
+      (by rw [ctx, recipient]; exact CarryFrm.manager_ne_posm.symm) _
+  child d beyond _ := absurd beyond (u.not_beyond_of_quietPrefix d (d.modifyFirstCall scope recipient entry).1)
+
+/-- **After a `modifyLiquidities` request's liquidity call, the request's finished exit keeps `p`'s
+words** as where the callback resumed after the call. For a `modifyLiquidities` frame `R` of the
+position manager in the scope, sent by a nonzero sender, its kept call `u` (the manager's
+`unlock`), the manager's kept call `cb` back to the position manager with `unlockCallback`, and the
+callback's call `c`, its only `modifyLiquidity` (`once`): at `R`'s finished exit, `p`'s three words
+in the manager read as at `c.state.world`. -/
+theorem request_posWords_after (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
+    {p : Pos} (owner : p.owner = Posm.addr) (apart : ManagerApartIn L p) {R : Frame.Run.Node}
+    (scopeR : ScopeFrame L R) (recipientR : R.start.context.recipient = Posm.addr)
+    (entryR : entrySelector R = selModifyLiquidities) (nonzero : senderOf R ≠ 0) {i : Nat}
+    (u : RanAt R i) (keptU : succeeded u.made.result = true) {j : Nat} (cb : RanAt u.childNode j)
+    (keptCb : succeeded cb.made.result = true) (toPosm : cb.f.message.context.recipient = Posm.addr)
+    (entryF : calldataSelector cb.f.message.context.calldata = selCallbackEntry) {k : Nat}
+    (c : RanAt cb.childNode k)
+    (once : ∀ x ∈ Frame.Run.spine cb.childNode.run, ∀ sp, nodeSpawn x = some sp →
+      calldataSelector sp.child.message.context.calldata = selModifyLiquidity → x = c.node) :
+    ∀ e, R.exit = .ok e → Frame.rawFinished R.exit = true → PosWordsAs p c.state.world e.state.world := by
+  have frameR := scopeR.posmFrame recipientR
+  have first := u.modifyFirstCall scopeR recipientR entryR
+  have scopeM := scopeR.child runs u keptU
+  have ctxM : u.cr.context = u.f.message.context := Frame.enter_run_context u.entered
+  have mgrM : u.childNode.start.context.recipient = manager := by
+    change u.cr.context.recipient = _
+    rw [ctxM]
+    exact first.2.1
+  have otherM : u.childNode.start.context.recipient ≠ Posm.addr := by
+    rw [mgrM]
+    exact CarryFrm.manager_ne_posm
+  have finM : Frame.rawFinished u.childNode.exit = true :=
+    Frame.finished_of_settlementCommits ((succeeded_bind_settle u.f u.raw).symm.trans keptU)
+  have entryM : entrySelector u.childNode = selUnlockSent := by
+    change calldataSelector u.cr.context.calldata = _
+    rw [ctxM]
+    exact first.2.2
+  have scopeF := scopeM.child runs cb keptCb
+  have ctxF : cb.cr.context = cb.f.message.context := Frame.enter_run_context cb.entered
+  have heldU : locker (nodeWorldN u.node) = senderOf R :=
+    modify_unlockCalls entryR frameR scopeR.facts.frameSized_core u.node _ u.node_mem u.nodeSpawn
+  have heldM : locker (nodeWorldN cb.node) = senderOf R := by
+    have kept := (scope_lock posmFrameRules runs u.childNode scopeM).2.2 otherM cb.node cb.node_mem
+    exact kept.trans ((u.locker_entered scopeR).trans heldU)
+  have heldF : locker (nodeWorldN cb.childNode) = senderOf R := (cb.locker_entered scopeM).trans heldM
+  have inF := callback_posWords_after runs callsBack nonzero owner apart scopeF
+    (by change cb.cr.context.recipient = _; rw [ctxF]; exact toPosm)
+    (by change calldataSelector cb.cr.context.calldata = _; rw [ctxF]; exact entryF) heldF c once
+  obtain ⟨eF, rawF, keptF⟩ := cb.returned_kept (scopeM.managerCoded cb.node_mem) keptCb
+  have finF : Frame.rawFinished cb.childNode.exit = true :=
+    Frame.finished_of_settlementCommits ((succeeded_bind_settle cb.f cb.raw).symm.trans keptCb)
+  have atCb : PosWordsAs p c.state.world cb.state.world := fun m lt =>
+    (keptF.sload_eq _).trans (inF eF rawF finF m lt)
+  have inM := tail_posWords (s := senderOf R) runs callsBack nonzero owner apart
+    (unlock_tailHyps owner apart scopeM mgrM entryM finM cb)
+  obtain ⟨eM, rawM, keptM⟩ := u.returned_kept (scopeR.managerCoded u.node_mem) keptU
+  have atU : PosWordsAs p c.state.world u.state.world := fun m lt =>
+    (keptM.sload_eq _).trans ((inM eM rawM finM m lt).trans (atCb m lt))
+  have inR := tail_posWords (s := senderOf R) runs callsBack nonzero owner apart
+    (modify_tailHyps scopeR recipientR entryR u)
+  exact fun e exit finished m lt => (inR e exit finished m lt).trans (atU m lt)
+
 end
 
 end Blanc.V4.Proof
