@@ -2900,6 +2900,7 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
 - [`Blanc/Chain/SpineMembership.lean`](../Blanc/Chain/SpineMembership.lean) gives membership
   of the first visit with any enclosing path (`head_visit_mem`) and an event witness for
   each frame spine node (`spine_event_exists`).
+- [`Blanc/Chain/DelegateRouted.lean`](../Blanc/Chain/DelegateRouted.lean) gives `frame_visit_member_code_routed` for every visit in one frame, including rolled-back visits. [`DelegateClosed.lean`](../Blanc/Chain/DelegateClosed.lean) adds exclusion of self-destruction for code persistence across transactions.
 - [`Blanc/Chain/PlaceCarry.lean`](../Blanc/Chain/PlaceCarry.lean) relates storage across
   halts and successful returns (`HaltAt.storage_kept`, `RanAt.returned_kept`) and gives
   the changed word and untouched words at a successful store (`sstore_post_world`).

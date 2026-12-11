@@ -135,71 +135,46 @@ theorem v1_selW (ctx : CallContext) :
     show (Bytes.toU256 [0]).toNat = 0 from rfl]
   exact WordBits.U256.and_comm _ _
 
-namespace V22Miss
+/-- Common entry obligation for the V2 family of shifted-selector dispatchers. -/
+def ShiftedMiss (code : ByteArray) : Prop :=
+  ∀ {F : Frame.Run.Node}, F.start.context.code = code → F.start.pc = 0 →
+  ∀ {sel : U256}, Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [0]).toNat 32 0) >>>
+    (Bytes.toU256 [224]).toNat = sel →
+    (sel = ProxyWalk.selChangeAdmin ∨ sel = ProxyWalk.selUpgradeTo ∨ sel = ProxyWalk.selUpgradeToAndCall) →
+    FinishAhead (fun _ => False) (fun _ _ => True) F none
 
-open Blanc.Lift.Usdc.Impl
+private theorem shiftedOfEntry {C : ByteArray} {c : Cert} {root : SFunc}
+    (check : Cert.check C c = true) (found : c.prog[0]? = some root)
+    (walk : ∀ (F : Frame.Run.Node) (sel : U256) (ctx : CallContext) (stk : List U256) (mem : Memory) (W : World),
+      Bytes.toU256 (List.sliceD ctx.calldata (Bytes.toU256 [0]).toNat 32 0) >>>
+        (Bytes.toU256 [224]).toNat = sel →
+      (sel = ProxyWalk.selChangeAdmin ∨ sel = ProxyWalk.selUpgradeTo ∨ sel = ProxyWalk.selUpgradeToAndCall) →
+      SFunc.RunPrefix c F root none → F.start.context = ctx →
+      F.start.state.stack = stk → F.start.state.memory.ByteEq mem →
+      F.start.state.world = W → FinishAhead (fun _ => False) (fun _ _ => True) F none) :
+    ShiftedMiss C := by
+  intro F code hpc sel key hsel
+  obtain ⟨f, entry, hs⟩ := lift_prefix_node check code hpc
+  cases Option.some.inj (entry.symm.trans found)
+  exact walk F sel _ _ _ _ key hsel hs rfl rfl (fun _ => rfl) rfl
 
-theorem walk {F : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
-    {sel : U256} (key : Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [0]).toNat 32 0) >>>
-      (Bytes.toU256 [224]).toNat = sel)
-    (hsel : sel = ProxyWalk.selChangeAdmin ∨ sel = ProxyWalk.selUpgradeTo ∨ sel = ProxyWalk.selUpgradeToAndCall) :
-    FinishAhead (fun _ => False) (fun _ _ => True) F none := by
-  obtain ⟨f, entry, hs⟩ := lift_prefix_node cert_check hcode hpc
-  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at entry
-  cases Option.some.inj entry
-  have hc : F.start.context = F.start.context := rfl
-  have hst : F.start.state.stack = F.start.state.stack := rfl
-  have hm : F.start.state.memory.ByteEq F.start.state.memory := fun _ => rfl
-  have hw : F.start.state.world = F.start.state.world := rfl
-  rcases hsel with rfl | rfl | rfl
-  all_goals
-    repeat' miss_step
+open Blanc.Lift.Usdc in
+theorem V2Miss.walk : ShiftedMiss ImplV2.code := by
+  refine shiftedOfEntry ImplV2.cert_check (show ImplV2.cert.prog[0]? = some ImplV2.t_0000_c0 from rfl) ?_
+  intro F sel ctx stk mem W key hsel hs hc hst hm hw
+  rcases hsel with rfl | rfl | rfl <;> repeat' miss_step
 
-end V22Miss
+open Blanc.Lift.Usdc in
+theorem V21Miss.walk : ShiftedMiss ImplV2_1.code := by
+  refine shiftedOfEntry ImplV2_1.cert_check (show ImplV2_1.cert.prog[0]? = some ImplV2_1.t_0000_c0 from rfl) ?_
+  intro F sel ctx stk mem W key hsel hs hc hst hm hw
+  rcases hsel with rfl | rfl | rfl <;> repeat' miss_step
 
-namespace V21Miss
-
-open Blanc.Lift.Usdc.ImplV2_1
-
-theorem walk {F : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
-    {sel : U256} (key : Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [0]).toNat 32 0) >>>
-      (Bytes.toU256 [224]).toNat = sel)
-    (hsel : sel = ProxyWalk.selChangeAdmin ∨ sel = ProxyWalk.selUpgradeTo ∨ sel = ProxyWalk.selUpgradeToAndCall) :
-    FinishAhead (fun _ => False) (fun _ _ => True) F none := by
-  obtain ⟨f, entry, hs⟩ := lift_prefix_node cert_check hcode hpc
-  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at entry
-  cases Option.some.inj entry
-  have hc : F.start.context = F.start.context := rfl
-  have hst : F.start.state.stack = F.start.state.stack := rfl
-  have hm : F.start.state.memory.ByteEq F.start.state.memory := fun _ => rfl
-  have hw : F.start.state.world = F.start.state.world := rfl
-  rcases hsel with rfl | rfl | rfl
-  all_goals
-    repeat' miss_step
-
-end V21Miss
-
-namespace V2Miss
-
-open Blanc.Lift.Usdc.ImplV2
-
-theorem walk {F : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
-    {sel : U256} (key : Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [0]).toNat 32 0) >>>
-      (Bytes.toU256 [224]).toNat = sel)
-    (hsel : sel = ProxyWalk.selChangeAdmin ∨ sel = ProxyWalk.selUpgradeTo ∨ sel = ProxyWalk.selUpgradeToAndCall) :
-    FinishAhead (fun _ => False) (fun _ _ => True) F none := by
-  obtain ⟨f, entry, hs⟩ := lift_prefix_node cert_check hcode hpc
-  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at entry
-  cases Option.some.inj entry
-  have hc : F.start.context = F.start.context := rfl
-  have hst : F.start.state.stack = F.start.state.stack := rfl
-  have hm : F.start.state.memory.ByteEq F.start.state.memory := fun _ => rfl
-  have hw : F.start.state.world = F.start.state.world := rfl
-  rcases hsel with rfl | rfl | rfl
-  all_goals
-    repeat' miss_step
-
-end V2Miss
+open Blanc.Lift.Usdc in
+theorem V22Miss.walk : ShiftedMiss Impl.code := by
+  refine shiftedOfEntry Impl.cert_check (show Impl.cert.prog[0]? = some Impl.t_0000_c0 from rfl) ?_
+  intro F sel ctx stk mem W key hsel hs hc hst hm hw
+  rcases hsel with rfl | rfl | rfl <;> repeat' miss_step
 
 namespace V1Miss
 

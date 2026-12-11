@@ -1,4 +1,5 @@
-import Blanc.Chain.DelegateClosed
+import Blanc.Chain.ForkHistory
+import Blanc.Chain.CodeHistoryRoute
 
 /-!
 # Who runs in a member's storage context, for members that may self-destruct
@@ -7,11 +8,9 @@ Contract-neutral (goal `blanc-uniswap-line-v1`, the USDC proxy's upgraders). Wit
 every visit running in the storage context of a member of `A` executes a member's code, provided
 the members hold their codes where the run starts and every visit running as a member and executing
 a member's code sends any `DELEGATECALL` or `CALLCODE` it spawns to a code address in `A`
-(`DelegateRouted`). This is `DelegateClosed.frame_visit_member_code` with the guard's
-no-`SELFDESTRUCT` part dropped: inside a frame run code is never removed (a `SELFDESTRUCT` only
-schedules a deletion for the transaction's end), so the argument never needed it. For an upgrader
-whose code stores to key 0 only, delegates nowhere and self-destructs after handing USDC's admin
-back.
+(`DelegateRouted`). The traversal also supplies `frame_visit_member_code` in DelegateClosed.
+Within one frame, `SELFDESTRUCT` only schedules deletion for the transaction's end. Thus the
+result also covers an upgrader that hands back USDC administration and schedules its own deletion.
 -/
 
 namespace Blanc.Chain
@@ -19,6 +18,19 @@ namespace Blanc.Chain
 open Jaune
 
 variable {A : List Address} {codeOf : Address → ByteArray}
+
+/-- Every member of `A` holds its code in the state. -/
+def CodesHeld (A : List Address) (codeOf : Address → ByteArray) (s : State) : Prop :=
+  ∀ b ∈ A, s.getCode b = codeOf b
+
+/-- A frame context executes the code of some member of `A`. -/
+def RunsMemberCode (A : List Address) (codeOf : Address → ByteArray) (ctx : CallContext) : Prop :=
+  ∃ c ∈ A, ctx.code = codeOf c
+
+/-- **The members' codes**: nonempty and no delegation designator. -/
+structure MemberCodes (A : List Address) (codeOf : Address → ByteArray) : Prop where
+  size_ne : ∀ b ∈ A, (codeOf b).size ≠ 0
+  not_designator : ∀ b ∈ A, ¬ isValidDelegation (codeOf b)
 
 /-- **What a visit running as a member may do, delegation only**: a `DELEGATECALL` or `CALLCODE`
 it spawns is sent to a code address in `A`. -/
@@ -34,11 +46,28 @@ def MemberRouted (A : List Address) (codeOf : Address → ByteArray) (vs : List 
   ∀ v ∈ vs, v.node.start.context.recipient ∈ A → RunsMemberCode A codeOf v.node.start.context →
     DelegateRouted A v.node
 
-private theorem held_size' (hm : MemberCodes A codeOf) {s : State} (h : CodesHeld A codeOf s)
+private theorem held_size (hm : MemberCodes A codeOf) {s : State} (h : CodesHeld A codeOf s)
     {b : Address} (hb : b ∈ A) : (s.get b).code.size ≠ 0 := by
   change (s.getCode b).size ≠ 0
   rw [h b hb]
   exact hm.size_ne b hb
+
+/-- A child spawned into a member's storage context runs a member's code. -/
+theorem spawn_runs_member_code (hm : MemberCodes A codeOf) {r : Frame.Running} {f : Frame}
+    {p : Pending} {pc : Nat} (hs : step r = .ok (.spawn f p pc))
+    (hn : r.context.block.rules.stateGas = none) (hstore : CodesHeld A codeOf r.state.world.state)
+    (hdel : r.context.recipient ∈ A →
+      (r.getOp = some (.next (.message .delegatecall)) ∨
+        r.getOp = some (.next (.message .callcode))) →
+      ∃ t ∈ A, f.message.codeAddress = some t)
+    (ha : f.message.context.recipient ∈ A) : RunsMemberCode A codeOf f.message.context := by
+  by_cases hop : r.getOp = some (.next (.message .delegatecall)) ∨
+      r.getOp = some (.next (.message .callcode))
+  · obtain ⟨hrec, hcode⟩ := delegate_spawn_route hs hn hop
+    obtain ⟨t, ht, hct⟩ := hdel (hrec ▸ ha) hop
+    exact ⟨t, ht, (hcode t hct).trans (hstore t ht)⟩
+  · refine ⟨_, ha, spawn_code_at_recipient hs hn rfl (hm.size_ne _ ha) (hstore _ ha)
+      (hm.not_designator _ ha) (fun _ h => hop (.inr h)) (fun _ h => hop (.inl h))⟩
 
 /-- **Every visit of a frame run that runs as a member executes a member's code**, given that the
 frame does, that the members hold their codes where it starts, and that its guarded visits are
@@ -60,7 +89,7 @@ theorem frame_visit_member_code_routed (hm : MemberCodes A codeOf) {r : Frame.Ru
       DelegateRouted A w.node :=
     fun w hw => hg w (List.mem_filterMap.mpr ⟨_, hw, rfl⟩)
   have hsz : ∀ {b : Address}, b ∈ A → (r.state.world.state.get b).code.size ≠ 0 :=
-    fun hb => held_size' hm hstore hb
+    fun hb => held_size hm hstore hb
   cases t with
   | halt | callDoneEnd =>
     simp only [Frame.Run.eventsFrom, List.mem_singleton, Frame.Run.Event.visit.injEq] at hv
