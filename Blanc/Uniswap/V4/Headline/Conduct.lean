@@ -6,8 +6,8 @@ import Blanc.Uniswap.V4.Headline.WithdrawalTx
 # Uniswap v4: the one conduct premise of the provider's statements
 
 **Statements**, drafted on 2026-12-10 for the user's review, after the second review of that day
-(points 2, 3 and 8). Nothing here is approved. The three lemmas of section 4 are statements only;
-the step beside them from `KeptThroughout` to `KeptAsReadThroughout` is proved. The lemma of
+(points 2, 3 and 8). Nothing here is approved. Of the three lemmas of section 4 the first is
+proved (`Proof/ConductGivesKept.lean`) and the other two are statements only; the step beside them from `KeptThroughout` to `KeptAsReadThroughout` is proved. The lemma of
 section 5 is proved: it is a step of logic from a conclusion to a premise.
 
 ## Why this file
@@ -259,7 +259,7 @@ is this lemma's argument, not integrity's.
 With this lemma a reader of `v4_position_kept_headline` needs no conduct premise but the one
 about what the owner's side sends.
 
-**Statement only.** -/
+**Proved** (2026-12-11): `v4_conduct_gives_kept_proved`, `Proof/ConductGivesKept.lean`. -/
 def v4_conduct_gives_kept : Prop :=
   ∀ -- The chain, with whatever blocks come after the reading.
     (hist : History)
