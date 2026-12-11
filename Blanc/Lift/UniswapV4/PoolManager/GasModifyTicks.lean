@@ -1477,6 +1477,31 @@ theorem positionFeeMemory_facts (W : World) (ctx : CallContext) (updated : Bool)
   · exact positionFeeMemory_from ctx (tickFlagsMemory W ctx) (tickFlagsMemory_paid W ctx).1
       (tickFlagsMemory_wordAt W ctx)
 
+/-- **The clear flags the removal's body reads** at `0x280` and `0x2c0` of its fee-entry memory are
+the two ticks' flip flags of the world it entered with: `0` exactly when the tick's gross liquidity
+is zero after the removal exactly when it was before. -/
+theorem positionFeeEntryMemory_flags (W : World) (ctx : CallContext) :
+    (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)).wordAt 0x280 =
+        U256.eqCheck (lowerSame W ctx) 0 ∧
+      (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)).wordAt 0x2c0 =
+        U256.eqCheck (upperSame W ctx) 0 := by
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let salt := cw ctx 0x104
+  have entry (i : Nat) (outside : 64 ≤ i) (beforeHash : i + 32 ≤ 0x300) :
+      (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)).wordAt i =
+        (mm35 W ctx).wordAt i := by
+    unfold positionFeeEntryMemory
+    dsimp only
+    rw [positionMemory_wordAt _ ctx.caller lo up salt base i outside beforeHash,
+      insideScratch_wordAt _ base up i outside, insideScratch_wordAt _ base lo i outside]
+    unfold tickFlagsMemory
+    dsimp only
+    rw [flipMemoryIf_wordAt _ _ _ _ _ i outside, flipMemoryIf_wordAt _ _ _ _ _ i outside]
+  exact ⟨(entry 0x280 (by decide) (by decide)).trans (mm35_w280 W ctx),
+    (entry 0x2c0 (by decide) (by decide)).trans (mm35_w2c0 W ctx)⟩
+
 /-- A fresh deployed call reaches the fee calculation with its position liquidity step performed.
 The two successful branches either keep the existing position or update its packed liquidity
 word. Both pass the original liquidity to the fee calculation. -/

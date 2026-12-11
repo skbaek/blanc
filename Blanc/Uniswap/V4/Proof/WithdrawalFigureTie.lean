@@ -384,4 +384,34 @@ theorem Lp.recipient_warm_at_visits {gasFigure : Lp.GasFigure} {hist : History}
   rw [owner, ← sends.2.2.2.1]
   exact Lp.sender_warm_at_visits code sends run hv
 
+/-! ### The modify walk's branch figure, at the landing world -/
+
+/-- **The branch figure of the removal's `modifyLiquidity`, read where the walk reads it, is the
+branch figure read where the transaction lands**: the two ticks' gross liquidity, the pool's tick
+and the range, at any world with the accounts of the world the call starts in
+(`Lp.tickInfo_tie`, `Lp.tick_tie`, `Lp.position_tie`). With
+`Lp.modifyBudget_le_figure_of_booked` this bounds the walk's budget by the figure
+`Lp.tightFigure` charges for the removal (`Lp.walkFigureOf`'s `modify`). -/
+theorem Lp.modifyFigureAt_tie {gasFigure : Lp.GasFigure} {hist : History}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {held : Holding} {ask : Ask} {execution : TopLevel.Execution} {w : World}
+    (code : landing.state.getCode manager = managerCode ∧ landing.state.getCode Posm.addr = Posm.code)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution)
+    (frame : w.state = execution.running.state.world.state) (t : U256) (x : Nat) :
+    Lp.modifyFigureAt
+        (Lp.MayClear (tickInfo w (Lp.position w t).key (Lp.position w t).lo.val).liquidityGross x)
+        (Lp.MayClear (tickInfo w (Lp.position w t).key (Lp.position w t).hi.val).liquidityGross x)
+        (Lp.priceSide (tick w (Lp.position w t).key) (Lp.position w t).lo.val
+          (Lp.position w t).hi.val) =
+      Lp.modifyFigureAt
+        (Lp.MayClear (tickInfo landing.world (Lp.position landing.world t).key
+          (Lp.position landing.world t).lo.val).liquidityGross x)
+        (Lp.MayClear (tickInfo landing.world (Lp.position landing.world t).key
+          (Lp.position landing.world t).hi.val).liquidityGross x)
+        (Lp.priceSide (tick landing.world (Lp.position landing.world t).key)
+          (Lp.position landing.world t).lo.val (Lp.position landing.world t).hi.val) := by
+  rw [Lp.tickInfo_tie code sends run frame, Lp.tickInfo_tie code sends run frame,
+    Lp.tick_tie code sends run frame, Lp.position_tie code sends run frame t]
+
 end Blanc.V4

@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalRunSubscribed
+import Blanc.Uniswap.V4.Proof.WithdrawalBooksWords
 import Blanc.Uniswap.V4.Headline.GasFigure
 
 /-!
@@ -207,6 +208,167 @@ costliest branch's (`Lp.modifyFigure`, `363165`). -/
 theorem Lp.modifyFigureAt_ge (lc uc : Bool) (side : Lp.PriceSide) :
     144367 ≤ Lp.modifyFigureAt lc uc side := by
   cases lc <;> cases uc <;> cases side <;> decide
+
+/-! ### The branch facts, from the books, at the world the callback calls `modifyLiquidity` from
+
+The walk's flip flags, its clear words, the tick it reads for the fee growth and the tick it reads
+for the route are decided by words of the frame's world, `Lp.callbackWorld W a`; these are the
+words of `W` (the manager's storage where the callback is entered is where the withdrawal starts,
+`Lp.sget_callbackWorld`). The tie of `W`'s words to `landing.world`'s is
+`Proof/WithdrawalFigureTie.lean` (`Lp.tick_tie`, `Lp.tickInfo_tie`, `Lp.position_tie`). -/
+
+section BranchFacts
+
+open Blanc.Lift Blanc.Lift.UniswapV4 Blanc.Lift.UniswapV4.PoolManager.GasModify
+open Blanc.Lift.UniswapV4.PoolManager (intW)
+
+/-- A tick the removal of `x` leaves with gross liquidity (more than `x` before it) is not flipped:
+its flip test, on the low halves of the word after (`g`, the gross less `x`) and the word before
+(`w`), reads zero. -/
+theorem Lp.flag_of_gross {w g : U256} {x : Nat} (less : g.toNat = w.toNat % 2 ^ 128 - x)
+    (more : x < w.toNat % 2 ^ 128) :
+    U256.eqCheck (U256.eqCheck (U256.eqCheck (U256.and g 0xffffffffffffffffffffffffffffffff) 0)
+      (U256.eqCheck (U256.and w 0xffffffffffffffffffffffffffffffff) 0)) 0 = 0 := by
+  have below : w.toNat % 2 ^ 128 < 2 ^ 128 := Nat.mod_lt _ (by decide)
+  have h1 : U256.eqCheck (U256.and g 0xffffffffffffffffffffffffffffffff) 0 = 0 :=
+    U256.eqCheck_eq_zero_iff.mpr fun z => by
+      have hn := congrArg U256.toNat z
+      rw [toNat_and_low128, show (0 : U256).toNat = 0 from rfl,
+        Nat.mod_eq_of_lt (by omega)] at hn
+      omega
+  have h2 : U256.eqCheck (U256.and w 0xffffffffffffffffffffffffffffffff) 0 = 0 :=
+    U256.eqCheck_eq_zero_iff.mpr fun z => by
+      have hn := congrArg U256.toNat z
+      rw [toNat_and_low128, show (0 : U256).toNat = 0 from rfl] at hn
+      omega
+  rw [h1, h2]
+  decide
+
+/-- **The flip flags from the books**: for a token whose position the books hold with liquidity,
+removing `0 < x` at most that liquidity, a tick the removal may not clear (`Lp.MayClear` of its
+gross liquidity in `W` is `false`) is not flipped by the walk from the callback's world. -/
+theorem Lp.flips_of_booked {W : World} {a : Address} {t : U256} {x : Nat} {ctx : CallContext}
+    (booked : PositionBooked W (Lp.position W t)) (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
+    (apart : Lp.WordsApart W t) (hcd : ctx.calldata = Lp.modifyCalldata W t x)
+    (hrec : ctx.recipient = manager) :
+    (Lp.MayClear (tickInfo W (Lp.position W t).key (Lp.position W t).lo.val).liquidityGross x =
+        false → U256.eqCheck (lowerSame (Lp.callbackWorld W a) ctx) 0 = 0) ∧
+      (Lp.MayClear (tickInfo W (Lp.position W t).key (Lp.position W t).hi.val).liquidityGross x =
+        false → U256.eqCheck (upperSame (Lp.callbackWorld W a) ctx) 0 = 0) := by
+  obtain ⟨lowerIs, upperIs⟩ := Lp.tickWords_callback (a := a) apart hcd hrec
+  have small : x ≤ 2 ^ 127 := (Lp.modifyOwed_of_booked (a := a) booked part hcd hrec).small
+  have liq : x ≤ positionLiquidity W (Lp.position W t) := part
+  have negExt := (negWord_facts hx small).2.2
+  have cD : cw ctx 0xe4 = intW (-(x : Int)) :=
+    Lp.modify_cw W t x hcd 0xe4 7 _ (by decide +kernel) rfl
+  have delta3 : U256.signextend 0xf (U256.signextend 0xf (U256.signextend 0xf (cw ctx 0xe4))) =
+      intW (-(x : Int)) := by rw [cD, negExt, negExt, negExt]
+  have grossLo : (tickInfo W (Lp.position W t).key (Lp.position W t).lo.val).liquidityGross =
+      (lowerWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 := by
+    rw [lowerIs]
+    exact (tickInfo_halves W (Lp.position W t).key (Lp.position W t).lo).1
+  have grossHi : (tickInfo W (Lp.position W t).key (Lp.position W t).hi.val).liquidityGross =
+      (upperWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 := by
+    rw [upperIs]
+    exact (tickInfo_halves W (Lp.position W t).key (Lp.position W t).hi).1
+  have coversLo := booked.lowerGross.1
+  have coversHi := booked.upperGross.1
+  rw [grossLo] at coversLo ⊢
+  rw [grossHi] at coversHi ⊢
+  have lowerSum : (lowerGross (Lp.callbackWorld W a) ctx).toNat =
+      (lowerWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 - x := by
+    unfold lowerGross
+    rw [delta3]
+    exact grossLess_toNat hx small (by omega)
+  have upperSum : (upperGross (Lp.callbackWorld W a) ctx).toNat =
+      (upperWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 - x := by
+    unfold upperGross
+    rw [delta3]
+    exact grossLess_toNat hx small (by omega)
+  refine ⟨fun keep => ?_, fun keep => ?_⟩
+  · have more : ¬ (lowerWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 ≤ x :=
+      of_decide_eq_false keep
+    exact Lp.flag_of_gross lowerSum (by omega)
+  · have more : ¬ (upperWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 ≤ x :=
+      of_decide_eq_false keep
+    exact Lp.flag_of_gross upperSum (by omega)
+
+/-- **The removal's `modifyLiquidity` needs at most the figure of its branch in `W`**, read off
+the world the withdrawal starts in: which ticks may be cleared (`Lp.MayClear` of their gross
+liquidity in `W`) and where `W`'s price lies against the range. The budget is exactly the one
+`modifyNegative_successfulCallKeepsAt` asks for of a frame entered from `Lp.callbackWorld W a`,
+whose call data is the token's removal of `0 < x` at most its liquidity, booked and with its words
+apart. -/
+theorem Lp.modifyBudget_le_figure_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
+    {C : CallContext} {pLo pUp a0 a1 : U256}
+    (booked : PositionBooked W (Lp.position W t)) (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
+    (apart : Lp.WordsApart W t) (hcaller : C.caller = Posm.addr) (hrec : C.recipient = manager)
+    (hcd : C.calldata = Lp.modifyCalldata W t x) :
+    let V := Lp.callbackWorld W a
+    let d := U256.signextend 0xf (cw C 0xe4)
+    let base := poolSlot C
+    let lo := U256.signextend 2 (cw C 0xa4)
+    let up := U256.signextend 2 (cw C 0xc4)
+    let salt := cw C 0x104
+    let slot := PoolManager.positionSlot base C.caller lo up salt
+    let tickWorld := tickFlagsWorld V C
+    let tickMemory := tickFlagsMemory V C
+    let old := sget tickWorld C slot
+    let in0 := PoolManager.insideWord tickWorld C.recipient base lo up 1
+    let in1 := PoolManager.insideWord tickWorld C.recipient base lo up 2
+    let scratch := insideScratch (insideScratch tickMemory base lo) base up
+    let m := positionLoadMemory (positionKeyMemory scratch C.caller lo up salt)
+      (PoolManager.positionKey C.caller lo up salt) base
+    let written := sstoreWorld tickWorld C.recipient slot
+      (positionLiquidityStoreWord old (positionLiquiditySum old d))
+    let spent := tickFlagsCharge V C + 2297 +
+      insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 24387
+    let checkpoints := positionCheckpointWorld written C.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints
+      else clearTickWorld checkpoints C.recipient (PoolManager.tickSlot base lo)
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 C.recipient (PoolManager.tickSlot base up)
+    let lowerCost := if lower = 0 then 26 else 66461
+    let upperCost := if upper = 0 then 20 else 66455
+    let slot0 := sget W2 C base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    spent + 48924 + (lowerCost + upperCost + 15 + PoolManager.negativeRouteReserve tick lo up) +
+        4609 ≤
+      Lp.modifyFigureAt
+        (Lp.MayClear (tickInfo W (Lp.position W t).key (Lp.position W t).lo.val).liquidityGross x)
+        (Lp.MayClear (tickInfo W (Lp.position W t).key (Lp.position W t).hi.val).liquidityGross x)
+        (Lp.priceSide (Blanc.V4.tick W (Lp.position W t).key) (Lp.position W t).lo.val
+          (Lp.position W t).hi.val) := by
+  intro V d base lo up salt slot tickWorld tickMemory old in0 in1 scratch m written spent
+    checkpoints lower upper W1 W2 lowerCost upperCost slot0 tick
+  have R : Lp.ModifyWords W t x C := Lp.modifyWords hcaller hrec hcd
+  obtain ⟨flipLo, flipHi⟩ := Lp.flips_of_booked (a := a) booked hx part apart hcd hrec
+  obtain ⟨lowerIs, upperIs⟩ := positionFeeEntryMemory_flags V C
+  change lower = U256.eqCheck (lowerSame V C) 0 at lowerIs
+  change upper = U256.eqCheck (upperSame V C) 0 at upperIs
+  obtain ⟨loEq, hiEq⟩ := R.ticks
+  have sameState : V.state = W.state := rfl
+  have atFlags : sget tickWorld C base = sget W C (poolSlot C) :=
+    (R.sget_tickFlagsWorld apart V 0 (s := poolSlot C) rfl (by decide) (by decide)).trans
+      (sget_of_state_eq sameState C _)
+  have atRoute : slot0 = sget W C (poolSlot C) :=
+    R.sget_cleared apart sameState (positionLiquidityStoreWord old (positionLiquiditySum old d))
+      in0 in1 (lower = 0) (upper = 0) 0 (s := poolSlot C) rfl (by decide)
+  have ctEq : (insideCurrentTick tickWorld C base).toInt = Blanc.V4.tick W (Lp.poolKey W t) :=
+    (R.price atFlags).1
+  have tickEq : tick.toInt = Blanc.V4.tick W (Lp.poolKey W t) := (R.price atRoute).1
+  have side : ∀ {u : U256}, u.toInt = Blanc.V4.tick W (Lp.poolKey W t) →
+      Lp.priceSide u.toInt lo.toInt up.toInt =
+        Lp.priceSide (Blanc.V4.tick W (Lp.position W t).key) (Lp.position W t).lo.val
+          (Lp.position W t).hi.val := fun h => by
+    rw [h, loEq, hiEq]
+    rfl
+  exact Lp.modifyBudget_le_figureAt V C flipLo flipHi
+    (fun keep => lowerIs.trans (flipLo keep)) (fun keep => upperIs.trans (flipHi keep))
+    (side ctEq) (side tickEq)
+
+end BranchFacts
 
 /-! ### The figures by branch (at `g0 = 0`, `g1 = 30000`, ether in currency 0, a token in currency 1)
 
