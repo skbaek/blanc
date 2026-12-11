@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerFmp
 import Blanc.Lift.ReturnDataStep
+import Blanc.Lift.UniswapV4.PositionManager.TailKit
 
 /-! # The action loop, its dispatch, and what each action handler is handed at its entry
 
@@ -138,6 +139,49 @@ theorem WalkLt.run {R : Frame.Run.Node → Option Frame.Run.Node → Prop} {L : 
     R nd endN :=
   h lt
 
+/-- **A walk relation the loop carries where the frame's finish matters**: as `LoopWalk`, but a
+closed or quiet region is asked for only when its tree is also free of finishing leaves
+(`SFunc.noFinish` over `TailKit.finMask`), so that `Ends` is one. Every `LoopWalk` is one. -/
+class LoopWalkF (R : Frame.Run.Node → Option Frame.Run.Node → Prop) : Prop
+    extends SpineStep R, SpineCut R where
+  irr {nd : Frame.Run.Node} {e e' : Option Frame.Run.Node} : R nd e → R nd e'
+  closed {quiet closed : List Bool} {nd : Frame.Run.Node} {f : SFunc} {e : Option Frame.Run.Node} :
+    entriesAheadQuiet cert.prog quiet = true → entriesAheadClosed cert.prog quiet closed = true →
+    SFunc.RunPrefix cert nd f e → f.aheadClosed quiet closed = true →
+    f.noFinish true TailKit.finMask = true → R nd e
+  quiet {mask : List Bool} {nd : Frame.Run.Node} {f : SFunc} {e : Option Frame.Run.Node} :
+    entriesAheadQuiet cert.prog mask = true → SFunc.RunPrefix cert nd f e → f.aheadQuiet mask = true →
+    f.noFinish true TailKit.finMask = true → (∀ mid, e = some mid → R mid none) → R nd e
+
+instance {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalk R] : LoopWalkF R where
+  irr h := LoopWalk.irr h
+  closed hq hent hs hf _ := LoopWalk.closed hq hent hs hf
+  quiet hent hs hf _ hend := LoopWalk.quiet hent hs hf hend
+
+instance {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalkF R] {L : Nat} :
+    LoopWalkF (WalkLt R L) where
+  step hop quiet noStore next k := fun h =>
+    SpineStep.step (R := R) hop quiet noStore next (k ((spine_length_lt_of_parentNext next).trans h))
+  cut hop quiet noStore last := fun _ => SpineCut.cut (R := R) hop quiet noStore last
+  irr h := fun lt => LoopWalkF.irr (h lt)
+  closed hq hent hs hf hn := fun _ => LoopWalkF.closed hq hent hs hf hn
+  quiet hent hs hf hn hend := fun lt => LoopWalkF.quiet hent hs hf hn fun mid same =>
+    hend mid same (by subst same; exact hs.end_shorter.trans lt)
+
+/-- Enter an internal helper, keeping its return continuation (`cpsPre_enterCall` for a
+`LoopWalkF`). -/
+theorem LoopWalkF.enterCall {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalkF R]
+    {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} {idx : Nat} {g : SFunc}
+    {ctx : CallContext} {mem : Memory} {W : World} {d : U256} {rest : List U256}
+    (found : cert.prog[idx]? = some g)
+    (run : SFunc.RunPrefix cert nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = d :: rest) (hm : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W)
+    (k : ∀ nx ek, SFunc.RunPrefix cert nx g ek → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem → nx.start.state.world = W →
+      (∀ mid, ek = some mid → SFunc.RunPrefix cert mid f endN) → R nx ek) : R nd endN :=
+  cpsPre_enterCall (R := R) (fun _ _ _ h => LoopWalkF.irr h) found run hc hst hm hw k
+
 /-- Enter an internal helper, keeping its return continuation (`cpsPre_enterCall` for a
 `LoopWalk`). -/
 theorem LoopWalk.enterCall {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalk R]
@@ -150,7 +194,7 @@ theorem LoopWalk.enterCall {R : Frame.Run.Node → Option Frame.Run.Node → Pro
     (k : ∀ nx ek, SFunc.RunPrefix cert nx g ek → nx.start.context = ctx →
       nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem → nx.start.state.world = W →
       (∀ mid, ek = some mid → SFunc.RunPrefix cert mid f endN) → R nx ek) : R nd endN :=
-  cpsPre_enterCall (R := R) (fun _ _ _ h => LoopWalk.irr h) found run hc hst hm hw k
+  LoopWalkF.enterCall found run hc hst hm hw k
 
 /-! ### The helpers the loop and the dispatcher cross without looking inside -/
 
@@ -188,13 +232,13 @@ section
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
   {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
 
-/-- **Cross a quiet helper that writes no memory**, for a `LoopWalk`: the walk goes on at its
+/-- **Cross a quiet helper that writes no memory**, for a `LoopWalkF`: the walk goes on at its
 return node, in the caller's context and memory, with the helper's results on the stack. -/
-theorem LoopWalk.callKeep {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalk R]
+theorem LoopWalkF.callKeep {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalkF R]
     {idx : Nat} {g : SFunc} {e : Entry} {ctx : CallContext} {M : Memory}
     {d : U256} {rest : List U256} (found : cert.prog[idx]? = some g)
     (entry : cert.entries[idx]? = some e) (hq : quietMask.getD idx false = true)
-    (hmk : memMask.getD idx false = true)
+    (hmk : memMask.getD idx false = true) (hfm : TailKit.finMask.getD idx false = true)
     (run : SFunc.RunPrefix cert nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = d :: rest) (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (out : List U256), out.length = e.rets → mid.start.context = ctx →
@@ -206,7 +250,7 @@ theorem LoopWalk.callKeep {R : Frame.Run.Node → Option Frame.Run.Node → Prop
   | callHalt d hg hop next burn subrun =>
     cases Option.some.inj (hg.symm.trans found)
     exact SpineStep.step (R := R) hop rfl (by intro h; cases h) next
-      (LoopWalk.irr (LoopWalk.quiet quiet_checked subrun (entry_quiet hq found) (fun _ h => by cases h)))
+      (LoopWalkF.irr (LoopWalkF.quiet quiet_checked subrun (entry_quiet hq found) (entry_noFinish TailKit.fin_checked hfm found) (fun _ h => by cases h)))
   | @callRet _ nx mid _ e' _ _ _ d he hg hop next burn subrun hstack cont =>
     cases Option.some.inj (hg.symm.trans found)
     cases Option.some.inj (he.symm.trans entry)
@@ -220,9 +264,40 @@ theorem LoopWalk.callKeep {R : Frame.Run.Node → Option Frame.Run.Node → Prop
     have midMem : mid.start.state.memory.ByteEq M := fun j =>
       ((subrun.toSpine.noMemWriteOnRet_of_entry mem_checked hmk found) j).trans (enterMem j)
     exact SpineStep.step (R := R) hop rfl (by intro h; cases h) next
-      (LoopWalk.irr (LoopWalk.quiet quiet_checked subrun (entry_quiet hq found) (fun _ h => by
+      (LoopWalkF.irr (LoopWalkF.quiet quiet_checked subrun (entry_quiet hq found) (entry_noFinish TailKit.fin_checked hfm found) (fun _ h => by
         cases Option.some.inj h
-        exact LoopWalk.irr (k mid out len midCtx stack midMem cont))))
+        exact LoopWalkF.irr (k mid out len midCtx stack midMem cont))))
+
+/-- The quiet helpers are free of finishing leaves. -/
+theorem quiet_fin : (List.range cert.prog.length).all (fun k => !quietMask.getD k false ||
+    TailKit.finMask.getD k false) = true := by decide +kernel
+
+theorem quietMask_fin {idx : Nat} (hq : quietMask.getD idx false = true) :
+    TailKit.finMask.getD idx false = true := by
+  have h := quiet_fin
+  simp only [List.all_eq_true, List.mem_range, Bool.or_eq_true, Bool.not_eq_true'] at h
+  have lt : idx < cert.prog.length := by
+    by_contra hge
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by
+      simp only [quietMask, List.length_map, List.length_range]; omega)] at hq
+    cases hq
+  rcases h idx lt with hf | ht
+  · rw [hq] at hf; cases hf
+  · exact ht
+
+/-- **Cross a quiet helper that writes no memory**, for a `LoopWalk` (`LoopWalkF.callKeep`). -/
+theorem LoopWalk.callKeep {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalk R]
+    {idx : Nat} {g : SFunc} {e : Entry} {ctx : CallContext} {M : Memory}
+    {d : U256} {rest : List U256} (found : cert.prog[idx]? = some g)
+    (entry : cert.entries[idx]? = some e) (hq : quietMask.getD idx false = true)
+    (hmk : memMask.getD idx false = true)
+    (run : SFunc.RunPrefix cert nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = d :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (out : List U256), out.length = e.rets → mid.start.context = ctx →
+      mid.start.state.stack = out ++ rest.drop e.frame.length → mid.start.state.memory.ByteEq M →
+      SFunc.RunPrefix cert mid f endN → R mid endN) :
+    R nd endN :=
+  LoopWalkF.callKeep found entry hq hmk (quietMask_fin hq) run hc hst hm k
 
 /-- Enter an internal helper below a length bound, keeping its return continuation
 (`Ahead.enterCall`). -/
@@ -474,8 +549,8 @@ section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
-/-- `decode263H` for any walk relation the loop carries (`LoopWalk`). -/
-theorem decode263R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+/-- `decode263H` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem decode263R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {p q r : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_4185_c263 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -496,9 +571,9 @@ theorem decode263R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR :
     dec_walk
     refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact LoopWalk.irr (k mid same hc hst hm)
+    exact LoopWalkF.irr (k mid same hc hst hm)
   · intro nx _ hs _ _ _ _
-    exact LoopWalk.closed quiet_checked closed_checked hs (by decide)
+    exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
 
 /-- **The decoder `263`** (`0x4185`, for `burn` and `increaseFromDeltas`): five words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
@@ -534,8 +609,8 @@ theorem decode263 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
   decode263H hs hc hst hm hw fun mid same hc hst hm => k mid _ _ same hc hst hm (hookLen_lt _ _ _)
 
 
-/-- `decode261H` for any walk relation the loop carries (`LoopWalk`). -/
-theorem decode261R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+/-- `decode261H` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem decode261R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {p q r : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_49cc_c261 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -557,9 +632,9 @@ theorem decode261R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR :
     dec_walk
     refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact LoopWalk.irr (k mid same hc hst hm)
+    exact LoopWalkF.irr (k mid same hc hst hm)
   · intro nx _ hs _ _ _ _
-    exact LoopWalk.closed quiet_checked closed_checked hs (by decide)
+    exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
 
 /-- **The decoder `261`** (`0x49cc`, for `increase` and `decrease`): six words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
@@ -597,8 +672,8 @@ theorem decode261 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
   decode261H hs hc hst hm hw fun mid same hc hst hm => k mid _ _ same hc hst hm (hookLen_lt _ _ _)
 
 
-/-- `decode266H` for any walk relation the loop carries (`LoopWalk`). -/
-theorem decode266R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+/-- `decode266H` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem decode266R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {p q r : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_45df_c266 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -623,9 +698,9 @@ theorem decode266R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR :
     dec_walk
     refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact LoopWalk.irr (k mid same hc hst hm)
+    exact LoopWalkF.irr (k mid same hc hst hm)
   · intro nx _ hs _ _ _ _
-    exact LoopWalk.closed quiet_checked closed_checked hs (by decide)
+    exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
 
 /-- **The decoder `266`** (`0x45df`, for `mint`): nine words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
@@ -669,8 +744,8 @@ theorem decode266 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
   decode266H hs hc hst hm hw fun mid same hc hst hm => k mid _ _ same hc hst hm (hookLen_lt _ _ _)
 
 
-/-- `decode269H` for any walk relation the loop carries (`LoopWalk`). -/
-theorem decode269R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+/-- `decode269H` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem decode269R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {p q r : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_4481_c269 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -694,9 +769,9 @@ theorem decode269R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR :
     dec_walk
     refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact LoopWalk.irr (k mid same hc hst hm)
+    exact LoopWalkF.irr (k mid same hc hst hm)
   · intro nx _ hs _ _ _ _
-    exact LoopWalk.closed quiet_checked closed_checked hs (by decide)
+    exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
 
 /-- **The decoder `269`** (`0x4481`, for `mintFromDeltas`): eight words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
@@ -745,8 +820,8 @@ section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C C' : Frame.Run.Node → Spawn → Prop}
 
-/-- `backToLoop` for any walk relation the loop carries (`LoopWalk`). -/
-theorem backToLoopR {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {d : U256}
+/-- `backToLoop` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem backToLoopR {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {d : U256}
     {rest : List U256} (fmp : FmpOk M) (hs : SFunc.RunPrefix cert nd t_02b5_c239 ek)
     (hc : nd.start.context = F.start.context) (hst : nd.start.state.stack = d :: rest)
     (hm : nd.start.state.memory.ByteEq M)
@@ -759,7 +834,7 @@ theorem backToLoopR {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR 
   intro nx hs hc hst hm hw
   refine cpsPre_ret (R := R) hs hc hst hm hw ?_
   intro mid same hc hst hm _
-  exact LoopWalk.irr (k mid M same hc hst hm fmp)
+  exact LoopWalkF.irr (k mid M same hc hst hm fmp)
 
 /-- The handlers' shared return (`0x02b5`): back to the loop. -/
 theorem backToLoop {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {d : U256}
@@ -771,8 +846,8 @@ theorem backToLoop {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
       Ahead F S C mid none) : Ahead F S C nd ek :=
   backToLoopR fmp hs hc hst hm k
 
-/-- `burnPathH` for any walk relation the loop carries (`LoopWalk`). -/
-theorem burnPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] [iR' : LoopWalk R'] {p : U256}
+/-- `burnPathH` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem burnPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
     (spec : BodySpecR F R R' t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_38ff_c239 ek) (hc : nd.start.context = F.start.context)
@@ -783,22 +858,22 @@ theorem burnPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_38ff_c239] at hs
   step_spine_all
-  refine LoopWalk.enterCall (show cert.prog[263]? = some t_4185_c263 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[263]? = some t_4185_c263 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
   refine decode263R hs hc hst hm hw ?_
   intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   clear * - iR iR' spec fmp k hs hc hst hm hw
-  refine LoopWalk.irr (e := ek) (e' := none) ?_
+  refine LoopWalkF.irr (e := ek) (e' := none) ?_
   dsimp only [t_390e_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.enterCall (show cert.prog[272]? = some t_41c1_c272 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[272]? = some t_41c1_c272 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (burnList _ p (hookOff _ p (Bytes.toU256 [96])) (hookLen _ p (Bytes.toU256 [96]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => LoopWalk.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
+    (fun mid M' same hc hst hm f => LoopWalkF.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
 
 /-- The burn's path (`0x38ff`): decode with `263`, run the handler `272` (`0x41c1`). -/
 theorem burnPathH {p : U256}
@@ -823,8 +898,8 @@ theorem burnPath {p : U256}
   burnPathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
-/-- `increasePathH` for any walk relation the loop carries (`LoopWalk`). -/
-theorem increasePathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] [iR' : LoopWalk R'] {p : U256}
+/-- `increasePathH` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem increasePathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
     (spec : BodySpecR F R R' t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_380e_c239 ek) (hc : nd.start.context = F.start.context)
@@ -835,22 +910,22 @@ theorem increasePathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop}
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_380e_c239] at hs
   step_spine_all
-  refine LoopWalk.enterCall (show cert.prog[261]? = some t_49cc_c261 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[261]? = some t_49cc_c261 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
   refine decode261R hs hc hst hm hw ?_
   intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   clear * - iR iR' spec fmp k hs hc hst hm hw
-  refine LoopWalk.irr (e := ek) (e' := none) ?_
+  refine LoopWalkF.irr (e := ek) (e' := none) ?_
   dsimp only [t_381b_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.enterCall (show cert.prog[262]? = some t_4b63_c262 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[262]? = some t_4b63_c262 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (incDecList _ p (hookOff _ p (Bytes.toU256 [128])) (hookLen _ p (Bytes.toU256 [128]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => LoopWalk.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
+    (fun mid M' same hc hst hm f => LoopWalkF.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
 
 /-- The increase's path (`0x380e`): decode with `261`, run the handler `262` (`0x4b63`). -/
 theorem increasePathH {p : U256}
@@ -875,8 +950,8 @@ theorem increasePath {p : U256}
   increasePathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
-/-- `increaseDeltasPathH` for any walk relation the loop carries (`LoopWalk`). -/
-theorem increaseDeltasPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] [iR' : LoopWalk R'] {p : U256}
+/-- `increaseDeltasPathH` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem increaseDeltasPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
     (spec : BodySpecR F R R' t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_3830_c239 ek) (hc : nd.start.context = F.start.context)
@@ -887,22 +962,22 @@ theorem increaseDeltasPathR {R R' : Frame.Run.Node → Option Frame.Run.Node →
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_3830_c239] at hs
   step_spine_all
-  refine LoopWalk.enterCall (show cert.prog[263]? = some t_4185_c263 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[263]? = some t_4185_c263 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
   refine decode263R hs hc hst hm hw ?_
   intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   clear * - iR iR' spec fmp k hs hc hst hm hw
-  refine LoopWalk.irr (e := ek) (e' := none) ?_
+  refine LoopWalkF.irr (e := ek) (e' := none) ?_
   dsimp only [t_383d_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.enterCall (show cert.prog[264]? = some t_4a79_c264 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[264]? = some t_4a79_c264 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (burnList _ p (hookOff _ p (Bytes.toU256 [96])) (hookLen _ p (Bytes.toU256 [96]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => LoopWalk.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
+    (fun mid M' same hc hst hm f => LoopWalkF.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
 
 /-- The increase-from-deltas path (`0x3830`): decode with `263`, run the handler `264` (`0x4a79`). -/
 theorem increaseDeltasPathH {p : U256}
@@ -927,8 +1002,8 @@ theorem increaseDeltasPath {p : U256}
   increaseDeltasPathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
-/-- `decreasePathH` for any walk relation the loop carries (`LoopWalk`). -/
-theorem decreasePathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] [iR' : LoopWalk R'] {p : U256}
+/-- `decreasePathH` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem decreasePathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
     (spec : BodySpecR F R R' t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_384f_c239 ek) (hc : nd.start.context = F.start.context)
@@ -939,22 +1014,22 @@ theorem decreasePathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop}
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_384f_c239] at hs
   step_spine_all
-  refine LoopWalk.enterCall (show cert.prog[261]? = some t_49cc_c261 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[261]? = some t_49cc_c261 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
   refine decode261R hs hc hst hm hw ?_
   intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   clear * - iR iR' spec fmp k hs hc hst hm hw
-  refine LoopWalk.irr (e := ek) (e' := none) ?_
+  refine LoopWalkF.irr (e := ek) (e' := none) ?_
   dsimp only [t_385c_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.enterCall (show cert.prog[265]? = some t_4a0e_c265 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[265]? = some t_4a0e_c265 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (incDecList _ p (hookOff _ p (Bytes.toU256 [128])) (hookLen _ p (Bytes.toU256 [128]))) _ _
     rfl rfl fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => LoopWalk.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
+    (fun mid M' same hc hst hm f => LoopWalkF.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
 
 /-- The decrease's path (`0x384f`): decode with `261`, run the handler `265` (`0x4a0e`). -/
 theorem decreasePathH {p : U256}
@@ -979,8 +1054,8 @@ theorem decreasePath {p : U256}
   decreasePathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
-/-- `mintPathH` for any walk relation the loop carries (`LoopWalk`). -/
-theorem mintPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] [iR' : LoopWalk R'] {p : U256}
+/-- `mintPathH` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem mintPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
     (spec : BodySpecR F R R' t_478a_c268 9 (MintArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_3871_c239 ek) (hc : nd.start.context = F.start.context)
@@ -991,19 +1066,20 @@ theorem mintPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_3871_c239] at hs
   step_spine_all
-  refine LoopWalk.enterCall (show cert.prog[266]? = some t_45df_c266 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[266]? = some t_45df_c266 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
   refine decode266R hs hc hst hm hw ?_
   intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   clear * - iR iR' spec fmp k hs hc hst hm hw
-  refine LoopWalk.irr (e := ek) (e' := none) ?_
+  refine LoopWalkF.irr (e := ek) (e' := none) ?_
   dsimp only [t_3881_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.callKeep (show cert.prog[267]? = some t_3cc2_c267 from rfl)
-    (show cert.entries[267]? = some ⟨0x3cc2, [.unk, .ret], 1⟩ from rfl) (by decide +kernel) (by decide +kernel) hs hc hst hm ?_
+  refine LoopWalkF.callKeep (show cert.prog[267]? = some t_3cc2_c267 from rfl)
+    (show cert.entries[267]? = some ⟨0x3cc2, [.unk, .ret], 1⟩ from rfl) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) hs hc hst hm ?_
   intro mid out len hc hst hm hs
   obtain ⟨m, rfl⟩ : ∃ m, out = [m] := by
     match out, len with
@@ -1015,11 +1091,11 @@ theorem mintPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR
   dsimp only [t_3891_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.enterCall (show cert.prog[268]? = some t_478a_c268 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[268]? = some t_478a_c268 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (mintList _ p m (hookOff _ p (Bytes.toU256 [1, 96]))
     (hookLen _ p (Bytes.toU256 [1, 96]))) _ _ rfl ⟨m, rfl⟩ fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => LoopWalk.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
+    (fun mid M' same hc hst hm f => LoopWalkF.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
 
 /-- The mint's path (`0x3871`): decode with `266`, map the recipient (`267`), run the handler `268` (`0x478a`). -/
 theorem mintPathH {p : U256}
@@ -1043,8 +1119,8 @@ theorem mintPath {p : U256}
       Ahead F S C mid none) : Ahead F S C nd ek :=
   mintPathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
-/-- `mintDeltasPathH` for any walk relation the loop carries (`LoopWalk`). -/
-theorem mintDeltasPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] [iR' : LoopWalk R'] {p : U256}
+/-- `mintDeltasPathH` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem mintDeltasPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
     (spec : BodySpecR F R R' t_4543_c270 8 (MintDeltasArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_38a0_c239 ek) (hc : nd.start.context = F.start.context)
@@ -1055,19 +1131,20 @@ theorem mintDeltasPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Pro
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_38a0_c239] at hs
   step_spine_all
-  refine LoopWalk.enterCall (show cert.prog[269]? = some t_4481_c269 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[269]? = some t_4481_c269 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
   refine decode269R hs hc hst hm hw ?_
   intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   clear * - iR iR' spec fmp k hs hc hst hm hw
-  refine LoopWalk.irr (e := ek) (e' := none) ?_
+  refine LoopWalkF.irr (e := ek) (e' := none) ?_
   dsimp only [t_38b0_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.callKeep (show cert.prog[267]? = some t_3cc2_c267 from rfl)
-    (show cert.entries[267]? = some ⟨0x3cc2, [.unk, .ret], 1⟩ from rfl) (by decide +kernel) (by decide +kernel) hs hc hst hm ?_
+  refine LoopWalkF.callKeep (show cert.prog[267]? = some t_3cc2_c267 from rfl)
+    (show cert.entries[267]? = some ⟨0x3cc2, [.unk, .ret], 1⟩ from rfl) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) hs hc hst hm ?_
   intro mid out len hc hst hm hs
   obtain ⟨m, rfl⟩ : ∃ m, out = [m] := by
     match out, len with
@@ -1079,11 +1156,11 @@ theorem mintDeltasPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Pro
   dsimp only [t_38bd_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalk.enterCall (show cert.prog[270]? = some t_4543_c270 from rfl) hs hc hst hm hw ?_
+  refine LoopWalkF.enterCall (show cert.prog[270]? = some t_4543_c270 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
   exact spec nx ek2 M (mintDeltasList _ p m (hookOff _ p (Bytes.toU256 [1, 64]))
     (hookLen _ p (Bytes.toU256 [1, 64]))) _ _ rfl ⟨m, rfl⟩ fmp hs hc hst hm
-    (fun mid M' same hc hst hm f => LoopWalk.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
+    (fun mid M' same hc hst hm f => LoopWalkF.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
 
 /-- The mint-from-deltas path (`0x38a0`): decode with `269`, map the recipient (`267`), run the handler `270` (`0x4543`). -/
 theorem mintDeltasPathH {p : U256}
@@ -1290,8 +1367,8 @@ section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
-/-- `dispatchWalkH2` for any walk relation the loop carries (`LoopWalk`). -/
-theorem dispatchWalkR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] [iR' : LoopWalk R'] {ActOk : U256 → U256 → Prop}
+/-- `dispatchWalkH2` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem dispatchWalkR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {ActOk : U256 → U256 → Prop}
     (specs : ActionSpecsR F R R' ActOk)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {act p q R2 : U256}
     {rest : List U256} (ok : ActOk act p) (fmp : FmpOk M) (hs : SFunc.RunPrefix cert nd t_37fc_c239 ek)
@@ -1341,7 +1418,7 @@ theorem dispatchWalkR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop}
     step_spine_all
     refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
     · intro nx _ hs _ _ _ _
-      exact LoopWalk.closed quiet_checked closed_checked hs (by decide +kernel)
+      exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
     · intro nx hz hs hc hst hm _
       exact burnPathR (specs.burn _ (by rw [← show act = 3 by code_of]; exact ok)) fmp hs hc hst hm k
   · intro nx _ hs hc hst hm hw
@@ -1405,7 +1482,7 @@ theorem dispatchWalkR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop}
     step_spine_all
     refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
     · intro nx _ hs _ _ _ _
-      exact LoopWalk.closed quiet_checked closed_checked hs (by decide +kernel)
+      exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
     · intro nx hz hs hc hst hm _
       exact specs.unwrap p q (by rw [← show act = 0x16 by code_of]; exact ok) nx ek M [p, q, act] R2
         rest rfl ⟨act, rfl⟩ fmp hs hc hst hm k
@@ -1491,8 +1568,8 @@ section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
-/-- `slice184` for any walk relation the loop carries (`LoopWalk`). -/
-theorem slice184R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] {L : Nat} {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext}
+/-- `slice184` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem slice184R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] {L : Nat} {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext}
     {M : Memory} {W : World} {x0 x1 x2 x3 : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_278c_c184 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -1522,20 +1599,20 @@ theorem slice184R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : 
           refine cpsPre_ret (R := WalkLt R L) hs hc hst hm hw ?_
           intro mid same hc hst hm hw
           simp only [List.set] at hst
-          exact LoopWalk.irr (k mid same hc hst hm hw)
+          exact LoopWalkF.irr (k mid same hc hst hm hw)
         · intro nx _ hs _ _ _ _ _
-          exact LoopWalk.closed quiet_checked closed_checked hs (by decide +kernel)
+          exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
       · intro nx _ hs _ _ _ _ _
-        exact LoopWalk.closed quiet_checked closed_checked hs (by decide +kernel)
+        exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
     · intro nx _ hs _ _ _ _ _
-      exact LoopWalk.closed quiet_checked closed_checked hs (by decide +kernel)
+      exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
   · intro nx _ hs hc hst hm hw _
     dsimp only [t_27ec_c184] at hs
     repeat step_spine_input
     refine cpsPre_jump (R := R) (show cert.prog[243]? = some t_275f_c243 from rfl)
       hs hc hst hm hw ?_
     intro nx hs _ _ _ _
-    exact LoopWalk.closed quiet_checked closed_checked hs (by decide +kernel)
+    exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
 
 /-- **The slicer `184`** (`0x278c`), entered with the offsets table `x0`, the element count `x1`, the
 index `x2` and its return address: it returns the `x2`-th element's length and offset
@@ -1560,8 +1637,8 @@ def actionCode (cd : Bytes) (a0 j : U256) : U256 :=
 /-- The first round's loop head is the later rounds'. -/
 theorem head_eq : t_3778_c177 = t_3778_c240 := rfl
 
-/-- `loopBack` for any walk relation the loop carries (`LoopWalk`). -/
-theorem loopBackR {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalk R] {L : Nat} {mid : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
+/-- `loopBack` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem loopBackR {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] {L : Nat} {mid : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {i RET a0 a3 a1 a2 : U256} {rest : List U256} (hs : SFunc.RunPrefix cert mid t_379e_c240 ek)
     (hc : mid.start.context = F.start.context)
     (hst : mid.start.state.stack = i :: Bytes.toU256 [1] :: RET :: a0 :: a3 :: a1 :: a2 :: rest)
@@ -1591,8 +1668,101 @@ theorem loopBack {L : Nat} {mid : Frame.Run.Node} {ek : Option Frame.Run.Node} {
     AheadLt F S C L mid ek :=
   loopBackR (R := Ahead F S C) hs hc hst hm k
 
-/-- `loopHeadI` for any walk relation the loop carries (`LoopWalk`). -/
-theorem loopHeadR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalk (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
+/-- **What the loop needs of each round, at the dispatcher's call** (`0x3794`, entry `239`): from
+round `r`'s call node, the action's code and parameter offset passing `ActOk r` and memory meeting
+`Inv`, round `r`'s relation holds, given that round `r + 1`'s holds from the call's return on (the
+dispatcher's arguments popped, memory meeting `Inv`). -/
+def LoopSpecG (F : Frame.Run.Node) (Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop)
+    (ActOk : Nat → U256 → U256 → Prop) (Inv : Memory → Prop) : Prop :=
+  ∀ (r : Nat) (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (act p q R2 : U256)
+    (rest : List U256), ActOk r act p → Inv M →
+    SFunc.RunPrefix cert nd (.callNext 239 t_379e_c240) ek → nd.start.context = F.start.context →
+    nd.start.state.stack = Bytes.toU256 [0x37, 0xfc] :: act :: p :: q :: R2 :: rest →
+    nd.start.state.memory.ByteEq M →
+    (∀ mid (M' : Memory), SFunc.RunPrefix cert mid t_379e_c240 ek → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → Inv M' → Rs (r + 1) mid ek) →
+    Rs r nd ek
+
+/-- The action specs of every round meet `LoopSpecG` at a valid free-memory pointer: enter the
+dispatcher and walk it (`dispatchWalkR`). -/
+theorem LoopSpecG.ofR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)]
+    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r)) :
+    LoopSpecG F Rs ActOk FmpOk := by
+  intro r nd ek M act p q R2 rest ok fmp hs hc hst hm k
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  refine LoopWalkF.enterCall (show cert.prog[239]? = some t_37fc_c239 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm _ cont
+  refine dispatchWalkR (specs r) ok fmp hs hc hst hm ?_
+  intro mid M' same hc hst hm f
+  exact LoopWalkF.irr (k mid M' (cont mid same) hc hst hm f)
+
+/-- **The loop from its head, one obligation per round, from what each round needs at the
+dispatcher's call** (`LoopSpecG`), memory meeting `Inv`; by induction on the rounds left. -/
+theorem loopHeadG {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)]
+    {ActOk : Nat → U256 → U256 → Prop} {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv)
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j)) :
+    ∀ (N : Nat) (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (i : U256),
+      a1.toNat - i.toNat < N → Inv M → SFunc.RunPrefix cert nd t_3778_c240 ek →
+      nd.start.context = F.start.context →
+      nd.start.state.stack = i :: RET :: a0 :: a3 :: a1 :: a2 :: rest →
+      nd.start.state.memory.ByteEq M →
+      (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+        mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → Inv M' →
+        Rs (max i.toNat a1.toNat) mid none) → Rs i.toNat nd ek := by
+  intro N
+  induction N with
+  | zero => intro _ _ _ _ hN; exact absurd hN (Nat.not_lt_zero _)
+  | succ N IH =>
+    intro nd ek M i hN inv hs hc hst hm k
+    have inst : LoopWalkF (Rs i.toNat) := inferInstance
+    generalize hC : Rs i.toNat = R at inst ⊢
+    obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+    dsimp only [t_3778_c240] at hs
+    step_spine_all
+    refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
+    · intro nx hz hs hc hst hm hw
+      have lt : i.toNat < a1.toNat := U256.lt_iff_toNat_lt_toNat.mp
+        (U256.ltCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp hz))
+      clear hz
+      dsimp only [t_3781_c240] at hs
+      step_spine_all
+      simp only [List.set] at hst
+      refine LoopWalkF.enterCall (R := R) (show cert.prog[184]? = some t_278c_c184 from rfl) hs hc hst hm hw ?_
+      intro nx ek1 hs hc hst hm hw cont
+      refine slice184R (R := R) (L := (Frame.Run.spine nx.run).length + 1) hs hc hst hm hw ?_
+        (Nat.lt_succ_self _)
+      intro mid same hc hst hm hw _
+      have hs := cont mid same
+      refine LoopWalkF.irr (e := ek) (e' := none) ?_
+      clear * - inst instR specs ok IH inv k hs hc hst hm hw hN lt hC
+      dsimp only [t_3794_c240] at hs
+      repeat step_spine_input
+      rw [← hC]
+      refine specs i.toNat _ ek M _ _ _ _ _ (ok i lt) inv hs hc hst hm ?_
+      intro mid M' hs hc hst hm f
+      have e : (i + Bytes.toU256 [1]).toNat = i.toNat + 1 :=
+        toNat_add_small (by rw [show (Bytes.toU256 [1]).toNat = 1 from rfl]; have := a1.toNat_lt; omega)
+      have m : max (i + Bytes.toU256 [1]).toNat a1.toNat = max i.toNat a1.toNat := by
+        rw [e, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
+      refine loopBackR (L := (Frame.Run.spine mid.run).length + 1) hs hc hst hm ?_ (Nat.lt_succ_self _)
+      intro nx hs hc hst hm _
+      rw [← e]
+      exact IH nx ek M' _ (by omega) f hs hc hst hm (by rw [m]; exact k)
+    · intro nx hz hs hc hst hm hw
+      have ge : a1.toNat ≤ i.toNat := Nat.le_of_not_lt fun h =>
+        U256.ltCheck_ne_zero_iff.mpr (U256.lt_iff_toNat_lt_toNat.mpr h) (U256.eqCheck_ne_zero_iff.mp hz)
+      clear * - inst k inv hs hc hst hm hw hC ge
+      dsimp only [t_37a4_c240] at hs
+      step_spine_all
+      refine cpsPre_ret (R := R) hs hc hst hm hw ?_
+      intro mid same hc hst hm _
+      rw [← hC, ← Nat.max_eq_left ge]
+      exact LoopWalkF.irr (k mid M same hc hst hm inv)
+
+/-- `loopHeadI` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem loopHeadR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
     (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
     {a0 a1 a2 a3 RET : U256} {rest : List U256}
     (ok : ∀ j : U256, j.toNat < a1.toNat →
@@ -1604,76 +1774,9 @@ theorem loopHeadR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Pro
       nd.start.state.memory.ByteEq M →
       (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
         mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-        Rs (max i.toNat a1.toNat) mid none) → Rs i.toNat nd ek := by
-  intro N
-  induction N with
-  | zero => intro _ _ _ _ hN; exact absurd hN (Nat.not_lt_zero _)
-  | succ N IH =>
-    intro nd ek M i hN fmp hs hc hst hm k
-    have sp := specs i.toNat
-    have inst : LoopWalk (Rs i.toNat) := inferInstance
-    generalize hC : Rs i.toNat = R at sp inst ⊢
-    dsimp only [t_3778_c240] at hs
-    cases hs with
-    | cut hop hpn => exact SpineCut.cut (R := R) hop rfl (by intro h; cases h) hpn
-    | dest hop hpn hb hs =>
-    refine SpineStep.step (R := R) hop rfl (by intro h; cases h) hpn
-      (WalkLt.run (L := (Frame.Run.spine nd.run).length) ?_ (spine_length_lt_of_parentNext hpn))
-    rename_i nx
-    have hst : nx.start.state.stack = i :: RET :: a0 :: a3 :: a1 :: a2 :: rest := (Burn.stack_eq hb).trans hst
-    have hm : nx.start.state.memory.ByteEq M :=
-      fun j => (congrArg (fun m => m.byteAt j) (Burn.memory_eq hb)).trans (hm j)
-    have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
-    have hle : (Frame.Run.spine nd.run).length ≤ N := by omega
-    obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
-    clear hop hpn hb hN
-    generalize (Frame.Run.spine nd.run).length = L at hle
-    clear * - sp inst instR hC ok IH fmp k hs hc hst hm hw hle
-    repeat lt_step
-    refine cpsPre_branch (R := WalkLt R L) hs hc hst hm hw ?_ ?_
-    · intro nx hz hs hc hst hm hw
-      have lt : i.toNat < a1.toNat := U256.lt_iff_toNat_lt_toNat.mp
-        (U256.ltCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp hz))
-      clear hz
-      dsimp only [t_3781_c240] at hs
-      repeat lt_step
-      simp only [List.set] at hst
-      refine LoopWalk.enterCall (R := WalkLt R L) (show cert.prog[184]? = some t_278c_c184 from rfl) hs hc hst hm hw ?_
-      intro nx ek1 hs hc hst hm hw cont
-      refine slice184R hs hc hst hm hw ?_
-      intro mid same hc hst hm hw
-      have hs := cont mid same
-      refine LoopWalk.irr (e := ek) (e' := none) ?_
-      clear * - sp inst instR ok IH fmp k hs hc hst hm hw hle lt
-      dsimp only [t_3794_c240] at hs
-      repeat lt_step
-      refine LoopWalk.enterCall (R := WalkLt R L) (show cert.prog[239]? = some t_37fc_c239 from rfl) hs hc hst hm hw ?_
-      intro nx ek' hs hc hst hm _ cont hlt
-      refine dispatchWalkR sp (ok i lt) fmp hs hc hst hm ?_
-      intro mid M' same hc hst hm f
-      subst same
-      have shorter := hs.end_shorter
-      have hs := cont mid rfl
-      refine LoopWalk.irr (e := ek) (e' := none) ?_
-      refine WalkLt.run (L := L) ?_ (shorter.trans hlt)
-      refine loopBackR hs hc hst hm ?_
-      intro nx hs hc hst hm hlt
-      have e : (i + Bytes.toU256 [1]).toNat = i.toNat + 1 :=
-        toNat_add_small (by rw [show (Bytes.toU256 [1]).toNat = 1 from rfl]; have := a1.toNat_lt; omega)
-      have m : max (i + Bytes.toU256 [1]).toNat a1.toNat = max i.toNat a1.toNat := by
-        rw [e, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
-      rw [← e]
-      exact IH nx ek M' _ (by omega) f hs hc hst hm (by rw [m]; exact k)
-    · intro nx hz hs hc hst hm hw _
-      have ge : a1.toNat ≤ i.toNat := Nat.le_of_not_lt fun h =>
-        U256.ltCheck_ne_zero_iff.mpr (U256.lt_iff_toNat_lt_toNat.mpr h) (U256.eqCheck_ne_zero_iff.mp hz)
-      clear * - inst k fmp hs hc hst hm hw hC ge
-      dsimp only [t_37a4_c240] at hs
-      step_spine_all
-      refine cpsPre_ret (R := R) hs hc hst hm hw ?_
-      intro mid same hc hst hm _
-      rw [← hC, ← Nat.max_eq_left ge]
-      exact LoopWalk.irr (k mid M same hc hst hm fmp)
+        Rs (max i.toNat a1.toNat) mid none) → Rs i.toNat nd ek :=
+  fun _ nd ek M i _ fmp hs hc hst hm k =>
+    loopHeadG (LoopSpecG.ofR specs) ok _ nd ek M i (Nat.lt_succ_self _) fmp hs hc hst hm k
 
 /-- **The loop from its head, one obligation per round** (`0x3778`, entry `240`), at index `i` with
 return address `RET`, the action bytes' offset `a0` and length `a1` and the parameters' offset `a2`
@@ -1730,18 +1833,19 @@ theorem loopHead {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C A
   loopHeadH specs.toH ok
 
 
-/-- `loopWalkAtI` for any walk relation the loop carries (`LoopWalk`). -/
-theorem loopWalkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalk (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
-    (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+/-- `loopWalkR` from what each round needs at the dispatcher's call (`LoopSpecG`), memory meeting
+`Inv`. -/
+theorem loopWalkG {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
+    {Inv : Memory → Prop} (specs : LoopSpecG F Rs ActOk Inv)
     {a0 a1 a2 a3 RET : U256} {rest : List U256}
     (ok : ∀ j : U256, j.toNat < a1.toNat →
       ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j))
-    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : FmpOk M)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : Inv M)
     (hs : SFunc.RunPrefix cert nd t_376b_c177 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: RET :: rest)
     (hm : nd.start.state.memory.ByteEq M)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
-      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → Inv M' →
       Rs a1.toNat mid none) : Rs 0 nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_376b_c177] at hs
@@ -1754,11 +1858,26 @@ theorem loopWalkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Pro
     intro nx hs hc hst hm _
     rw [head_eq] at hs
     simp only [List.set] at hst
-    exact loopHeadR specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm fun mid M' same hc hst hm f => by
+    exact loopHeadG specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm fun mid M' same hc hst hm f => by
       rw [show (Bytes.toU256 []).toNat = 0 from rfl, Nat.max_eq_right (Nat.zero_le _)]
       exact k mid M' same hc hst hm f
   · intro nx _ hs _ _ _ _
-    exact LoopWalk.closed quiet_checked closed_checked hs (by decide +kernel)
+    exact LoopWalkF.closed quiet_checked closed_checked hs (by decide +kernel) (by decide +kernel)
+
+/-- `loopWalkAtI` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem loopWalkR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalkF (Rs r)] {ActOk : Nat → U256 → U256 → Prop}
+    (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j))
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_376b_c177 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: RET :: rest)
+    (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Rs a1.toNat mid none) : Rs 0 nd ek :=
+  loopWalkG (LoopSpecG.ofR specs) ok fmp hs hc hst hm k
 
 /-- **The action loop `177`, one obligation per round** (`0x376b`), entered with the action bytes
 `(a0, a1)` and the parameters `(a2, a3)` (offsets and lengths) above its return address `RET`, a
