@@ -94,6 +94,23 @@ theorem withdrawal_returnsTo_of_run {f : Frame} {root : CallMade} {s out : Frame
     have settled := MessageExecution.settle_ok_call f [] out kind
     exact ⟨⟨⟨_, _, _, _, _, result.trans settled⟩, locked, Lp.noRequest_of_lockWord hrec cleared⟩, contents⟩
 
+/-- **The request's call returns where its frame's run does**: for every run of the request's
+frame from `⟨0, ctx, s⟩` that finishes with the position manager's lock clear and the manager
+locked, the call `root` returns at rest in the run's final world and its body is what that run
+tried. A call item of a frame entered there gives it (`Lp.returnsBack_of_item`); so does a
+transaction's own call (`Lp.returnsBack_of_execution`). -/
+def Lp.ReturnsBack (root : CallMade) (ctx : CallContext) (s : Frame.State) : Prop :=
+  ∀ out (run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))),
+    lockWord out.world ctx = 0 → Locked out.world →
+      ReturnsTo root.call.result out.world ∧ root.inside = tried run
+
+/-- `withdrawal_returnsTo_of_run`, as `Lp.ReturnsBack`. -/
+theorem Lp.returnsBack_of_item {f : Frame} {root : CallMade} {s : Frame.State}
+    (item : CallItemOf f root.call root.inside) (entered : enter f = .run ⟨0, f.message.context, s⟩)
+    (kind : f.message.kind = .call) (hrec : f.message.context.recipient = Posm.addr) :
+    Lp.ReturnsBack root f.message.context s :=
+  fun _ run cleared locked => withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
+
 /-- **The withdrawal join from the request's frame** (a positive amount, no subscriber). The
 request's call item is the frame `f` entered at its first instruction; the request walk on that
 frame supplies the funded envelope, the exact removal and the call's return at rest; the join

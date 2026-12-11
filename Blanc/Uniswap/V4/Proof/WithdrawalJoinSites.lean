@@ -513,8 +513,7 @@ off `Lp.hasSubscriber`. Still taken:
 theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat}
     {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat} {rword : Address} (deadline : Nat)
-    (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
-    (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
+    (message : root.call.message = f.message) (back : Lp.ReturnsBack root f.message.context s)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
     (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 rword)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
@@ -600,7 +599,7 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
     change (W.state.getCode Posm.addr).size ≠ 0
     rw [hposm]
     decide +kernel
-  obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
+  obtain ⟨returns, inside⟩ := back out run cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   rw [pool] at recorded
   exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) token pool
