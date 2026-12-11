@@ -232,26 +232,34 @@ theorem keptCarry_frame {hist : History} {run : List Item} {read : World} {t : U
 
 /-! ## 4. Over a recorded block -/
 
-/-- **The kept carry over a recorded root**: every root is examined (nothing is jumped); a kept
-root's frame is one the carry admits, its sender being neither contract; and the root's own call
-is kept relative to its start, by the carry rebased there over the root's frame. -/
-theorem keptRootRule {hist : History} {run : List Item} {read : World} {t : U256}
-    {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs)
-    (h : CarryHypsW hist run read t (blockDid block)) :
-    RootRule block (IntegrityInvIn hist run read t)
-      fun root => ∀ x ∈ everywhere [executionDid root], KSeen hist run read t x := by
-  intro root inBlock codeP codeM entry notP notM atCheckpoint
+/-- **The kept carry over one root**: the root is examined (nothing is jumped); a kept root's
+frame is one the carry admits, its sender being neither contract, given that it is a frame of
+the scope and its call is listed; and the root's own call is kept relative to its start, by the
+carry rebased there over the root's frame. -/
+theorem keptRootStep {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+    (h : CarryHypsW hist run read t L) {root : TopLevel.Execution}
+    (scopeOf : succeeded root.settled = true → ScopeFrame L (rootNode root))
+    (ownOf : succeeded root.settled = true →
+      Item.call ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩ (did root.run)
+        (settledWorld root) ∈ everywhere L)
+    (codeP : RootCodeAt root Posm.addr Posm.code) (codeM : RootCodeAt root manager managerCode)
+    (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
+    (notP : root.frame.message.context.caller ≠ Posm.addr)
+    (notM : root.frame.message.context.caller ≠ manager)
+    (atCheckpoint : IntegrityInvIn hist run read t root.frame.checkpoint.world) :
+    IntegrityInvIn hist run read t (settledWorld root) ∧
+      ∀ x ∈ everywhere [executionDid root], KSeen hist run read t x := by
   obtain ⟨atEntry, settles⟩ := root_books codeP codeM entry
   have ctx : root.running.context = root.frame.message.context := (Frame.enterWith_run entry).2.1
   have sender : senderOf (rootNode root) = root.frame.message.context.caller := by
     change root.running.context.caller = _
     rw [ctx]
   have frmOf : succeeded root.settled = true →
-      CarryFrmW hist run read t (blockDid block) (rootNode root) := fun kept =>
-    { scope := ScopeFrame.ofRoot inHistory inBlock codeP codeM kept
+      CarryFrmW hist run read t L (rootNode root) := fun kept =>
+    { scope := scopeOf kept
       finished := root_finished kept
       own := ⟨⟨none, root.frame.message, true, root.running.state.world, root.settled⟩, did root.run,
-        settledWorld root, root_mem_blockDid inBlock kept, ctx.symm, kept⟩
+        settledWorld root, ownOf kept, ctx.symm, kept⟩
       notMulticall := fun _ isManager => absurd (sender.symm.trans isManager) notM
       callback := fun _ _ isManager => absurd (sender.symm.trans isManager) notM
       unlockLock := fun _ _ isPosm => absurd (sender.symm.trans isPosm) notP
@@ -280,6 +288,17 @@ theorem keptRootRule {hist : History} {run : List Item} {read : World} {t : U256
     refine keptCall_of_rebased wk atAfter fun n ni na member => ?_
     rw [if_neg kept, everywhere] at member
     cases member
+
+/-- **The kept carry over a recorded root** (`keptRootStep`, for a root of a block of the
+history). -/
+theorem keptRootRule {hist : History} {run : List Item} {read : World} {t : U256}
+    {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs)
+    (h : CarryHypsW hist run read t (blockDid block)) :
+    RootRule block (IntegrityInvIn hist run read t)
+      fun root => ∀ x ∈ everywhere [executionDid root], KSeen hist run read t x :=
+  fun _ inBlock codeP codeM entry notP notM atCheckpoint =>
+    keptRootStep h (fun kept => ScopeFrame.ofRoot inHistory inBlock codeP codeM kept)
+      (root_mem_blockDid inBlock) codeP codeM entry notP notM atCheckpoint
 
 /-- **The kept carry over one block**: with the frame rules, the code, callback and forwarding
 facts, W1 and W2, and the filed key, if the invariant holds at the end of block `n` (no earlier

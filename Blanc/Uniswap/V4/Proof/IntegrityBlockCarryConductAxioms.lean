@@ -12,3 +12,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.nobodyNewIn_of_carryW [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.leftTheSame_of_carryW [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.outsideCrossW [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.outsideCarryW [propext, Classical.choice, Quot.sound]
