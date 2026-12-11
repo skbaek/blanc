@@ -38,11 +38,13 @@ def GuardRead (F : Frame.Run.Node) (W : World) (token : U256) : Prop :=
         (word F.start.context W (keccakTwoWords F.start.context.caller.toU256
           (keccakTwoWords (loadedOwner F.start.context W token).toU256 5))).and 0xff ≠ 0))
 
-/-- **A store of either entry**: after the check passed for `token` in world `W`, it writes the
+/-- **A store of either entry**: for the token the call data names (its first argument word, at
+byte 4), after the check passed for `token` in world `W`, it writes the
 record word in `W`, keeping all but its low byte; or the subscriber word, in a world that
 differs from `W` at most at the record word. Both words' keys are hashed by the frame. -/
 def SubWrite (F w : Frame.Run.Node) : Prop :=
-  ∃ (token : U256) (W : World), GuardRead F W token ∧
+  ∃ (token : U256) (W : World), token = Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0) ∧
+    GuardRead F W token ∧
     token.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ token.toBytes ++ (7 : U256).toBytes ∈ hashed F ∧
     ((SStoreKey w = keccakTwoWords token 9 ∧ w.start.state.world = W ∧
         (SStoreVal w).toNat / 2 ^ 8 = (word F.start.context W (keccakTwoWords token 9)).toNat / 2 ^ 8) ∨
@@ -390,6 +392,7 @@ and the subscriber word as `SubWrite` says, and its one call is `notifyUnsubscri
 theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {tok ret : U256} {rest : List U256}
     (hn : F.start.context.block.rules.stateGas = none) (fmp : FmpOk M) (guard : GuardRead F W tok)
+    (tokArg : tok = Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0))
     (hs : SFunc.RunPrefix cert nd t_315e_c189 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
@@ -423,7 +426,7 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
     show Ahead F (SubWrite F) SubCall nx ek
     iterate 5 step_spine
     simp only [List.set] at hst
-    refine Ahead.store hs (fun _ => ⟨tok, W, guard, seen9, seen7, Or.inl ⟨?_, hw, ?_⟩⟩) ?_
+    refine Ahead.store hs (fun _ => ⟨tok, W, tokArg, guard, seen9, seen7, Or.inl ⟨?_, hw, ?_⟩⟩) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
     · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
@@ -446,7 +449,7 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
     dsimp only [t_0c56_c204] at hs
     iterate 6 step_spine
     simp only [List.set] at hst
-    refine Ahead.store hs (fun _ => ⟨tok, W, guard, seen9, seen7, Or.inr ⟨?_, ?_⟩⟩) ?_
+    refine Ahead.store hs (fun _ => ⟨tok, W, tokArg, guard, seen9, seen7, Or.inr ⟨?_, ?_⟩⟩) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
     · intro k' ne
@@ -716,7 +719,7 @@ theorem unsubscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M :
   step_spine_all
   refine Ahead.enterCall (show cert.prog[189]? = some t_315e_c189 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine unsubscribeBody hn fmp2 (guard (U256.eqCheck_eq_zero_iff.mp pass)) hs hc hst hm hw ?_
+  refine unsubscribeBody hn fmp2 (guard (U256.eqCheck_eq_zero_iff.mp pass)) rfl hs hc hst hm hw ?_
   intro mid same
   show Ahead F (SubWrite F) SubCall mid ek
   exact (cont mid same).ahead_of_closed quiet_checked closed_checked (by decide +kernel)
@@ -759,10 +762,10 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall mid ek
   dsimp only [t_0e8d_c84] at hs
   repeat step_spine_input
-  generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [4]).toNat 32 0) = tok at hst
+  generalize tokArg : Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [4]).toNat 32 0) = tok at hst
   generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [36]).toNat 32 0) = sub at hst
   generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [68]).toNat 32 0) = off at hst
-  clear * - hs hc hst hm hw hn fmp
+  clear * - hs hc hst hm hw hn fmp tokArg
   refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
@@ -778,7 +781,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_02b7_c157] at hs
   repeat step_spine_input
-  clear * - hs hc hst hm hw hn fmp cont
+  clear * - hs hc hst hm hw hn fmp cont tokArg
   simp only [List.set] at hst
   refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
@@ -814,7 +817,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall mid ek
   dsimp only [t_0ead_c84] at hs
   step_spine_all
-  clear * - hs hc hst hm hw hn fmp lenLt
+  clear * - hs hc hst hm hw hn fmp lenLt tokArg
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[163]? = some t_2f9c_c163 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
@@ -851,7 +854,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   have guard := guard (U256.eqCheck_eq_zero_iff.mp pass)
   show Ahead F (SubWrite F) SubCall nx ek
   dsimp only [t_0eed_c84] at hs
-  clear * - hs hc hst hm hw hn fmp2 lenLt guard
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard tokArg
   generalize mid.start.state.world = W at hw guard
   iterate 15 step_spine
   apply Ahead.mappingHash hs hc hst hm hw (readMapping _ _ _)
@@ -877,7 +880,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   intro nx _ hs hc hst hm hw
   show Ahead F (SubWrite F) SubCall nx ek
   dsimp only [t_0f10_c84] at hs
-  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7 tokArg
   iterate 10 step_spine
   simp only [List.set] at hst
   apply Ahead.mappingHash hs hc hst hm hw (readMapping _ _ _)
@@ -885,8 +888,8 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall nx ek
   iterate 5 step_spine
   simp only [List.set] at hst
-  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7 seen9
-  refine Ahead.store hs (fun _ => ⟨tok, W, guard, seen9, seen7, Or.inl ⟨?_, hw, ?_⟩⟩) ?_
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7 seen9 tokArg
+  refine Ahead.store hs (fun _ => ⟨tok, W, tokArg.symm, guard, seen9, seen7, Or.inl ⟨?_, hw, ?_⟩⟩) ?_
   · simp only [SStoreKey, hst, List.headD_cons]
     rfl
   · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
@@ -898,7 +901,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W1 at keep
   show Ahead F (SubWrite F) SubCall nx ek
-  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7 seen9 keep
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7 seen9 keep tokArg
   iterate 24 step_spine
   simp only [List.set] at hst
   apply Ahead.mappingHash hs hc hst hm hw (readMapping _ _ _)
@@ -911,7 +914,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   dsimp only [t_0c0e_c168] at hs
   iterate 14 step_spine
   simp only [List.set] at hst
-  refine Ahead.store hs (fun _ => ⟨tok, W, guard, seen9, seen7, Or.inr ⟨?_, ?_⟩⟩) ?_
+  refine Ahead.store hs (fun _ => ⟨tok, W, tokArg.symm, guard, seen9, seen7, Or.inr ⟨?_, ?_⟩⟩) ?_
   · simp only [SStoreKey, hst, List.headD_cons]
     rfl
   · intro k' ne

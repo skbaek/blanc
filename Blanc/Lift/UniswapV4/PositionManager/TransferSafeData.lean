@@ -120,6 +120,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (hst : nd.start.state.stack = cond :: fromM :: toM :: tok :: toW :: tok :: toM' :: ptr :: fromW :: len :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run)
+    (tokArg : tok = Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0))
     (pass : cond ≠ 0 → TransferAllowed F.start.context W tok) : Goal F g x nd none := by
   dsimp only [t_1d50_c20] at hs
   repeat xfer_step
@@ -156,7 +157,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_0c0e_c168] at hs
   repeat xfer_step
-  apply AtNode.sstore hs hc hst hm (fun inG _ _ => tokenStore gF allowed seen2
+  apply AtNode.sstore hs hc hst hm (fun inG _ _ => tokenStore gF tokArg allowed seen2
     (by rw [SStoreKey, hst]; rfl) (Or.inl rfl) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
@@ -173,7 +174,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_0c56_c204] at hs
   repeat xfer_step
-  apply AtNode.sstore hs hc hst hm (fun inG _ _ => tokenStore gF allowed seen3
+  apply AtNode.sstore hs hc hst hm (fun inG _ _ => tokenStore gF tokArg allowed seen3
     (by rw [SStoreKey, hst]; rfl) (Or.inr (Or.inl rfl)) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
@@ -206,7 +207,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   · intro nx _ hs hc hst hm hw
     dsimp only [t_1efb_c207] at hs
     repeat xfer_step
-    refine unsubscribe rules hs hc hst hm hw gF allowed (by decide +kernel) (fun mid hs hc hst => ?_)
+    refine unsubscribe rules hs hc hst hm hw gF tokArg allowed (by decide +kernel) (fun mid hs hc hst => ?_)
     dsimp only [t_1f04_c207] at hs
     obtain ⟨_, hm⟩ : ∃ m, mid.start.state.memory.ByteEq m := ⟨_, Memory.ByteEq.refl _⟩
     obtain ⟨_, hw⟩ : ∃ w, mid.start.state.world = w := ⟨_, rfl⟩
@@ -225,12 +226,13 @@ theorem dataAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (hst : nd.start.state.stack = cond :: fromM :: toM :: tok :: toW :: tok :: toM' :: ptr :: fromW :: len :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run)
+    (tokArg : tok = Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0))
     (pass : cond ≠ 0 → ApproveAllowed F.start.context W tok) : Goal F g x nd none := by
   dsimp only [t_1d49_c19] at hs
   repeat xfer_step
   apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
-    exact dataStores rules bound hs hc hst hm hw gW gF (fun h => Or.inl (pass h))
+    exact dataStores rules bound hs hc hst hm hw gW gF tokArg (fun h => Or.inl (pass h))
   · intro nx _ hs hc hst hm hw
     dsimp only [t_1f09_c19] at hs
     repeat xfer_step
@@ -246,7 +248,7 @@ theorem dataAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     repeat xfer_step
     refine cpsPre_jump (show cert.prog[20]? = some t_1d50_c20 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
-    refine dataStores rules bound hs hc hst hm hw gW gF (fun passed => Or.inr ?_)
+    refine dataStores rules bound hs hc hst hm hw gW gF tokArg (fun passed => Or.inr ?_)
     have h := U256.eqCheck_ne_zero_iff.mp passed
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256] at h
     exact (toAddress_toU256 _).symm.trans ((congrArg U256.toAddress h).trans (toAddress_toU256 _))
@@ -259,7 +261,8 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (hs : SFunc.RunPrefix cert nd t_1cfa_c104 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: toW :: ptr :: fromW :: len :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run) : Goal F g x nd none := by
+    (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run)
+    (tokArg : tok = Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0)) : Goal F g x nd none := by
   dsimp only [t_1cfa_c104] at hs
   repeat xfer_step
   xfer_hash seen0
@@ -288,7 +291,7 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     exact (toAddress_toU256 _).symm.trans ((congrArg U256.toAddress h).trans (toAddress_toU256 _))
   apply cpsPre_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
-    refine dataAuth rules bound hs hc hst hm hw gW gF (fun eq => Or.inl ?_)
+    refine dataAuth rules bound hs hc hst hm hw gW gF tokArg (fun eq => Or.inl ?_)
     have h := U256.eqCheck_ne_zero_iff.mp eq
     rw [maskRight] at h
     rw [← owner]
@@ -317,7 +320,7 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     repeat xfer_step
     refine cpsPre_jump (show cert.prog[19]? = some t_1d49_c19 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
-    refine dataAuth rules bound hs hc hst hm hw gW gF (fun flag => Or.inr ?_)
+    refine dataAuth rules bound hs hc hst hm hw gW gF tokArg (fun flag => Or.inr ?_)
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256, ApprovalWalk.stackAddressMask, owner,
       show Bytes.toU256 [5] = (5 : U256) from rfl] at flag
     change (Bytes.toU256 [255]) &&& _ ≠ 0 at flag
@@ -394,7 +397,7 @@ theorem safeTransferFromData_body {F x nd : Frame.Run.Node} {mem : Memory} {W : 
                 rw [U256.lt_iff_toNat_lt_toNat,
                   show (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255]).toNat = 2 ^ 64 - 1 from rfl]
                   at bound
-                exact dataGuard rules (by omega) hs hc hst hm hw hw (loc.mem (spine_self_mem _))
+                exact dataGuard rules (by omega) hs hc hst hm hw hw (loc.mem (spine_self_mem _)) rfl
               · intro nx _ hs _ _ _ _
                 exact halts hs (by decide +kernel) (by decide +kernel)
             · intro nx _ hs _ _ _ _

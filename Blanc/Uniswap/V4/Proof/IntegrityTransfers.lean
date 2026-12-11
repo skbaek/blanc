@@ -72,7 +72,7 @@ private theorem quietAt {F g w : Frame.Run.Node}
 private theorem storeBase {F w : Frame.Run.Node} (store : TransferStore F w) :
     ∃ key base, pairPre key base ∈ ownHashes F ∧ SStoreKey w = keccakTwoWords key base ∧
       (base = 2 ∨ base = 3 ∨ base = 4 ∨ base = 7 ∨ base = 9) := by
-  rcases store with ⟨k, seen, key⟩ | ⟨_, token, base, _, _, _, seen, key, which⟩
+  rcases store with ⟨k, seen, key⟩ | ⟨_, token, base, _, _, _, _, seen, key, which⟩
   · exact ⟨k, 3, seen, key, Or.inr (Or.inl rfl)⟩
   · refine ⟨token, base, seen, key, ?_⟩
     rcases which with h | h | h | h
@@ -97,7 +97,7 @@ private theorem tokenWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
   rw [preEq] at mem
   unfold tokenSlot at store
   rw [preEq] at store
-  rcases (steps w store.1).1 store.2.1 with ⟨k, seen, key⟩ | ⟨g, tok, base, gF, inG, allowed, seen, key, which⟩
+  rcases (steps w store.1).1 store.2.1 with ⟨k, seen, key⟩ | ⟨g, tok, base, gF, inG, allowed, -, seen, key, which⟩
   · have same := (alignWrite apart zeroOffset seen key mem store).2
     rcases token with rfl | rfl | rfl | rfl <;> exact absurd same (by decide +kernel)
   · obtain ⟨rfl, rfl⟩ := alignWrite apart zeroOffset seen key mem store
@@ -258,5 +258,33 @@ theorem transfer_entries_spawns {F : Frame.Run.Node} (member : entrySelector F �
     ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → TransferCall x s := by
   obtain ⟨entry, eq⟩ := transferEntryOf member
   exact fun x hx => (transferSteps entry eq frame x hx).2
+
+/-- **Row B2c names its token** (W1, `Proof/ConductInterface.lean`): in a frame of a transfer,
+under the hash premise for `t`, a store to one of `t`'s owner, approval, subscriber or record
+words is made only if the call data names `t` (its third argument word). -/
+theorem transfer_entries_name {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2c)
+    (frame : PosmFrame F) {ref : World} {t : U256} {a : Address}
+    (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) (w : Frame.Run.Node) (b : Nat)
+    (which : b ∈ [Posm.ownerOfBase, Posm.approvedBase, Posm.subscriberBase, Posm.infoBase])
+    (store : StoreTo F w (tokenSlot t b)) :
+    Blanc.Chain.calldataWord F.start.context.calldata 2 = t.toNat := by
+  obtain ⟨entry, eq⟩ := transferEntryOf member
+  have steps := transferSteps entry eq frame
+  have mem : Posm.tokenPre t b ∈ watchedPre ref t a := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at which
+    rcases which with rfl | rfl | rfl | rfl <;>
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+  have preEq : Posm.tokenPre t b = pairPre t b.toU256 := Posm.tokenPre_eq t b
+  rw [preEq] at mem
+  unfold tokenSlot at store
+  rw [preEq] at store
+  rcases (steps w store.1).1 store.2.1 with ⟨k, seen, key⟩ |
+      ⟨g, tok, base, gF, inG, allowed, named, seen, key, which'⟩
+  · have same := (alignWrite apart zeroOffset seen key mem store).2
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at which
+    rcases which with rfl | rfl | rfl | rfl <;> exact absurd same (by decide +kernel)
+  · obtain ⟨rfl, -⟩ := alignWrite apart zeroOffset seen key mem store
+    rw [← Blanc.Lift.UniswapV4.PoolManager.calldataWord_eq, named]
+    rfl
 
 end Blanc.V4.Proof
