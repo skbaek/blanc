@@ -11,6 +11,7 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.V4 Blanc.V4.Headline
 open Blanc.Lift.UniswapV4.PositionManager
 open Blanc.Lift.UniswapV4.PositionManager.HandlerEntry (HandlerSpec)
+open Blanc.Lift.UniswapV4.PositionManager.ApprovalWalk (loadedOwner)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerBurn (GuardAt)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (SendsSafe StaticPrefix)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall (posmCall)
@@ -59,12 +60,13 @@ def SpawnNamesPosition (s : Spawn) (p : Pos) : Prop :=
   ∀ made : Call, made.message = s.child.message → positionNamed made = p
 
 /-- Every manager liquidity call in an action frame has its own check. An approved call names the
-position filed at that check, while a mint has the `ALREADY_MINTED` check. -/
+position filed at that check with a nonzero owner, while a mint has the `ALREADY_MINTED` check. -/
 def RequestPositionCall (F x : Frame.Run.Node) (s : Spawn) : Prop :=
   ∀ t : U256, s.child.message.context.recipient = manager →
     calldataSelector s.child.message.context.calldata = selModifyLiquidity →
     calldataWord s.child.message.context.calldata 8 = t.toNat →
-    CheckedBefore F x (fun w => LockerPasses F t w ∧ SpawnNamesPosition s (Lp.position w t)) ∨
+    CheckedBefore F x (fun w => LockerPasses F t w ∧ Lp.owner w t ≠ 0 ∧
+      SpawnNamesPosition s (Lp.position w t)) ∨
       CheckedBefore F x (Unminted t)
 
 private theorem action_spawn_caller {F x : Frame.Run.Node} {s : Spawn}
@@ -84,7 +86,8 @@ private theorem action_spawn_caller {F x : Frame.Run.Node} {s : Spawn}
 theorem requestPositionCall_atGuard {F g x : Frame.Run.Node} {s : Spawn} {t liq : U256}
     {hook : Bytes} (frame : PosmFrame F) (entry : entrySelector F ∈ rowB2ef)
     (static : AllStaticProtectedKept F) (sized : FrameSized F)
-    (guard : GuardAt F g t) (loc : Frame.Run.spine g.run <:+ Frame.Run.spine F.run)
+    (guard : GuardAt F g t) (owner : (loadedOwner F.start.context g.start.state.world t).toU256 ≠ 0)
+    (loc : Frame.Run.spine g.run <:+ Frame.Run.spine F.run)
     (pre : StaticPrefix g x) (spawn : nodeSpawn x = some s)
     (salt : calldataWord s.child.message.context.calldata 8 = t.toNat)
     (read : PosmCallAtGuard F g x t liq hook s.child.message.context.calldata) :
@@ -92,11 +95,15 @@ theorem requestPositionCall_atGuard {F g x : Frame.Run.Node} {s : Spawn} {t liq 
   intro targetToken target _ selSalt
   have same : targetToken = t := U256.toNat_inj _ _ (selSalt.symm.trans salt)
   subst targetToken
+  have recipient : F.start.context.recipient = Posm.addr := beq_iff_eq.mp frame.runsAs
+  have owned : Lp.owner (nodeWorldN g) t ≠ 0 := by
+    rw [Lp.owner_eq, Posm.word, ← recipient]
+    exact fun h => owner (by change loadedOwner F.start.context g.start.state.world t = 0 at h
+                             rw [h]; rfl)
   refine Or.inl ⟨g, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre,
-    guard_lockerPasses frame lockerIsAtHandlerReads entry static sized guard, ?_⟩
+    guard_lockerPasses frame lockerIsAtHandlerReads entry static sized guard, owned, ?_⟩
   intro made message
   have caller := action_spawn_caller frame (loc.subset pre.mem) spawn target
-  have recipient : F.start.context.recipient = Posm.addr := beq_iff_eq.mp frame.runsAs
   have bytes := read.atGuard
   unfold word at bytes
   rw [recipient] at bytes
@@ -135,8 +142,8 @@ theorem requestPosition_increaseSpec (frame : PosmFrame F) (entry : entrySelecto
   match args, len, pre, hst with
   | [x0, x1, x2, x3, x4, x5], _, pre, hst =>
     exact increaseWalkAtGuard frame.noStateGas
-      (fun _ _ _ gd loc path sp _ _ salt _ _ bytes _ _ =>
-        requestPositionCall_atGuard frame entry static sized gd loc path sp salt bytes)
+      (fun _ _ _ gd owner loc path sp _ _ salt _ _ bytes _ _ =>
+        requestPositionCall_atGuard frame entry static sized gd owner loc path sp salt bytes)
       (fun _ _ _ => requestPosition_notify) fmp pre hs hc hst hm rfl
       (fun mid M' same hc hst hm fmp _ => k mid M' same hc hst hm fmp)
 
@@ -147,8 +154,8 @@ theorem requestPosition_decreaseSpec (frame : PosmFrame F) (entry : entrySelecto
   match args, len, pre, hst with
   | [x0, x1, x2, x3, x4, x5], _, pre, hst =>
     exact decreaseWalkAtGuard frame.noStateGas
-      (fun _ _ _ gd loc path sp _ _ salt _ _ bytes _ _ =>
-        requestPositionCall_atGuard frame entry static sized gd loc path sp salt bytes)
+      (fun _ _ _ gd owner loc path sp _ _ salt _ _ bytes _ _ =>
+        requestPositionCall_atGuard frame entry static sized gd owner loc path sp salt bytes)
       (fun _ _ _ => requestPosition_notify) fmp pre hs hc hst hm rfl
       (fun mid M' same hc hst hm fmp _ => k mid M' same hc hst hm fmp)
 
@@ -160,9 +167,9 @@ theorem requestPosition_deltasSpec (frame : PosmFrame F) (entry : entrySelector 
   | [x0, x1, x2, x3, x4], _, pre, hst =>
     refine deltasWalkAtGuard frame.noStateGas requestPosition_safe ?_
       (fun _ _ _ => requestPosition_notify) fmp pre hs hc hst hm rfl k
-    intro _ _ _ gd loc path sp _ salt _ _ bytes
+    intro _ _ _ gd owner loc path sp _ salt _ _ bytes
     obtain ⟨_, data⟩ := bytes
-    exact requestPositionCall_atGuard frame entry static sized gd loc path sp salt data
+    exact requestPositionCall_atGuard frame entry static sized gd owner loc path sp salt data
 
 end
 
