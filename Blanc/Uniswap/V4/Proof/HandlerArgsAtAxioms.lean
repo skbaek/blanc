@@ -129,3 +129,8 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.CallbackActions.checkLoopOkI [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.CallbackActions.callbackArmOkI [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.CallbackActions.callbackFrameOkAtI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.Ahead.call [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.modify295G [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks.decreaseWalkG [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks.increaseWalkG [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMintCall.mintCallG [propext, Classical.choice, Quot.sound]
