@@ -171,44 +171,35 @@ theorem Lp.unsubscribeSlots_apart {hist : History} {wr W : World} {t : U256} {a 
 open Classical in
 /-- **The first leg's notification is among the two contracts' calls in the transaction's call**:
 a call listed at `unsubscribe(t)`'s own level, in the actual prefix `P` of the bundle's frame
-(`Lp.FirstLeg`), is among `callsAmong (ownCalls [attempt execution])` with the same call and world
-after. -/
-theorem Lp.firstLeg_call_attempt {execution : TopLevel.Execution} {s st2 : Frame.State}
-    (hrun : execution.running = ⟨0, execution.frame.message.context, s⟩)
-    (ours : Lp.Ours execution.frame.message.context)
-    {P : Frame.Run.Prefix ⟨0, execution.frame.message.context, s⟩
-      ⟨0x1be1, execution.frame.message.context, st2⟩}
-    {st1 : Frame.State} {p1 : Frame.Run.Prefix ⟨0, execution.frame.message.context, s⟩
-      ⟨0x1be1, execution.frame.message.context, st1⟩} {f1 : Frame} {pend1 : Pending} {pc1 : Nat}
-    {cr1 : Frame.Running} {out1 rs1 : Frame.State}
-    {spawn1 : step ⟨0x1be1, execution.frame.message.context, st1⟩ = .ok (.spawn f1 pend1 pc1)}
+(`Lp.FirstLeg`), is among `callsAmong (ownCalls [root.attempt])` with the same call and world
+after, for any call `root` of the two contracts whose code ran the bundle's frame (`R`). -/
+theorem Lp.firstLeg_call_attempt {ctx : CallContext} {s st2 : Frame.State} {r : Frame.Running}
+    {e : Except Fault Frame.Exit} (R : Frame.Run r (.exit e)) (hr : r = ⟨0, ctx, s⟩)
+    {root : CallMade} (rinside : root.inside = tried R)
+    (ours : Lp.Ours root.call.message.context)
+    {P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩}
+    {st1 : Frame.State} {p1 : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st1⟩} {f1 : Frame}
+    {pend1 : Pending} {pc1 : Nat} {cr1 : Frame.Running} {out1 rs1 : Frame.State}
+    {spawn1 : step ⟨0x1be1, ctx, st1⟩ = .ok (.spawn f1 pend1 pc1)}
     {ent1 : enter f1 = .run cr1} {run1 : Frame.Run cr1 (.exit (.ok (.finished [] out1)))}
-    {hr1 : resumeCaller execution.frame.message.context.block.rules f1 pend1
-      (.ok (.finished [] out1) >>= settle f1) = .ok rs1}
-    {p12 : Frame.Run.Prefix ⟨pc1, execution.frame.message.context, rs1⟩
-      ⟨0x1be1, execution.frame.message.context, st2⟩}
+    {hr1 : resumeCaller ctx.block.rules f1 pend1 (.ok (.finished [] out1) >>= settle f1) = .ok rs1}
+    {p12 : Frame.Run.Prefix ⟨pc1, ctx, rs1⟩ ⟨0x1be1, ctx, st2⟩}
     (hP : P = Frame.Run.append p1 (.callRan spawn1 ent1 run1 hr1 p12))
     (unsubOurs : Lp.Ours f1.message.context)
     {made : Call} {inside : List Item} {after : World}
     (listed : Item.call made inside after ∈ calls (tried run1)) :
-    ∃ c ∈ callsAmong (ownCalls [attempt execution]), c.call = made ∧ c.after = after := by
-  obtain ⟨frame, running, ent⟩ := execution
-  dsimp only at hrun ours hP spawn1 hr1 ⊢
-  subst hrun
-  let ex : TopLevel.Execution := ⟨frame, ⟨0, frame.message.context, s⟩, ent⟩
-  have hm : Frame.run ⟨0x1be1, frame.message.context, st2⟩ = ex.outcome :=
-    (Frame.Run.run_eq_of_prefix P).symm.trans ((Frame.run_iff _ _).mp ⟨ex.run⟩)
-  obtain ⟨u⟩ : Nonempty (Frame.Run ⟨0x1be1, frame.message.context, st2⟩ (.exit ex.outcome)) :=
-    (Frame.run_iff _ _).mpr hm
-  have triedEq : tried ex.run = tried P ++ tried u := by
-    rw [Subsingleton.elim ex.run (Frame.Run.append P u), CallView.tried_append]
+    ∃ c ∈ callsAmong (ownCalls [root.attempt]), c.call = made ∧ c.after = after := by
+  subst hr
+  have hm : Frame.run ⟨0x1be1, ctx, st2⟩ = e :=
+    (Frame.Run.run_eq_of_prefix P).symm.trans ((Frame.run_iff _ _).mp ⟨R⟩)
+  obtain ⟨u⟩ : Nonempty (Frame.Run ⟨0x1be1, ctx, st2⟩ (.exit e)) := (Frame.run_iff _ _).mpr hm
+  have triedEq : tried R = tried P ++ tried u := by
+    rw [Subsingleton.elim R (Frame.Run.append P u), CallView.tried_append]
   obtain ⟨inside', mem⟩ := mem_callsAmong_ownCalls_keeping Lp.Ours (tried run1) made inside after
     listed
   refine ⟨⟨made, inside', after⟩, ?_, rfl, rfl⟩
-  change _ ∈ callsAmong (ownCalls [Item.call (ownCall ex).made.call
-    (keeping Lp.Ours (tried ex.run)) (ownCall ex).made.after])
-  rw [callsAmong_ownCalls_call,
-    ite_eq_left (show Lp.Ours (ownCall ex).made.call.message.context from ours), triedEq, hP,
+  change _ ∈ callsAmong (ownCalls [Item.call root.call (keeping Lp.Ours root.inside) root.after])
+  rw [callsAmong_ownCalls_call, ite_eq_left ours, rinside, triedEq, hP,
     CallView.tried_append, CallView.tried, keeping_append, keeping_append,
     keeping, keeping, ite_eq_left unsubOurs, ownCalls_append', ownCalls_append']
   have ca (l r : List Item) : callsAmong (l ++ r) = callsAmong l ++ callsAmong r :=
@@ -400,7 +391,8 @@ theorem Lp.positionKept_firstLeg {hist : History} {freshAt posmFreshAt readAt : 
   rcases kept1 with atWorld2 | ⟨made, inside, listed, notify, start⟩
   · rw [atWorld2]
     exact toWorld2
-  · obtain ⟨c, mem, hcall, hafter⟩ := Lp.firstLeg_call_attempt hrun (.inr posm) hP
+  · obtain ⟨c, mem, hcall, hafter⟩ := Lp.firstLeg_call_attempt (root := (ownCall execution).made) execution.run hrun rfl
+      (.inr posm) hP
       (.inr ⟨rec1, code1⟩) listed
     have kept : SamePosition held.t c.call.start c.after := by
       by_cases ours : Lp.Ours c.call.message.context

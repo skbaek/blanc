@@ -130,28 +130,27 @@ theorem callsAmong_ownCalls_keeping_quiet : ∀ (L : List Item),
       exact ⟨i, List.mem_cons_of_mem _ m⟩
 termination_by L => sizeOf L
 
-/-- **What a frame did along a prefix of the transaction's call is among what the call tried**:
-each call the two contracts made along a prefix `P` of the call's run is one they made in
-`attempt execution`, with the same call and world after, and, for a call to outside code, the same
-list inside. -/
-theorem Lp.ownCalls_did_prefix {execution : TopLevel.Execution} {m : Frame.Running}
-    (P : Frame.Run.Prefix execution.running m) (ours : Lp.Ours execution.frame.message.context) :
+/-- **What a frame did along a prefix of a call's run is among what the call tried**: each call the
+two contracts made along a prefix `P` of the run `R` of the code of a call `root` of the two
+contracts is one they made in `root.attempt`, with the same call and world after, and, for a call
+to outside code, the same list inside. -/
+theorem Lp.ownCalls_did_prefix {r m : Frame.Running} {e : Except Fault Frame.Exit}
+    (R : Frame.Run r (.exit e)) {root : CallMade} (rinside : root.inside = tried R)
+    (P : Frame.Run.Prefix r m) (ours : Lp.Ours root.call.message.context) :
     ∀ c ∈ callsAmong (ownCalls (did P)),
-      ∃ c' ∈ callsAmong (ownCalls [attempt execution]), c'.call = c.call ∧ c'.after = c.after ∧
+      ∃ c' ∈ callsAmong (ownCalls [root.attempt]), c'.call = c.call ∧ c'.after = c.after ∧
         (¬ Lp.Ours c.call.message.context → c'.inside = c.inside) := by
   intro c member
   rw [← keeping_never_tried P (fun out h => by cases h)] at member
-  obtain ⟨c', mem', e⟩ := callsAmong_ownCalls_keeping_ours (tried P) c member
-  refine ⟨c', ?_, e⟩
-  have hm : Frame.run m = execution.outcome :=
-    (Frame.Run.run_eq_of_prefix P).symm.trans ((Frame.run_iff _ _).mp ⟨execution.run⟩)
-  obtain ⟨u⟩ : Nonempty (Frame.Run m (.exit execution.outcome)) := (Frame.run_iff m _).mpr hm
-  have triedEq : tried execution.run = tried P ++ tried u := by
-    rw [Subsingleton.elim execution.run (Frame.Run.append P u), CallView.tried_append]
-  change c' ∈ callsAmong (ownCalls [Item.call (ownCall execution).made.call
-    (keeping Lp.Ours (tried execution.run)) (ownCall execution).made.after])
-  rw [callsAmong_ownCalls_call,
-    ite_eq_left (show Lp.Ours (ownCall execution).made.call.message.context from ours), triedEq, keeping_append, ownCalls_append']
+  obtain ⟨c', mem', same⟩ := callsAmong_ownCalls_keeping_ours (tried P) c member
+  refine ⟨c', ?_, same⟩
+  have hm : Frame.run m = e :=
+    (Frame.Run.run_eq_of_prefix P).symm.trans ((Frame.run_iff _ _).mp ⟨R⟩)
+  obtain ⟨u⟩ : Nonempty (Frame.Run m (.exit e)) := (Frame.run_iff m _).mpr hm
+  have triedEq : tried R = tried P ++ tried u := by
+    rw [Subsingleton.elim R (Frame.Run.append P u), CallView.tried_append]
+  change c' ∈ callsAmong (ownCalls [Item.call root.call (keeping Lp.Ours root.inside) root.after])
+  rw [callsAmong_ownCalls_call, ite_eq_left ours, rinside, triedEq, keeping_append, ownCalls_append']
   refine List.mem_cons_of_mem _ (List.mem_append_left _ ?_)
   rw [callsAmong, List.filterMap_append]
   exact List.mem_append_left _ mem'
@@ -333,7 +332,8 @@ theorem Lp.firstLeg_rulesOver_of_behaves {hist : History} {freshAt : Nat}
   refine Lp.firstLeg_rulesOver_of B ⟨(reads _ List.mem_cons_self).1, (reads _ List.mem_cons_self).2.1⟩
     (fun a m => ⟨(reads a (List.mem_cons_of_mem _ m)).1, (reads a (List.mem_cons_of_mem _ m)).2.1⟩)
     leg ours hfork coded toStart' fun c member cOurs => ?_
-  obtain ⟨c', mem', hcall, hafter, hin⟩ := Lp.ownCalls_did_prefix P ours c member
+  obtain ⟨c', mem', hcall, hafter, hin⟩ := Lp.ownCalls_did_prefix (root := (ownCall ⟨frame, ⟨0, frame.message.context, s⟩, ent⟩).made)
+    (⟨frame, ⟨0, frame.message.context, s⟩, ent⟩ : TopLevel.Execution).run rfl P ours c member
   have rules := inside c' mem' (by rw [hcall]; exact cOurs)
   rw [hcall, hafter, hin cOurs] at rules
   exact rules
