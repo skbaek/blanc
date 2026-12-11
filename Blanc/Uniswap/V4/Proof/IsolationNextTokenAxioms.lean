@@ -12,3 +12,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.modify_nextId_next [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.unlock_call_quietPrefix [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.nextId_at_mint_of [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.CallView.RanAt.modifyFirstCall [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.nextId_at_mint [propext, Classical.choice, Quot.sound]
