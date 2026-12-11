@@ -227,16 +227,35 @@ theorem carry40 {m M : Memory} {n : U256} (hm : m.ByteEq M) (e : M.wordAt 0x40 =
 theorem carryFmp {m M : Memory} (hm : m.ByteEq M) (f : FmpOk M) : ∃ M1 : Memory, m.ByteEq M1 ∧ FmpOk M1 :=
   ⟨M, hm, f⟩
 
-/-- **The pool-key decoder at `0x44d0`**: it allocates five words, copies the key from call data
-into them (checking each field) and returns their pointer; it keeps `FmpOk`, stores nothing and
-spawns nothing. -/
-theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
+/-- **The pool key the decoder at `0x44d0` lays at `p`**: its five words are the call data's words
+at `off`, `off + 0x20`, …, `off + 0x80`. -/
+structure KeyCd (M : Memory) (p : U256) (cd : Bytes) (off : U256) : Prop where
+  w0 : M.wordAt p.toNat = Bytes.toU256 (cd.sliceD off.toNat 32 0)
+  w1 : M.wordAt (p.toNat + 32) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [32]).toNat 32 0)
+  w2 : M.wordAt (p.toNat + 64) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [64]).toNat 32 0)
+  w3 : M.wordAt (p.toNat + 96) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [96]).toNat 32 0)
+  w4 : M.wordAt (p.toNat + 128) = Bytes.toU256 (cd.sliceD (off + Bytes.toU256 [128]).toNat 32 0)
+
+set_option hygiene false in
+/-- `cd_step`, keeping the loaded word's equation. -/
+macro "cd_stepV " h:ident : tactic =>
+  `(tactic| (try simp only [List.set] at hst
+             refine cpsPre_calldataload hs hc hst hm hw ?_
+             intro nx hs hc hst hm hw
+             generalize $h:ident : Bytes.toU256 _ = cdv at hst))
+
+/-- **The pool-key decoder at `0x44d0`, with its values**: it allocates five words below the
+free-memory pointer, copies the key from call data at `off` into them (checking each field,
+`KeyCd`) and returns their pointer; it keeps `FmpOk`, stores nothing and spawns nothing. -/
+theorem decodeKeyV {off sz r : U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_44d0_c302 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = off :: sz :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (p : U256) (M' : Memory), ek = some mid → mid.start.context = ctx →
       mid.start.state.stack = p :: rest → mid.start.state.memory.ByteEq M' →
-      mid.start.state.world = W → FmpOk M' → SAhead F g S C mid none) :
+      mid.start.state.world = W → FmpOk M' →
+      0x60 ≤ p.toNat → p.toNat + 0xa0 ≤ (M'.wordAt 0x40).toNat → KeyCd M' p ctx.calldata off →
+      SAhead F g S C mid none) :
     SAhead F g S C nd ek := by
   dsimp only [t_44d0_c302] at hs
   step_spine_all
@@ -253,16 +272,15 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   refine SAhead.enterCall (show cert.prog[226]? = some t_068d_c226 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine alloc5S hs hc hst hm hw ?_
-  intro mid n same hc hst hm hw above bound _
+  intro mid n same hc hst hm hw above bound eqn
   have hs := cont mid same
   have fn : FmpOk (M.write 0x40 n.toBytes) := FmpOk.set (by omega) bound
   clear cont same
   show SAhead F g S C mid ek
   dsimp only [t_44e8_c302] at hs
   step_spine_all
-  cd_step
+  cd_stepV hv0
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 (n := n) hm (by fmp_simp)
   refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
   refine check155 hs hc hst hm hw ?_
@@ -272,8 +290,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_44f8_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv1
   step_spine_all
   refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -284,8 +301,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_4508_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv2
   step_spine_all
   refine SAhead.enterCall (show cert.prog[248]? = some t_2896_c248 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -296,8 +312,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_451b_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv3
   step_spine_all
   refine SAhead.enterCall (show cert.prog[249]? = some t_2876_c249 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -308,8 +323,7 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_452e_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
-  cd_step
+  cd_stepV hv4
   step_spine_all
   refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -320,10 +334,37 @@ theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
   show SAhead F g S C mid ek
   dsimp only [t_453f_c302] at hs
   step_spine_all
-  obtain ⟨M1, hm, e40⟩ := carry40 hm (by fmp_simp; exact e40)
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
-  exact k mid _ _ same hc hst hm hw (fmpOk_of_wordAt (e40.trans (Memory.wordAt_write_self _ _ _).symm) fn)
+  have en : n.toNat = P.toNat + 160 := by
+    rw [eqn]
+    exact (fmp_add_ge lo hi (by decide)).2
+  refine k mid _ _ same hc hst hm hw (fmpOk_of_wordAt (M := M.write 0x40 n.toBytes) (by fmp_simp) fn)
+    (by omega) (by fmp_simp; omega) ?_
+  rw [(fmp_add_ge lo hi (c := Bytes.toU256 [32]) (by decide)).2,
+    (fmp_add_ge lo hi (c := Bytes.toU256 [64]) (by decide)).2,
+    (fmp_add_ge lo hi (c := Bytes.toU256 [96]) (by decide)).2,
+    (fmp_add_ge lo hi (c := Bytes.toU256 [128]) (by decide)).2,
+    show (Bytes.toU256 [32]).toNat = 32 from rfl, show (Bytes.toU256 [64]).toNat = 64 from rfl,
+    show (Bytes.toU256 [96]).toNat = 96 from rfl, show (Bytes.toU256 [128]).toNat = 128 from rfl]
+  constructor <;>
+    simp (disch := first | (rw [U256.length_toBytes]; omega) | omega) only
+      [Memory.wordAt_write_disjoint, Memory.wordAt_write_self] <;>
+    first | exact hv0.symm | exact hv1.symm | exact hv2.symm | exact hv3.symm | exact hv4.symm
+
+
+/-- **The pool-key decoder at `0x44d0`**: it allocates five words, copies the key from call data
+into them (checking each field) and returns their pointer; it keeps `FmpOk`, stores nothing and
+spawns nothing. (`decodeKeyV` without its values.) -/
+theorem decodeKeyS {off sz r : U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_44d0_c302 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = off :: sz :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (p : U256) (M' : Memory), ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = p :: rest → mid.start.state.memory.ByteEq M' →
+      mid.start.state.world = W → FmpOk M' → SAhead F g S C mid none) :
+    SAhead F g S C nd ek :=
+  decodeKeyV fmp hs hc hst hm hw fun mid p M' same hc hst hm hw f _ _ _ => k mid p M' same hc hst hm hw f
 
 end
 
