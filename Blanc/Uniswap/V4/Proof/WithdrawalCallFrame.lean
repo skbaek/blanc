@@ -37,41 +37,42 @@ theorem Lp.transactionPrepare_warm {block : BlockContext} {σ : State} {adm : Tr
     (hp : Transaction.prepare block σ adm tx = .ok prep) :
     prep.input.message.context.caller ∈ prep.input.checkpoint.accessedAddresses ∧
       prep.input.message.context.recipient ∈ prep.input.checkpoint.accessedAddresses ∧
-      prep.input.message.context.block = block := by
+      prep.input.message.context.block = block ∧
+      prep.input.checkpoint.machine.gasLeft = prep.input.message.gas := by
   unfold Transaction.prepare at hp
   obtain ⟨st, -, hp⟩ := Except.bind_eq_ok hp
   cases hp
   exact ⟨Std.HashSet.mem_insertMany_list.2 (.inr (List.elem_iff.mpr
       (List.mem_append_right _ List.mem_cons_self))),
     Std.HashSet.mem_insertMany_list.2 (.inr (List.elem_iff.mpr
-      (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)))), rfl⟩
+      (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)))), rfl, rfl⟩
 
 private theorem authorizationStep_keeps {auth : Authorization} {input prepared : TopLevel.Input}
     {refund refund' : U256} (h : TopLevel.authorizationStep auth input refund = .ok (prepared, refund')) :
-    prepared.message = input.message ∧
+    prepared.message = input.message ∧ prepared.checkpoint.machine = input.checkpoint.machine ∧
       ∀ a ∈ input.checkpoint.accessedAddresses, a ∈ prepared.checkpoint.accessedAddresses := by
   unfold TopLevel.authorizationStep at h
   dsimp only at h
   split_ifs at h
-  · cases h; exact ⟨rfl, fun _ h => h⟩
-  · cases h; exact ⟨rfl, fun _ h => h⟩
+  · cases h; exact ⟨rfl, rfl, fun _ h => h⟩
+  · cases h; exact ⟨rfl, rfl, fun _ h => h⟩
   · split at h
-    · cases h; exact ⟨rfl, fun _ h => h⟩
+    · cases h; exact ⟨rfl, rfl, fun _ h => h⟩
     · cases h
-    · split_ifs at h <;> cases h <;> exact ⟨rfl, fun _ ha => Std.HashSet.mem_insert.2 (.inr ha)⟩
+    · split_ifs at h <;> cases h <;> exact ⟨rfl, rfl, fun _ ha => Std.HashSet.mem_insert.2 (.inr ha)⟩
 
 private theorem authorizationLoop_keeps {auths : List Authorization} {input prepared : TopLevel.Input}
     {refund refund' : U256} (h : TopLevel.authorizationLoop auths input refund = .ok (prepared, refund')) :
-    prepared.message = input.message ∧
+    prepared.message = input.message ∧ prepared.checkpoint.machine = input.checkpoint.machine ∧
       ∀ a ∈ input.checkpoint.accessedAddresses, a ∈ prepared.checkpoint.accessedAddresses := by
   induction auths generalizing input refund with
-  | nil => cases h; exact ⟨rfl, fun _ h => h⟩
+  | nil => cases h; exact ⟨rfl, rfl, fun _ h => h⟩
   | cons auth rest ih =>
     unfold TopLevel.authorizationLoop at h
     obtain ⟨⟨mid, _⟩, hstep, hrem⟩ := Except.bind_eq_ok h
-    obtain ⟨m1, w1⟩ := authorizationStep_keeps hstep
-    obtain ⟨m2, w2⟩ := ih hrem
-    exact ⟨m2.trans m1, fun a ha => w2 a (w1 a ha)⟩
+    obtain ⟨m1, c1, w1⟩ := authorizationStep_keeps hstep
+    obtain ⟨m2, c2, w2⟩ := ih hrem
+    exact ⟨m2.trans m1, c2.trans c1, fun a ha => w2 a (w1 a ha)⟩
 
 /-- **Preparing a top-level message without state gas keeps its sender, recipient and block, and
 every warm address.** -/
@@ -81,22 +82,25 @@ theorem Lp.topPrepare_keeps {input : TopLevel.Input} {m : Message} {cp : Frame.S
     m.context.caller = input.message.context.caller ∧
       m.context.recipient = input.message.context.recipient ∧
       m.context.block = input.message.context.block ∧
-      ∀ a ∈ input.checkpoint.accessedAddresses, a ∈ cp.accessedAddresses := by
+      (∀ a ∈ input.checkpoint.accessedAddresses, a ∈ cp.accessedAddresses) ∧
+      m.gas = input.message.gas ∧ cp.machine = input.checkpoint.machine := by
   simp only [TopLevel.prepare, hn, TopLevel.prepareWithoutStateGas] at h
   split at h
   · split at h <;> cases h
-    exact ⟨rfl, rfl, rfl, fun _ h => h⟩
+    exact ⟨rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
   · obtain ⟨⟨authorized, _⟩, ha, h⟩ := Except.bind_eq_ok h
     cases h
     have keeps : authorized.message.context.caller = input.message.context.caller ∧
         authorized.message.context.recipient = input.message.context.recipient ∧
         authorized.message.context.block = input.message.context.block ∧
-        ∀ a ∈ input.checkpoint.accessedAddresses, a ∈ authorized.checkpoint.accessedAddresses := by
+        (∀ a ∈ input.checkpoint.accessedAddresses, a ∈ authorized.checkpoint.accessedAddresses) ∧
+        authorized.message.gas = input.message.gas ∧
+        authorized.checkpoint.machine = input.checkpoint.machine := by
       unfold TopLevel.applyAuthorizations at ha
       split at ha
-      · cases ha; exact ⟨rfl, rfl, rfl, fun _ h => h⟩
+      · cases ha; exact ⟨rfl, rfl, rfl, fun _ h => h, rfl, rfl⟩
       · obtain ⟨⟨mid, _⟩, hl, ha⟩ := Except.bind_eq_ok ha
-        obtain ⟨hm, hw⟩ := authorizationLoop_keeps hl
+        obtain ⟨hm, hc, hw⟩ := authorizationLoop_keeps hl
         dsimp only at ha
         split at ha
         · cases ha
@@ -105,13 +109,14 @@ theorem Lp.topPrepare_keeps {input : TopLevel.Input} {m : Message} {cp : Frame.S
               mid.message.context.caller = _),
             (congrArg (fun m : Message => m.context.recipient) hm :
               mid.message.context.recipient = _),
-            (congrArg (fun m : Message => m.context.block) hm : mid.message.context.block = _), hw⟩
-    obtain ⟨k1, k2, k3, k4⟩ := keeps
+            (congrArg (fun m : Message => m.context.block) hm : mid.message.context.block = _), hw,
+            (congrArg (fun m : Message => m.gas) hm : mid.message.gas = _), hc⟩
+    obtain ⟨k1, k2, k3, k4, k5, k6⟩ := keeps
     unfold TopLevel.resolveCodeDelegation
     dsimp only
     split
-    · exact ⟨k1, k2, k3, k4⟩
-    · exact ⟨k1, k2, k3, fun a h => Std.HashSet.mem_insert.2 (.inr (k4 a h))⟩
+    · exact ⟨k1, k2, k3, k4, k5, k6⟩
+    · exact ⟨k1, k2, k3, fun a h => Std.HashSet.mem_insert.2 (.inr (k4 a h)), k5, k6⟩
 
 /-- The manager's forks warm by EIP-2929. -/
 theorem managerForks_access {f : Fork} (hf : f ∈ managerForks) : f.ruleSet.access = .eip2929 := by
@@ -150,9 +155,9 @@ theorem Lp.rootSelfWarm {hist : History} {landing : BlockInProgress hist} {tx : 
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
     (run : IsRunAs landing tx admitted execution) : SelfWarm (rootNode execution) := by
   obtain ⟨prep, f, ⟨hp, refund, framed⟩, entry⟩ := run
-  obtain ⟨warmCaller, warmRecipient, block⟩ := Lp.transactionPrepare_warm hp
+  obtain ⟨warmCaller, warmRecipient, block, -⟩ := Lp.transactionPrepare_warm hp
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
-  obtain ⟨k1, k2, k3, k4⟩ := Lp.topPrepare_keeps (by rw [block]; exact noGas) framed
+  obtain ⟨k1, k2, k3, k4, -, -⟩ := Lp.topPrepare_keeps (by rw [block]; exact noGas) framed
   obtain ⟨running, he, rfl⟩ := Frame.topLevelExecution?_eq_some entry
   have ctx := (Frame.enterWith_run he).2.1
   have acc := Lp.enterWith_run_accessedAddresses he
@@ -345,7 +350,7 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
     ∃ (f : Frame) (s : Frame.State) (G : Frame.Run.Node),
       G.start = ⟨0, f.message.context, s⟩ ∧ c.made.call.message = f.message ∧
       c.made.call.start = s.world ∧ Lp.ReturnsBack c.made f.message.context s ∧
-      c.made.inside = tried G.run ∧
+      c.made.inside = tried G.run ∧ s.machine.gasLeft = f.message.gas ∧
       CallFrameFacts (execution.running.state.world, landing.block) G ∧
       ReachedOutside manager (rootNode execution) c.before G := by
   obtain ⟨forks, placed⟩ := readFor
@@ -356,11 +361,18 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
   have facts := execution_rootFacts forks placed.1 admits isRun
   have rootBlock : (rootNode execution).start.context.block = landing.block := by
     obtain ⟨prep, f, ⟨hp, refund, framed⟩, entry⟩ := isRun
-    obtain ⟨-, -, block⟩ := Lp.transactionPrepare_warm hp
-    obtain ⟨-, -, k3, -⟩ := Lp.topPrepare_keeps (by rw [block]; exact noGas) framed
+    obtain ⟨-, -, block, -⟩ := Lp.transactionPrepare_warm hp
+    obtain ⟨-, -, k3, -, -, -⟩ := Lp.topPrepare_keeps (by rw [block]; exact noGas) framed
     obtain ⟨running, he, rfl⟩ := Frame.topLevelExecution?_eq_some entry
     change running.context.block = landing.block
     rw [(Frame.enterWith_run he).2.1, k3, block]
+  have rootGas : execution.running.state.machine.gasLeft = execution.frame.message.gas := by
+    obtain ⟨prep, f, ⟨hp, refund, framed⟩, entry⟩ := isRun
+    obtain ⟨-, -, block, gas⟩ := Lp.transactionPrepare_warm hp
+    obtain ⟨-, -, -, -, k5, k6⟩ := Lp.topPrepare_keeps (by rw [block]; exact noGas) framed
+    obtain ⟨running, he, rfl⟩ := Frame.topLevelExecution?_eq_some entry
+    change running.state.machine.gasLeft = f.message.gas
+    rw [(Frame.enterWith_run he).2.2, k6, gas, k5]
   have root : CallFrameFacts (execution.running.state.world, landing.block) (rootNode execution) :=
     ⟨⟨facts, heldRoot.stored⟩, Lp.rootSelfWarm isRun, heldRoot, rootBlock, fun _ _ => rfl⟩
   have eta : ∀ r : Frame.Running, r = ⟨r.pc, r.context, r.state⟩ := fun _ => rfl
@@ -375,8 +387,8 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
         exact landing.fork_mem)
       root member (.inr ⟨recip, value0⟩) ready.2.2.2.2.2 with rfl | ⟨G, rc⟩
   · -- The transaction's own call.
-    refine ⟨execution.frame, execution.running.state, rootNode execution, ?_, rfl, rfl, ?_, rfl, root,
-      .here _⟩
+    refine ⟨execution.frame, execution.running.state, rootNode execution, ?_, rfl, rfl, ?_, rfl,
+      rootGas, root, .here _⟩
     · change execution.running = _
       rw [eta execution.running, facts.entered.pc, execution_context]
     · refine Lp.returnsBack_of_spawn (G := rootNode execution) rfl rfl ?_ kindCall (recip.symm ▸ rfl)
@@ -387,7 +399,10 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
       rw [eta G.start, rc.holds.1.facts.entered.pc, Frame.enter_run_context he]
     have hrec : f.message.context.recipient = Posm.addr := by rw [← msg]; exact recip
     have hkind : f.message.kind = .call := by rw [← msg]; exact kindCall
+    have gas : G.start.state.machine.gasLeft = f.message.gas := by
+      rw [(Frame.enterWith_run he).2.2]
+      rfl
     exact ⟨f, G.start.state, G, start, msg, rc.start, Lp.returnsBack_of_spawn result rc.inside start
-      hkind hrec, rc.inside, rc.holds, rc.reached⟩
+      hkind hrec, rc.inside, gas, rc.holds, rc.reached⟩
 
 end Blanc.V4.Proof
