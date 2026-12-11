@@ -46,9 +46,9 @@ def MintJumped (made : Call) : Prop := ShellCall made.message.context
 
 /-- **What the mint carry sees**: a kept call that runs a request shell starts where the
 invariant holds. -/
-def MintSeen (t : U256) (p : Pos) : Item → Prop
+def MintSeen (hist : History) (t : U256) (p : Pos) : Item → Prop
   | .step _ => True
-  | .call made _ _ => succeeded made.result = true → ShellCall made.message.context → MintInv t p made.start
+  | .call made _ _ => succeeded made.result = true → ShellCall made.message.context → MintInv hist t p made.start
 
 /-- **The frames the mint carry examines**: frames of the scope that finish and run no request
 shell; of the position manager, not entered with `multicall` when the manager sends them and not a
@@ -68,32 +68,32 @@ structure MintFrm (L : List Item) (F : Frame.Run.Node) : Prop where
 /-- **What the mint carry assumes of the items `L` lists**, for the invariant of token `t` and
 position `p`: the code facts (`PosmCodeRunsIn`, the manager's callback fact), `p` a position of the
 position manager under the manager's hash premise, and the obligations (a), (b) and (e). -/
-structure MintHyps (t : U256) (p : Pos) (L : List Item) : Prop where
+structure MintHyps (hist : History) (t : U256) (p : Pos) (L : List Item) : Prop where
   runs : PosmCodeRunsIn L
   callsBack : ManagerCallsBackToUnlocker L
   owner : p.owner = Posm.addr
   apartM : ManagerApartIn L p
   /-- (a) A kept request shell carries the invariant. -/
   request : ∀ made inside after, Item.call made inside after ∈ everywhere L →
-    ShellCall made.message.context → succeeded made.result = true → MintInv t p made.start →
-    MintInv t p after
+    ShellCall made.message.context → succeeded made.result = true → MintInv hist t p made.start →
+    MintInv hist t p after
   /-- (b) Inside a kept request shell, no kept call runs a request shell. -/
   nested : ∀ made inside after, Item.call made inside after ∈ everywhere L →
     ShellCall made.message.context → succeeded made.result = true →
-    ∀ x ∈ everywhere inside, MintSeen t p x
+    ∀ x ∈ everywhere inside, MintSeen hist t p x
   /-- (e) An examined frame of the position manager keeps the invariant at each step. -/
   posmNext : ∀ {F : Frame.Run.Node} {i : Nat} (c : NextAt F i), MintFrm L F →
-    F.start.context.recipient = Posm.addr → SpineUpTo (MintInv t p) F i → MintInv t p c.state.world
+    F.start.context.recipient = Posm.addr → SpineUpTo (MintInv hist t p) F i → MintInv hist t p c.state.world
   posmHalt : ∀ {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i), MintFrm L F →
-    F.start.context.recipient = Posm.addr → SpineUpTo (MintInv t p) F i →
-    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv t p e.state.world
+    F.start.context.recipient = Posm.addr → SpineUpTo (MintInv hist t p) F i →
+    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv hist t p e.state.world
 
 /-! ## 2. The invariant across words -/
 
 /-- **The invariant reads the position manager's words and `p`'s liquidity word.** -/
-theorem MintInv.of_words {t : U256} {p : Pos} {w w' : World} (inv : MintInv t p w)
+theorem MintInv.of_words {hist : History} {t : U256} {p : Pos} {w w' : World} (inv : MintInv hist t p w)
     (posm : ∀ k, sload Posm.addr w' k = sload Posm.addr w k) (words : PosWordsAs p w w') :
-    MintInv t p w' := by
+    MintInv hist t p w' := by
   have liq : positionLiquidity w' p = positionLiquidity w p := by
     unfold positionLiquidity
     rw [words 0 (by decide)]
@@ -110,30 +110,30 @@ theorem MintInv.of_words {t : U256} {p : Pos} {w w' : World} (inv : MintInv t p 
     rw [hI, hF]
   intro nonzero
   rw [liq] at nonzero
-  unfold FiledOther
+  unfold FiledOther Posm.poolKeyPre
   rw [hO, hP, hI, hF]
   exact inv nonzero
 
 /-- **The invariant reads only words**, so the carry's `rollback` rule holds of it. -/
-theorem mintInv_readsWords (t : U256) (p : Pos) : ReadsWords (MintInv t p) :=
-  fun _ _ _ accounts inv => mintInv_respect t p _ _ (.of_storage (accounts _) (accounts _)) inv
+theorem mintInv_readsWords (hist : History) (t : U256) (p : Pos) : ReadsWords (MintInv hist t p) :=
+  fun _ _ _ accounts inv => mintInv_respect hist t p _ _ (.of_storage (accounts _) (accounts _)) inv
 
 /-! ## 3. The rules for a frame of the scope -/
 
 namespace MintFrm
 
-variable {t : U256} {p : Pos} {L : List Item} {F : Frame.Run.Node}
+variable {hist : History} {t : U256} {p : Pos} {L : List Item} {F : Frame.Run.Node}
 
 /-- **`next`, in a frame not of the position manager** (c): the position manager's words are
 kept; of the manager's, `p`'s are kept by `manager_next_posWords`, since the frame is no
 `modifyLiquidity` the position manager sends. -/
-theorem next_other (h : MintHyps t p L) (frm : MintFrm L F)
+theorem next_other (h : MintHyps hist t p L) (frm : MintFrm L F)
     (recipient : F.start.context.recipient ≠ Posm.addr) {i : Nat} (c : NextAt F i)
-    (upTo : SpineUpTo (MintInv t p) F i) : MintInv t p c.state.world := by
+    (upTo : SpineUpTo (MintInv hist t p) F i) : MintInv hist t p c.state.world := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
   have at_ : (Frame.Run.spine F.run)[i]? = some node := c.onSpine
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? at_
-  have inv : MintInv t p c.r.state.world := upTo i (Nat.le_refl i) node at_
+  have inv : MintInv hist t p c.r.state.world := upTo i (Nat.le_refl i) node at_
   have ctx : c.r.context = F.start.context := spine_context F.run node member
   refine inv.of_words (c.sload_other (frm.scope.posmCoded member) (by rw [ctx]; exact recipient)) ?_
   by_cases mgr : F.start.context.recipient = manager
@@ -144,12 +144,12 @@ theorem next_other (h : MintHyps t p L) (frm : MintFrm L F)
 /-- **`halt`, in a frame not of the position manager** (c): the last instruction keeps both
 contracts' storage. -/
 theorem halt_other (frm : MintFrm L F) (recipient : F.start.context.recipient ≠ Posm.addr)
-    {i : Nat} (c : HaltAt F i) (upTo : SpineUpTo (MintInv t p) F i) :
-    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv t p e.state.world := by
+    {i : Nat} (c : HaltAt F i) (upTo : SpineUpTo (MintInv hist t p) F i) :
+    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv hist t p e.state.world := by
   intro e out finished
   let node : Frame.Run.Node := ⟨c.r, c.out, .halt c.stepped⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : MintInv t p c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : MintInv hist t p c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   have ctx : c.r.context = F.start.context := spine_context F.run node member
   have posmS := c.storage_kept (protected_of_code (frm.scope.posmCoded member))
     (.inl (by rw [ctx]; exact recipient)) e out finished
@@ -159,17 +159,17 @@ theorem halt_other (frm : MintFrm L F) (recipient : F.start.context.recipient �
         frm.scope.facts.executes node member (by rw [ctx]; exact mgr)).1
     · exact .inl (by rw [ctx]; exact mgr)
   have mgrS := c.storage_kept (protected_of_code (frm.scope.managerCoded member)) safe e out finished
-  exact mintInv_respect t p _ _ (.of_storage posmS mgrS) inv
+  exact mintInv_respect hist t p _ _ (.of_storage posmS mgrS) inv
 
 /-- **`next`, in a callback a stranger sent** (e's callback case): the `onlyPoolManager` check comes
 before every store (`callback_noSStore_of_notManager`), so the step keeps both contracts' words. -/
 theorem next_strangerCallback (frm : MintFrm L F) (recipient : F.start.context.recipient = Posm.addr)
     (callback : entrySelector F = selCallbackEntry) {i : Nat} (c : NextAt F i)
-    (upTo : SpineUpTo (MintInv t p) F i) : MintInv t p c.state.world := by
+    (upTo : SpineUpTo (MintInv hist t p) F i) : MintInv hist t p c.state.world := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
   have at_ : (Frame.Run.spine F.run)[i]? = some node := c.onSpine
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? at_
-  have inv : MintInv t p c.r.state.world := upTo i (Nat.le_refl i) node at_
+  have inv : MintInv hist t p c.r.state.world := upTo i (Nat.le_refl i) node at_
   have ctx : c.r.context = F.start.context := spine_context F.run node member
   have frame := frm.scope.posmFrame recipient
   have none := callback_noSStore_of_notManager callback frame frm.scope.facts.frameSized_core
@@ -183,12 +183,12 @@ theorem next_strangerCallback (frm : MintFrm L F) (recipient : F.start.context.r
 /-- **`halt`, in a frame of the position manager** (e's halt): its code has no `SELFDESTRUCT`, so
 a finished exit keeps the world's state (`finished_step_state`). -/
 theorem halt_posm (frm : MintFrm L F) (recipient : F.start.context.recipient = Posm.addr)
-    {i : Nat} (c : HaltAt F i) (upTo : SpineUpTo (MintInv t p) F i) :
-    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv t p e.state.world := by
+    {i : Nat} (c : HaltAt F i) (upTo : SpineUpTo (MintInv hist t p) F i) :
+    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv hist t p e.state.world := by
   intro e out finished
   let node : Frame.Run.Node := ⟨c.r, c.out, .halt c.stepped⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : MintInv t p c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : MintInv hist t p c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   have frame := frm.scope.posmFrame recipient
   rcases e with ⟨o, s⟩ | ⟨o, s⟩ | ⟨o, s⟩
   · have stepped : step c.r = .ok (.exit (.finished o s)) := by
@@ -197,7 +197,7 @@ theorem halt_posm (frm : MintFrm L F) (recipient : F.start.context.recipient = P
       exact h0
     have state : s.world.state = c.r.state.world.state :=
       (finished_step_state (frame.not_selfdestruct member) stepped).1
-    refine mintInv_respect t p _ _ (SameBooks.of_storage ?_ ?_) inv <;>
+    refine mintInv_respect hist t p _ _ (SameBooks.of_storage ?_ ?_) inv <;>
       exact congrArg (fun st : State => (st.get _).storage) state
   · rw [out] at finished
     cases finished
@@ -206,36 +206,36 @@ theorem halt_posm (frm : MintFrm L F) (recipient : F.start.context.recipient = P
 
 /-- **`callDone`**: a call that finished at entry keeps the two contracts' storage, and starts
 where the invariant holds. -/
-theorem callDone (frm : MintFrm L F) {i : Nat} (c : DoneAt F i) (upTo : SpineUpTo (MintInv t p) F i) :
-    MintInv t p c.state.world ∧ MintSeen t p c.item := by
+theorem callDone (frm : MintFrm L F) {i : Nat} (c : DoneAt F i) (upTo : SpineUpTo (MintInv hist t p) F i) :
+    MintInv hist t p c.state.world ∧ MintSeen hist t p c.item := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : MintInv t p c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : MintInv hist t p c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   obtain ⟨-, kept⟩ := c.kept
   have kp := kept Posm.addr (.inr (frm.scope.posmCoded member))
   have km := kept manager (.inr (frm.scope.managerCoded member))
-  refine ⟨mintInv_respect t p _ _ (.of_storage kp.storage km.storage) inv, ?_⟩
+  refine ⟨mintInv_respect hist t p _ _ (.of_storage kp.storage km.storage) inv, ?_⟩
   have same : SameBooks c.r.state.world c.f.enteredWorld :=
     ⟨callDone_entry_words (a := Posm.addr) (n := node) rfl,
       callDone_entry_words (a := manager) (n := node) rfl⟩
-  exact fun _ _ => mintInv_respect t p _ _ same inv
+  exact fun _ _ => mintInv_respect hist t p _ _ same inv
 
 /-- **`enter`**: a call's child starts where the invariant holds. -/
-theorem enter (frm : MintFrm L F) {i : Nat} (c : RanAt F i) (upTo : SpineUpTo (MintInv t p) F i) :
-    MintInv t p c.cr.state.world :=
-  mintInv_respect t p _ _
+theorem enter (frm : MintFrm L F) {i : Nat} (c : RanAt F i) (upTo : SpineUpTo (MintInv hist t p) F i) :
+    MintInv hist t p c.cr.state.world :=
+  mintInv_respect hist t p _ _
     ⟨(callRan_entry_words (n := c.node) rfl (frm.scope.posmCoded c.node_mem)).1,
       (callRan_entry_words (n := c.node) rfl (frm.scope.managerCoded c.node_mem)).1⟩
     (upTo i (Nat.le_refl i) c.node c.onSpine)
 
 /-- **`returned`**: a kept call returns its child's exit world's storage of the two contracts. -/
 theorem returned (frm : MintFrm L F) {i : Nat} (c : RanAt F i) (kept : succeeded c.made.result = true)
-    (exits : ∀ e, c.raw = .ok e → MintInv t p e.state.world) : MintInv t p c.state.world := by
+    (exits : ∀ e, c.raw = .ok e → MintInv hist t p e.state.world) : MintInv hist t p c.state.world := by
   obtain ⟨e, rawEq, keptP⟩ := c.returned_kept (frm.scope.posmCoded c.node_mem) kept
   obtain ⟨e', rawEq', keptM⟩ := c.returned_kept (frm.scope.managerCoded c.node_mem) kept
   rw [rawEq] at rawEq'
   cases rawEq'
-  exact mintInv_respect t p _ _ (.of_storage keptP.storage keptM.storage) (exits e rawEq)
+  exact mintInv_respect hist t p _ _ (.of_storage keptP.storage keptM.storage) (exits e rawEq)
 
 /-- **`descend`**: the child of a kept call that runs no request shell is a frame the carry
 examines. A position-manager child sent by the manager has a manager parent (`multicall` is never
@@ -244,7 +244,7 @@ by the position manager, which the parent is not. A manager child sent by the po
 a position-manager parent, which runs no shell and is no callback from the manager: a stranger's
 callback calls nothing (`callback_spawnsFromManager`), and every other entry sends neither
 `modifyLiquidity` nor `unlock` (`posm_quiet_off_requests`). -/
-theorem descend (h : MintHyps t p L) (frm : MintFrm L F) {i : Nat} (c : RanAt F i)
+theorem descend (h : MintHyps hist t p L) (frm : MintFrm L F) {i : Nat} (c : RanAt F i)
     (kept : succeeded c.made.result = true) (notJumped : ¬ MintJumped c.made) :
     MintFrm L c.childNode := by
   have member := c.node_mem
@@ -337,10 +337,10 @@ theorem descend (h : MintHyps t p L) (frm : MintFrm L F) {i : Nat} (c : RanAt F 
 
 end MintFrm
 
-/-- **The mint carry** (the frame-level lemma): the `SpineCarry` rules for `MintInv t p` over the
+/-- **The mint carry** (the frame-level lemma): the `SpineCarry` rules for `MintInv hist t p` over the
 frames `MintFrm` admits, jumping the request shells. -/
-theorem mintCarry {t : U256} {p : Pos} {L : List Item} (h : MintHyps t p L) :
-    SpineCarry (MintFrm L) MintJumped (MintInv t p) (MintSeen t p) where
+theorem mintCarry {hist : History} {t : U256} {p : Pos} {L : List Item} (h : MintHyps hist t p L) :
+    SpineCarry (MintFrm L) MintJumped (MintInv hist t p) (MintSeen hist t p) where
   instruction := fun _ _ _ => trivial
   next := by
     intro F i c frm upTo
@@ -355,7 +355,7 @@ theorem mintCarry {t : U256} {p : Pos} {L : List Item} (h : MintHyps t p L) :
   callDone := fun c frm upTo => frm.callDone c upTo
   enter := fun c frm upTo => frm.enter c upTo
   rollback := fun c _ upTo failed =>
-    c.rollback_of_words (mintInv_readsWords t p) failed (upTo _ (Nat.le_refl _) c.node c.onSpine)
+    c.rollback_of_words (mintInv_readsWords hist t p) failed (upTo _ (Nat.le_refl _) c.node c.onSpine)
   jumped := fun frm mem jump kept inv =>
     ⟨h.request _ _ _ (frm.scope.listed _ mem) jump kept inv,
       h.nested _ _ _ (frm.scope.listed _ mem) jump kept⟩
@@ -368,13 +368,13 @@ theorem mintCarry {t : U256} {p : Pos} {L : List Item} (h : MintHyps t p L) :
 /-- **The mint carry over a recorded root.** A kept root running a request shell is jumped; any
 other root's frame, if kept, is one the carry examines: its sender is neither contract. -/
 theorem mintRootRule {hist : History} {t : U256} {p : Pos} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) (h : MintHyps t p (blockDid block)) :
-    RootRule block (MintInv t p) fun root => ∀ x ∈ everywhere [executionDid root], MintSeen t p x := by
+    (inHistory : block ∈ hist.runs) (h : MintHyps hist t p (blockDid block)) :
+    RootRule block (MintInv hist t p) fun root => ∀ x ∈ everywhere [executionDid root], MintSeen hist t p x := by
   intro root inBlock codeP codeM entry notP notM atCheckpoint
   obtain ⟨atEntry, settles⟩ := root_books codeP codeM entry
-  have started : MintInv t p root.running.state.world := mintInv_respect t p _ _ atEntry atCheckpoint
+  have started : MintInv hist t p root.running.state.world := mintInv_respect hist t p _ _ atEntry atCheckpoint
   have ctx : root.running.context = root.frame.message.context := (Frame.enterWith_run entry).2.1
-  have seenRoot : MintSeen t p (executionDid root) := fun _ _ => started
+  have seenRoot : MintSeen hist t p (executionDid root) := fun _ _ => started
   by_cases jump : succeeded root.settled = true ∧ ShellCall root.frame.message.context
   · obtain ⟨kept, shell⟩ := jump
     have mem := root_mem_blockDid inBlock kept
@@ -386,10 +386,10 @@ theorem mintRootRule {hist : History} {t : U256} {p : Pos} {block : Block.Run hi
       change root.running.context.caller = _
       rw [ctx]
     refine (mintCarry h).rootKept root (fun kept => ?_) atCheckpoint
-      (fun inv => mintInv_respect t p _ _ atEntry inv)
+      (fun inv => mintInv_respect hist t p _ _ atEntry inv)
       (fun kept exits => by
         obtain ⟨e, out, same⟩ := settles kept
-        exact mintInv_respect t p _ _ same (exits e out))
+        exact mintInv_respect hist t p _ _ same (exits e out))
       (fun _ _ => seenRoot)
     refine ⟨ScopeFrame.ofRoot inHistory inBlock codeP codeM kept, root_finished kept, ?_, ?_, ?_, ?_⟩
     · change ¬ ShellCall root.running.context
@@ -406,15 +406,15 @@ theorem mintRootRule {hist : History} {t : U256} {p : Pos} {block : Block.Run hi
 where block `n + 1` ends, and every item block `n + 1` did is seen. -/
 theorem mintBlock {hist : History} {t : U256} {p : Pos} (n : Nat) (inHist : n + 1 < hist.runs.length)
     (forks : UnderManagerForks hist) (codes : CodesAt (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state)
-    (h : MintHyps t p (blockDid hist.runs[n + 1]))
-    (inv : MintInv t p (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state)) :
-    MintInv t p (stateWorld hist.runs[n + 1].post.state) ∧
-      ∀ x ∈ everywhere (blockDid hist.runs[n + 1]), MintSeen t p x := by
+    (h : MintHyps hist t p (blockDid hist.runs[n + 1]))
+    (inv : MintInv hist t p (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state)) :
+    MintInv hist t p (stateWorld hist.runs[n + 1].post.state) ∧
+      ∀ x ∈ everywhere (blockDid hist.runs[n + 1]), MintSeen hist t p x := by
   have inHistory : hist.runs[n + 1] ∈ hist.runs := List.getElem_mem _
   have fork := codePersistsFork_of_mem (forks _ inHistory)
   have parent := consecutive_block_boundary hist.isHistory n inHist
   rw [parent] at codes inv
-  obtain ⟨⟨-, after⟩, roots⟩ := block_books fork (mintInv_respect t p) (mintRootRule inHistory h)
+  obtain ⟨⟨-, after⟩, roots⟩ := block_books fork (mintInv_respect hist t p) (mintRootRule inHistory h)
     ⟨codes, inv⟩
   exact ⟨after, seen_blockDid roots⟩
 
@@ -443,13 +443,13 @@ structure MintCarryObligations : Prop where
     MintCtx hist freshAt posmFreshAt readAt read t p →
     ∀ blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1), ∀ made inside after,
     Item.call made inside after ∈ everywhere (blockDid blk) → ShellCall made.message.context →
-    succeeded made.result = true → MintInv t p made.start → MintInv t p after
+    succeeded made.result = true → MintInv hist t p made.start → MintInv hist t p after
   posmNext : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat) (read : World) (t : U256) (p : Pos),
     MintCtx hist freshAt posmFreshAt readAt read t p →
     ∀ blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1),
     ∀ {F : Frame.Run.Node} {i : Nat} (c : NextAt F i), MintFrm (blockDid blk) F →
     F.start.context.recipient = Posm.addr → entrySelector F ≠ selCallbackEntry →
-    SpineUpTo (MintInv t p) F i → MintInv t p c.state.world
+    SpineUpTo (MintInv hist t p) F i → MintInv hist t p c.state.world
 
 /-- **At the end of block `freshAt`, the manager records no liquidity for a position under its
 hash premise**: the fee statement's first part at the block's end, the first moment, before which
@@ -472,7 +472,7 @@ theorem positionLiquidity_freshAt {hist : History} (forks : UnderManagerForks hi
 theorem mintInv_base_max {hist : History} {freshAt posmFreshAt readAt : Nat} {read : World} {t : U256}
     {p : Pos} (ctx : MintCtx hist freshAt posmFreshAt readAt read t p) :
     ∃ inHist : max freshAt posmFreshAt < hist.runs.length,
-      MintInv t p (stateWorld hist.runs[max freshAt posmFreshAt].post.state) := by
+      MintInv hist t p (stateWorld hist.runs[max freshAt posmFreshAt].post.state) := by
   obtain ⟨⟨⟨freshIn, -⟩, ⟨posmIn, -⟩⟩, -, -⟩ := ctx.placed
   refine ⟨Nat.max_lt.mpr ⟨freshIn, posmIn⟩, ?_⟩
   suffices zero : positionLiquidity (stateWorld (hist.runs[max freshAt posmFreshAt]'
@@ -513,7 +513,7 @@ theorem mint_nested {hist : History} {freshAt posmFreshAt readAt : Nat} {read : 
     (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1)) {made : Call} {inside : List Item}
     {after : World} (hm : Item.call made inside after ∈ everywhere (blockDid blk))
     (shell : ShellCall made.message.context) (kept : succeeded made.result = true) :
-    ∀ x ∈ everywhere inside, MintSeen t p x := by
+    ∀ x ∈ everywhere inside, MintSeen hist t p x := by
   have placedMax : ContractsInPlaceBy hist freshAt posmFreshAt (max freshAt posmFreshAt) :=
     ⟨ctx.placed.1, Nat.le_max_left _ _, Nat.le_max_right _ _⟩
   have memberP : blk ∈ hist.runs.drop (posmFreshAt + 1) := by
@@ -547,7 +547,7 @@ obligations. -/
 theorem mintHyps_of {hist : History} {freshAt posmFreshAt readAt : Nat} {read : World} {t : U256}
     {p : Pos} (obl : MintCarryObligations) (ctx : MintCtx hist freshAt posmFreshAt readAt read t p)
     {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1)) :
-    MintHyps t p (blockDid blk) := by
+    MintHyps hist t p (blockDid blk) := by
   have inHist : blk ∈ hist.runs := List.mem_of_mem_drop member
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
   have memP : hist.runs[j] ∈ hist.runs.drop (posmFreshAt + 1) := getElem_mem_drop hj (by omega)
@@ -575,7 +575,7 @@ every item such a block did is seen. -/
 theorem mintInv_history {hist : History} {freshAt posmFreshAt readAt : Nat} {read : World} {t : U256}
     {p : Pos} (obl : MintCarryObligations) (ctx : MintCtx hist freshAt posmFreshAt readAt read t p) :
     ∀ k (inHist : max freshAt posmFreshAt + k < hist.runs.length),
-      MintInv t p (stateWorld hist.runs[max freshAt posmFreshAt + k].post.state) := by
+      MintInv hist t p (stateWorld hist.runs[max freshAt posmFreshAt + k].post.state) := by
   have persists : ∀ r ∈ hist.runs, CodePersistsFork r.fork :=
     fun r member => codePersistsFork_of_mem (ctx.forks r member)
   obtain ⟨⟨⟨freshIn, freshM⟩, ⟨posmIn, freshP⟩⟩, -, -⟩ := ctx.placed
@@ -603,7 +603,7 @@ holds.** -/
 theorem mintSeen_history {hist : History} {freshAt posmFreshAt readAt : Nat} {read : World} {t : U256}
     {p : Pos} (obl : MintCarryObligations) (ctx : MintCtx hist freshAt posmFreshAt readAt read t p)
     {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1)) :
-    ∀ x ∈ everywhere (blockDid blk), MintSeen t p x := by
+    ∀ x ∈ everywhere (blockDid blk), MintSeen hist t p x := by
   have persists : ∀ r ∈ hist.runs, CodePersistsFork r.fork :=
     fun r member => codePersistsFork_of_mem (ctx.forks r member)
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member

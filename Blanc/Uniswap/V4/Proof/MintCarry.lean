@@ -42,15 +42,23 @@ zero), and it is not `p`'s key. A mint of `p`'s key then records that other key.
 def FiledOther (p : Pos) (w : World) : Prop :=
   (filedUnder w (bits p.key.id 56 200)).tickSpacing.val ≠ 0 ∧ filedUnder w (bits p.key.id 56 200) ≠ p.key
 
-/-- **The single-token invariant** (route (B), master decision 2026-12-12): in world `w`, if the
+/-- **What the position manager hashed in the history**: the input of every `KECCAK256` its code
+executed in the history's blocks. The hash premise (`PositionSlotsApart`, through
+`AccountSlotsApart`) keeps every one of these preimages' slots apart. -/
+def posmHashed (hist : History) : List Bytes :=
+  hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)
+
+/-- **The single-token invariant** (route (ii), master decision 2026-12-12): in world `w`, if the
 manager records liquidity for position `p`, then token `t` has an owner, its record names `p`, and
-the record's id bits are those of `p`'s pool id; or another key is filed for good under that
-prefix (`FiledOther`). Used with `p` a position of the position manager at salt `t`. The second
-case is refuted where it is used: the request that mints `t` records `p`, with `p`'s id bits, by
-its return, which a key filed for good under them forbids. -/
-def MintInv (t : U256) (p : Pos) (w : World) : Prop :=
+the preimage of the pool-key slot its record files (`Posm.poolKeyPre w t`) is among what the position
+manager hashed in the history (`posmHashed`), so the hash premise keeps that filed key's words apart;
+or another key is filed for good under `p`'s id prefix (`FiledOther`). Used with `p` a position of
+the position manager at salt `t`. The second case is refuted where it is used: the request that
+mints `t` records `p`, with `p`'s id bits, by its return, which a key filed for good under them
+forbids. -/
+def MintInv (hist : History) (t : U256) (p : Pos) (w : World) : Prop :=
   positionLiquidity w p ≠ 0 →
-    (Lp.owner w t ≠ 0 ∧ Lp.position w t = p ∧ bits (Posm.info w t) 56 200 = bits p.key.id 56 200) ∨
+    (Lp.owner w t ≠ 0 ∧ Lp.position w t = p ∧ Posm.poolKeyPre w t ∈ posmHashed hist) ∨
       FiledOther p w
 
 /-- **The base**: at the end of block `posmFreshAt` the invariant holds for every position of the
@@ -58,24 +66,24 @@ position manager, since none holds liquidity (`ManagerEmptyForPosmAt`). -/
 theorem mintInv_base {hist : History} {posmFreshAt : Nat} (empty : ManagerEmptyForPosmAt hist posmFreshAt)
     (key : PoolKey) (lo hi : TickIndex) (t : U256) :
     ∃ inHist : posmFreshAt < hist.runs.length,
-      MintInv t ⟨key, Posm.addr, lo, hi, t⟩ (stateWorld hist.runs[posmFreshAt].post.state) := by
+      MintInv hist t ⟨key, Posm.addr, lo, hi, t⟩ (stateWorld hist.runs[posmFreshAt].post.state) := by
   obtain ⟨inHist, zero⟩ := empty
   exact ⟨inHist, fun nonzero => absurd (zero key lo hi t) nonzero⟩
 
 /-- **The invariant reads only the two contracts' storage** (the form `block_books` asks). -/
-theorem mintInv_respect (t : U256) (p : Pos) : BooksRespect (MintInv t p) := by
+theorem mintInv_respect (hist : History) (t : U256) (p : Pos) : BooksRespect (MintInv hist t p) := by
   intro w w' same inv nonzero
   have liq : positionLiquidity w' p = positionLiquidity w p := by
     unfold positionLiquidity
     rw [same.2]
   rw [liq] at nonzero
-  unfold FiledOther
+  unfold FiledOther Posm.poolKeyPre
   rw [same.owner, same.position, same.info, same.filedUnder]
   exact inv nonzero
 
 /-- **At an unowned token with no other key filed for good under `p`'s prefix, the invariant makes
 the position empty.** -/
-theorem liquidity_zero_of_mintInv {t : U256} {p : Pos} {w : World} (inv : MintInv t p w)
+theorem liquidity_zero_of_mintInv {hist : History} {t : U256} {p : Pos} {w : World} (inv : MintInv hist t p w)
     (unowned : Lp.owner w t = 0) (notOther : ¬ FiledOther p w) : positionLiquidity w p = 0 :=
   Classical.byContradiction fun nonzero =>
     (inv nonzero).elim (fun named => named.1 unowned) notOther
@@ -108,7 +116,7 @@ def MintInvCarried : Prop :=
     ∀ (entry : Headline.Entry) (acts : List PosmAction),
     made.message.context.calldata = actionsRequest entry acts →
     succeeded made.result = true → sentBy made ≠ 0 →
-    MintInv t ⟨key, Posm.addr, lo, hi, t⟩ made.start
+    MintInv hist t ⟨key, Posm.addr, lo, hi, t⟩ made.start
 
 /-! ## 2. The manager words from a request's start to its liquidity call -/
 
