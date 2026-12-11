@@ -402,8 +402,9 @@ subscriber, in any pool (currency 0 ether or a token), for every ask: the reques
 ask's deadline, minima and recipient word (`Ask.recipientWord`: the recipient, or `1`, the
 sender's alias, which `RecipientFits` ties to the owner, who sends it).
 
-The premises are the headline's (`forks`, `sends`, `run`, `behave` with `PlainRecipient`, `minimaMet`,
-`read`),
+The premises are the headline's (`forks`, `sends` at the walks' gas figure `Lp.walkFigure`, whose
+cover of the removal's floor is `Lp.walkFigure_covers`, `run`, `behave` with `PlainRecipient`,
+`minimaMet`, `read`),
 integrity's `same`, and
 `joined`, stated exactly as `Lp.joinPremises_of_headline'` concludes it (the contracts' code, the
 position at the world `W` the call's code starts in, the books at `W` over the transaction's seeds
@@ -412,7 +413,6 @@ position at the world `W` the call's code starts in, the books at `W` over the t
 * `unsubscribed`: the position has no subscriber, as held (at `W` by `read` and `same`, the
   headline's `ReadAtBlockEnds` and the join's `SamePosition`, which also give that the position
   holds liquidity at `W`);
-* `figure`: the gas figure covers the walk's floor;
 * `payments`: at each actual removal site, what the site owes the two takes
   (`Lp.RemovalPaymentSite`);
 * T3's part 3 at the removal (`payoutKept`); part 1 is read off the subscriber flag at `W`
@@ -422,11 +422,11 @@ position at the world `W` the call's code starts in, the books at `W` over the t
 
 That a successful call leaves a refund counter that is not negative is `Lp.refund_of_isRun`; that
 the recipient takes ether payments, when currency 0 is ether, is `etherPays_of_behave`. -/
-theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {freshAt posmFreshAt readAt : Nat}
+theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -470,8 +470,6 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     (same : ∀ inHist : readAt < hist.runs.length,
       SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
     (unsubscribed : held.subscribed = false)
-    (figure : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
-      gasFigure landing.block.fork false ask.gas)
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
         execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val
@@ -555,7 +553,7 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     rw [machine, gasLeft]
     unfold CoversGas at covers
     rw [unsubscribed] at covers
-    exact figure.trans covers
+    exact Lp.walkFigure_covers covers
   have callerOwner : execution.frame.message.context.caller = held.owner := by rw [caller, owner]
   have notSubscribed : Lp.hasSubscriber execution.running.state.world held.t = false :=
     subscriberAt.trans unsubscribed

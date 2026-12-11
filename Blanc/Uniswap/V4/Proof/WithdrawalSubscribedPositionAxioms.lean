@@ -13,3 +13,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.unsubscribeSlots_apart [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.firstLeg_call_attempt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.positionKept_firstLeg [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.tried_call_after [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.callItemOf_wordsKept [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.frame_spine_not_selfdestruct [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.notifyOurs_samePosition [propext, Classical.choice, Quot.sound]
