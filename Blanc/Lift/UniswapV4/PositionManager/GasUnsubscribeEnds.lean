@@ -55,7 +55,7 @@ frame at the subscriber's address returned, a frame sent by `sender` to the subs
 started from `W2`. -/
 def NotifyAfter (W2 : World) (sender a : Address) (Wf : World) : Prop :=
   Wf = W2 ∨ ∃ (f : Frame) (output : Bytes) (gas : Nat) (meter : StateGasMeter) (sub : Substate)
-    (trail : Trail), f.message.codeAddress = some a ∧ f.message.context.caller = sender ∧
+    (trail : Trail), f.message.target = some a ∧ f.message.context.caller = sender ∧
       f.message.context.recipient = a ∧ f.checkpoint.world = W2 ∧
       Frame.ChildResult f (.ok (.success output gas meter Wf sub trail))
 
@@ -65,12 +65,12 @@ theorem notify_successWorld {s : Frame.State} {W2 : World} {m1 : Memory} {Gr gra
     {output : Bytes} {childGas : Nat} {meter : StateGasMeter} {after : World} {sub : Substate}
     {trail : Trail} (fork : WalkRules ctx.block.fork) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0) :
-    ∃ resumed, resumeCaller ctx.block.rules (notifyChild ctx W2 s v m1 grant access)
+    ∃ resumed, resumeCaller ctx.block.rules (notifyChild ctx s v m1 grant access)
       ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩
         (.ok (.success output childGas meter after sub trail)) = .ok resumed ∧
       Sh after resumed [0x1, 0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (tm8 m1 v)
         (Gr - (grant + access) + childGas) 0 := by
-  let child := notifyChild ctx W2 s v m1 grant access
+  let child := notifyChild ctx s v m1 grant access
   let pending : Pending := ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩
   let saved := child.checkpoint
   have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
@@ -103,22 +103,21 @@ theorem notify_successWorld {s : Frame.State} {W2 : World} {m1 : Memory} {Gr gra
 
 /-- **From the notification to the stop, with the world and the gas.** As `notify_toStop`: the
 position manager reaches the `STOP` at `0x21` in a world `NotifyAfter` names, having spent at most
-`154400` gas from the `CALL` on. -/
+`157000` gas from the `CALL` on. -/
 theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     (R : Req ctx v) (notStatic : ctx.isStatic = false) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0)
-    (hnd : getDelegatedCodeAddress (W2.state.get v.subWord.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
-    (gas : 155000 ≤ Gr) :
+    (gas : 157000 ≤ Gr) :
     ReachAny ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
-      ∃ Wf m Gf, NotifyAfter W2 ctx.recipient v.subWord.toAddress Wf ∧ Gr ≤ Gf + 154400 ∧
+      ∃ Wf m Gf, NotifyAfter W2 ctx.recipient v.subWord.toAddress Wf ∧ Gr ≤ Gf + 157000 ∧
         Sh Wf r.state [0xad0b27fb] m Gf 0 := by
   have hc := R.code
   have fork := R.fork
   obtain ⟨access, grant, bounded, capped, fits, spawn⟩ :=
-    notify_step hc fork h size1 hnd depth (by omega)
-  obtain ⟨x, hx⟩ : ∃ x, Frame.ChildResult (notifyChild ctx W2 s v m1 grant access) x := by
-    cases he : enter (notifyChild ctx W2 s v m1 grant access) with
+    notify_step hc fork h size1 depth (by omega)
+  obtain ⟨x, hx⟩ : ∃ x, Frame.ChildResult (notifyChild ctx s v m1 grant access) x := by
+    cases he : enter (notifyChild ctx s v m1 grant access) with
     | done res => exact ⟨res, .done he⟩
     | run cr => exact ⟨_, .ran he⟩
   obtain ⟨res, hres⟩ := returns _ x rfl hx
@@ -134,7 +133,7 @@ theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat
         (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, ?_⟩
       refine ⟨after, _, Gr - (grant + access) + childGas - 197 - 1509, ?_, by omega,
         c.regas (by omega) (by omega)⟩
-      refine Or.inr ⟨notifyChild ctx W2 s v m1 grant access, output, childGas, meter, sub, trail,
+      refine Or.inr ⟨notifyChild ctx s v m1 grant access, output, childGas, meter, sub, trail,
         rfl, rfl, rfl, h.world, ?_⟩
       rw [← hres]
       exact hx
@@ -160,7 +159,6 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
     (returns : SubscriberReturns v.subWord.toAddress)
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
@@ -184,7 +182,7 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
     refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
     · intro s3 Gr3 lo3 _ _ h3
       refine Reach.here ?_
-      refine (notify_toStopEnds R notStatic size1 h3 hnd depth returns (by omega)).mono
+      refine (notify_toStopEnds R notStatic size1 h3 depth returns (by omega)).mono
         fun r ⟨a, b, Wf, m, Gf, after, spent, hf⟩ => ⟨a, b, ?_, ?_⟩
       · rw [hf.gas, Nat.sub_zero]
         omega

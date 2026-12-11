@@ -58,11 +58,11 @@ theorem unsubscribe_stores_keep_tokenState {S : List Bytes} {B : RuleBook} {W : 
 call restores the checkpoint. A successful outside notification preserves the token state
 by the rules on its actual call item, even when it made nested manager calls. -/
 theorem unsubscribe_keeps_tokenState {seeds listed : List Bytes} {B : RuleBook}
-    {root : CallMade} {ctx : CallContext} {before : World} {state resumed : Frame.State}
+    {root : CallMade} {ctx : CallContext} {state resumed : Frame.State}
     {v : Vals} {m : Memory} {grant access : Nat} {made : Call} {inside : List Item}
     {U : Int} {K : Nat} (apart : PreApart (seeds ++ listed ++ constantPres))
     (posm : ctx.recipient = Posm.addr) (nonstatic : ctx.isStatic = false) :
-    let child := notifyChild ctx before state v m grant access
+    let child := notifyChild ctx state v m grant access
     made.caller = some ctx → made.message = child.message → CallItemOf child made inside →
     resumeCaller ctx.block.rules child ⟨.call 0xa0 0, false⟩ made.result = .ok resumed →
     Item.call made inside resumed.world ∈ ownCalls root.inside → Lp.Ours root.call.message.context →
@@ -152,7 +152,7 @@ theorem unsubscribe_site_of_observations {seeds listed : List Bytes} {B : RuleBo
     (posted : site.state.world = world2 W site.context v)
     (ours : Lp.Ours root.call.message.context) (keeps : KeepsRulesInside B root.attempt)
     (withinRoot : ∀ item ∈ ownCalls (tried run), item ∈ ownCalls root.inside) :
-    let child := notifyChild site.context (world2 W site.context v) site.state v m grant access
+    let child := notifyChild site.context site.state v m grant access
     let pending : Pending := ⟨.call 0xa0 0, false⟩
     step site = .ok (.spawn child pending 0x326b) → Lp.TransferTracked seeds child →
     ∃ made inside after, CallItemOf child made inside ∧ Item.call made inside after ∈ ownCalls root.inside ∧
@@ -184,7 +184,7 @@ theorem unsubscribe_site_tokenState {seeds listed : List Bytes} {B : RuleBook}
     (posted : site.state.world = world2 W site.context v)
     (ours : Lp.Ours root.call.message.context) (keeps : KeepsRulesInside B root.attempt)
     (withinRoot : ∀ item ∈ ownCalls (tried run), item ∈ ownCalls root.inside) :
-    let child := notifyChild site.context (world2 W site.context v) site.state v m grant access
+    let child := notifyChild site.context site.state v m grant access
     let pending : Pending := ⟨.call 0xa0 0, false⟩
     step site = .ok (.spawn child pending 0x326b) → Lp.TransferTracked seeds child →
     ∃ made inside after, CallItemOf child made inside ∧ Item.call made inside after ∈ ownCalls root.inside ∧
