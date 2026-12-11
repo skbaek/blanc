@@ -27,8 +27,9 @@ the carry side's proved pieces:
 
 The filed key both carries need is read off the reading, by the user's decision of 2026-12-11:
 the reading includes a nonzero tick spacing for the position's pool key (`ExistsAtBlockEnd`; in
-the companion, `PoolCovered` in `ReadAtBlockEnds`), and that tick spacing is the field `KeyFiled`
-reads (`keyFiled_of_poolKey`, `keyFiled_of_read`). No induction over the blocks before the reading
+the companion it is proved, since 2026-12-12, from the liquidity read in `ReadAtBlockEnds`:
+`spacing_ne_zero_of_read`), and that tick spacing is the field `KeyFiled` reads
+(`keyFiled_of_poolKey`, `keyFiled_of_read`). No induction over the blocks before the reading
 is owed, and the zero-address premise is asked from the reading on.
 -/
 
@@ -133,7 +134,7 @@ theorem closedAndSame_of_pieces {gasFigure : Lp.GasFigure} {hist : History}
   obtain ⟨inHist, readEq⟩ := atRead
   have filed : KeyFiled read held.t := by
     rw [readEq]
-    exact keyFiled_of_read readEnds inHist
+    exact keyFiled_of_read forks readEnds inHist (apart.1 inHist).1
   have landed := spanLanding posmFrameRules forks readEnds ⟨inHist, readEq⟩ isRun runs runsSpan callsBack
     callsBackSpan filed kept noZero apart
   have good := spanGood posmUnlockEntry posmUnlockForwards posmMulticallDelegates posmCallsSelfOutsideRows

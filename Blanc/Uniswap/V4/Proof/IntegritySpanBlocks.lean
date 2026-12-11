@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.IntegrityBlockCarry
 import Blanc.Uniswap.V4.Proof.IntegrityManagerSpan
+import Blanc.Uniswap.V4.Proof.IntegrityKeyFiled
 
 /-!
 # The companion's span up to the request (C2, unit U6, part 1)
@@ -85,7 +86,7 @@ theorem exists_getElem_of_mem_drop {α : Type} {l : List α} {i : Nat} {x : α} 
 `readAt` with the owner held, and the withdrawal's hash premise holds of it as read, over the
 span's run. -/
 theorem span_reading {hist : History} {freshAt posmFreshAt readAt : Nat} {held : Holding}
-    {landing : BlockInProgress hist} {attempted : Item} {read : World}
+    {landing : BlockInProgress hist} {attempted : Item} {read : World} (forks : UnderManagerForks hist)
     (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held) (atRead : AtBlockEnd hist readAt read)
     (apart : SlotsApartAsRead hist readAt landing held attempted) :
     ExistsAtBlockEnd hist readAt held.t read ∧ Lp.owner read held.t = held.owner ∧
@@ -98,9 +99,10 @@ theorem span_reading {hist : History} {freshAt posmFreshAt readAt : Nat} {held :
   have poolEq : Lp.poolKey read held.t = held.pool := by
     rw [readEq]
     exact heldAs.2.2.1
+  have spacing := spacing_ne_zero_of_read forks readEnds inHist' (apart inHist').1
   have asRead := apart inHist'
   rw [← readEq] at asRead
-  refine ⟨⟨⟨inHist', readEq⟩, by rw [ownerEq]; exact heldAs.1, by rw [poolEq]; exact readEnds.2.2.2.2.2⟩,
+  refine ⟨⟨⟨inHist', readEq⟩, by rw [ownerEq]; exact heldAs.1, by rw [poolEq]; exact spacing⟩,
     ownerEq, ?_⟩
   rw [ownerEq]
   exact asRead
@@ -145,7 +147,7 @@ theorem spanBlocks (rules : PosmFrameRules) {hist : History} {freshAt posmFreshA
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     SpanBlocks hist readAt (didSoFar landing ++ [attempt execution]) read held.t := by
   have placed := readEnds.1
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   obtain ⟨readIn, readEq⟩ := existing.1
   have step : ∀ (n : Nat) (inHist : n + 1 < hist.runs.length), readAt ≤ n →
       KeptAtIn hist (didSoFar landing ++ [attempt execution]) read held.t
@@ -620,7 +622,7 @@ theorem spanLanding (rules : PosmFrameRules) {hist : History} {freshAt posmFresh
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     SpanLanding hist readAt landing execution read held.t := by
   have blocks := spanBlocks rules forks readEnds atRead runs callsBack filed kept noZero apart
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   have within : ∀ x ∈ everywhere (didSoFar landing), x ∈ everywhere (didSoFar landing ++ [attempt execution]) :=
     fun x member => mem_everywhere_append.mpr (.inl member)
   have fork := codePersistsFork_of_mem landing.fork_mem

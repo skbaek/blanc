@@ -53,7 +53,7 @@ theorem v4_withdraws : v4_withdraws_headline Lp.walkFigure := by
   have apart : SpanSlotsApart hist readAt landing execution held
       (stateWorld hist.runs[readAt].post.state) := ⟨certain.2, callersApart _ atRead⟩
   obtain ⟨runs, runsSpan, callsBack, callsBackSpan⟩ := spanCodeFacts forks readEnds sends run
-  have filed := keyFiled_of_read readEnds inHist
+  have filed := keyFiled_of_read forks readEnds inHist (certain.2 inHist).1
   have closed := closedAndSame_of_pieces forks readEnds atRead sends run kept certain.1 apart
   have same := Lp.samePosition_at_call_of_integrity forks readEnds sends run atRead closed
   have outsideKept := outsideCall_samePosition posmUnlockEntry posmUnlockForwards posmMulticallDelegates
