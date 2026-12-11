@@ -264,16 +264,20 @@ def UsdcCutover : Prop :=
   ∀ (w : World) (s : Nat), BalancesWithin (usdcTokenOf .v21) w s → BalancesWithin (usdcTokenOf .v22) w s
 
 /-- **(D) Implementation `I` delegates only to the library, and never self-destructs.** For every
-fork in scope and every frame running `I` in USDC's storage (whatever its exit), at every step of
-its own spine:
+fork in scope and every frame entered fresh running `I`, in any storage context (USDC's through
+the proxy, or the implementation's own address when it is called directly), whatever its exit, at
+every step of its own spine:
 
 1. it is not `SELFDESTRUCT`;
 2. a message instruction is `CALL` or `STATICCALL`, or, for v2.2 only, a `DELEGATECALL` whose
    target operand is the library's address (no `CALLCODE`, no creation).
 
-With `UsdcRuns.library`, the delegate target holds the authenticated library code. -/
+No library-state premise: the literal target is decided by the operand alone, so the guard that
+establishes the library's persistence does not assume it. The history side combines this operand
+fact with the call's route resolution and `MemberCodes`. -/
 def UsdcDelegatesOnly (codes : UsdcCodes) (I : UsdcVersion) : Prop :=
-  ∀ fork F, UsdcForkScope fork → UsdcRuns codes I fork F → ∀ x ∈ Frame.Run.spine F.run,
+  ∀ fork (F : Frame.Run.Node), UsdcForkScope fork → F.start.context.block.fork = fork →
+    F.start.context.code = codes.code I → F.start.Entered → ∀ x ∈ Frame.Run.spine F.run,
     x.start.getOp ≠ some (.halt .selfdestruct) ∧
     ∀ m : MessageOp, x.start.getOp = some (.next (.message m)) →
       m = .call ∨ m = .staticcall ∨
