@@ -100,7 +100,7 @@ theorem unsubscribe_keeps_tokenState {seeds listed : List Bytes} {B : RuleBook}
     rw [keeping_never_tried run (fun _ eq => by cases eq; exact finished)] at rules
     have entryWorld := Except.ok.inj (unchanged.symm.trans ((enter_call_world plain).1 running entered))
     have initial : child.checkpoint.world = made.start := entryWorld.trans start.symm
-    obtain ⟨facts, hashed⟩ := tracked.2 running exit run entered
+    obtain ⟨facts, hashed⟩ := tracked.2 running exit run entered ⟨_, _, _, _, _, _, settled⟩
     have active : made.message.context.isStatic = false := by rw [message]; exact nonstatic
     have stat : StaticOK running := by
       intro isStatic

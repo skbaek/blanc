@@ -92,10 +92,10 @@ theorem Lp.TakeItem.returnsWithin {take : Frame} {cur : U256} {posted : World} {
     (h : Lp.TakeItem take fun made inside =>
       ∃ after, Lp.PaymentReturns ⟨made, inside, after⟩ cur gas depth) :
     Lp.TakeReturnsWithin take cur posted gas depth := by
-  intro running site nested entered path atCall spawned checkpoint
+  intro running site nested entered path atCall spawned checkpoint spawn
   obtain ⟨made, inside, message, item, after, pays⟩ :=
     Lp.TakeItem.nested (currency := cur) (postedWorld := posted) h
-      running site nested entered path atCall spawned checkpoint
+      running site nested entered path atCall spawned checkpoint spawn
   exact ⟨⟨made, inside, after⟩, message, item, pays⟩
 
 /-- A take whose reached payment satisfies the published return premise
@@ -106,8 +106,8 @@ theorem Lp.takeTransfer_of_returnsWithin {take : Frame} {cur : U256} {posted : W
     (h : Lp.TakeReturnsWithin take cur posted gas depth) :
     TakePairTransferWithPostedWorld take cur posted gas depth
       (fun world => ∀ a c, delta world a c = delta posted a c) := by
-  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
-  obtain ⟨c, message, item, pays⟩ := h running site nested entered path atCall spawned checkpoint
+  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic spawn
+  obtain ⟨c, message, item, pays⟩ := h running site nested entered path atCall spawned checkpoint spawn
   rw [← message] at gasFloor depthFloor notStatic
   obtain ⟨out, world, returns, accepted⟩ := pays gasFloor depthFloor notStatic
   obtain ⟨result, output, _, bound⟩ := Lp.transferReturn_of_returnsWithin message item returns
@@ -199,7 +199,7 @@ theorem Lp.takeTransferReturn_unlocked {seeds listed : List Bytes} {nested : Fra
   rcases result.settled with done | ⟨running, raw, entered, ⟨run⟩, settled⟩
   · have kept := (enter_keeps manager nested prot tracked.1).2 _ _ _ _ _ _ done
     rwa [Unlocked, kept.tload_eq]
-  · obtain ⟨facts, hashed⟩ := tracked.2 running raw run entered
+  · obtain ⟨facts, hashed⟩ := tracked.2 running raw run entered ⟨_, _, _, _, _, _, settled⟩
     have entry := (enter_keeps manager nested prot tracked.1).1 running entered
     have atStart : Unlocked running.state.world := by rwa [Unlocked, entry.tload_eq]
     have finished := settle_success_rawFinished settled
@@ -250,10 +250,10 @@ theorem Lp.TakeReturnsWithin.firstPost {take : Frame} {cur other selected : U256
   rw [managerWord_toAddress] at prot
   have counted := pays.countPost evidence recipient prot
   obtain ⟨seeds, listed, _, apart, _, frames⟩ := evidence
-  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
+  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic spawn
   obtain ⟨result, gas, reply⟩ := counted running site nested entered path atCall spawned checkpoint
-    gasFloor depthFloor notStatic
-  have tracked := frames running site nested entered path atCall spawned checkpoint
+    gasFloor depthFloor notStatic spawn
+  have tracked := frames running site nested entered path atCall spawned checkpoint spawn
   subst posted
   have safe (b : Address) (coded : (nested.checkpoint.world.state.get b).code.size ≠ 0) :=
     create_recipient_ne spawned (a := b) (by rwa [← ((spawn_checkpoint_accounts spawned).2 b).2.1])

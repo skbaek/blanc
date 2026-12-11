@@ -57,7 +57,7 @@ theorem Lp.TakeItem.nested {take : Frame} {currency : U256} {postedWorld : World
     Lp.TakeNested take currency postedWorld fun nested =>
       ∃ made inside, made.message = nested.message ∧ CallItemOf nested made inside ∧
         R made inside := by
-  intro running site nested entered ⟨path⟩ _ spawned _
+  intro running site nested entered ⟨path⟩ _ spawned _ _
   obtain ⟨E, t, made, inside, after, single, holds⟩ := h running entered
   obtain ⟨_, message, item⟩ := CallView.callItem_of_site t path spawned single
   exact ⟨made, inside, message, item, holds⟩
@@ -73,9 +73,9 @@ theorem Lp.transferAvoids_of_item {a : Address} {nested : Frame} {made : CallVie
 theorem Lp.TakeItem.avoids {take : Frame} {currency : U256} {postedWorld : World} {a : Address}
     (h : Lp.TakeItem take (Lp.ItemAvoids a)) :
     Lp.TakeNested take currency postedWorld (Lp.TransferAvoids a) := by
-  intro running site nested entered path atCall spawned checkpoint
+  intro running site nested entered path atCall spawned checkpoint spawn
   obtain ⟨made, inside, message, item, avoids⟩ :=
-    Lp.TakeItem.nested h running site nested entered path atCall spawned checkpoint
+    Lp.TakeItem.nested h running site nested entered path atCall spawned checkpoint spawn
   exact Lp.transferAvoids_of_item message item avoids
 
 /-- **The frames premise of the first take, from its listed call**, which is a plain call. -/
@@ -85,9 +85,9 @@ theorem Lp.TakeItem.avoidsCall {take : Frame} {currency : U256} {postedWorld : W
       made.message.kind = .call ∧ Lp.ItemAvoids a made inside) :
     Lp.TakeNested take currency postedWorld fun nested =>
       Lp.TransferAvoids a nested ∧ nested.message.kind = .call := by
-  intro running site nested entered path atCall spawned checkpoint
+  intro running site nested entered path atCall spawned checkpoint spawn
   obtain ⟨made, inside, message, item, kind, avoids⟩ :=
-    Lp.TakeItem.nested h running site nested entered path atCall spawned checkpoint
+    Lp.TakeItem.nested h running site nested entered path atCall spawned checkpoint spawn
   exact ⟨Lp.transferAvoids_of_item message item avoids, message ▸ kind⟩
 
 /-- **A take's listed call, from its transfer item** (`take_transferItem`'s conclusion): the

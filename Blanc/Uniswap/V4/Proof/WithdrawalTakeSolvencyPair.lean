@@ -82,8 +82,8 @@ theorem Lp.firstEtherTake_returnsWithin {root : CallMade} {take : Frame} {posted
     (pays : EtherPaysOut r g d root.attempt)
     (payments : Lp.TakeNested take 0 posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
       IsManagerCall (.payEther r amount) c.call)) : Lp.TakeReturnsWithin take 0 posted g d := by
-  intro running site child entered path atCall spawn checkpoint
-  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
+  intro running site child entered path atCall spawn checkpoint made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
   have answers := pays.at_raw_payment ours (outside _ role.2.1.2) recorded.seen
   exact ⟨c, recorded.message, recorded.item, Lp.PaymentReturns.ether answers role⟩
 
@@ -109,14 +109,14 @@ theorem Lp.firstEtherTake_with_coverage {root : CallMade} {take : Frame} {before
       IsManagerCall (.payEther r amount) c.call) →
     TakePairTransferWithPostedWorld take 0 posted g d (fun w =>
       (TokenState (seeds ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0) ∧ P w) := by
-  intro posted transfer tracks payments running site child entered path atCall spawn checkpoint gas depth nonstatic
-  obtain ⟨result, cap, accepted⟩ := transfer running site child entered path atCall spawn checkpoint gas depth nonstatic
-  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
+  intro posted transfer tracks payments running site child entered path atCall spawn checkpoint gas depth nonstatic made
+  obtain ⟨result, cap, accepted⟩ := transfer running site child entered path atCall spawn checkpoint gas depth nonstatic made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
   have settled := Lp.takeReturn_result recorded.item result
   have found := recorded.seen
   rw [recorded.after_success _ _ _ _ _ _ settled] at found
   have next := firstTake_keeps_secondToken apart member read positive small token.symm unlocked protectedManager
-    checkpoint (tracks running site child entered path atCall spawn checkpoint) recorded.message recorded.item role
+    checkpoint (tracks running site child entered path atCall spawn checkpoint made) recorded.message recorded.item role
     (outside _ role.2.1.2) (recorded.message.symm ▸ nonstatic) (.inr role.2.2.2) (fun _ => fits)
     settled ours found keeps zero covered
   exact ⟨⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
@@ -140,8 +140,8 @@ theorem Lp.tokenTake_returnsWithin {root : CallMade} {take : Frame} {B : RuleBoo
     Lp.TakeNested take (cur.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
       IsManagerCall (.transfer B.token.addr r (takePairCredit ctx take.checkpoint.world cur)) c.call) →
     Lp.TakeReturnsWithin take (cur.and addrMask) posted g d := by
-  intro posted payments running site child entered path atCall spawn checkpoint
-  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
+  intro posted payments running site child entered path atCall spawn checkpoint made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
   obtain ⟨prefixPath⟩ := path
   have width := fun out world (returned : ReturnsWithin c g out world) =>
     Lp.takePayment_reply_width entered prefixPath spawn fork grant recorded.item returned
@@ -333,15 +333,15 @@ theorem Lp.firstTokenTake_countPost {root : CallMade} {take : Frame} {before : W
     rw [key, ← managerWord_toAddress]
   rw [← key, managerWord_toAddress] at counted
   rw [postedKey] at tracked payments ⊢
-  intro running site child entered path atCall spawn checkpoint gas depth nonstatic
+  intro running site child entered path atCall spawn checkpoint gas depth nonstatic made
   obtain ⟨result, cap, accepted⟩ := counted running site child entered path atCall spawn checkpoint gas depth
-    nonstatic
-  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
+    nonstatic made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
   have settled := Lp.takeReturn_result recorded.item result
   have found := recorded.seen
   rw [recorded.after_success _ _ _ _ _ _ settled] at found
   have next := firstTake_keeps_secondToken apart member0 read positive (stage.fits positive) distinct
-    unlocked protectedManager checkpoint (tracked running site child entered path atCall spawn checkpoint)
+    unlocked protectedManager checkpoint (tracked running site child entered path atCall spawn checkpoint made)
     recorded.message recorded.item role (outside0 _ role.2.1.2) (recorded.message.symm ▸ nonstatic)
     (.inl role.2.1.2) (fun value => absurd (by rw [← recorded.message]; exact role.2.2.2.2.1) value)
     settled ours found keeps zero covered

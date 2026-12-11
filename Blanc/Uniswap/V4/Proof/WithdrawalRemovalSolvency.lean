@@ -62,7 +62,7 @@ theorem removal_tokenState {seeds listed : List Bytes} {B : RuleBook} {child : F
     simp only [Message.transfer, value, ne_self_iff_false, and_false, ↓reduceIte]
   have entry := Except.ok.inj (unchanged.symm.trans ((enter_call_world plain).1 running entered))
   have initial : TokenState (seeds ++ listed) fixed U running.state.world K := entry ▸ covered
-  obtain ⟨facts, hashed⟩ := tracked.2 running _ run entered
+  obtain ⟨facts, hashed⟩ := tracked.2 running _ run entered ⟨_, _, _, _, _, _, settled⟩
   obtain ⟨rs, steps⟩ := steps_of_quiet (quiet _ entered _ run)
   have items : did run = rs.map Item.step := by
     rw [← keeping_never_tried run (fun _ eq => by cases eq; rfl), steps, (step_items rs).1]
@@ -141,7 +141,7 @@ theorem negativeRemoval_keeps_etherState {seeds listed : List Bytes} {site : Fra
     EtherState (seeds ++ listed) U child.checkpoint.world 0 → EtherState (seeds ++ listed) U after 0 := by
   intro child tracked receipt fits covered
   obtain ⟨_, _, _, _, running, out, gas, meter, sub, trail, entered, ⟨run⟩, settled, _⟩ := receipt
-  obtain ⟨facts, hashed⟩ := tracked.2 running _ run entered
+  obtain ⟨facts, hashed⟩ := tracked.2 running _ run entered ⟨_, _, _, _, _, _, settled⟩
   have plain : child.message.kind = .call := rfl
   have value : child.message.context.value = 0 := rfl
   have unchanged : child.message.transfer child.checkpoint.world = .ok child.checkpoint.world := by
