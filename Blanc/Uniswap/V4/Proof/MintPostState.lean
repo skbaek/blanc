@@ -159,7 +159,9 @@ private theorem mintOwner {F x y z : Frame.Run.Node} {p a6 T I : U256}
     · simp only [ite_eq_right sent, ite_eq_left self, wordAddr_addrWord_toNat]
     · simp only [ite_eq_right sent, ite_eq_right self, wordAddr_addrWord_toNat]
 
-theorem read_filed_key {F : Frame.Run.Node} {p a6 T I : U256} {W X : World} {key : PoolKey}
+/-- The key test can be made before filing or at the call. In the branch that
+keeps the filed words, the two tests read the same key. -/
+theorem read_filed_key_either {F : Frame.Run.Node} {p a6 T I : U256} {W X : World} {key : PoolKey}
     {lo hi : TickIndex} {owner : Address} (reads : ReadMintWrites F p a6 T I W X)
     (name : bits I.toNat 56 200 = bits key.id 56 200)
     (c0 : cdWord F.start.context.calldata p = key.currency0.toU256)
@@ -167,19 +169,23 @@ theorem read_filed_key {F : Frame.Run.Node} {p a6 T I : U256} {W X : World} {key
     (fee : cdWord F.start.context.calldata (p + 64) = (key.fee : Nat).toU256)
     (spacing : cdWord F.start.context.calldata (p + 96) = intW key.tickSpacing)
     (hook : cdWord F.start.context.calldata (p + 128) = key.hooks.toU256)
-    (named : (Addition.mint key lo hi owner).KeyFiledAsNamed W) :
+    (named : (Addition.mint key lo hi owner).KeyFiledAsNamed W ∨
+      (Addition.mint key lo hi owner).KeyFiledAsNamed X) :
     filedUnder X (bits key.id 56 200) = key := by
-  obtain ⟨pid, pidEq, branch⟩ := reads.filed
+  obtain ⟨pid, pidEq, _, branch⟩ := reads.filed
   rw [name] at pidEq
   rcases branch with ⟨nonzero, prev⟩ | ⟨r0, r1, rFee, rSpace, rHook⟩
   · have same : filedUnder X (bits key.id 56 200) = filedUnder W (bits key.id 56 200) := by
       apply filedUnder_eq_of_slots
       intro j lt
       rw [filed_slot_word X pidEq j lt, filed_slot_word W pidEq j lt, prev j lt]
-    change (filedUnder W (bits key.id 56 200)).tickSpacing.val = 0 ∨
-      filedUnder W (bits key.id 56 200) = key at named
-    rw [← same] at named
-    rcases named with zero | equal
+    have atCall : (filedUnder X (bits key.id 56 200)).tickSpacing.val = 0 ∨
+        filedUnder X (bits key.id 56 200) = key := by
+      rcases named with before | after
+      · rw [same]
+        exact before
+      · exact after
+    rcases atCall with zero | equal
     · exact False.elim (by
         apply tickOf_nonzero (Nat.mod_lt _ (by decide)) nonzero
         rw [filedUnder_words X pidEq, tickOf_wrapped] at zero
@@ -205,6 +211,18 @@ theorem read_filed_key {F : Frame.Run.Node} {p a6 T I : U256} {W X : World} {key
     rw [spacingExact]
     congr 1
     exact Fin.ext feeExact
+
+theorem read_filed_key {F : Frame.Run.Node} {p a6 T I : U256} {W X : World} {key : PoolKey}
+    {lo hi : TickIndex} {owner : Address} (reads : ReadMintWrites F p a6 T I W X)
+    (name : bits I.toNat 56 200 = bits key.id 56 200)
+    (c0 : cdWord F.start.context.calldata p = key.currency0.toU256)
+    (c1 : cdWord F.start.context.calldata (p + 32) = key.currency1.toU256)
+    (fee : cdWord F.start.context.calldata (p + 64) = (key.fee : Nat).toU256)
+    (spacing : cdWord F.start.context.calldata (p + 96) = intW key.tickSpacing)
+    (hook : cdWord F.start.context.calldata (p + 128) = key.hooks.toU256)
+    (named : (Addition.mint key lo hi owner).KeyFiledAsNamed W) :
+    filedUnder X (bits key.id 56 200) = key :=
+  read_filed_key_either reads name c0 c1 fee spacing hook (.inl named)
 
 /-- In a finished mint request, the stores before the liquidity call give the token's named
 pool-id prefix and mapped owner. If the named key was filed or the prefix was empty when the
