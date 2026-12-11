@@ -1,6 +1,8 @@
 import Blanc.Lift.DelegateCallBoundary
 import Blanc.Lift.SpineEnds
 import Blanc.Uniswap.V4.Usdc.AdminMiss
+import Blanc.Chain.PlaceRange
+import Blanc.Chain.DelegateOperand
 
 /-! # A proxy frame for anyone but the admin finishes only if its implementation did
 
@@ -471,5 +473,119 @@ theorem proxy_nonadmin_finish {F : Frame.Run.Node} (hcode : F.start.context.code
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
   exact dispatchE spine rfl hent.stack (Memory.ByteEq.refl _) rfl hsel hne
     (List.suffix_refl _) fin
+
+/-! ## 6. The child of a successful call ran and finished -/
+
+open Blanc.Chain.PlaceCarry in
+/-- **A call whose result is a success, not run by a precompile, ran a child that finished.** -/
+theorem success_child_finished {x : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpawn x = some sp)
+    (ok : ∃ out g m w sub tr, sp.result = .ok (.success out g m w sub tr))
+    (notPre : ∀ p pc, step x.start = .ok (.spawn sp.child p pc) → ∀ a,
+      sp.child.message.codeAddress = some a → sp.child.message.disablePrecompiles = false →
+      ¬ sp.child.message.context.block.rules.isPrecompile a) :
+    ∃ G p pc, childNode? x = some G ∧ step x.start = .ok (.spawn sp.child p pc) ∧
+      enter sp.child = .run G.start ∧ Frame.rawFinished G.exit = true := by
+  obtain ⟨out, g, m, w, sub, tr, hres⟩ := ok
+  rcases x with ⟨r, ex, t⟩
+  have done_absurd : ∀ {f : Frame} {res : Except Fault Frame.Result}, enter f = .done res →
+      (∀ a, f.message.codeAddress = some a → f.message.disablePrecompiles = false →
+        ¬ f.message.context.block.rules.isPrecompile a) →
+      res = .ok (.success out g m w sub tr) → False := by
+    intro f res he hp hr
+    subst hr
+    unfold enter enterWith at he
+    dsimp only at he
+    split at he
+    · cases he
+    · split at he
+      · rename_i a ha
+        split at he
+        · rename_i hc
+          simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hc
+          exact hp a ha hc.1 hc.2
+        · cases he
+      · cases he
+  cases t with
+  | callDone hs he _ _ =>
+    simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, Option.some.injEq] at hsp
+    subst hsp
+    exact (done_absurd he (notPre _ _ hs) hres).elim
+  | callDoneEnd hs he _ =>
+    simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, Option.some.injEq] at hsp
+    subst hsp
+    exact (done_absurd he (notPre _ _ hs) hres).elim
+  | callRan hs he ct _ _ =>
+    simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, Option.some.injEq] at hsp
+    subst hsp
+    exact ⟨_, _, _, rfl, hs, he,
+      Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩)⟩
+  | callRanEnd hs he ct _ =>
+    simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, Option.some.injEq] at hsp
+    subst hsp
+    exact ⟨_, _, _, rfl, hs, he,
+      Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩)⟩
+  | _ => simp [nodeSpawn, spawnOf, bare, Frame.Run.Node.head] at hsp
+
+/-- **With (M): a proxy frame selecting an admin function finishes only for the admin.** The
+implementation word at entry is `t`, a precompile under no fork's rules, whose code at entry is no
+delegation designator; and no frame entered fresh running
+`t`'s code at the call finishes on an admin selector. Then the caller is the admin word read at
+entry. -/
+theorem proxy_caller_admin {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
+    (hsel : AdminSelector F.start.context) (fin : Frame.rawFinished F.exit = true) {t : Address}
+    (himpl : implW F.start.context F.start.state.world = t.toU256)
+    (notPre : ∀ rules : ForkRules, ¬ rules.isPrecompile t)
+    (hnd : ¬ isValidDelegation (F.start.state.world.state.getCode t))
+    (miss : ∀ G : Frame.Run.Node, G.start.Entered →
+      G.start.context.code = F.start.state.world.state.getCode t → AdminSelector G.start.context →
+      Frame.rawFinished G.exit = false) :
+    F.start.context.caller.toU256 = admW F.start.context F.start.state.world &&& mask160 := by
+  by_contra hne
+  obtain ⟨x, hx, hop, hcx, hwx, ⟨M, hm⟩, g, rest, hst, nx, flag, hpn, hfl, hz⟩ :=
+    proxy_nonadmin_finish hcode hent hsel hne fin
+  have rx : x.start.context.block.rules.stateGas = none := by rw [hcx]; exact rules
+  rw [himpl] at hst
+  obtain ⟨sp, hsp, -, -, hcd, out, gl, mt, w, sub, tr, hres⟩ :=
+    delegatecallNode_success hop hpn rx hst hfl hz
+  have codeAddr : ∀ p pc, step x.start = .ok (.spawn sp.child p pc) →
+      sp.child.message.codeAddress = some t := fun p pc hs => by
+    obtain ⟨op, hop', ho⟩ := spawn_opcode hs
+    change x.start.context.code.getOp x.start.pc = _ at hop'
+    rw [hop] at hop'
+    cases hop'
+    exact delegatecall_spawn_codeAddress rx hst (by rw [hwx]) hnd ho
+  obtain ⟨G, p, pc, hG, hstep, henter, hfinG⟩ := success_child_finished hsp ⟨_, _, _, _, _, _, hres⟩
+    fun p pc hs a ha _ => by
+      rw [Option.some.inj (ha.symm.trans (codeAddr p pc hs))]
+      exact notPre _
+  have hentG : G.start.Entered := by
+    obtain ⟨u, hu, hfs, rfl⟩ := Blanc.Chain.PlaceCarry.visitIn_child (Blanc.Chain.PlaceCarry.visitIn_self F) hx hG
+    exact Frame.Run.visits_entered F.run hent hu hfs
+  obtain ⟨-, hcodeG⟩ := delegate_spawn_route hstep rx (.inl hop)
+  have hctxG := Frame.enter_run_context henter
+  have hlen : (Nat.toU256 F.start.context.calldata.length).toNat = F.start.context.calldata.length := by
+    rw [U256.toNat_toU256]
+    exact Nat.mod_eq_of_lt hent.calldata
+  have hcdG : G.start.context.calldata = F.start.context.calldata := by
+    rw [hctxG, hcd, Memory.read_eq_map]
+    have hw' : ∀ k, x.start.state.memory.byteAt (U256.toNat 0 + k) =
+        (M.write 0 (F.start.context.calldata.sliceD 0
+          (Nat.toU256 F.start.context.calldata.length).toNat 0)).byteAt (0 + k) := fun k => hm _
+    simp only [hw', ← Memory.read_eq_map, hlen]
+    have hsl : F.start.context.calldata.sliceD 0 F.start.context.calldata.length 0 =
+        F.start.context.calldata := by
+      unfold List.sliceD
+      rw [List.drop_zero, List.takeD_eq_take 0 (Nat.le_refl _), List.take_length]
+    rw [hsl]
+    exact Memory.read_write_exact _ _ _
+  have hselG : AdminSelector G.start.context := by
+    unfold AdminSelector selW at hsel ⊢
+    rw [hcdG]
+    exact hsel
+  have hcodeG' : G.start.context.code = F.start.state.world.state.getCode t := by
+    rw [hctxG, hcodeG t (codeAddr _ _ hstep), hwx]
+  rw [miss G hentG hcodeG' hselG] at hfinG
+  cases hfinG
 
 end Blanc.V4.Usdc.ProxySuccess

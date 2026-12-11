@@ -8,3 +8,6 @@ import AxiomAudit
 
 #expect_axioms Blanc.Lift.delegatecallNode_success
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.ProxySuccess.proxy_caller_admin
+  [propext, Classical.choice, Quot.sound]
