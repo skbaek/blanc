@@ -230,28 +230,30 @@ theorem decode176 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel)
 
-/-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper**: the decoders, the
-`isNotLocked` check, the `TSTORE` of `CALLER`, the action loop, the release of the lock. -/
-theorem withoutUnlockArmAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+/-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper, one obligation per round of the
+action loop** (`HandlerEntry.loopWalkAtI`): the decoders, the `isNotLocked` check, the `TSTORE` of
+`CALLER`, the action loop, the release of the lock. -/
+theorem withoutUnlockArmAtI {Cs : Nat → Frame.Run.Node → Spawn → Prop}
+    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsAtH2 F S (Cs r) (Cs (r + 1)) (ActOk r))
     (ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
-      ActOk (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
+      ActOk j.toNat (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
         (paramOff F.start.context.calldata (wuParams F.start.context.calldata) j))
     {nd : Frame.Run.Node} {M : Memory} {W : World} {st : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
-    (hw : nd.start.state.world = W) : Ahead F S C nd none := by
+    (hw : nd.start.state.world = W) : Ahead F S (Cs 0) nd none := by
   dsimp only [t_0236_c349] at hs
   step_spine_all
-  refine cpsPre_jump (R := Ahead F S C) (show cert.prog[90]? = some t_14d7_c90 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (R := Ahead F S (Cs 0)) (show cert.prog[90]? = some t_14d7_c90 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_14d7_c90] at hs
   repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
     hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
   intro nx _ hs hc hst hm hw
   dsimp only [t_14e4_c90] at hs
   repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
     hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
   intro nx _ hs hc hst hm hw
   clear * - specs ok fmp hs hc hst hm
@@ -264,11 +266,11 @@ theorem withoutUnlockArmAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecs
   refine decode157 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  show Ahead F S C mid none
+  show Ahead F S (Cs 0) mid none
   clear * - specs ok fmp hs hc hst hm hw
   dsimp only [t_1503_c90] at hs
   repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
     hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
   intro nx _ hs hc hst hm hw
   clear * - specs ok fmp hs hc hst hm hw
@@ -280,26 +282,39 @@ theorem withoutUnlockArmAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecs
   refine decode176 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  show Ahead F S C mid none
+  show Ahead F S (Cs 0) mid none
   clear * - specs ok fmp hs hc hst hm hw
   dsimp only [t_1523_c90] at hs
   repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
     hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
   intro nx _ hs hc hst hm hw
   clear * - specs ok fmp hs hc hst hm hw
   dsimp only [t_1554_c90] at hs
   repeat step_spine_input
-  refine cpsPre_tstore (R := Ahead F S C) hs hc hst hm ?_
+  refine cpsPre_tstore (R := Ahead F S (Cs 0)) hs hc hst hm ?_
   intro nx hs hc hst hm _
   have hw : nx.start.state.world = nx.start.state.world := rfl
   repeat step_spine_input
   refine Ahead.enterCall (show cert.prog[177]? = some t_376b_c177 from rfl) hs hc hst hm hw ?_
   intro nx ek hs hc hst hm _ cont
   simp only [List.set] at hst
-  refine loopWalkAt specs ok fmp hs hc hst hm ?_
+  refine loopWalkAtI specs ok fmp hs hc hst hm ?_
   intro mid M' same _ _ _ _
   exact (cont mid same).ahead_of_quiet shellQuiet_checked (by decide +kernel) (fun _ h => by cases h)
+
+/-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper**: the decoders, the
+`isNotLocked` check, the `TSTORE` of `CALLER`, the action loop, the release of the lock. -/
+theorem withoutUnlockArmAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+    (ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
+      ActOk (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
+        (paramOff F.start.context.calldata (wuParams F.start.context.calldata) j))
+    {nd : Frame.Run.Node} {M : Memory} {W : World} {st : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W) : Ahead F S C nd none :=
+  withoutUnlockArmAtI (Cs := fun _ => C) (ActOk := fun _ => ActOk) (fun _ => specs.toH) ok fmp hs hc
+    hst hm hw
 
 /-- **The `modifyLiquiditiesWithoutUnlock` arm, every supported action admitted**
 (`withoutUnlockArmAt`). -/
@@ -312,8 +327,9 @@ theorem withoutUnlockArm (specs : ActionSpecs F S C fun _ => True) {nd : Frame.R
 
 /-- **From the frame's first instruction to a selector's wrapper**: the prologue sets the
 free-memory pointer, the call data is at least four bytes long (so the short-input side is not
-taken), the first compare misses, and the ladder reaches the wrapper. -/
-theorem fromStart {sel : U256} {idx : Nat} {target : SFunc}
+taken), the first compare misses, and the ladder reaches the wrapper; for any walk relation. -/
+theorem fromStart {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R] [SpineCut R]
+    {sel : U256} {idx : Nat} {target : SFunc}
     (found : (findSelector sel 60 t_0032_c0).map Subtype.val = some idx)
     (entry : cert.prog[idx]? = some target) (first : sel ≠ Bytes.toU256 [0x2a, 0x3e, 0x3a])
     (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat = sel)
@@ -325,7 +341,7 @@ theorem fromStart {sel : U256} {idx : Nat} {target : SFunc}
     (arm : ∀ nx (M : Memory) (W' : World), FmpOk M →
       SFunc.RunPrefix cert nx target none → nx.start.context = F.start.context →
       nx.start.state.stack = [sel] → nx.start.state.memory.ByteEq M → nx.start.state.world = W' →
-      Ahead F S C nx none) : Ahead F S C nd none := by
+      R nx none) : R nd none := by
   obtain ⟨route⟩ : Nonempty (SelectorRoute sel t_0032_c0 idx) := by
     cases routeEq : findSelector sel 60 t_0032_c0 with
     | none => rw [routeEq] at found; cases found
@@ -334,7 +350,7 @@ theorem fromStart {sel : U256} {idx : Nat} {target : SFunc}
       exact ⟨found ▸ route.property⟩
   dsimp only [t_0000_c0] at hs
   repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx short _ _ _ _ _
     refine (U256.eqCheck_eq_zero_iff.mp short (U256.ltCheck_eq_zero_of_toNat_le ?_)).elim
     rw [U256.toNat_toU256_of_lt (by omega)]
@@ -343,12 +359,30 @@ theorem fromStart {sel : U256} {idx : Nat} {target : SFunc}
     dsimp only [t_0022_c0] at hs
     repeat step_spine_input
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, selector] at hst
-    refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
     · intro nx _ hs hc stack hm hw
       exact route.enterPrefix entry hs hc stack hm hw fun nx hs hc hst hm hw =>
         arm nx _ _ (fmp_entry mem) hs hc hst hm hw
     · intro _ nonzero _ _ _ _ _
       exact (first (U256.eqCheck_ne_zero_iff.mp nonzero).symm).elim
+
+/-- **`modifyLiquiditiesWithoutUnlock`, from the frame's first instruction, one obligation per
+round of the action loop**: every store and spawn of the frame satisfies `S` and `Cs 0`, given
+every round's walk (round `j.toNat` for the loop index `j`, `HandlerEntry.loopWalkAtI`). -/
+theorem withoutUnlockFrameAtI {Cs : Nat → Frame.Run.Node → Spawn → Prop}
+    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsAtH2 F S (Cs r) (Cs (r + 1)) (ActOk r))
+    (ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
+        (paramOff F.start.context.calldata (wuParams F.start.context.calldata) j))
+    (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      ShellLock.Shell.selector .withoutUnlock)
+    (long : 4 ≤ F.start.context.calldata.length) (sized : F.start.context.calldata.length < 2 ^ 128)
+    {nd : Frame.Run.Node} {mem : Memory} {W : World}
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W) : Ahead F S (Cs 0) nd none :=
+  fromStart (idx := 349) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
+    fun _ _ _ fmp hs hc hst hm hw => withoutUnlockArmAtI specs ok fmp hs hc hst hm hw
 
 /-- **`modifyLiquiditiesWithoutUnlock`, from the frame's first instruction**: every store and
 spawn of the frame satisfies `S` and `C`, given every action's walk. -/
@@ -363,8 +397,8 @@ theorem withoutUnlockFrameAt {ActOk : U256 → U256 → Prop} (specs : ActionSpe
     (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Ahead F S C nd none :=
-  fromStart (idx := 349) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
-    fun _ _ _ fmp hs hc hst hm hw => withoutUnlockArmAt specs ok fmp hs hc hst hm hw
+  withoutUnlockFrameAtI (Cs := fun _ => C) (ActOk := fun _ => ActOk) (fun _ => specs.toH) ok selector
+    long sized hs hc hst hm hw
 
 /-- **`modifyLiquiditiesWithoutUnlock` from the frame's first instruction, every supported action
 admitted** (`withoutUnlockFrameAt`). -/

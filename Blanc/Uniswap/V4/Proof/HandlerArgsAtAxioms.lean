@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt
 import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage
 import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
+import Blanc.Lift.UniswapV4.PositionManager.CallbackActions
 import AxiomAudit
 
 /-! # Axiom audit for the identity lemmas: the handlers' `modifyLiquidity` call data from their arguments -/
@@ -116,3 +117,15 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.mintWalkAtOfE [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.mintSpecArgsOfE [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.mintFrontAtOfN [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.Ahead.mono_spawn [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.BodySpec2.mono [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.dispatchWalkH2 [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.loopBack [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.loopHeadI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.loopWalkAtI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.ShellLoop.withoutUnlockArmAtI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.ShellLoop.withoutUnlockFrameAtI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.CallbackActions.checkExitOkI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.CallbackActions.checkLoopOkI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.CallbackActions.callbackArmOkI [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.CallbackActions.callbackFrameOkAtI [propext, Classical.choice, Quot.sound]
