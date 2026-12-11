@@ -16,3 +16,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.MintSparesRequest.withoutUnlock_spares [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.MintSparesRequest.callback_spares [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.MintSparesRequest.request_mintSpares [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintSparesRequest.mintRoundSpecs [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintSparesRequest.withoutUnlock_rel [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.MintSparesRequest.callback_rel [propext, Classical.choice, Quot.sound]

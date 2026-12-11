@@ -364,8 +364,8 @@ def GuardPass (F : Frame.Run.Node) (W : World) (sp : Address) (token : U256) : P
           (keccakTwoWords (loadedOwner F.start.context W token).toU256 5))).and 0xff ≠ 0))
 
 /-- The owner read at `0x2648` hashes `(token, 2)`, loads the owner and reverts if it is zero; it
-runs no store and no call. -/
-theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+runs no store and no call. Its return hands on that the loaded owner is not zero. -/
+theorem ownerReadSZ {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {tok ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_2648_c137 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -373,6 +373,7 @@ theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Cal
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = ctx →
       mid.start.state.stack = (loadedOwner ctx W tok).toU256 :: rest → mid.start.state.memory.ByteEq M' →
       mid.start.state.world = W → tok.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+      (loadedOwner ctx W tok).toU256 ≠ 0 →
       (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek := by
   dsimp only [t_2648_c137] at hs
   iterate 13 step_spine
@@ -387,7 +388,9 @@ theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Cal
   dsimp only [t_25e3_c209] at hs
   step_spine_all
   refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
-  · intro nx _ hs hc hst hm hw
+  · intro nx hz hs hc hst hm hw
+    have owner : (loadedOwner ctx W tok).toU256 ≠ 0 :=
+      U256.eqCheck_eq_zero_iff.mp (U256.eqCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp hz))
     show SAhead F g S C nx ek'
     dsimp only [t_25e9_c209] at hs
     refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
@@ -399,15 +402,27 @@ theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Cal
     refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
-    exact k mid _ same hc hst hm hw seen (fun f => f.scratch _ _)
+    exact k mid _ same hc hst hm hw seen owner (fun f => f.scratch _ _)
   · intro nx _ hs _ _ _ _
     show SAhead F g S C nx ek'
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
+/-- The owner read at `0x2648` (`ownerReadSZ` without the owner's being nonzero). -/
+theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {W : World} {tok ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_2648_c137 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = (loadedOwner ctx W tok).toU256 :: rest → mid.start.state.memory.ByteEq M' →
+      mid.start.state.world = W → tok.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+      (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek :=
+  ownerReadSZ hs hc hst hm hw fun mid M' same hc hst hm hw seen _ f => k mid M' same hc hst hm hw seen f
+
 /-- **The deployed `onlyIfApproved` check at `0x32b6`, for the spender word `L`**: it returns a word
 that is nonzero only if `L`'s address passes for the token in the world it ran in, with the words
 it read hashed; it runs no store and no call. -/
-theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
+theorem guardWalkZ {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {L tok ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_32b6_c167 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = L :: tok :: ret :: rest)
@@ -415,13 +430,14 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
     (k : ∀ mid (v : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = v :: rest → mid.start.state.memory.ByteEq M' →
       mid.start.state.world = W → (v ≠ 0 → GuardPass F W L.toAddress tok) →
+      (loadedOwner F.start.context W tok).toU256 ≠ 0 →
       (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek := by
   dsimp only [t_32b6_c167] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[137]? = some t_2648_c137 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine ownerReadS hs hc hst hm hw ?_
-  intro mid M1 same hc hst hm hw seen2 fm1
+  refine ownerReadSZ hs hc hst hm hw ?_
+  intro mid M1 same hc hst hm hw seen2 owner fm1
   have hs := cont mid same
   show SAhead F g S C mid ek
   dsimp only [t_32c7_c167] at hs
@@ -440,7 +456,7 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       step_spine_all
       refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
       intro mid same hc hst hm hw
-      refine k mid _ M1 same hc hst hm hw (fun pass => ⟨seen2, Or.inl ?_⟩) fm1
+      refine k mid _ M1 same hc hst hm hw (fun pass => ⟨seen2, Or.inl ?_⟩) owner fm1
       have h := U256.eqCheck_ne_zero_iff.mp pass
       simpa only [toAddress_toU256] using congrArg U256.toAddress h
     · intro nx fails _ _ _ _ _
@@ -469,7 +485,7 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       step_spine_all
       refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
       intro mid same hc hst hm hw
-      refine k mid _ _ same hc hst hm hw (fun pass => ⟨seen2, Or.inr (Or.inl ⟨seen4, ?_⟩)⟩)
+      refine k mid _ _ same hc hst hm hw (fun pass => ⟨seen2, Or.inr (Or.inl ⟨seen4, ?_⟩)⟩) owner
         (fun f => (fm1 f).scratch _ _)
       have h := congrArg U256.toAddress (U256.eqCheck_ne_zero_iff.mp pass)
       simp only [toAddress_toU256] at h
@@ -505,8 +521,22 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       intro mid same hc hst hm hw
       rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
       refine k mid _ _ same hc hst hm hw
-        (fun pass => ⟨seen2, Or.inr (Or.inr ⟨seen5, seenC, pass⟩)⟩)
+        (fun pass => ⟨seen2, Or.inr (Or.inr ⟨seen5, seenC, pass⟩)⟩) owner
         (fun f => ((fm2 ((fm1 f).scratch _ _)).scratch _ _).scratch _ _)
+
+
+/-- **The deployed `onlyIfApproved` check at `0x32b6`** (`guardWalkZ` without the owner's being
+nonzero). -/
+theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
+    {W : World} {L tok ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_32b6_c167 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = L :: tok :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (v : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = v :: rest → mid.start.state.memory.ByteEq M' →
+      mid.start.state.world = W → (v ≠ 0 → GuardPass F W L.toAddress tok) →
+      (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek :=
+  guardWalkZ hs hc hst hm hw fun mid v M' same hc hst hm hw pass _ f => k mid v M' same hc hst hm hw pass f
 
 end
 
