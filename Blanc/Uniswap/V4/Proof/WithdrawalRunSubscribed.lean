@@ -209,6 +209,28 @@ theorem Lp.withdrawGasFloor_of_bundled {g0 g1 G : Nat} (h : Lp.withdrawGasFloorB
 
 /-! ### The run -/
 
+/-- **The bundle's actual run up to its second call.** A prefix `P` of the run of the position
+manager's frame in `ctx` from `⟨0, ctx, s⟩` to the second `DELEGATECALL` at pc `0x1be1` in state
+`st2` is: a run `p1` that makes no call, to the first `DELEGATECALL` at pc `0x1be1`; that call,
+`unsubscribe(t)` (a plain call from `ctx`'s sender to the position manager's code as the position
+manager, not static, entered in `cr1`, whose run `run1` finished with no output in `out1`, and
+whose calls are `UnsubscribeCalls`), the frame resuming in `rs1`, in `out1`'s world; and a run `p12`
+that makes no call, to the second. -/
+def Lp.FirstLeg (ctx : CallContext) (s : Frame.State) (v : PositionManager.GasUnsubscribe.Vals)
+    (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩) : Prop :=
+  ∃ (st1 : Frame.State) (p1 : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st1⟩) (f1 : Frame)
+    (pend1 : Pending) (pc1 : Nat) (cr1 : Frame.Running) (out1 : Frame.State) (rs1 : Frame.State)
+    (spawn1 : step ⟨0x1be1, ctx, st1⟩ = .ok (.spawn f1 pend1 pc1)) (ent1 : enter f1 = .run cr1)
+    (run1 : Frame.Run cr1 (.exit (.ok (.finished [] out1))))
+    (hr1 : resumeCaller ctx.block.rules f1 pend1 (.ok (.finished [] out1) >>= settle f1) = .ok rs1)
+    (p12 : Frame.Run.Prefix ⟨pc1, ctx, rs1⟩ ⟨0x1be1, ctx, st2⟩),
+    P = Frame.Run.append p1 (.callRan spawn1 ent1 run1 hr1 p12) ∧ CallFree p1 ∧ CallFree p12 ∧
+    cr1.context = f1.message.context ∧ f1.message.kind = .call ∧
+    f1.message.context.caller = ctx.caller ∧ f1.message.context.recipient = Posm.addr ∧
+    f1.message.context.code = Posm.code ∧ f1.message.context.isStatic = false ∧
+    rs1.world = out1.world ∧
+    UnsubscribeCalls f1.message.context v (CallView.calls (CallView.tried run1))
+
 /-- A finished frame of a plain call settles to a success with its output, gas and world. -/
 theorem settle_finished_call {f : Frame} {output : Bytes} {out : Frame.State}
     (hk : f.message.kind = .call) :
@@ -239,9 +261,15 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
     (returns : SubscriberReturns v.subWord.toAddress)
     (posmAfter : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
+      ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
+      Lp.FirstLeg ctx s v st2 P → st2.world = W1 →
       W1.state.getCode Posm.addr = Posm.code)
     (second : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
-      ∀ (c2 : CallContext) (s2 : Frame.State) (G2 : Nat),
+      ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
+      Lp.FirstLeg ctx s v st2 P → st2.world = W1 →
+      ∀ (f2 : Frame) (pend2 : Pending) (pc2 : Nat),
+      step ⟨0x1be1, ctx, st2⟩ = .ok (.spawn f2 pend2 pc2) →
+      ∀ (c2 : CallContext) (s2 : Frame.State) (G2 : Nat), enter f2 = .run ⟨0, c2, s2⟩ →
       c2.caller = ctx.caller → c2.recipient = Posm.addr → c2.code = Posm.code →
       c2.calldata = request → c2.isStatic = false → c2.depthLeft = ctx.depthLeft - 1 →
       c2.block = ctx.block → except64th (G - 237600) ≤ G2 → G2 ≤ G →
@@ -351,13 +379,26 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
   change pc2 = 0x1be1 at at2
   change k2 = ctx at same2
   subst pc2 k2
+  have hr1 : resumeCaller ctx.block.rules f1 ⟨.call (0 : U256).toNat (0 : U256).toNat, false⟩
+      (.ok (.finished [] out1) >>= settle f1) = .ok rs1 := by
+    change resumeCaller _ _ _ (settle f1 (.finished [] out1)) = _
+    rw [settled1]
+    exact restart1
+  let P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩ :=
+    Frame.Run.append p1 (.callRan spawn1 ent1 run1 hr1 p12)
+  have leg : Lp.FirstLeg ctx s v st2 P :=
+    ⟨st1, p1, f1, _, _, _, out1, rs1, spawn1, ent1, run1, hr1, p12, rfl, free1, free12, rfl, rfl,
+      bundleChild_caller, by rw [bundleChild_recipient]; exact hrec,
+      by show (W.state.get posmWord.toAddress).code = Posm.code; rw [posmAddr]; exact hposm,
+      by show (false || ctx.isStatic) = false; rw [hstatic]; rfl, hrs1.world, calls1⟩
+  have st2World : st2.world = out1.world := h2.world
   obtain ⟨Gr1, hGr1⟩ : ∃ g, G - 1700 - (except64th (G - 1700 - acc1) + acc1) +
       out1.machine.gasLeft = g := ⟨_, rfl⟩
   rw [hGr1] at h2
   have notified : NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress out1.world :=
     after1
   obtain ⟨acc2, acc2le, spawn2⟩ := bundle_dcStep R h2 (by rw [mc10_size]; decide)
-    (posmPlain _ (posmAfter _ notified)) (by omega) (by omega) (by omega)
+    (posmPlain _ (posmAfter _ notified st2 P leg st2World)) (by omega) (by omega) (by omega)
   generalize hf2 : bundleChild ctx out1.world st2 [0x1, 0x2, 0x44, 0x80, 0xac9650d8] 0x2a4
     (mc10 ctx.calldata) (except64th (Gr1 - 688 - acc2)) acc2 = f2 at spawn2
   have f2block : f2.message.context.block = ctx.block := by rw [← hf2]; exact bundleChild_block
@@ -385,12 +426,12 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     rw [← hGr1]
     clear * - o1le grant1le
     omega
-  obtain ⟨out2, run2, then2⟩ := second out1.world notified f2.message.context cst2
-    (except64th (Gr1 - 688 - acc2)) (by rw [← hf2, bundleChild_caller])
+  obtain ⟨out2, run2, then2⟩ := second out1.world notified st2 P leg st2World f2 _ _ spawn2
+    f2.message.context cst2 (except64th (Gr1 - 688 - acc2)) ent2 (by rw [← hf2, bundleChild_caller])
     (by rw [← hf2, bundleChild_recipient]; exact hrec)
     (by
       rw [← hf2, bundleChild_code, posmAddr]
-      exact posmAfter _ notified)
+      exact posmAfter _ notified st2 P leg st2World)
     cd2 static2 (by rw [← hf2, bundleChild_depth]) f2block lo2 (hi2.trans gr1le) sh2
   obtain ⟨meter2, sub2, trail2, settled2⟩ := settle_finished_call (f := f2) (output := [])
     (out := out2) (by rw [← hf2]; exact bundleChild_kind)
@@ -402,7 +443,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
   have depth2 : f2.message.context.depthLeft = ctx.depthLeft - 1 := by
     rw [← hf2, bundleChild_depth]
   have code2 : f2.message.context.code = Posm.code := by
-    rw [← hf2, bundleChild_code, posmAddr]; exact posmAfter _ notified
+    rw [← hf2, bundleChild_code, posmAddr]; exact posmAfter _ notified st2 P leg st2World
   have o2le : out2.machine.gasLeft ≤ except64th (Gr1 - 688 - acc2) :=
     (settled_gasLeft_le ent2 run2 settled2).trans g2.le
   obtain ⟨rs2, restart2, hrs2, reply2⟩ := bundle_dcResume (S := [0x1, 0x2, 0x44, 0x80, 0xac9650d8])
@@ -421,11 +462,6 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     change resumeCaller _ _ _ (settle f2 (.finished [] out2)) = _
     rw [settled2]
     exact restart2
-  have hr1 : resumeCaller ctx.block.rules f1 ⟨.call (0 : U256).toNat (0 : U256).toNat, false⟩
-      (.ok (.finished [] out1) >>= settle f1) = .ok rs1 := by
-    change resumeCaller _ _ _ (settle f1 (.finished [] out1)) = _
-    rw [settled1]
-    exact restart1
   let r2 : Frame.Run ⟨0x1be1, ctx, st2⟩ (.exit (.ok (.finished bundleResults out))) :=
     .callRan spawn2 ent2 run2 hr2 tail
   let r1 : Frame.Run ⟨0x1be1, ctx, st1⟩ (.exit (.ok (.finished bundleResults out))) :=
@@ -484,6 +520,8 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
     (returns : SubscriberReturns v.subWord.toAddress) (hx : 0 < x)
     (ready : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
+      ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
+      Lp.FirstLeg ctx s v st2 P → st2.world = W1 →
       Lp.RemovalReady W1 ctx.caller (ctx.depthLeft - 1) ctx.block t x recipient deadline
         (Lp.withdrawalUntil W t x recipient deadline)
         (fun site access => Lp.NegativeModifyContinuation W1 ctx.caller t x site access g0 g1 d0 d1))
@@ -508,10 +546,10 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
       Lp.RemovalOpensThen W1 c2 t x 0 0 (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
         (fun rm _ => Lp.RemovalReturns W1 ctx.caller t x rm) inside)
     hcode hfork hcd (Lp.withdrawalUntil_length W t x recipient deadline) hstatic (by omega) hrec
-    hposm ht hcw Rd F A Re installed lock returns (fun W1 h => (ready W1 h).posm) ?_ hfresh
+    hposm ht hcw Rd F A Re installed lock returns (fun W1 h st2 P leg w => (ready W1 h st2 P leg w).posm) ?_ hfresh
     big (by omega)
-  intro W1 notified c2 s2 G2 caller rec code cd static depth block lo hi fresh
-  have rd := ready W1 notified
+  intro W1 notified st2 P leg w _ _ _ _ c2 s2 G2 _ caller rec code cd static depth block lo hi fresh
+  have rd := ready W1 notified st2 P leg w
   have floor2 : Lp.withdrawGasFloor false g0 g1 0 ≤ G2 := hgas.trans lo
   obtain ⟨out2, run2, _, _, _, _, opens⟩ :=
     Lp.withdrawalUntil_negative_runReturns (ctx := c2) (s := s2) (G := G2) (W := W1)
@@ -544,6 +582,8 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
     (returns : SubscriberReturns v.subWord.toAddress)
     (ready : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
+      ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
+      Lp.FirstLeg ctx s v st2 P → st2.world = W1 →
       Lp.RemovalReady W1 ctx.caller (ctx.depthLeft - 1) ctx.block t 0 recipient deadline
         (Lp.withdrawalUntil W t 0 recipient deadline)
         (fun site access => Lp.ZeroModifyContinuation W1 ctx.caller t site access g0 g1 d0 d1))
@@ -568,10 +608,10 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
       Lp.RemovalOpensThen W1 c2 t 0 0 0 (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
         (fun rm _ => Lp.ZeroRemovalReturns W1 ctx.caller t rm) inside)
     hcode hfork hcd (Lp.withdrawalUntil_length W t 0 recipient deadline) hstatic (by omega) hrec
-    hposm ht hcw Rd F A Re installed lock returns (fun W1 h => (ready W1 h).posm) ?_ hfresh
+    hposm ht hcw Rd F A Re installed lock returns (fun W1 h st2 P leg w => (ready W1 h st2 P leg w).posm) ?_ hfresh
     big (by omega)
-  intro W1 notified c2 s2 G2 caller rec code cd static depth block lo hi fresh
-  have rd := ready W1 notified
+  intro W1 notified st2 P leg w _ _ _ _ c2 s2 G2 _ caller rec code cd static depth block lo hi fresh
+  have rd := ready W1 notified st2 P leg w
   have floor2 : Lp.withdrawGasFloor false g0 g1 0 ≤ G2 := hgas.trans lo
   obtain ⟨out2, run2, _, _, _, _, opens⟩ :=
     Lp.withdrawalUntil_zero_runReturns (ctx := c2) (s := s2) (G := G2) (W := W1)
