@@ -37,6 +37,33 @@ variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Nod
 instance : TailCall C (EAhead F g S C) where
   call hn run hc hst hm atNode k := EAhead.call hn run hc hst hm atNode k
 
+/-- `Ahead` keeps the tail-walk primitives. -/
+instance : TailWalk (Ahead F S C) where
+  irr h := h
+  closed hs h := by
+    obtain ⟨⟨_, _, hq, hent, hf⟩, _⟩ := h
+    exact hs.ahead_of_closed hq hent hf
+
+/-- **Pass a `CALL` in `Ahead`**, proving `C` of its spawn (`EAhead.call` from the call's own node). -/
+theorem Ahead.call {f : SFunc} {endN : Option Frame.Run.Node} {mem : Memory}
+    {gas target value ii size oi os : U256} {rest : List U256} (hn : ctx.block.rules.stateGas = none)
+    (run : SFunc.RunPrefix cert nd (.next (.message .call) f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (atNode : ∀ s, nodeSpawn nd = some s →
+      s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 → C nd s)
+    (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix cert nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
+      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → Ahead F S C nx endN) :
+    Ahead F S C nd endN := fun loc =>
+  EAhead.call (g := nd) hn run hc hst hm atNode
+    (fun nx flag bytes hs hc hst len hm => EAhead.drop (k nx flag bytes hs hc hst len hm))
+    loc (spine_self_mem nd) loc
+
+/-- `Ahead` passes a `CALL` proving `C` of its spawn. -/
+instance : TailCall C (Ahead F S C) where
+  call hn run hc hst hm atNode k := Ahead.call hn run hc hst hm atNode k
+
 /-- The `int256` cast check at `0x507e`, from the check's node: it keeps memory. -/
 theorem toInt294 {a ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_507e_c294 ek) (hc : nd.start.context = ctx)
@@ -634,8 +661,10 @@ token `tok` as word 8, from the check's node with only static calls between (`hC
 check's node. Its inputs are a valid free-memory pointer at its entry (`fmp`) and the hook data's
 length bound (`len`). At the manager's call `x`, `hCall` may also walk the rest of the frame in
 `Ends`: whatever holds of the frame's finishing wherever the helper returns, with the call's reply
-words `ReplyOf s v1 v2`, holds of it from `x`. -/
-theorem modify295E (rules : F.start.context.block.rules.stateGas = none)
+words `ReplyOf s v1 v2`, holds of it from `x`. It may also walk the rest of the frame from the
+call's next node in any tail walk `R` that passes notifications' calls (`G`), from wherever the
+helper returns with the call's reply words. -/
+theorem modify295G (rules : F.start.context.block.rules.stateGas = none)
     {info pk neg tok hoff hlen ret : U256} {rest : List U256}
     (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
@@ -646,7 +675,14 @@ theorem modify295E (rules : F.start.context.block.rules.stateGas = none)
         F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0 →
       (∀ Q, (∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
         mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-        ReplyOf s v1 v2 → Ends F Q mid none) → Ends F Q x none) → C x s)
+        ReplyOf s v1 v2 → Ends F Q mid none) → Ends F Q x none) →
+      (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
+        [TailWalk R] [TailCall G R],
+        (∀ y t, nodeSpawn y = some t → t.child.message.context.calldata.headD 0 = 0xd8 → G y t) →
+        (∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+          mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+          ReplyOf s v1 v2 → R mid none) →
+        ∀ nx, x.parentNext = some nx → R nx none) → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
       C x s)
     (len : hlen.toNat < 2 ^ 64) (fmp : FmpOk M)
@@ -851,18 +887,34 @@ theorem modify295E (rules : F.start.context.block.rules.stateGas = none)
   refine SAhead.callR (rules ▸ rfl) hs hc hst hm ?_ ?_
   · intro loc pre s sp data
     obtain ⟨sel, liq, word, hl, hd⟩ := facts _ data
-    refine hCall nx s loc pre sp sel liq word hl hd ?_
-    intro Q H
-    refine Ends.irr (Ends.callR (endN := ek) (rules ▸ rfl) hs hc hst hm ?_)
-    intro nx' flag bytes out hs hc hst _ hm reply
-    have hw : nx'.start.state.world = nx'.start.state.world := rfl
-    refine post5762 (G := fun _ _ => True) (P := fun out => ∃ s gasLeft meter sub trail,
-      nodeSpawn nx = some s ∧ s.child.message.context.calldata = (M10.read Q0.toNat (E - Q0).toNat).1 ∧
-      s.result = .ok (.success out gasLeft meter nx'.start.state.world sub trail))
-      rules (fun _ _ _ _ => trivial) hs hc hst hm hw (f1 bytes) q80 q64 reply ?_
-    intro mid v1 v2 M' same hc hst hm f ⟨s', gl, meter, sub, trail, spawn, _, result⟩ long e2 e1
-    cases Option.some.inj (sp.symm.trans spawn)
-    exact H mid v1 v2 M' same hc hst hm f ⟨out, gl, meter, _, sub, trail, result, long, e2, e1⟩
+    refine hCall nx s loc pre sp sel liq word hl hd ?_ ?_
+    · intro Q H
+      refine Ends.irr (Ends.callR (endN := ek) (rules ▸ rfl) hs hc hst hm ?_)
+      intro nx' flag bytes out hs hc hst _ hm reply
+      have hw : nx'.start.state.world = nx'.start.state.world := rfl
+      refine post5762 (G := fun _ _ => True) (P := fun out => ∃ s gasLeft meter sub trail,
+        nodeSpawn nx = some s ∧ s.child.message.context.calldata = (M10.read Q0.toNat (E - Q0).toNat).1 ∧
+        s.result = .ok (.success out gasLeft meter nx'.start.state.world sub trail))
+        rules (fun _ _ _ _ => trivial) hs hc hst hm hw (f1 bytes) q80 q64 reply ?_
+      intro mid v1 v2 M' same hc hst hm f ⟨s', gl, meter, sub, trail, spawn, _, result⟩ long e2 e1
+      cases Option.some.inj (sp.symm.trans spawn)
+      exact H mid v1 v2 M' same hc hst hm f ⟨out, gl, meter, _, sub, trail, result, long, e2, e1⟩
+    · intro G R _ _ hN H nx' next'
+      cases hs with
+      | cut _ hpn => rw [hpn] at next'; cases next'
+      | next hop step hpn _ tail =>
+        rw [hpn] at next'
+        cases Option.some.inj next'
+        obtain ⟨ctxEq, flag, bytes, out, st, blen, window, rd, reply⟩ :=
+          ReplyKit.call_next (rules ▸ rfl) hop hpn step hc hst hm
+        have hw : nx'.start.state.world = nx'.start.state.world := rfl
+        refine TailWalk.irr (post5762 (G := G) (P := fun out => ∃ s gasLeft meter sub trail,
+          nodeSpawn nx = some s ∧ s.child.message.context.calldata = (M10.read Q0.toNat (E - Q0).toNat).1 ∧
+          s.result = .ok (.success out gasLeft meter nx'.start.state.world sub trail))
+          rules hN tail ctxEq st window hw (f1 bytes) q80 q64 reply ?_ rd)
+        intro mid v1 v2 M' same hc hst hm f ⟨s', gl, meter, sub, trail, spawn, _, result⟩ long e2 e1
+        cases Option.some.inj (sp.symm.trans spawn)
+        exact H mid v1 v2 M' same hc hst hm f ⟨out, gl, meter, _, sub, trail, result, long, e2, e1⟩
   intro nx' flag bytes out hs hc hst _ hm reply
   have hw : nx'.start.state.world = nx'.start.state.world := rfl
   clear * - rules hNotify hs hc hst hm hw k f1 q80 q64 reply facts
@@ -876,6 +928,33 @@ theorem modify295E (rules : F.start.context.block.rules.stateGas = none)
     ⟨_, s, out, gl, meter, _, sub, trail, spre, spawn, sel, liq, word, hl, hd, result, long, e2, e1⟩
 
 
+
+/-- **`_modifyLiquidity` at `0x56fc`, from its entry to its return** (`modify295G` without the
+tail walk from the call's next node). -/
+theorem modify295E (rules : F.start.context.block.rules.stateGas = none)
+    {info pk neg tok hoff hlen ret : U256} {rest : List U256}
+    (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
+      nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = neg.toNat →
+      calldataWord s.child.message.context.calldata 8 = tok.toNat →
+      calldataWord s.child.message.context.calldata 10 = hlen.toNat →
+      (s.child.message.context.calldata.drop 0x164).take hlen.toNat =
+        F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0 →
+      (∀ Q, (∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+        mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+        ReplyOf s v1 v2 → Ends F Q mid none) → Ends F Q x none) → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    (len : hlen.toNat < 2 ^ 64) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_56fc_c295 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = info :: pk :: neg :: tok :: hoff :: hlen :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      ModReply F g neg tok hoff hlen v1 v2 → EAhead F g S C mid none) :
+    SAhead F g S C nd ek :=
+  modify295G rules (fun x s loc pre sp sel w7 w8 w10 hd T _ => hCall x s loc pre sp sel w7 w8 w10 hd T)
+    hNotify len fmp hs hc hst hm hw k
 
 /-- **`_modifyLiquidity` at `0x56fc`** (`modify295E` without the walk to the frame's end at the
 manager's call). -/

@@ -63,14 +63,10 @@ theorem lowByte_and {I : U256} (h : I.toNat % 2 ^ 8 = 0) : (Bytes.toU256 [255]).
     Nat.and_two_pow_sub_one_eq_mod, h]
   rfl
 
-/-- **The mint from `0x4917` to its return, with the tick range** (words `5` and `6`: `SIGNEXTEND 2`
-twice of the record word `I` shifted right by `8` and by `32`). It calls the manager once (at `0x577e`), with the
-selector of `modifyLiquidity`, the liquidity `L` as word 7, the token `T` as the ninth word and the hook
-data `a7`/`a8` (length word 10, bytes from `0x164`), from the check's node with only
-static calls between (`hCall` turns that into `C`); every other node neither stores nor spawns
-but static calls. It returns with a valid free-memory pointer. `len` (the hook data's length is
-below `2^64`) is the action decoder's; `low` (the record word's low byte is zero) is the front's. -/
-theorem mintCallE (rules : F.start.context.block.rules.stateGas = none)
+/-- **The mint from `0x4917` to its return, with the tail walk at the manager's call**: as
+`mintCallE`, and `hCall` may also walk the rest of the frame from the call's next node in any tail
+walk `R` passing notifications' calls, from the mint's return. -/
+theorem mintCallG (rules : F.start.context.block.rules.stateGas = none)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
     {L I a0 T a7 a8 a4 a5 ret : U256} {rest : List U256}
     (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
@@ -82,7 +78,13 @@ theorem mintCallE (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = a8.toNat →
       (s.child.message.context.calldata.drop 0x164).take a8.toNat =
         F.start.context.calldata.sliceD a7.toNat a8.toNat 0 →
-      (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 → MaxIn v2 a4 a5) → C x s)
+      (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 → MaxIn v2 a4 a5) →
+      (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
+        [TailWalk R] [TailCall G R],
+        (∀ y t, nodeSpawn y = some t → t.child.message.context.calldata.headD 0 = 0xd8 → G y t) →
+        (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+          mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' → R mid none) →
+        ∀ nx, x.parentNext = some nx → R nx none) → C x s)
     (len : a8.toNat < 2 ^ 64) (low : I.toNat % 2 ^ 8 = 0) (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_4917_c319 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = L :: Bytes.toU256 [73, 31] :: I :: a0 :: T :: a7 :: a8 ::
@@ -333,7 +335,7 @@ theorem mintCallE (rules : F.start.context.block.rules.stateGas = none)
     rw [sliceD_length] at hd
     obtain ⟨t5, t6⟩ := tq.calldata (n := (E - Q0).toNat) (le_trans (by decide) size)
     rw [← data] at sel word liq hl hd t5 t6
-    refine hCall nx s loc pre sp sel t5 t6 liq word hl hd fun fin => ?_
+    refine hCall nx s loc pre sp sel t5 t6 liq word hl hd (fun fin => ?_) ?_
     refine Ends.apply (Q := ∀ v1 v2, ReplyOf s v1 v2 → MaxIn v2 a4 a5) (e := e295) ?_ pre.mem loc fin
     refine Ends.callR (endN := e295) (rules ▸ rfl) hs hc hst hm ?_
     intro nx' flag bytes out hs hc hst _ hm reply
@@ -349,6 +351,22 @@ theorem mintCallE (rules : F.start.context.block.rules.stateGas = none)
       Ends.of_true fun _ _ rep' => by
         obtain ⟨-, rfl⟩ := rep.unique rep'
         exact maxs)
+    intro G R _ _ _ H nx' next'
+    cases hs with
+    | cut _ hpn => rw [hpn] at next'; cases next'
+    | next hop step hpn _ tail =>
+      rw [hpn] at next'
+      cases Option.some.inj next'
+      obtain ⟨ctxEq, flag, bytes, out, st, blen, window, rd, reply⟩ :=
+        ReplyKit.call_next (rules ▸ rfl) hop hpn step hc hst hm
+      have hw : nx'.start.state.world = nx'.start.state.world := rfl
+      refine TailWalk.irr (post5762C (G := G) (P := fun out => ∃ s gasLeft meter sub trail,
+        nodeSpawn nx = some s ∧ s.child.message.context.calldata = (M10.read Q0.toNat (E - Q0).toNat).1 ∧
+        s.result = .ok (.success out gasLeft meter nx'.start.state.world sub trail))
+        rules (fun nz => absurd (lowByte_and low) nz) tail ctxEq st window hw (f1 bytes) q80 q64 reply ?_ rd)
+      intro mid v1 v2 M' same hc hst hm f _ _ _ _
+      exact TailWalk.irr (mintTailR (c295 mid same) hc hst hm rfl fun mid' same' hc hst hm _ =>
+        H mid' M' same' hc hst hm f)
   intro nx' flag bytes out hs hc hst _ hm reply
   have hw : nx'.start.state.world = nx'.start.state.world := rfl
   refine post5762C (G := C) (P := fun out => ∃ s gasLeft meter sub trail, nodeSpawn nx = some s ∧
@@ -359,6 +377,37 @@ theorem mintCallE (rules : F.start.context.block.rules.stateGas = none)
   show EAhead F g S C mid ek
   exact mintTailR (c295 mid same) hc hst hm rfl fun mid' same' hc hst hm _ =>
     EAhead.drop (k mid' M' same' hc hst hm f)
+
+/-- **The mint from `0x4917` to its return, with the tick range** (words `5` and `6`: `SIGNEXTEND 2`
+twice of the record word `I` shifted right by `8` and by `32`). It calls the manager once (at `0x577e`), with the
+selector of `modifyLiquidity`, the liquidity `L` as word 7, the token `T` as the ninth word and the hook
+data `a7`/`a8` (length word 10, bytes from `0x164`), from the check's node with only
+static calls between (`hCall` turns that into `C`); every other node neither stores nor spawns
+but static calls. It returns with a valid free-memory pointer. `len` (the hook data's length is
+below `2^64`) is the action decoder's; `low` (the record word's low byte is zero) is the front's. -/
+theorem mintCallE (rules : F.start.context.block.rules.stateGas = none)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
+    {L I a0 T a7 a8 a4 a5 ret : U256} {rest : List U256}
+    (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
+      nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 5 = ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend (I >>> (Bytes.toU256 [8]).toNat))).toNat →
+      calldataWord s.child.message.context.calldata 6 = ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend (I >>> (Bytes.toU256 [32]).toNat))).toNat →
+      calldataWord s.child.message.context.calldata 7 = L.toNat →
+      calldataWord s.child.message.context.calldata 8 = T.toNat →
+      calldataWord s.child.message.context.calldata 10 = a8.toNat →
+      (s.child.message.context.calldata.drop 0x164).take a8.toNat =
+        F.start.context.calldata.sliceD a7.toNat a8.toNat 0 →
+      (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 → MaxIn v2 a4 a5) → C x s)
+    (len : a8.toNat < 2 ^ 64) (low : I.toNat % 2 ^ 8 = 0) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_4917_c319 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = L :: Bytes.toU256 [73, 31] :: I :: a0 :: T :: a7 :: a8 ::
+      Bytes.toU256 [73, 37] :: a4 :: a5 :: Bytes.toU256 [2, 181] :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid M', ek = some mid → mid.start.context = F.start.context → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M' → FmpOk M' → Ahead F S C mid none) :
+    SAhead F g S C nd ek :=
+  mintCallG rules (fun x s loc pre sp sel w5 w6 liq word hl hd fin _ =>
+    hCall x s loc pre sp sel w5 w6 liq word hl hd fin) len low fmp hs hc hst hm hw k
 
 /-- **The mint from `0x4917` to its return, with the tick range** (`mintCallE` without the frame's
 end at the manager's call). -/
