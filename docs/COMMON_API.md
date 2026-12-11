@@ -1905,6 +1905,13 @@ tree, including the resumed world of a failed call with an empty interior.
 `CallView.FrameCarry.run`, `carryBlock` and `carryHistoryFromEnd` lift preservation rules
 through a frame, a recorded block body and the subsequent blocks.
 
+To move a fact about the items `everywhereBy` lists (or a spine node contributes) to the items
+`everywhere` lists of what a frame did, use
+[`Blanc/Chain/EverywhereByMem.lean`](../Blanc/Chain/EverywhereByMem.lean).
+`CallView.mem_everywhere_of_everywhereBy` says reordering late calls lists nothing new,
+`CallView.mem_everywhere_did_of_node` puts a node's `nodeItems` among `everywhere (did t)`, and
+`CallView.mem_everywhere_append` splits `everywhere` over an append.
+
 For a visit read at a place of `Blanc.Chain.History`, use
 [`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean).
 `History.visit_mem_roots` locates a visit in a root of an accepted block.
