@@ -98,6 +98,20 @@ frames, and both complete request traces (`WithdrawalRunCalls.lean`).
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_successfulCallAt
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.negativeRouteReservePriced_le
+  [propext]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.negativeRouteChargePriced_le
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_inside_negative_forward_priced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_negative_route_forwardAtPriced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_negative_clear_forwardAtPriced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.positionNegative_finishKeepsAtPriced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_successfulCallKeepsAtPriced
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.positionFeeEntryMemory_flags
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeeps

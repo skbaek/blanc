@@ -370,9 +370,9 @@ theorem Lp.withdrawGasFloor_false_eq (g0 g1 : Nat) :
       Lp.withdrawGasFloorAt 363165 (PositionManager.GasCallback.takePairBodyGas g0 g1) := rfl
 
 /-- What `Lp.withdrawGasFloorAt M takePair` leaves for the callback and the modification child,
-for `M` between the costliest prefix (`144367`) and the costliest branch (`363165`), and a take
+for `M` between the priced prefix's costliest (`78567`) and the costliest branch (`363165`), and a take
 pair of at least `4280`. -/
-theorem Lp.withdrawGasFloorAt_bounds {M takePair G : Nat} (prefixGas : 144367 ≤ M)
+theorem Lp.withdrawGasFloorAt_bounds {M takePair G : Nat} (prefixGas : 78567 ≤ M)
     (within : M ≤ 363165) (pair : 4280 ≤ takePair) (hgas : Lp.withdrawGasFloorAt M takePair ≤ G) :
     let floor := except64th (except64th (G - 4258) - 3690)
     64000 ≤ G ∧
@@ -397,10 +397,10 @@ theorem Lp.withdrawGasFloorAt_bounds {M takePair G : Nat} (prefixGas : 144367 �
 
 /-- **The removal's need within `M`**, for every modification child the withdrawal's callback can
 make (its caller the position manager, its recipient the manager, its call data the token's
-removal of `x`), entered from `Lp.callbackWorld W a`; and `M` lies between the costliest prefix
+removal of `x`), entered from `Lp.callbackWorld W a`; and `M` lies between the priced prefix's costliest (`78567`)
 and the costliest branch. -/
 def Lp.ModifyWithin (W : World) (a : Address) (t : U256) (x M : Nat) : Prop :=
-  144367 ≤ M ∧ M ≤ 363165 ∧ ∀ C : CallContext, C.caller = Posm.addr → C.recipient = manager →
+  78567 ≤ M ∧ M ≤ 363165 ∧ ∀ C : CallContext, C.caller = Posm.addr → C.recipient = manager →
     C.calldata = Lp.modifyCalldata W t x → negativeModifyBudget (Lp.callbackWorld W a) C ≤ M
 
 /-- Every removal's need is within the costliest branch's `363165`. -/
@@ -1939,8 +1939,8 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
     (PoolManager.positionKey C.caller lo up salt) base
   let written := sstoreWorld tickWorld C.recipient slot
     (positionLiquidityStoreWord old (positionLiquiditySum old d))
-  let spent := tickFlagsCharge V C + 2297 +
-    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 24387
+  let spent := tickFlagsChargePriced V C + 297 +
+    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 3187
   let fees := PoolManager.feesDeltaWord
     (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
     (feeMulDivWord (in1 - sget written C (slot + 2)) liq)
@@ -1953,8 +1953,8 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
   let W2 := if upper = 0 then W1
     else clearTickWorld W1 C.recipient (PoolManager.tickSlot base up)
   let m2 := if upper = 0 then m1 else insideScratch m1 base up
-  let lowerCost := if lower = 0 then 26 else 66461
-  let upperCost := if upper = 0 then 20 else 66455
+  let lowerCost := if lower = 0 then 26 else 15161
+  let upperCost := if upper = 0 then 20 else 15155
   let slot0 := sget W2 C base
   let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
   let sqrtP := slot0.and PoolManager.mask160W
@@ -1968,12 +1968,12 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
       sstoreWorld W2 C.recipient key (positionLiquidityStoreWord current new)
     else W2
   let routeCharge := if tick.toInt < lo.toInt then
-      2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
+      361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
         PoolManager.tickMathGas lo + PoolManager.tickMathGas up
     else if tick.toInt < up.toInt then
-      29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
+      6056 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
         PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
-    else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+    else 730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
   let charge := lowerCost + upperCost + 15 + routeCharge
   let events := modifyEventMemory m2
   let key0 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0)
@@ -1991,7 +1991,7 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
     let w2 := accountDeltaWorld w1 C key1 low
     let old0 := tget finalWorld C key0
     let old1 := tget w1 C key1
-    let finalCharge := spent + 48924 + charge + 3217 +
+    let finalCharge := spent + 44724 + charge + 3217 +
       accountDeltaGas old0 high + accountDeltaGas old1 low
     Lp.ModifyOwed W a t x C ∧
     TickFacts V C ∧
@@ -2080,7 +2080,7 @@ def Lp.ZeroModifyNotifiedContinuation (W : World) (a : Address) (t : U256)
 fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
 differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
 restated at the modification child the tail is read at).  Within the gas the branch needs: for a child given at least `M`
-gas, `M` covering the prefix's costliest `144367` and the branch's need
+gas, `M` covering the priced prefix's costliest `78567` and the branch's need
 (`negativeModifyBudget`), the receipt's charge is at most `M`. -/
 theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
     {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
@@ -2100,7 +2100,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    144367 ≤ M → M ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
@@ -2164,8 +2164,8 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
     (PoolManager.positionKey C.caller lo up salt) base
   let written := sstoreWorld tickWorld C.recipient slot
     (positionLiquidityStoreWord old (positionLiquiditySum old d))
-  let spent := tickFlagsCharge V C + 2297 +
-    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 24387
+  let spent := tickFlagsChargePriced V C + 297 +
+    insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 3187
   let fees := PoolManager.feesDeltaWord
     (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
     (feeMulDivWord (in1 - sget written C (slot + 2)) liq)
@@ -2178,8 +2178,8 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
   let W2 := if upper = 0 then W1
     else clearTickWorld W1 C.recipient (PoolManager.tickSlot base up)
   let m2 := if upper = 0 then m1 else insideScratch m1 base up
-  let lowerCost := if lower = 0 then 26 else 66461
-  let upperCost := if upper = 0 then 20 else 66455
+  let lowerCost := if lower = 0 then 26 else 15161
+  let upperCost := if upper = 0 then 20 else 15155
   let slot0 := sget W2 C base
   let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
   let sqrtP := slot0.and PoolManager.mask160W
@@ -2193,12 +2193,12 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
       sstoreWorld W2 C.recipient key (positionLiquidityStoreWord current new)
     else W2
   let routeCharge := if tick.toInt < lo.toInt then
-      2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
+      361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) +
         PoolManager.tickMathGas lo + PoolManager.tickMathGas up
     else if tick.toInt < up.toInt then
-      29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
+      6056 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo +
         PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
-    else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+    else 730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
   let charge := lowerCost + upperCost + 15 + routeCharge
   let events := modifyEventMemory m2
   let key0 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0)
@@ -2220,7 +2220,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
   let w2 := accountDeltaWorld w1 C key1 low
   let old0 := tget finalWorld C key0
   let old1 := tget w1 C key1
-  let finalCharge := spent + 48924 + charge + 3217 +
+  let finalCharge := spent + 44724 + charge + 3217 +
     accountDeltaGas old0 high + accountDeltaGas old1 low
   have negIn : (U256.signextend 0xf (0 - (Lp.valsWith W a t x min0 min1).x)).toInt < 0 :=
     negativeInput_of_pos_small hx owed.small
@@ -2464,7 +2464,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesAt
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    144367 ≤ M → M ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
@@ -2590,7 +2590,7 @@ theorem Lp.callback_negativeModify_settleKeepAt
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    144367 ≤ M → M ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
@@ -2685,7 +2685,7 @@ private theorem Lp.callback_negativeModify_settleCore
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    144367 ≤ M → M ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     ∃ (delta fees : U256) (after : World) (finalCharge : Nat),
@@ -2729,7 +2729,7 @@ private theorem Lp.callback_negativeModify_settleCoreQuiet
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    144367 ≤ M → M ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     ∃ (delta fees : U256) (after : World) (finalCharge : Nat),

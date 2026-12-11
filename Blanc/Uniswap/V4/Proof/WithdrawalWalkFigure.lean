@@ -166,9 +166,10 @@ theorem Lp.walkFigureMid_covers {fork : Fork} {w : World} {held : Holding} {ask 
 
 /-! ### The manager's `modifyLiquidity` within its branch's figure
 
-The walk of a removal's `modifyLiquidity` (`modifyNegative_successfulCallKeepsAt`) asks that the
-call's gas cover the prefix's charge, the fees' `48924`, the clears' charges, the route's reserve and
-the `4609` of the event and the postings. Each is decided by a word of the frame's world: the two
+The walk of a removal's `modifyLiquidity`, priced by what it knows
+(`modifyNegative_successfulCallKeepsAtPriced`), asks that the call's gas cover the prefix's charge,
+the fees' `44724`, the clears' charges, the route's reserve and the `4609` of the event and the
+postings. Each is decided by a word of the frame's world: the two
 ticks' flip flags (`lowerSame`, `upperSame`; the clears follow the same flags, as the words the walk
 keeps at `0x280` and `0x2c0`) and the tick against the range, read for the fee growth and for the
 route. Given those **branch facts**, the walk's need is at most `Lp.modifyFigureAt` of the branch. -/
@@ -225,6 +226,27 @@ theorem Lp.negativeRouteReserve_eq {tick lo up : U256} {side : Lp.PriceSide}
       rfl
 
 open Blanc.Lift.UniswapV4 Blanc.Lift.UniswapV4.PoolManager.GasModify in
+/-- The priced route's reserve is its price side's term. -/
+theorem Lp.negativeRouteReservePriced_eq {tick lo up : U256} {side : Lp.PriceSide}
+    (h : Lp.priceSide tick.toInt lo.toInt up.toInt = side) :
+    PoolManager.negativeRouteReservePriced tick lo up =
+      (match side with | .below => 3439 | .inside => 9134 | .above => 3124) := by
+  unfold Lp.priceSide at h
+  unfold PoolManager.negativeRouteReservePriced
+  by_cases a : tick.toInt < lo.toInt
+  · rw [if_pos a] at h ⊢
+    subst h
+    rfl
+  · rw [if_neg a] at h ⊢
+    by_cases b : tick.toInt < up.toInt
+    · rw [if_pos b] at h ⊢
+      subst h
+      rfl
+    · rw [if_neg b] at h ⊢
+      subst h
+      rfl
+
+open Blanc.Lift.UniswapV4 Blanc.Lift.UniswapV4.PoolManager.GasModify in
 /-- **The removal's `modifyLiquidity` needs at most its branch's figure.** For the frame's world `W`
 and context `ctx`, the words `lower` and `upper` the walk keeps for the clears, the tick `ct` read for
 the fee growth and the tick `tick` read for the route: when a tick the branch does not clear has
@@ -238,22 +260,22 @@ theorem Lp.modifyBudget_le_figureAt (W : World) (ctx : CallContext) {ct tick lo 
     (clearLo : lc = false → lower = 0) (clearHi : uc = false → upper = 0)
     (insideAt : Lp.priceSide ct.toInt lo.toInt up.toInt = side)
     (routeAt : Lp.priceSide tick.toInt lo.toInt up.toInt = side) :
-    (tickFlagsCharge W ctx + 2297 + insideBranchReserve ct lo up + 2365 + 24387) + 48924 +
-        ((if lower = 0 then 26 else 66461) + (if upper = 0 then 20 else 66455) + 15 +
-          PoolManager.negativeRouteReserve tick lo up) + 4609 ≤
+    (tickFlagsChargePriced W ctx + 297 + insideBranchReserve ct lo up + 2365 + 3187) + 44724 +
+        ((if lower = 0 then 26 else 15161) + (if upper = 0 then 20 else 15155) + 15 +
+          PoolManager.negativeRouteReservePriced tick lo up) + 4609 ≤
       Lp.modifyFigureAt lc uc side := by
-  have f1 := Lp.flagCharge_le flipLo (show 10 ≤ 24432 by decide)
-  have f2 := Lp.flagCharge_le flipHi (show 29 ≤ 24450 by decide)
-  have c1 := Lp.flagCharge_le clearLo (show 26 ≤ 66461 by decide)
-  have c2 := Lp.flagCharge_le clearHi (show 20 ≤ 66455 by decide)
-  unfold tickFlagsCharge Lp.modifyFigureAt
-  rw [Lp.insideBranchReserve_eq insideAt, Lp.negativeRouteReserve_eq routeAt]
-  cases side <;> simp only at * <;> omega
+  have f1 := Lp.flagCharge_le flipLo (show 10 ≤ 22332 by decide)
+  have f2 := Lp.flagCharge_le flipHi (show 29 ≤ 22350 by decide)
+  have c1 := Lp.flagCharge_le clearLo (show 26 ≤ 15161 by decide)
+  have c2 := Lp.flagCharge_le clearHi (show 20 ≤ 15155 by decide)
+  unfold tickFlagsChargePriced Lp.modifyFigureAt
+  rw [Lp.insideBranchReserve_eq insideAt, Lp.negativeRouteReservePriced_eq routeAt]
+  cases lc <;> cases uc <;> cases side <;> simp only [Bool.false_eq_true, ↓reduceIte] at * <;> omega
 
-/-- Every branch's figure covers the walk's costliest prefix (`144367`), and is at most the
+/-- Every branch's figure covers the priced walk's costliest prefix (`78567`), and is at most the
 costliest branch's (`Lp.modifyFigure`, `363165`). -/
 theorem Lp.modifyFigureAt_ge (lc uc : Bool) (side : Lp.PriceSide) :
-    144367 ≤ Lp.modifyFigureAt lc uc side := by
+    78567 ≤ Lp.modifyFigureAt lc uc side := by
   cases lc <;> cases uc <;> cases side <;> decide
 
 /-! ### The branch facts, from the books, at the world the callback calls `modifyLiquidity` from
@@ -343,7 +365,7 @@ theorem Lp.flips_of_booked {W : World} {a : Address} {t : U256} {x : Nat} {ctx :
 /-- **The removal's `modifyLiquidity` needs at most the figure of its branch in `W`**, read off
 the world the withdrawal starts in: which ticks may be cleared (`Lp.MayClear` of their gross
 liquidity in `W`) and where `W`'s price lies against the range. The budget is exactly the one
-`modifyNegative_successfulCallKeepsAt` asks for of a frame entered from `Lp.callbackWorld W a`,
+`modifyNegative_successfulCallKeepsAtPriced` asks for of a frame entered from `Lp.callbackWorld W a`,
 whose call data is the token's removal of `0 < x` at most its liquidity, booked and with its words
 apart. -/
 theorem Lp.modifyBudget_le_figure_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
@@ -368,19 +390,19 @@ theorem Lp.modifyBudget_le_figure_of_booked {W : World} {a : Address} {t : U256}
       (PoolManager.positionKey C.caller lo up salt) base
     let written := sstoreWorld tickWorld C.recipient slot
       (positionLiquidityStoreWord old (positionLiquiditySum old d))
-    let spent := tickFlagsCharge V C + 2297 +
-      insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 24387
+    let spent := tickFlagsChargePriced V C + 297 +
+      insideBranchReserve (insideCurrentTick tickWorld C base) lo up + 2365 + 3187
     let checkpoints := positionCheckpointWorld written C.recipient slot in0 in1
     let lower := m.wordAt 0x280
     let upper := m.wordAt 0x2c0
     let W1 := if lower = 0 then checkpoints
       else clearTickWorld checkpoints C.recipient (PoolManager.tickSlot base lo)
     let W2 := if upper = 0 then W1 else clearTickWorld W1 C.recipient (PoolManager.tickSlot base up)
-    let lowerCost := if lower = 0 then 26 else 66461
-    let upperCost := if upper = 0 then 20 else 66455
+    let lowerCost := if lower = 0 then 26 else 15161
+    let upperCost := if upper = 0 then 20 else 15155
     let slot0 := sget W2 C base
     let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
-    spent + 48924 + (lowerCost + upperCost + 15 + PoolManager.negativeRouteReserve tick lo up) +
+    spent + 44724 + (lowerCost + upperCost + 15 + PoolManager.negativeRouteReservePriced tick lo up) +
         4609 ≤
       Lp.modifyFigureAt
         (Lp.MayClear (tickInfo W (Lp.position W t).key (Lp.position W t).lo.val).liquidityGross x)

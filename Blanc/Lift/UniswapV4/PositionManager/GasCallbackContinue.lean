@@ -7505,8 +7505,9 @@ theorem NegativeModifyCallbackReceiptAt.receipt {M : Nat} {r : Frame.Running} {c
 
 /-- **The removal child settles with its two credits, within the gas its branch needs.** As
 `callback_negativeModify_settlesWithCreditsKeeps`, for a child given at least `M` gas, where `M`
-covers the prefix's costliest `144367` and the branch's need (`negativeModifyBudget`); the child's
-whole charge is then at most `M`. -/
+covers the priced prefix's costliest `78567` and the branch's need (`negativeModifyBudget`); the
+child's whole charge, priced by what the walk knows (`modifyNegative_successfulCallKeepsAtPriced`),
+is then at most `M`. -/
 theorem callback_negativeModify_settlesWithCreditsKeepsAt
     {r : Frame.Running} {v : Vals} {before : World} {L acc : Nat} {pLo pUp a0 a1 : U256} {M : Nat}
     (R : Req r.context v) (notStatic : r.context.isStatic = false)
@@ -7532,8 +7533,8 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
       (PoolManager.positionKey ctx.caller lo up salt) base
     let written := sstoreWorld tickWorld ctx.recipient slot
       (PoolManager.GasModify.positionLiquidityStoreWord old (PoolManager.GasModify.positionLiquiditySum old d))
-    let spent := PoolManager.GasModify.tickFlagsCharge W ctx + 2297 +
-      PoolManager.GasModify.insideBranchReserve (PoolManager.GasModify.insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
+    let spent := PoolManager.GasModify.tickFlagsChargePriced W ctx + 297 +
+      PoolManager.GasModify.insideBranchReserve (PoolManager.GasModify.insideCurrentTick tickWorld ctx base) lo up + 2365 + 3187
     let fees := PoolManager.feesDeltaWord (PoolManager.GasModify.feeMulDivWord (in0 - PoolManager.GasModify.sget written ctx (slot + 1)) liq)
       (PoolManager.GasModify.feeMulDivWord (in1 - PoolManager.GasModify.sget written ctx (slot + 2)) liq)
     let checkpoints := PoolManager.GasModify.positionCheckpointWorld written ctx.recipient slot in0 in1
@@ -7543,8 +7544,8 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
     let m1 := if lower = 0 then m else PoolManager.GasModify.insideScratch m base lo
     let W2 := if upper = 0 then W1 else PoolManager.GasModify.clearTickWorld W1 ctx.recipient (PoolManager.tickSlot base up)
     let m2 := if upper = 0 then m1 else PoolManager.GasModify.insideScratch m1 base up
-    let lowerCost := if lower = 0 then 26 else 66461
-    let upperCost := if upper = 0 then 20 else 66455
+    let lowerCost := if lower = 0 then 26 else 15161
+    let upperCost := if upper = 0 then 20 else 15155
     let slot0 := PoolManager.GasModify.sget W2 ctx base
     let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
     let sqrtP := slot0.and PoolManager.mask160W
@@ -7558,10 +7559,10 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
         sstoreWorld W2 ctx.recipient key (PoolManager.GasModify.positionLiquidityStoreWord current new)
       else W2
     let routeCharge := if tick.toInt < lo.toInt then
-        2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+        361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
       else if tick.toInt < up.toInt then
-        29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo + PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
-      else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+        6056 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo + PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
     let charge := lowerCost + upperCost + 15 + routeCharge
     let delta := PoolManager.joinDeltaWord principal fees
     let events := PoolManager.GasModify.modifyEventMemory m2
@@ -7574,7 +7575,7 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
     let old0 := PoolManager.GasModify.tget finalWorld ctx key0
     let old1 := PoolManager.GasModify.tget w1 ctx key1
     let finalCharge : Nat :=
-      spent + 48924 + charge + 3217 + PoolManager.GasModify.accountDeltaGas old0 high + PoolManager.GasModify.accountDeltaGas old1 low
+      spent + 44724 + charge + 3217 + PoolManager.GasModify.accountDeltaGas old0 high + PoolManager.GasModify.accountDeltaGas old1 low
     let takeKey0 := currencyDeltaKey r.context (takePairWord r.context 0x224)
     let takeKey1 := currencyDeltaKey r.context (takePairWord r.context 0x244)
     step r = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -7587,7 +7588,7 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
       (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0xc4))).smod
         (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0x64)))) = 0) →
     ((PoolManager.GasModify.cw ctx 0x84).and PoolManager.mask160W).and 0x100 = 0 →
-    144367 ≤ M → M ≤ child.message.gas → PoolManager.GasModify.negativeModifyBudget W ctx ≤ M →
+    78567 ≤ M → M ≤ child.message.gas → PoolManager.GasModify.negativeModifyBudget W ctx ≤ M →
     PoolManager.GasModify.positionLiquiditySum old d >>> (128 : Nat) = 0 →
     U256.gtCheck (PoolManager.c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 →
     U256.gtCheck (PoolManager.c164A up) (Bytes.toU256 [13, 137, 232]) = 0 →
@@ -7644,7 +7645,7 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
     fun _ h => h.not_precompile (by decide +kernel)
   have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress := ordinary _ R.fork
   obtain ⟨_, running, out, G', meter, sub, trail, entered, run, _, lowerGas, upperGas, _, chargeBound, settled⟩ :=
-    PoolManager.GasModify.modifyNegative_successfulCallKeepsAt (f := child) (a := managerWord.toAddress)
+    PoolManager.GasModify.modifyNegative_successfulCallKeepsAtPriced (f := child) (a := managerWord.toAddress)
       (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
       rfl rfl notPrecompile request facts negativeChild ticks lowerAligned upperAligned disabled
       prefixGas childGas budget positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath
@@ -7707,8 +7708,8 @@ theorem callback_negativeModify_settlesWithCreditsAt
       (PoolManager.positionKey ctx.caller lo up salt) base
     let written := sstoreWorld tickWorld ctx.recipient slot
       (PoolManager.GasModify.positionLiquidityStoreWord old (PoolManager.GasModify.positionLiquiditySum old d))
-    let spent := PoolManager.GasModify.tickFlagsCharge W ctx + 2297 +
-      PoolManager.GasModify.insideBranchReserve (PoolManager.GasModify.insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
+    let spent := PoolManager.GasModify.tickFlagsChargePriced W ctx + 297 +
+      PoolManager.GasModify.insideBranchReserve (PoolManager.GasModify.insideCurrentTick tickWorld ctx base) lo up + 2365 + 3187
     let fees := PoolManager.feesDeltaWord (PoolManager.GasModify.feeMulDivWord (in0 - PoolManager.GasModify.sget written ctx (slot + 1)) liq)
       (PoolManager.GasModify.feeMulDivWord (in1 - PoolManager.GasModify.sget written ctx (slot + 2)) liq)
     let checkpoints := PoolManager.GasModify.positionCheckpointWorld written ctx.recipient slot in0 in1
@@ -7718,8 +7719,8 @@ theorem callback_negativeModify_settlesWithCreditsAt
     let m1 := if lower = 0 then m else PoolManager.GasModify.insideScratch m base lo
     let W2 := if upper = 0 then W1 else PoolManager.GasModify.clearTickWorld W1 ctx.recipient (PoolManager.tickSlot base up)
     let m2 := if upper = 0 then m1 else PoolManager.GasModify.insideScratch m1 base up
-    let lowerCost := if lower = 0 then 26 else 66461
-    let upperCost := if upper = 0 then 20 else 66455
+    let lowerCost := if lower = 0 then 26 else 15161
+    let upperCost := if upper = 0 then 20 else 15155
     let slot0 := PoolManager.GasModify.sget W2 ctx base
     let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
     let sqrtP := slot0.and PoolManager.mask160W
@@ -7733,10 +7734,10 @@ theorem callback_negativeModify_settlesWithCreditsAt
         sstoreWorld W2 ctx.recipient key (PoolManager.GasModify.positionLiquidityStoreWord current new)
       else W2
     let routeCharge := if tick.toInt < lo.toInt then
-        2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+        361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
       else if tick.toInt < up.toInt then
-        29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo + PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
-      else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+        6056 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo + PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
     let charge := lowerCost + upperCost + 15 + routeCharge
     let delta := PoolManager.joinDeltaWord principal fees
     let events := PoolManager.GasModify.modifyEventMemory m2
@@ -7749,7 +7750,7 @@ theorem callback_negativeModify_settlesWithCreditsAt
     let old0 := PoolManager.GasModify.tget finalWorld ctx key0
     let old1 := PoolManager.GasModify.tget w1 ctx key1
     let finalCharge : Nat :=
-      spent + 48924 + charge + 3217 + PoolManager.GasModify.accountDeltaGas old0 high + PoolManager.GasModify.accountDeltaGas old1 low
+      spent + 44724 + charge + 3217 + PoolManager.GasModify.accountDeltaGas old0 high + PoolManager.GasModify.accountDeltaGas old1 low
     let takeKey0 := currencyDeltaKey r.context (takePairWord r.context 0x224)
     let takeKey1 := currencyDeltaKey r.context (takePairWord r.context 0x244)
     step r = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
@@ -7762,7 +7763,7 @@ theorem callback_negativeModify_settlesWithCreditsAt
       (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0xc4))).smod
         (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0x64)))) = 0) →
     ((PoolManager.GasModify.cw ctx 0x84).and PoolManager.mask160W).and 0x100 = 0 →
-    144367 ≤ M → M ≤ child.message.gas → PoolManager.GasModify.negativeModifyBudget W ctx ≤ M →
+    78567 ≤ M → M ≤ child.message.gas → PoolManager.GasModify.negativeModifyBudget W ctx ≤ M →
     PoolManager.GasModify.positionLiquiditySum old d >>> (128 : Nat) = 0 →
     U256.gtCheck (PoolManager.c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 →
     U256.gtCheck (PoolManager.c164A up) (Bytes.toU256 [13, 137, 232]) = 0 →
