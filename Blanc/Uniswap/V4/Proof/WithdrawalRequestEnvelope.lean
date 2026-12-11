@@ -147,7 +147,9 @@ theorem withdrawalCallback_removal_call {W : World} {a recipient : Address} {t :
         obtain ⟨cm, ci, ca⟩ := c
         cases same
         refine ⟨ran, by rw [returned]; rfl, ?_, ?_, ?_⟩
-        · cases shape : calls inside with
+        · change calls ci = []
+          change CallsAre (calls ci) [] at quiet
+          cases shape : calls ci with
           | nil => rfl
           | cons i rest =>
             rw [shape] at quiet
