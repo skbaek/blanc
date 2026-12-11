@@ -117,11 +117,43 @@ theorem mintArgs_liq {cd : Bytes} {p : U256} {args : List U256} (h : MintArgs cd
   obtain ⟨m, off, len, _, rfl⟩ := h
   rfl
 
-/-- **The mint from its entry `0x478a`, with its call data**: every store is a `MintStore`; its one
+/-- **The mint from its entry `0x478a`, with its call data**: every store is a `MintStoreOf F a6` (the owner word carrying the owner `a6`); its one
 message that is not static is the manager's `modifyLiquidity`, after the `ALREADY_MINTED` check's
 node `g` for a token `T` with only static calls between, where `T` is the word in slot `8`
 (`nextTokenId`) of the handler's start world `W`, with liquidity word `a3`, salt `T` and hook data
 `a7`/`a8` (`hCall`). -/
+theorem mintWalkAtOf (rules : F.start.context.block.rules.stateGas = none)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
+    {a0 a1 a2 a3 a4 a5 a6 a7 a8 ret : U256} {rest : List U256} (hS : ∀ x, MintStoreOf F a6 x → S x)
+    (hCall : ∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+      (W.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) = T →
+      Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 5 = ((Bytes.toU256 [2]).signextend a1).toNat →
+      calldataWord s.child.message.context.calldata 6 = ((Bytes.toU256 [2]).signextend a2).toNat →
+      calldataWord s.child.message.context.calldata 7 = a3.toNat →
+      calldataWord s.child.message.context.calldata 8 = T.toNat →
+      HookAt F s.child.message.context.calldata a7 a8 → C x s)
+    (len : a8.toNat < 2 ^ 64) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_478a_c268 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: a8 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  mintFrontAtOf hS hs hc hst hm hw fmp fun _ g T _ _ _ _ mintAt seen2 hs hc hst hm hw f low t8 t32 h8 hL =>
+    HandlerMintCall.mintCallT rules (fun x s loc pre sp sel w5 w6 liq word hl hd =>
+      hCall g T x s mintAt seen2 h8 loc pre sp sel (by rw [w5, signextend_two_twice t8])
+        (by rw [w6, signextend_two_twice t32]) (by rw [← hL]; exact liq) word ⟨hl, hd⟩) len low f hs hc hst
+      hm hw k
+
+/-- **The mint from its entry `0x478a`, with its call data**: every store is a `MintStore`; its one
+message that is not static is the manager's `modifyLiquidity`, after the `ALREADY_MINTED` check's
+node `g` for a token `T` with only static calls between, where `T` is the word in slot `8`
+(`nextTokenId`) of the handler's start world `W`, with tick words `SIGNEXTEND 2` of `a1` and of `a2` (words `5`, `6`; the
+decoder `266` reads `a1`, `a2` as raw call data words, with no `int24` check, and the record keeps
+their low 24 bits), liquidity word `a3`, salt `T` and hook data `a7`/`a8` (`hCall`). -/
 theorem mintWalkAt (rules : F.start.context.block.rules.stateGas = none) (hS : ∀ x, MintStore F x → S x)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
     {a0 a1 a2 a3 a4 a5 a6 a7 a8 ret : U256} {rest : List U256}
@@ -140,13 +172,34 @@ theorem mintWalkAt (rules : F.start.context.block.rules.stateGas = none) (hS : �
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       Ahead F S C mid none) :
     Ahead F S C nd ek :=
-  mintFrontAt hS hs hc hst hm hw fmp fun _ g T _ _ _ _ mintAt seen2 hs hc hst hm hw f low h8 hL =>
-    HandlerMintCall.mintCallL rules (fun x s loc pre sp sel liq word hl hd =>
-      hCall g T x s mintAt seen2 h8 loc pre sp sel (by rw [← hL]; exact liq) word ⟨hl, hd⟩) len low f hs hc hst
-      hm hw k
+  mintWalkAtOf rules (fun x h => hS x h.weak)
+    (fun g T x s mintAt seen2 h8 loc pre sp sel _ _ liq word hk => hCall g T x s mintAt seen2 h8 loc pre sp sel
+      liq word hk) len fmp hs hc hst hm hw k
+
+/-- **The mint's spec with its call data and its owner**: every store a `MintStoreOf` of the
+seventh argument `m` (the owner); on arguments `[p, a1, a2, a3, a4, a5, m, off, len]`,
+the obligation at liquidity word `a3`, the token, and hook data `off`/`len`. -/
+theorem mintSpecArgsOf (rules : F.start.context.block.rules.stateGas = none) :
+    BodySpec F S C t_478a_c268 9 fun args =>
+      (∀ x, MintStoreOf F (args.getD 6 0) x → S x) ∧
+      (∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+        Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
+        calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+        calldataWord s.child.message.context.calldata 5 = ((Bytes.toU256 [2]).signextend (args.getD 1 0)).toNat →
+        calldataWord s.child.message.context.calldata 6 = ((Bytes.toU256 [2]).signextend (args.getD 2 0)).toNat →
+        calldataWord s.child.message.context.calldata 7 = (args.getD 3 0).toNat →
+        calldataWord s.child.message.context.calldata 8 = T.toNat →
+        HookAt F s.child.message.context.calldata (args.getD 7 0) (args.getD 8 0) → C x s) ∧
+      (args.getLastD 0).toNat < 2 ^ 64 := by
+  intro nd ek M args ret rest hlen pre fmp hs hc hst hm k
+  match args, hlen, pre, hst with
+  | [a0, a1, a2, a3, a4, a5, a6, a7, a8], _, pre, hst =>
+    exact mintWalkAtOf rules pre.1 (fun g T x s mintAt seen2 _ loc pre' sp sel w5 w6 liq word hk =>
+      pre.2.1 g T x s mintAt seen2 loc pre' sp sel w5 w6 liq word hk) pre.2.2 fmp hs hc hst hm rfl k
 
 /-- **The mint's spec with its call data**: on arguments `[p, a1, a2, a3, a4, a5, m, off, len]`,
-the obligation at liquidity word `a3`, the token, and hook data `off`/`len`. -/
+the obligation at tick words `SIGNEXTEND 2` of `a1`, `a2`, liquidity word `a3`, the token, and hook
+data `off`/`len`. -/
 theorem mintSpecArgs (rules : F.start.context.block.rules.stateGas = none) (hS : ∀ x, MintStore F x → S x) :
     BodySpec F S C t_478a_c268 9 fun args =>
       (∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
@@ -155,12 +208,10 @@ theorem mintSpecArgs (rules : F.start.context.block.rules.stateGas = none) (hS :
         calldataWord s.child.message.context.calldata 7 = (args.getD 3 0).toNat →
         calldataWord s.child.message.context.calldata 8 = T.toNat →
         HookAt F s.child.message.context.calldata (args.getD 7 0) (args.getD 8 0) → C x s) ∧
-      (args.getLastD 0).toNat < 2 ^ 64 := by
-  intro nd ek M args ret rest hlen pre fmp hs hc hst hm k
-  match args, hlen, pre, hst with
-  | [a0, a1, a2, a3, a4, a5, a6, a7, a8], _, pre, hst =>
-    exact mintWalkAt rules hS (fun g T x s mintAt seen2 _ loc pre' sp sel liq word hk =>
-      pre.1 g T x s mintAt seen2 loc pre' sp sel liq word hk) pre.2 fmp hs hc hst hm rfl k
+      (args.getLastD 0).toNat < 2 ^ 64 :=
+  (mintSpecArgsOf rules).mono fun _ h => ⟨fun x hx => hS x hx.weak,
+    fun g T x s mintAt seen2 loc pre sp sel _ _ liq word hk => h.1 g T x s mintAt seen2 loc pre sp sel liq word hk,
+    h.2⟩
 
 /-! ### The hook data as the parameters' own `bytes` field
 

@@ -269,6 +269,37 @@ theorem LiqQ.calldata {M : Memory} {q l : U256} {n : Nat} (h : LiqQ M q l) (hn :
     calldataWord (M.read q.toNat n).1 7 = l.toNat := by
   rw [calldataWord_of_read _ 7 (by omega), show q.toNat + (4 + 32 * 7) = q.toNat + 0xe4 from rfl, h.eq]
 
+/-- **The tick range in the parameter words**: the words at `p` and `p + 0x20`. -/
+structure TickP (M : Memory) (p t0 t1 : U256) : Prop where
+  lo : M.wordAt p.toNat = t0
+  hi : M.wordAt (p.toNat + 32) = t1
+
+/-- A write at or above `p + 0x40` keeps `TickP`. -/
+theorem TickP.write {M : Memory} {p t0 t1 : U256} {j : Nat} {bs : Bytes} (h : TickP M p t0 t1)
+    (hj : p.toNat + 64 ≤ j) : TickP (M.write j bs) p t0 t1 :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.lo],
+    by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.hi]⟩
+
+/-- **The tick range in the call's data**: the call's words `5` and `6` (at `q + 0xa4`, `q + 0xc4`). -/
+structure TickQ (M : Memory) (q t0 t1 : U256) : Prop where
+  lo : M.wordAt (q.toNat + 0xa4) = t0
+  hi : M.wordAt (q.toNat + 0xc4) = t1
+
+/-- A write at or above `q + 0xe4` keeps `TickQ`. -/
+theorem TickQ.write {M : Memory} {q t0 t1 : U256} {j : Nat} {bs : Bytes} (h : TickQ M q t0 t1)
+    (hj : q.toNat + 0xe4 ≤ j) : TickQ (M.write j bs) q t0 t1 :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.lo],
+    by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.hi]⟩
+
+/-- **What the call reads from `TickQ`**: a read of at least `0xe4` bytes at `q` carries `t0` and
+`t1` as its words `5` and `6`. -/
+theorem TickQ.calldata {M : Memory} {q t0 t1 : U256} {n : Nat} (h : TickQ M q t0 t1) (hn : 0xe4 ≤ n) :
+    calldataWord (M.read q.toNat n).1 5 = t0.toNat ∧ calldataWord (M.read q.toNat n).1 6 = t1.toNat := by
+  rw [calldataWord_of_read _ 5 (by omega), calldataWord_of_read _ 6 (by omega),
+    show q.toNat + (4 + 32 * 5) = q.toNat + 0xa4 from rfl, show q.toNat + (4 + 32 * 6) = q.toNat + 0xc4 from rfl,
+    h.lo, h.hi]
+  exact ⟨rfl, rfl⟩
+
 /-- **The hook data's length in the call's data**: the call's word `10` (at `q + 0x144`). -/
 structure LenQ (M : Memory) (q n : U256) : Prop where
   eq : M.wordAt (q.toNat + 0x144) = n
