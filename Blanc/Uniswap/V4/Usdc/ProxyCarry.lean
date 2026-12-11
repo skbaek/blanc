@@ -5,6 +5,7 @@ import Blanc.Chain.CodeHistoryRoute
 import Blanc.Chain.WordsHistoryMessage
 import Blanc.Lift.SpineStorage
 import Blanc.Lift.SpinePred
+import Blanc.Chain.PlaceCarry
 
 /-! # The proxy's two slots across a whole proxy frame (step 1 of the USDC windows)
 
@@ -28,7 +29,7 @@ import Blanc.Lift.SpinePred
 
 namespace Blanc.V4.Usdc.ProxyCarry
 
-open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.Usdc.Proxy Blanc.V4.Headline
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Chain.PlaceCarry Blanc.Lift Blanc.Lift.Usdc.Proxy Blanc.V4.Headline
   Blanc.V4.Usdc.ProxyWalk
 
 /-! ## 1. A flat spine carry -/
@@ -90,101 +91,10 @@ theorem spine_flat_carry {Inv : World → Prop} (F : Frame.Run.Node) (start : In
     obtain ⟨i, r', stepped, at_⟩ := halt_of_finished run finished
     exact halt i ⟨r', out, stepped, at_⟩ (upTo i) e exited finished
 
-/-! ## 2. Generic step facts (copies of facts proved in Uniswap-specific modules) -/
+/-! ## 2. Generic step facts
 
-/-- A frame's last instruction keeps a protected account's storage, if the frame does not run as
-it or the instruction is no `SELFDESTRUCT`. (Same as `IntegrityBlockCarryFrame`'s
-`HaltAt.storage_kept`, which lives in a heavy module.) -/
-theorem haltAt_storage_kept {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) {a : Address}
-    (prot : c.r.state.world.state.Protected a)
-    (safe : c.r.context.recipient ≠ a ∨ c.r.getOp ≠ some (.halt .selfdestruct)) :
-    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true →
-      (e.state.world.state.get a).storage = (c.r.state.world.state.get a).storage := by
-  intro e out finished
-  have stepped : step c.r = .ok (.exit e) := by
-    rw [c.stepped, out]
-    rfl
-  rcases safe with other | noDestruct
-  · exact (step_keeps a c.r (.exit e) other prot stepped).storage
-  · rcases e with ⟨o, s⟩ | ⟨o, s⟩ | ⟨o, s⟩
-    · exact congrArg (fun st : State => (st.get a).storage) (finished_step_state noDestruct stepped).1
-    · rw [out] at finished
-      cases finished
-    · rw [out] at finished
-      cases finished
-
-/-- A kept call returns its child's exit world to the caller, for every account holding code at
-the call site. (Same as `IntegrityBlockCarryFrame`'s `RanAt.returned_kept`.) -/
-theorem ranAt_returned_kept {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) {a : Address}
-    (coded : (c.r.state.world.state.get a).code.size ≠ 0) (kept : succeeded c.made.result = true) :
-    ∃ e, c.raw = .ok e ∧ AccountKept a e.state.world c.state.world := by
-  have commits : Frame.settlementCommits c.f c.raw = true :=
-    (succeeded_bind_settle c.f c.raw).symm.trans kept
-  obtain ⟨out', gas, sg, w, sub, trail, success⟩ := Frame.settlementCommits_iff.mp commits
-  obtain ⟨e, rawEq, settled⟩ := Except.bind_eq_ok success
-  have settleKept : AccountKept a e.state.world w :=
-    (settle_world settled).2 a (create_recipient_ne c.stepped coded)
-  obtain ⟨res, resEq, world⟩ := resumeCaller_ok_world c.returned
-  rw [success] at resEq
-  cases resEq
-  refine ⟨e, rawEq, ?_⟩
-  rw [world]
-  exact settleKept
-
-/-- The successor of a storing node holds the stored value at the stored key of the recipient,
-and every other key as before. (Same as the pool manager's `sstoreNode_post_world`.) -/
-theorem sstore_post_world {ss ssNext : Frame.Run.Node} {a : Address}
-    (hss : IsSStoreNode ss) (hpn : ss.parentNext = some ssNext)
-    (hrec : ss.start.context.recipient = a) :
-    (ssNext.start.state.world.state.get a).storage.get (SStoreKey ss) = SStoreVal ss ∧
-      (∀ k', k' ≠ SStoreKey ss →
-        (ssNext.start.state.world.state.get a).storage.get k' =
-          (ss.start.state.world.state.get a).storage.get k') := by
-  rcases ss with ⟨r, out, run⟩
-  cases run with
-  | halt | callDoneEnd | callRanEnd | callDone | callRan =>
-    obtain ⟨_, _, _, hh⟩ := hss; simp only [Frame.Run.Node.head] at hh; cases hh
-  | next hs rest =>
-    have hnx : ssNext = ⟨_, out, rest⟩ := (Option.some.inj hpn).symm
-    have hop := hss.1
-    dsimp only at hrec
-    have hs_next : NextOp.step r (.plain .sstore) = .next ssNext.start.pc ssNext.start.state := by
-      rw [hnx]
-      rw [step_of_next hop] at hs
-      exact Except.ok.inj hs
-    have hrun : NextOp.Run r.context r.state (.plain .sstore) ssNext.start.state :=
-      ⟨r.pc, ssNext.start.pc, Or.inl hs_next⟩
-    obtain ⟨_, h0⟩ := nodeRun_plain (NodeRun.of_nextOpRun hrun)
-    simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h0
-    split at h0
-    · cases h0
-    · rename_i m t hm
-      obtain ⟨k, v, rst, -, hstk, -⟩ := SstoreRow.step_ok hm
-      have hst : r.state.stack = k :: v :: rst := hstk
-      obtain ⟨_, _, _, hst_self, hst_ne, _, _⟩ := step_sstore_world hst hrun
-      have hk : SStoreKey ⟨r, out, .next hs rest⟩ = k := by unfold SStoreKey; rw [hst]; rfl
-      have hv : SStoreVal ⟨r, out, .next hs rest⟩ = v := by unfold SStoreVal; rw [hst]; rfl
-      rw [hk, hv, ← hrec]
-      exact ⟨hst_self, hst_ne⟩
-
-/-- **A plain step's word**: a plain step of a frame running as `a`, where `a` holds code, keeps
-word `k` of `a`, or is an `SSTORE` to `k` that leaves there the value it stored. -/
-theorem nextAt_word {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) {a : Address}
-    (coded : (c.r.state.world.state.get a).code.size ≠ 0) (hrec : c.r.context.recipient = a)
-    (k : U256) :
-    (c.state.world.state.get a).storage.get k = (c.r.state.world.state.get a).storage.get k ∨
-      (IsSStoreNode ⟨c.r, c.out, .next c.stepped c.rest⟩ ∧
-        SStoreKey ⟨c.r, c.out, .next c.stepped c.rest⟩ = k ∧
-        (c.state.world.state.get a).storage.get k = SStoreVal ⟨c.r, c.out, .next c.stepped c.rest⟩) := by
-  by_cases hs : c.r.context.code.getOp c.r.pc = some (.next (.plain .sstore)) ∧
-      c.r.state.stack.headD 0 = k
-  · have isStore : IsSStoreNode ⟨c.r, c.out, .next c.stepped c.rest⟩ := ⟨hs.1, _, _, rfl⟩
-    have post := (sstore_post_world isStore rfl hrec).1
-    have key : SStoreKey ⟨c.r, c.out, .next c.stepped c.rest⟩ = k := hs.2
-    refine .inr ⟨isStore, key, ?_⟩
-    rw [← key]
-    exact post
-  · exact .inl (next_sload_eq (.inl coded) c.stepped fun hop _ heq => hs ⟨hop, heq⟩)
+`haltAt_storage_kept`, `ranAt_returned_kept`, `sstore_post_world` and `nextAt_word` are
+`Blanc.Chain.PlaceCarry`'s. -/
 
 /-! ## 3. The two proxy slots of `usdc` -/
 
