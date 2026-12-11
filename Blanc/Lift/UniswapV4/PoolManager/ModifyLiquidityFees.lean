@@ -757,4 +757,246 @@ theorem position_fees_forward {s : Frame.State} {m : Memory} {G c : Nat}
   exact k t (G' + c) f0 f1 (by omega) (by omega) owed
     (fees.regas (G' := G' + c) (c' := c + 48924) (by omega) (by omega))
 
+/-! ### The fee checkpoints, priced by what the walk knows
+
+The two fee-growth checkpoint words of the position (`slot + 1`, `slot + 2`) are read at `0x174e`
+and `0x175a` before they are written at `0x1763` and `0x1764`; the stretch between makes no call,
+so both writes are to warm slots and cost at most `20000` each (`Sh.sstore_warm`) in place of
+`22100`. The words may go from zero to nonzero, so no cheaper price is claimed. -/
+
+/-- `position_fee0_entry`, handing on the warmth of the first checkpoint word (`slot + 1`). -/
+theorem position_fee0_entry_mark {s : Frame.State} {m : Memory} {G c : Nat}
+    {liq in0 in1 slot d pid off len up lo tp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, tp, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (gas : c + 2145 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t [in0 - sget W ctx (slot + 1), liq, 0x1755, 2, 0x1761, in0, liq, in1, slot,
+        0x1769, 0x176f, slot + 1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860,
+        lo, 0xa0, 0x40, 0x5a6bcfda] m G' (c + 2145) →
+      (ctx.recipient, slot + 1) ∈ t.accessedStorageKeys →
+      Reach ⟨0x5703, ctx, t⟩ P) :
+    Reach ⟨0x173e, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x173e) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) rfl fun _ h1 => ?_
+  refine h1.push hc (pc := 0x173f) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 20 < 1024; decide) 0x01
+    (c + 4) rfl rfl fun _ h4 => ?_
+  refine h4.dup hc 3 rfl (pc := 0x1741) (nextAt_trie (by decide +kernel)) (by omega) (by change 21 < 1024; decide)
+    (c + 7) rfl fun _ h7 => ?_
+  refine h7.bin hc (pc := 0x1742) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 20 < 1024; decide) (slot + 1) rfl
+    (c + 10) rfl fun _ h10 => ?_
+  refine h10.swap hc 5 rfl (pc := 0x1743) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 13) rfl fun _ h13 => ?_
+  refine h13.push hc (pc := 0x1744) [0x17, 0x61] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 21 < 1024; decide) 0x1761
+    (c + 16) rfl rfl fun _ h16 => ?_
+  refine h16.push hc (pc := 0x1747) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 22 < 1024; decide) 0x02
+    (c + 19) rfl rfl fun _ h19 => ?_
+  refine h19.push hc (pc := 0x1749) [0x17, 0x55] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 23 < 1024; decide) 0x1755
+    (c + 22) rfl rfl fun _ h22 => ?_
+  refine h22.dup hc 4 rfl (pc := 0x174c) (nextAt_trie (by decide +kernel)) (by omega) (by change 24 < 1024; decide)
+    (c + 25) rfl fun _ h25 => ?_
+  refine h25.dup hc 10 rfl (pc := 0x174d) (nextAt_trie (by decide +kernel)) (by omega) (by change 25 < 1024; decide)
+    (c + 28) rfl fun _ h28 => ?_
+  refine h28.sload_mark hc (pc := 0x174e) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 25 < 1024; decide)
+    (c + 2128) rfl fun _ G' hG hG' h2128 hot => ?_
+  refine Sh.warm (pc' := 0x5703) (R := fun t => Sh W t [in0 - sget W ctx (slot + 1), liq, 0x1755, 2,
+      0x1761, in0, liq, in1, slot, 0x1769, 0x176f, slot + 1, up, d, 0, 0x140, pid, tp, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G' (c + 2145)) hot ?_
+    fun t ready warm => k t G' hG hG' ready warm
+  intro P' kw
+  refine h2128.dup hc 5 rfl (pc := 0x174f) (nextAt_trie (by decide +kernel)) (by omega) (by change 26 < 1024; decide)
+    (c + 2131) rfl fun _ h2131 => ?_
+  refine h2131.bin hc (pc := 0x1750) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 25 < 1024; decide) (in0 - sget W ctx (slot + 1)) rfl
+    (c + 2134) rfl fun _ h2134 => ?_
+  refine h2134.push hc (pc := 0x1751) [0x57, 0x03] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 26 < 1024; decide) 0x5703
+    (c + 2137) rfl rfl fun _ h2137 => ?_
+  exact h2137.jump hc (pc := 0x1754) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x5703
+    (c + 2145) rfl rfl kw
+
+/-- `position_fee1_entry`, handing on the warmth of the second checkpoint word (`slot + 2`). -/
+theorem position_fee1_entry_mark {s : Frame.State} {m : Memory} {G c : Nat}
+    {f0 liq in0 in1 slot d pid off len up lo tp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s [f0, 2, 0x1761, in0, liq, in1, slot, 0x1769, 0x176f, slot + 1, up, d,
+      0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (gas : c + 2130 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t [in1 - sget W ctx (slot + 2), liq, 0x1761, in0, slot + 2, in1, f0, 0x1769,
+        0x176f, slot + 1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0,
+        0x40, 0x5a6bcfda] m G' (c + 2130) →
+      (ctx.recipient, slot + 2) ∈ t.accessedStorageKeys → Reach ⟨0x5703, ctx, t⟩ P) :
+    Reach ⟨0x1755, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x1755) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) rfl fun _ h1 => ?_
+  refine h1.swap hc 5 rfl (pc := 0x1756) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 4) rfl fun _ h4 => ?_
+  refine h4.bin hc (pc := 0x1757) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 22 < 1024; decide) (slot + 2) rfl
+    (c + 7) rfl fun _ h7 => ?_
+  refine h7.swap hc 2 rfl (pc := 0x1758) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 10) rfl fun _ h10 => ?_
+  refine h10.dup hc 3 rfl (pc := 0x1759) (nextAt_trie (by decide +kernel)) (by omega) (by change 23 < 1024; decide)
+    (c + 13) rfl fun _ h13 => ?_
+  refine h13.sload_mark hc (pc := 0x175a) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 23 < 1024; decide)
+    (c + 2113) rfl fun _ G' hG hG' h2113 hot => ?_
+  refine Sh.warm (pc' := 0x5703) (R := fun t => Sh W t [in1 - sget W ctx (slot + 2), liq, 0x1761,
+      in0, slot + 2, in1, f0, 0x1769, 0x176f, slot + 1, up, d, 0, 0x140, pid, tp, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G' (c + 2130)) hot ?_
+    fun t ready warm => k t G' hG hG' ready warm
+  intro P' kw
+  refine h2113.dup hc 5 rfl (pc := 0x175b) (nextAt_trie (by decide +kernel)) (by omega) (by change 24 < 1024; decide)
+    (c + 2116) rfl fun _ h2116 => ?_
+  refine h2116.bin hc (pc := 0x175c) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 23 < 1024; decide) (in1 - sget W ctx (slot + 2)) rfl
+    (c + 2119) rfl fun _ h2119 => ?_
+  refine h2119.push hc (pc := 0x175d) [0x57, 0x03] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 24 < 1024; decide) 0x5703
+    (c + 2122) rfl rfl fun _ h2122 => ?_
+  exact h2122.jump hc (pc := 0x1760) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x5703
+    (c + 2130) rfl rfl kw
+
+private theorem position_fees_checkpoint_warm_fromZero {s : Frame.State} {m : Memory} {G : Nat}
+    {f0 f1 in0 in1 slot d pid off len up lo tp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (notStatic : ctx.isStatic = false)
+    (h : Sh W s [f1, in0, slot + 2, in1, f0, 0x1769, 0x176f, slot + 1, up, d,
+      0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G 0)
+    (hot1 : (ctx.recipient, slot + 1) ∈ s.accessedStorageKeys)
+    (hot2 : (ctx.recipient, slot + 2) ∈ s.accessedStorageKeys)
+    (gas : 40004 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 40000 →
+      Sh (positionCheckpointWorld W ctx.recipient slot in0 in1) t
+        [f0, 0x1769, 0x176f, f1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860,
+          lo, 0xa0, 0x40, 0x5a6bcfda] m G' 40004 → Reach ⟨0x1765, ctx, t⟩ P) :
+    Reach ⟨0x1761, ctx, s⟩ P := by
+  refine Sh.warm (pc' := 0x1764) (R := fun t => ∃ G1, G ≤ G1 ∧ G1 ≤ G + 20000 ∧
+      Sh (sstoreWorld W ctx.recipient (slot + 1) in0) t [slot + 2, in1, f0, 0x1769, 0x176f, f1,
+        up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda]
+        m G1 20004) hot2 ?_ ?_
+  · intro P' kw
+    refine Sh.warm (pc' := 0x1763) (R := fun t => Sh W t [slot + 1, in0, slot + 2, in1, f0, 0x1769,
+        0x176f, f1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40,
+        0x5a6bcfda] m G 4) hot1 ?_ ?_
+    · intro P'' kw'
+      refine h.jumpdest hc (pc := 0x1761) (jumpAt_trie (by decide +kernel)) (by omega)
+        1 rfl fun _ h1 => ?_
+      exact h1.swap hc 6 rfl (pc := 0x1762) (nextAt_trie (by decide +kernel)) (by omega)
+        4 rfl kw'
+    · intro _ h4 hot
+      exact h4.sstore_warm hc (pc := 0x1763) (nextAt_trie (by decide +kernel)) fork notStatic hot
+        (by omega) 20004 rfl fun t G1 lower upper h1 => kw t ⟨G1, lower, upper, h1⟩
+  · rintro _ ⟨G1, lower1, upper1, h1⟩ hot
+    exact h1.sstore_warm hc (pc := 0x1764) (nextAt_trie (by decide +kernel)) fork notStatic hot
+      (by omega) 40004 rfl fun t G2 lower2 upper2 h2 =>
+      k t G2 (by omega) (by omega) h2
+
+/-- **The two fee-growth checkpoint writes on warm slots**: `position_fees_checkpoint` with both
+words already accessed, `40004` gas in place of `44204`. -/
+theorem position_fees_checkpoint_warm {s : Frame.State} {m : Memory} {G c : Nat}
+    {f0 f1 in0 in1 slot d pid off len up lo tp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (notStatic : ctx.isStatic = false)
+    (h : Sh W s [f1, in0, slot + 2, in1, f0, 0x1769, 0x176f, slot + 1, up, d,
+      0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (hot1 : (ctx.recipient, slot + 1) ∈ s.accessedStorageKeys)
+    (hot2 : (ctx.recipient, slot + 2) ∈ s.accessedStorageKeys)
+    (gas : c + 40004 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 40000 →
+      Sh (positionCheckpointWorld W ctx.recipient slot in0 in1) t
+        [f0, 0x1769, 0x176f, f1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860,
+          lo, 0xa0, 0x40, 0x5a6bcfda] m G' (c + 40004) → Reach ⟨0x1765, ctx, t⟩ P) :
+    Reach ⟨0x1761, ctx, s⟩ P := by
+  have fresh := h.regas (G' := G - c) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
+  refine position_fees_checkpoint_warm_fromZero hc fork notStatic fresh hot1 hot2 (by omega)
+    fun t G' lower upper written => ?_
+  exact k t (G' + c) (by omega) (by omega)
+    (written.regas (G' := G' + c) (c' := c + 40004) (by omega) (by omega))
+
+private theorem position_fees_forward_fromZero_priced {s : Frame.State} {m : Memory} {G : Nat}
+    {liq in0 in1 slot d pid off len up lo tp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (notStatic : ctx.isStatic = false)
+    (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, tp, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G 0)
+    (fits0 : (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (fits1 : (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (valid : Blanc.CL.InI 128 d.toInt) (gas : 44724 ≤ G)
+    (k : ∀ t G' f0 f1, G ≤ G' → G' ≤ G + 44000 →
+      FeesOwedAt ctx.recipient slot liq in0 in1 f0 f1 W
+        (positionCheckpointWorld W ctx.recipient slot in0 in1) →
+      Sh (positionCheckpointWorld W ctx.recipient slot in0 in1) t
+        [tp, lo, up, d, 0, 0x140, pid, feesDeltaWord f0 f1, off, len,
+          0x184e, 0x1860, feesDeltaWord f0 f1, 0xa0, 0x40, 0x5a6bcfda] m G' 44724 →
+      Reach ⟨positionFeeExitPc d, ctx, t⟩ P) :
+    Reach ⟨0x173e, ctx, s⟩ P := by
+  have shifts := (forks_opcodes _ fork).2
+  have cast0 : (feeMulDivWord (in0 - sget W ctx (slot + 1)) liq).toNat < 2 ^ 127 := by
+    rw [feeMulDivWord_toNat fits0]
+    exact fits0
+  have cast1 : (feeMulDivWord (in1 - sget W ctx (slot + 2)) liq).toNat < 2 ^ 127 := by
+    rw [feeMulDivWord_toNat fits1]
+    exact fits1
+  let f0 := feeMulDivWord (in0 - sget W ctx (slot + 1)) liq
+  let f1 := feeMulDivWord (in1 - sget W ctx (slot + 2)) liq
+  refine position_fee0_entry_mark hc fork h (by omega) fun _ G1 hG1 hG1' entry0 hot0 => ?_
+  refine Sh.warm (pc' := 0x1755) (R := fun t => Sh W t [f0, 2, 0x1761, in0, liq, in1, slot, 0x1769,
+      0x176f, slot + 1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40,
+      0x5a6bcfda] m G1 2281) hot0
+    (fun kw => fee_muldiv_forward hc entry0 shifts fits0 fee0_return (by omega)
+      (by change 23 + 8 < 1024; decide) kw) fun _ fee0 hot0 => ?_
+  refine Sh.warm (pc' := 0x5703) (R := fun t => ∃ G2, G1 ≤ G2 ∧ G2 ≤ G1 + 2000 ∧
+      Sh W t [in1 - sget W ctx (slot + 2), liq, 0x1761, in0, slot + 2, in1, f0, 0x1769,
+        0x176f, slot + 1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0,
+        0x40, 0x5a6bcfda] m G2 4411 ∧ (ctx.recipient, slot + 2) ∈ t.accessedStorageKeys) hot0
+    (fun kw => position_fee1_entry_mark hc fork fee0 (by omega)
+      fun t G2 lower upper ready hot => kw t ⟨G2, lower, upper, ready, hot⟩) ?_
+  rintro _ ⟨G2, hG2, hG2', entry1, hot2⟩ hot1
+  let R1 := fun t => Sh W t [f1, in0, slot + 2, in1, f0, 0x1769, 0x176f, slot + 1, up, d, 0,
+    0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G2 4547
+  refine Sh.warm (pc' := 0x1761) (R := fun t => R1 t ∧ (ctx.recipient, slot + 1) ∈ t.accessedStorageKeys)
+    hot2
+    (fun kw => Sh.warm (pc' := 0x1761) (R := R1) hot1
+      (fun kw' => fee_muldiv_forward hc entry1 shifts fits1 fee1_return (by omega)
+        (by change 21 + 8 < 1024; decide) kw')
+      fun t fee1 warm1 => kw t ⟨fee1, warm1⟩) ?_
+  rintro _ ⟨fee1, hot1⟩ hot2
+  refine position_fees_checkpoint_warm hc fork notStatic fee1 hot1 hot2 (by omega)
+    fun _ G3 hG3 hG3' stored => ?_
+  refine position_fees_finish hc fork stored cast0 cast1 valid (by omega) fun t fees => ?_
+  exact k t G3 _ _ (by omega) (by omega)
+    (position_checkpoint_fees_owed W ctx slot liq in0 in1 fits0 fits1) fees
+
+/-- **The position's fees owed, priced**: `position_fees_forward` with both checkpoint words read
+before they are written, so each write is warm: `44724` gas in place of `48924`. -/
+theorem position_fees_forward_priced {s : Frame.State} {m : Memory} {G c : Nat}
+    {liq in0 in1 slot d pid off len up lo tp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (notStatic : ctx.isStatic = false)
+    (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, tp, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (fits0 : (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (fits1 : (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (valid : Blanc.CL.InI 128 d.toInt) (gas : c + 44724 ≤ G)
+    (k : ∀ t G' f0 f1, G ≤ G' → G' ≤ G + 44000 →
+      FeesOwedAt ctx.recipient slot liq in0 in1 f0 f1 W
+        (positionCheckpointWorld W ctx.recipient slot in0 in1) →
+      Sh (positionCheckpointWorld W ctx.recipient slot in0 in1) t
+        [tp, lo, up, d, 0, 0x140, pid, feesDeltaWord f0 f1, off, len,
+          0x184e, 0x1860, feesDeltaWord f0 f1, 0xa0, 0x40, 0x5a6bcfda] m G' (c + 44724) →
+      Reach ⟨positionFeeExitPc d, ctx, t⟩ P) :
+    Reach ⟨0x173e, ctx, s⟩ P := by
+  have fresh := h.regas (G' := G - c) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
+  refine position_fees_forward_fromZero_priced hc fork notStatic fresh fits0 fits1 valid (by omega)
+    fun t G' f0 f1 lower upper owed fees => ?_
+  exact k t (G' + c) f0 f1 (by omega) (by omega) owed
+    (fees.regas (G' := G' + c) (c' := c + 44724) (by omega) (by omega))
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify

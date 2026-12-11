@@ -144,6 +144,33 @@ private theorem shell_lockRestored (e : Shell) {F : Frame.Run.Node} (entry : ent
   rw [locker_lockOf, locker_lockOf]
   exact finishZero.trans entryZero.symm
 
+/-- **A shell that finishes was entered with the lock clear**: if either shell's frame reaches a
+finishing node, the holder of the lock was zero where the frame was entered (`isNotLocked`). So a
+shell entered while a request holds the lock (the holder not zero) does not finish. -/
+private theorem shell_entryClear (e : Shell) {F : Frame.Run.Node} (entry : entrySelector F = shellAbi e)
+    (frame : PosmFrame F) (sized : FrameSized F) :
+    ∀ m ∈ Frame.Run.spine F.run, IsFinishNode m = true → locker (nodeWorldN F) = 0 := by
+  intro m hm fin
+  obtain ⟨_, atEntry⟩ := (shellFrame e entry frame sized m hm).1 fin
+  rw [beq_iff_eq.mp frame.runsAs] at atEntry
+  rw [locker_lockOf]
+  unfold wordAddr bits
+  rw [Nat.pow_zero, Nat.div_one, atEntry]
+  rfl
+
+/-- **A finishing `modifyLiquiditiesWithoutUnlock` frame was entered with the lock clear.** -/
+theorem withoutUnlock_entryClear {F : Frame.Run.Node}
+    (entry : entrySelector F = selModifyLiquiditiesWithoutUnlock) (frame : PosmFrame F)
+    (sized : FrameSized F) :
+    ∀ m ∈ Frame.Run.spine F.run, IsFinishNode m = true → locker (nodeWorldN F) = 0 :=
+  shell_entryClear .withoutUnlock entry frame sized
+
+/-- **A finishing `modifyLiquidities` frame was entered with the lock clear.** -/
+theorem modify_entryClear {F : Frame.Run.Node} (entry : entrySelector F = selModifyLiquidities)
+    (frame : PosmFrame F) (sized : FrameSized F) :
+    ∀ m ∈ Frame.Run.spine F.run, IsFinishNode m = true → locker (nodeWorldN F) = 0 :=
+  shell_entryClear .modify entry frame sized
+
 /-- **`lockRestored` for `modifyLiquiditiesWithoutUnlock`**, whatever the run's exit. -/
 theorem withoutUnlock_lockRestored {F : Frame.Run.Node}
     (entry : entrySelector F = selModifyLiquiditiesWithoutUnlock) (frame : PosmFrame F)

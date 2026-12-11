@@ -184,25 +184,27 @@ theorem beforeHook_ran {F site resumed : Frame.Run.Node} {sp : Spawn} (frame : M
 
 /-! ## The core from the resumed node -/
 
-/-- **F7's core and output for a frame whose before hook runs.** -/
-theorem f7Core_beforeHook {F : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
-    {n m last : Frame.Run.Node} {G : Ghost}
+/-- **The delta join from the node resuming after the before hook**, for a frame whose before
+hook runs, with update segment `n … m`: the before call `site` is a call of the frame's spine that
+resumes at `n`, `n` runs no call in the frame's context and is the update node, the after-callback
+is found from `n`, and the delta join is reached from `n`. -/
+theorem beforeHook_join {F : Frame.Run.Node} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
     (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
-    (start : IsUpdateStart F (liquidityBeforeSel F) prev n) (finish : SegEndN n m) (final : finalNode F = some last)
-    (prior : PriorFrameHashes F n S) (keepPrice : PriorKeepsPrice F n S)
-    (apart : PreApart (S ++ segPreN n last ++ f7Cells F ++ constantPres))
-    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
-    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G)
-    (runs : hookRunsBefore F) :
-    F7Core F m ∧ (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
-      ∀ u, liquidityUpdateNode F = some u → ∀ i,
-        liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
-  have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans (isUpdateStart_mem start) finish.1
-  obtain ⟨addr, -, -, -, -⟩ := manager_modifyLiquidity_before frame finished sized sel mF finish.2.1
+    (start : IsUpdateStart F (liquidityBeforeSel F) prev n) (ahead : m ∈ Frame.Run.spine n.run)
+    (bound : (IsCallNode m || IsFinishNode m) = true) (runs : hookRunsBefore F) :
+    ∃ site, site ∈ Frame.Run.spine F.run ∧ (IsCallNode site || IsFinishNode site) = true ∧
+      site.parentNext = some n ∧ n ∈ Frame.Run.spine F.run ∧ n.start.context = F.start.context ∧
+      IsCallNode n = false ∧ liquidityUpdateNode F = some n ∧
+      (Frame.Run.spine F.run).find? (afterCallTest F) = (Frame.Run.spine n.run).find? (afterCallTest F) ∧
+      ∃ (ne nf nj : Frame.Run.Node) (r : Nat) (off len liq c0 c1 x y z pd : U256) (Wf Wc : World),
+        LiquidityJoinAtB n ne nf nj (frameKey F) (liquidityInputParams F.start.context.calldata) r off len liq
+          c0 c1 x y z pd Wf Wc := by
+  have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans (isUpdateStart_mem start) ahead
+  obtain ⟨addr, -, -, -, -⟩ := manager_modifyLiquidity_before frame finished sized sel mF bound
   obtain ⟨other, enabled⟩ := (hookRunsBefore_iff addr).mp runs
   obtain ⟨_, _, _, skipped | ⟨_, _, child⟩⟩ :=
-    manager_modifyLiquidity_firstChild frame finished sized sel mF finish.2.1
+    manager_modifyLiquidity_firstChild frame finished sized sel mF bound
   · exact (skipped.1.elim other enabled).elim
   obtain ⟨site, sp, first, toSite, siteCall, -, spawn, -, -, recipient, -, selector⟩ := child
   obtain ⟨resumed, next, rcx, n1, x1, y1, len1, off1, keyMem, q1, run1, cx1, w1, small1, st1, decoded, pool1,
@@ -268,12 +270,9 @@ theorem f7Core_beforeHook {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
   have ck : frameKey n = frameKey F := by unfold frameKey; rw [rcx]
   obtain ⟨n0, off, len, B⟩ := LiquidityBodyAt.ofEntry (F := n) (m := m) q1 run1 (cx1.trans rcx.symm) w1
     small1 (by rw [ck]; exact st1) (by rw [rcx]; exact decoded) (by rw [rcx]; exact pool1) free1
-    (by rw [rcx]; exact recipientF) (by rw [rcx]; exact lo) (by rw [rcx]; exact hi) finish.1 finish.2.1
-  obtain ⟨ne, nf, nj, liq, c0, c1, x, y, z, pd, Wf, Wc, J⟩ := B.join finish.1 finish.2.1
+    (by rw [rcx]; exact recipientF) (by rw [rcx]; exact lo) (by rw [rcx]; exact hi) ahead bound
+  obtain ⟨ne, nf, nj, liq, c0, c1, x, y, z, pd, Wf, Wc, J⟩ := B.join ahead bound
   rw [ck, rcx] at J
-  -- the pool is listed and initialised before the hook call
-  obtain ⟨-, idSite, baseSite, -, -⟩ := manager_modifyLiquidity_before frame finished sized sel siteF siteBound
-  have beforeS : ∀ x ∈ segPreN F site, x ∈ S := PriorFrameHashes.segPreN_of_call siteF next prior
   have updU : liquidityUpdateNode F = some n := by
     unfold liquidityUpdateNode updateNode
     rw [beforeIs]
@@ -283,17 +282,49 @@ theorem f7Core_beforeHook {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
     rw [spawn, siteCall, Bool.true_and, decide_eq_false_iff_not, isBefore]
     unfold liquidityBeforeSel liquidityAfterSel
     split <;> decide +kernel
+  refine ⟨site, siteF, siteBound, next, resumedF, rcx, resumedQuiet, updU, ?_, ne, nf, nj, _, off, len, liq, c0,
+    c1, x, y, z, pd, Wf, Wc, J⟩
+  rw [toSite.find_of_call (q := afterCallTest F) (afterCallTest_call F), spine_of_parentNext_some next,
+    List.find?_cons_of_neg (by rw [siteMiss]; decide)]
+
+/-- **F7's core and output for a frame whose before hook runs.** -/
+theorem f7Core_beforeHook {F : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
+    {n m last : Frame.Run.Node} {G : Ghost}
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (start : IsUpdateStart F (liquidityBeforeSel F) prev n) (finish : SegEndN n m) (final : finalNode F = some last)
+    (prior : PriorFrameHashes F n S) (keepPrice : PriorKeepsPrice F n S)
+    (apart : PreApart (S ++ segPreN n last ++ f7Cells F ++ constantPres))
+    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
+    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G)
+    (runs : hookRunsBefore F) :
+    F7Core F m ∧ (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
+      ∀ u, liquidityUpdateNode F = some u → ∀ i,
+        liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
+  obtain ⟨site, siteF, siteBound, next, resumedF, rcx, resumedQuiet, updU, afterFrom, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, J⟩ := beforeHook_join frame finished sized sel start finish.1 finish.2.1 runs
+  -- the pool is listed and initialised before the hook call
+  obtain ⟨-, idSite, baseSite, -, -⟩ := manager_modifyLiquidity_before frame finished sized sel siteF siteBound
+  have beforeS : ∀ x ∈ segPreN F site, x ∈ S := PriorFrameHashes.segPreN_of_call siteF next prior
   refine f7Core_ofJoin frame finished sized sel resumedF rcx
     (Or.inr ⟨site, siteF, siteBound, next⟩) resumedQuiet J updU rfl (fun nr => absurd runs nr)
-    (fun b path bb => ?_) ?_ finish final prior keepPrice apart fresh parse rel
+    (fun b path bb => ?_) afterFrom finish final prior keepPrice apart fresh parse rel
     (mem_poolKeysOf_iff.mpr ⟨List.mem_append_left _ (beforeS _ idSite), List.mem_append_left _ (beforeS _ baseSite)⟩)
     (fun nz => keepPrice (beforeS _ baseSite) nz)
-  · unfold liquidityUpdatedNode firstBoundary
-    rw [updU, Option.bind_some, path.find_of_call (fun _ h => h)]
-    obtain ⟨t, ht⟩ := spine_cons_self b
-    rw [ht]
-    exact List.find?_cons_of_pos bb
-  · rw [toSite.find_of_call (q := afterCallTest F) (afterCallTest_call F), spine_of_parentNext_some next,
-      List.find?_cons_of_neg (by rw [siteMiss]; decide)]
+  unfold liquidityUpdatedNode firstBoundary
+  rw [updU, Option.bind_some, path.find_of_call (fun _ h => h)]
+  obtain ⟨t, ht⟩ := spine_cons_self b
+  rw [ht]
+  exact List.find?_cons_of_pos bb
+
+/-- **The walk fact (a1) for a frame whose before hook runs** (`beforeHook_join`, `afterLast_ofJoin`). -/
+theorem afterLast_beforeHook {F : Frame.Run.Node} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (start : IsUpdateStart F (liquidityBeforeSel F) prev n) (ahead : m ∈ Frame.Run.spine n.run)
+    (bound : (IsCallNode m || IsFinishNode m) = true) (runs : hookRunsBefore F) : F7AfterLast F m := by
+  obtain ⟨-, -, -, -, resumedF, rcx, -, -, afterFrom, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, J⟩ :=
+    beforeHook_join frame finished sized sel start ahead bound runs
+  exact afterLast_ofJoin frame finished resumedF rcx J afterFrom ahead bound
 
 end Blanc.V4.Proof

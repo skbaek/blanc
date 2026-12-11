@@ -1,0 +1,30 @@
+import Blanc.Uniswap.V4.Proof.AsAskedSpine
+import AxiomAudit
+
+/-! # Exact axiom checks of the shared spine of the addition and removal statements -/
+
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.ModifyCallHead.tailNoSpawn_of_call [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.ModifyCallHead.modifyFrameOnce [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.modify_spawn_last [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ownCalls_did_eq_spine [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ownLiq_eq_spine [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.spine_nodup [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.flatMap_eq_of_others [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ownLiq_of_single [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ownHead_ran [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.liqFilter_nil_of_everywhere [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.liqHere_nil [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.quietLiqCarry [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.quiet_noLiq [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.action_child_caller [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.action_child_quiet [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.action_ownLiq [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ownLiq_of_onlySpawn [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.liqHere_hop [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.eq_of_tailNoSpawn [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.modify_onlySpawn [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.unlock_onlySpawn [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ScopeFrame.posm_manager_spawn_route [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.action_spine [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.liquidityCallsIn_posm [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.request_spine [propext, Classical.choice, Quot.sound]

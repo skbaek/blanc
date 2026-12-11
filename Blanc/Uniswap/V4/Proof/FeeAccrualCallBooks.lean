@@ -49,6 +49,15 @@ theorem NoSlotCollision.preApart {hist : History} {listed : Finset Bytes} {P : L
     (included : ∀ p ∈ P, p ∈ managerHashed hist ++ listed.toList ++ constantPres) : PreApart P :=
   hashSlotsApart_of_spacing h.1 h.2 included
 
+/-- The hash premise over a list of listed preimages, as the seeded walks take it: what the
+manager hashed in the history, the list and the manager's constants are apart. -/
+theorem NoSlotCollision.preApart_listed {hist : History} {listed : List Bytes}
+    (separated : NoSlotCollision hist listed.toFinset) :
+    PreApart ((managerHashed hist ++ listed) ++ constantPres) := by
+  apply separated.preApart
+  intro pre member
+  simpa only [List.mem_append, Finset.mem_toList, List.mem_toFinset] using member
+
 /-- At a fresh block end all separated pool records have zero storage, so they are
 related to the empty pool model. -/
 theorem relOn_freshManager {s : State} {S : List Bytes} (fresh : FreshManager s)
@@ -204,6 +213,21 @@ theorem priorFrameHashes_of_retained {hist : History} {r : Block.Run hist.cfg} {
   exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained managerFrame
     node inSpine pre hashed)
 
+/-- The hashes of a segment of a retained frame are in the history list. -/
+theorem segPreN_mem_managerHashed {hist : History} {r : Block.Run hist.cfg}
+    (inHistory : r ∈ hist.runs) {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid r))
+    (managerFrame : RunsAs manager F.start.context = true) (listed : List Bytes)
+    (start : SegStartDone F prev n) :
+    ∀ pre ∈ segPreN n m, pre ∈ managerHashed hist ++ listed := by
+  intro pre member
+  obtain ⟨node, inSegment, hashed⟩ := List.mem_filterMap.mp member
+  have inSpine : node ∈ Frame.Run.spine n.run := List.mem_of_mem_take inSegment
+  obtain ⟨earlierNodes, suffix⟩ := Blanc.Lift.Keys.spine_split_of_mem (start.mem)
+  have inFrame : node ∈ Frame.Run.spine F.run := suffix.symm ▸ List.mem_append_right _ inSpine
+  exact List.mem_append_left _
+    (spine_hashes_mem_managerHashed inHistory retained managerFrame node inFrame pre hashed)
+
 /-- The native retained-call hash premise gives all the slot and hash inputs to the
 deployed segment's pool-books rule. The remaining local rules describe the entered frame
 and the earlier segment boundaries in that same frame. -/
@@ -222,23 +246,10 @@ theorem retainedSegment_poolBooks {hist : History} {block : Block.Run hist.cfg}
     (books : RelOn (managerHashed hist ++ listed) (nodeWorldN n) G) :
     ∃ G', RelOn (managerHashed hist ++ listed) (nodeWorldN m) G' ∧
       SegmentEffectStatic F (managerHashed hist ++ listed) prev n m G G' := by
-  have apart : PreApart (managerHashed hist ++ listed ++ constantPres) := by
-    apply separated.preApart
-    intro pre member
-    simp only [List.mem_append, Finset.mem_toList, List.mem_toFinset] at member ⊢
-    exact member
-  have prior : PriorFrameHashes F n (managerHashed hist ++ listed) :=
-    priorFrameHashes_of_retained inHistory retained frame.runsAs listed
-  have current : ∀ pre ∈ segPreN n m, pre ∈ managerHashed hist ++ listed := by
-    intro pre member
-    obtain ⟨node, inSegment, hashed⟩ := List.mem_filterMap.mp member
-    have inSpine : node ∈ Frame.Run.spine n.run := List.mem_of_mem_take inSegment
-    obtain ⟨earlierNodes, suffix⟩ := Blanc.Lift.Keys.spine_split_of_mem (start.mem)
-    have inFrame : node ∈ Frame.Run.spine F.run := suffix.symm ▸ List.mem_append_right _ inSpine
-    exact List.mem_append_left _
-      (spine_hashes_mem_managerHashed inHistory retained frame.runsAs node inFrame pre hashed)
-  exact (segmentRulesDone F).fixedSeeds frame finished staticKept sized start finish prior
-    priorUnlock priorPrice priorRelated recipient coded apart current books
+  exact (segmentRulesDone F).fixedSeeds frame finished staticKept sized start finish
+    (priorFrameHashes_of_retained inHistory retained frame.runsAs listed)
+    priorUnlock priorPrice priorRelated recipient coded separated.preApart_listed
+    (segPreN_mem_managerHashed inHistory retained frame.runsAs listed start) books
 
 end Blanc.V4.Headline
 
@@ -1452,23 +1463,26 @@ inductive RelatedSegments (S : List Bytes) (F : Frame.Run.Node) :
       ((u = m ∧ IsDoneCall m = true) ∨ (m.parentNext = some u ∧ IsRanCall m = true)) →
       RelatedSegments S F (some m) u last → RelatedSegments S F prev n last
 
-/-- The deployed manager's own segments carry the books and initialized prices to the finish
-of its spine and establish the books at each segment boundary. -/
-theorem retainedManager_spineWalk {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+/-- **The manager's own segments carry the books, over any seed list.** The deployed manager's
+segments carry the books and initialized prices to the finish of its spine and establish the books
+at each segment boundary, for a seed list `S` that, with the manager's constants, is apart, that
+holds the frame's hashes (`prior`, `current`), and along whose spine the earlier calls keep the
+manager unlocked (`unlock`). Nothing is asked of where the frame was recorded:
+`retainedManager_spineWalk` reads it for a frame of a block of a history. -/
+theorem manager_spineWalk {S : List Bytes}
     {F : Frame.Run.Node} (facts : FrameEntryFacts F) (frame : ManagerFrame F)
     (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (apart : PreApart (S ++ constantPres))
+    (prior : ∀ n, PriorFrameHashes F n S)
+    (current : ∀ prev n m, SegStartDone F prev n → ∀ pre ∈ segPreN n m, pre ∈ S)
+    (unlock : ∀ prev n, SegStartDone F prev n → PriorCallsKeepUnlocked F prev n)
     (resumeBooks : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
-      ∀ G, RelOn (managerHashed hist ++ listed) (nodeWorldN m) G →
-        ∃ G', RelOn (managerHashed hist ++ listed) (nodeWorldN u) G' ∧
-          KeepsPoolPrices (managerHashed hist ++ listed) (nodeWorldN m) (nodeWorldN u))
-    {G : Ghost} (initial : RelOn (managerHashed hist ++ listed) F.start.state.world G) :
+      ∀ G, RelOn S (nodeWorldN m) G →
+        ∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u))
+    {G : Ghost} (initial : RelOn S F.start.state.world G) :
     ∃ m ∈ Frame.Run.spine F.run, IsFinishNode m = true ∧
-      ∃ G', RelOn (managerHashed hist ++ listed) (nodeWorldN m) G' ∧
-        KeepsPoolPrices (managerHashed hist ++ listed) F.start.state.world (nodeWorldN m) ∧
-          RelatedSegments (managerHashed hist ++ listed) F none F m := by
-  let S := managerHashed hist ++ listed
+      ∃ G', RelOn S (nodeWorldN m) G' ∧ KeepsPoolPrices S F.start.state.world (nodeWorldN m) ∧
+        RelatedSegments S F none F m := by
   have traverse : ∀ (len : Nat) (n : Frame.Run.Node) (prev : Option Frame.Run.Node), (Frame.Run.spine n.run).length = len → SegStartDone F prev n →
       (∀ prevX x, SegStartDone F prevX x → n ∈ Frame.Run.spine x.run →
         ∃ G, KeepsPoolPrices S F.start.state.world (nodeWorldN x) ∧ RelOn S (nodeWorldN x) G) →
@@ -1481,15 +1495,14 @@ theorem retainedManager_spineWalk {hist : History} {block : Block.Run hist.cfg}
       intro n prev length start carried
       obtain ⟨G, price, books⟩ := carried prev n start (spine_self_mem n)
       obtain ⟨m, endAt⟩ := retainedSegment_hasEnd finished start
-      have prior : PriorStartsRelated F n :=
-        priorStartsRelated_of_fixedBooks (fun _ => priorFrameHashes_of_retained inHistory retained frame.runsAs listed)
+      have related : PriorStartsRelated F n :=
+        priorStartsRelated_of_fixedBooks prior
           (fun prevX x startX reaches => by
             obtain ⟨GX, priceX, booksX⟩ := carried prevX x startX reaches
             exact ⟨GX, priceX _, booksX⟩)
-      have unlocked := retainedSegment_priorUnlock inHistory separated facts finished retained start
-      obtain ⟨GM, booksM, effect⟩ := retainedSegment_poolBooks inHistory retained separated frame finished
-        (allStaticProtectedKept F) sized start endAt unlocked (price _) prior facts.recipient
-        (facts.spineHasCode (start.mem)) books
+      obtain ⟨GM, booksM, effect⟩ := (segmentRulesDone F).fixedSeeds frame finished
+        (allStaticProtectedKept F) sized start endAt (prior n) (unlock prev n start) (price _) related
+        facts.recipient (facts.spineHasCode (start.mem)) apart (current prev n m start) books
       have priceM : KeepsPoolPrices S F.start.state.world (nodeWorldN m) :=
         fun key listed nonzero => effect.priceKept key listed (price key listed nonzero)
       have mMem := mem_spine_trans (start.mem) endAt.1
@@ -1520,6 +1533,29 @@ theorem retainedManager_spineWalk {hist : History} {block : Block.Run hist.cfg}
   have same := spine_mem_antisymm (startX.mem) reaches
   subst x
   exact ⟨G, fun _ _ h => h, initial⟩
+
+/-- The deployed manager's own segments carry the books and initialized prices to the finish
+of its spine and establish the books at each segment boundary: `manager_spineWalk` for a frame
+of a block of a history. -/
+theorem retainedManager_spineWalk {hist : History} {block : Block.Run hist.cfg}
+    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+    {F : Frame.Run.Node} (facts : FrameEntryFacts F) (frame : ManagerFrame F)
+    (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (resumeBooks : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
+      ∀ G, RelOn (managerHashed hist ++ listed) (nodeWorldN m) G →
+        ∃ G', RelOn (managerHashed hist ++ listed) (nodeWorldN u) G' ∧
+          KeepsPoolPrices (managerHashed hist ++ listed) (nodeWorldN m) (nodeWorldN u))
+    {G : Ghost} (initial : RelOn (managerHashed hist ++ listed) F.start.state.world G) :
+    ∃ m ∈ Frame.Run.spine F.run, IsFinishNode m = true ∧
+      ∃ G', RelOn (managerHashed hist ++ listed) (nodeWorldN m) G' ∧
+        KeepsPoolPrices (managerHashed hist ++ listed) F.start.state.world (nodeWorldN m) ∧
+          RelatedSegments (managerHashed hist ++ listed) F none F m :=
+  manager_spineWalk facts frame finished sized separated.preApart_listed
+    (fun _ => priorFrameHashes_of_retained inHistory retained frame.runsAs listed)
+    (fun _ _ _ start => segPreN_mem_managerHashed inHistory retained frame.runsAs listed start)
+    (fun _ _ start => retainedSegment_priorUnlock inHistory separated facts finished retained start)
+    resumeBooks initial
 
 /-- The deployed manager's own segments carry the books and initialized prices to the finish
 of its spine. A running child's actual resumption supplies the books across that boundary. -/
@@ -1606,22 +1642,19 @@ private theorem poolBooks_nonManagerSpine {S : List Bytes} {F : Frame.Run.Node} 
     obtain ⟨G'', booksM, priceM⟩ := after
     exact ⟨G'', booksM, fun key listed nonzero => priceM key listed (price key listed nonzero)⟩
 
-private theorem retainedFrame_resumeBooks {hist : History} {block : Block.Run hist.cfg}
-    {listed : List Bytes} {F : Frame.Run.Node}
+private theorem frame_resumeBooks {S : List Bytes} {P : Item → Prop} {F : Frame.Run.Node}
     (facts : FrameEntryFacts F)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (good : ∀ item ∈ everywhere (did F.run), P item)
     (descend : ∀ c : Frame.Run.Node, Frame.Run.Node.lt c F → FrameEntryFacts c →
       Frame.rawFinished c.exit = true →
-      (∀ item ∈ everywhere (did c.run), item ∈ everywhere (blockDid block)) →
-      ∀ G, RelOn (managerHashed hist ++ listed) c.start.state.world G →
+      (∀ item ∈ everywhere (did c.run), P item) →
+      ∀ G, RelOn S c.start.state.world G →
         ∀ e, c.exit = .ok e →
-          ∃ G', RelOn (managerHashed hist ++ listed) e.state.world G' ∧
-            KeepsPoolPrices (managerHashed hist ++ listed) c.start.state.world e.state.world) :
-    let S := managerHashed hist ++ listed
+          ∃ G', RelOn S e.state.world G' ∧ KeepsPoolPrices S c.start.state.world e.state.world) :
     ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
       ∀ G, RelOn S (nodeWorldN m) G →
         ∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u) := by
-  intro S m onSpine u resumes ran GM atM
+  intro m onSpine u resumes ran GM atM
   have code := facts.spineHasCode onSpine
   rcases m with ⟨r, out, run⟩
   cases run with
@@ -1641,16 +1674,16 @@ private theorem retainedFrame_resumeBooks {hist : History} {block : Block.Run hi
         · exact .single (same ▸ childOf)
         · exact Relation.TransGen.trans (.single childOf)
             (((Frame.Run.Node.prefix_iff_mem_spine F m).mpr onSpine).lt same)
-      have childRetained : ∀ item ∈ everywhere (did child), item ∈ everywhere (blockDid block) := by
+      have childGood : ∀ item ∈ everywhere (did child), P item := by
         intro item seen
-        exact retained _ (everywhere_of_spine F.run onSpine item
+        exact good _ (everywhere_of_spine F.run onSpine item
           (everywhere_of_keptChild stepped entered child returned rest
             (by simp only [success, succeeded]) item seen))
       have entryWords := (callRan_entry_words (a := manager) head code).1
       obtain ⟨ex, rawExit, _⟩ := Except.bind_eq_ok success
       obtain ⟨G', books, prices⟩ := descend c smaller
         (facts.childAt onSpine child stepped entered) (Frame.finished_of_settlementCommits commits)
-        childRetained GM (relOn_sload entryWords atM) ex rawExit
+        childGood GM (relOn_sload entryWords atM) ex rawExit
       have kept := (return_keeps manager m f cr raw pc state head).1 ex rawExit commits
         (create_recipient_ne stepped code)
       exact ⟨G', relOn_sload kept.sload_eq books, fun key listed nonzero =>
@@ -1659,28 +1692,37 @@ private theorem retainedFrame_resumeBooks {hist : History} {block : Block.Run hi
     · have undo := (undo_world_all m f cr raw pc state head (Bool.eq_false_iff.mpr commits)).2 manager
       exact poolBooks_of_words (fun k => by unfold nodeWorldN sload; rw [undo.1]) atM
 
-/-- Carry the books from the entry to the raw finish of an actual retained frame. A child
-that rolled back keeps the caller's books and contributes no execution to the induction. -/
-theorem retainedFrame_poolBooks {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset) :
+/-- **Carry the books across a finished frame, over any seed list.** For a property `P` of what
+code did that holds of everything the frame did (and so of everything a child it kept did), and a
+spine walk (`walk`) that carries the books across a manager frame of which `P` holds: the books
+at the frame's entry give books at its raw finish, and its initialized prices are kept. A child
+that rolled back keeps the caller's books and contributes no execution to the induction.
+`retainedFrame_poolBooks` reads it for a frame of a block of a history. -/
+theorem frame_poolBooks {S : List Bytes} (P : Item → Prop)
+    (walk : ∀ F : Frame.Run.Node, FrameEntryFacts F → ManagerFrame F → Frame.rawFinished F.exit = true →
+      (∀ item ∈ everywhere (did F.run), P item) →
+      (∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
+        ∀ G, RelOn S (nodeWorldN m) G →
+          ∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u)) →
+      ∀ G, RelOn S F.start.state.world G →
+        ∃ m ∈ Frame.Run.spine F.run, IsFinishNode m = true ∧
+          ∃ G', RelOn S (nodeWorldN m) G' ∧ KeepsPoolPrices S F.start.state.world (nodeWorldN m)) :
     ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
-      (∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block)) →
-      ∀ G, RelOn (managerHashed hist ++ listed) F.start.state.world G →
+      (∀ item ∈ everywhere (did F.run), P item) →
+      ∀ G, RelOn S F.start.state.world G →
         ∀ e, F.exit = .ok e →
-          ∃ G', RelOn (managerHashed hist ++ listed) e.state.world G' ∧
-            KeepsPoolPrices (managerHashed hist ++ listed) F.start.state.world e.state.world := by
-  let S := managerHashed hist ++ listed
+          ∃ G', RelOn S e.state.world G' ∧ KeepsPoolPrices S F.start.state.world e.state.world := by
   intro F
   induction F using Frame.Run.Node.strongRec with
   | step F ih =>
-    intro facts finished retained G initial e exited
-    have resumeBooks := retainedFrame_resumeBooks facts retained ih
+    intro facts finished good G initial e exited
+    have resumeBooks := frame_resumeBooks facts good ih
     have atFinish : ∃ m ∈ Frame.Run.spine F.run, IsFinishNode m = true ∧
         ∃ G', RelOn S (nodeWorldN m) G' ∧ KeepsPoolPrices S F.start.state.world (nodeWorldN m) := by
       by_cases asManager : F.start.context.recipient = manager
       · have frame : ManagerFrame F :=
           ⟨beq_iff_eq.mpr asManager, facts.executes asManager, facts.entered, facts.noStateGas⟩
-        exact retainedManager_spineBooks inHistory separated facts frame finished facts.sized retained resumeBooks initial
+        exact walk F facts frame finished good resumeBooks G initial
       · obtain ⟨m, atEnd, finishes⟩ := spine_last_finish F.run finished
         have member := List.mem_of_getLast? atEnd
         exact ⟨m, member, finishes, poolBooks_nonManagerSpine facts asManager resumeBooks initial m member⟩
@@ -1688,6 +1730,21 @@ theorem retainedFrame_poolBooks {hist : History} {block : Block.Run hist.cfg}
     have kept := finishNode_managerKept facts inSpine finishes exited
     exact ⟨G', relOn_sload kept.sload_eq books, fun key listed nonzero =>
       KeepsPoolPrices.of_words (S := S) kept.sload_eq key listed (price key listed nonzero)⟩
+
+/-- Carry the books from the entry to the raw finish of an actual retained frame:
+`frame_poolBooks` for a frame of a block of a history. -/
+theorem retainedFrame_poolBooks {hist : History} {block : Block.Run hist.cfg}
+    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset) :
+    ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
+      (∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block)) →
+      ∀ G, RelOn (managerHashed hist ++ listed) F.start.state.world G →
+        ∀ e, F.exit = .ok e →
+          ∃ G', RelOn (managerHashed hist ++ listed) e.state.world G' ∧
+            KeepsPoolPrices (managerHashed hist ++ listed) F.start.state.world e.state.world :=
+  frame_poolBooks (· ∈ everywhere (blockDid block))
+    (fun _ facts frame finished retained resumeBooks _ initial =>
+      retainedManager_spineBooks inHistory separated facts frame finished facts.sized retained
+        resumeBooks initial)
 
 end Blanc.V4.Headline
 
@@ -3398,7 +3455,7 @@ private theorem retainedFrame_positionTicksLive
       intro v member
       exact held (.step v.start) (retained _ (mem_everywhere (spine_step_mem_did F.run v member)))
         (nodeWorldN v) List.mem_cons_self
-    have resumeBooks := retainedFrame_resumeBooks facts retained
+    have resumeBooks := frame_resumeBooks facts retained
       (fun c _ entry finished seen G related =>
         retainedFrame_poolBooks inHistory separated c entry finished seen G related)
     have atSpine :

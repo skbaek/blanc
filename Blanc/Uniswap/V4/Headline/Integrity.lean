@@ -64,9 +64,14 @@ over the span:
 * over the span, whoever may act on the position when their call to the position manager starts
   leaves it the same.
 
-The last is the form the withdrawal statement asks, with "the same" where the withdrawal asks
-less. So the withdrawal's two conduct premises follow from this conclusion alone
-(`v4_kept_gives_left_alone`, `Headline/Conduct.lean`, which is proved).
+The last is the form the withdrawal statement asked before 2026-12-11, with "the same" where it
+asked less: its two old conduct premises follow from this conclusion alone
+(`v4_kept_gives_left_alone`, `Headline/Conduct.lean`, which is proved). No active statement asks
+them now. Since 2026-12-11 the withdrawal statement asks `KeptAsReadThroughout`, which is this
+companion's conduct premise (`KeptThroughout`) for the world at the reading
+(`keptAsReadThroughout_of_keptThroughout`), and which the one conduct premise gives
+(`v4_conduct_gives_kept_throughout`, proved). Only the parked Safe statement
+(`Headline/WithdrawalVia.lean`) still asks the old premises.
 
 The block-end reading of section 5 is unchanged.
 
@@ -239,20 +244,24 @@ world `read` (its owner there, the address approved for it there, an operator of
    Without it an owner could hand the position to a contract that hands it back before the
    owner's call returns, and the contract could act on it in between.)
 
+An account whose operator word is not kept apart (`PosmSlotsApart`, with what the position manager
+hashed in `run`) is outside parts 2 and 3, as in `NobodyNewIn`.
+
 Calls by anyone else are not mentioned: that they can do none of this is the statement. An
 account that sends the position manager nothing makes this true of itself.
 
 It is phrased by what the calls do. `OwnersSideSendsNothing` (`Headline/Conduct.lean`) is the
 premise about what the accounts send, and is stated to give this one. -/
-def KeptBy (read : World) (t : U256) (items : List Item) : Prop :=
+def KeptBy (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
     SamePosition t made.start after ∧
-      (∀ account, Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t) ∧
+      (∀ account, PosmSlotsApart hist read t account run →
+        Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t) ∧
       ∀ nested nestedInside nestedAfter,
         Item.call nested nestedInside nestedAfter ∈ everywhere inside →
-        ∀ account, Lp.ApprovedOrOwner nested.start account t →
-          Lp.ApprovedOrOwner made.start account t
+        ∀ account, PosmSlotsApart hist read t account run →
+          Lp.ApprovedOrOwner nested.start account t → Lp.ApprovedOrOwner made.start account t
 
 /-- **After block `readAt`, position `t` is kept by the accounts that may act on it at the
 reading.**
@@ -269,7 +278,7 @@ reading.**
 3. In every block after `readAt`, no call reaches the position manager from the zero address.
    Virtually certain. -/
 def KeptAfter (hist : History) (readAt : Nat) (t : U256) (read : World) : Prop :=
-  (∀ blk ∈ hist.runs.drop (readAt + 1), KeptBy read t (blockDid blk)) ∧
+  (∀ blk ∈ hist.runs.drop (readAt + 1), KeptBy hist read t [] (blockDid blk)) ∧
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoPermitAccepted (Lp.owner read t) t (blockDid blk)) ∧
     ∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)
 
@@ -398,7 +407,8 @@ theorem leftAloneThroughout_iff_overWithdrawalSpan (hist : History) (readAt : Na
 The owner's own withdrawal is not in the span, so sending it does not break part 1. -/
 def KeptThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (read : World) (t : U256) : Prop :=
-  OverWithdrawalSpan hist readAt landing execution (KeptBy read t) ∧
+  OverWithdrawalSpan hist readAt landing execution
+      (KeptBy hist read t (didSoFar landing ++ [attempt execution])) ∧
     OverWithdrawalSpan hist readAt landing execution (NoPermitAccepted (Lp.owner read t) t)
 
 /-- **The hash premise for whoever calls the position manager**, in what code did: for each
@@ -521,9 +531,12 @@ Parts 1 to 5, 7 and the first half of 8 are premises of the withdrawal statement
 and 8 are the premises of `v4_position_kept_headline` (`KeptAfter`, `PositionSlotsApart`,
 `CallersSlotsApart`), asked over the span and with what is hashed in the block in progress.
 
-So an owner who has the withdrawal statement's other premises needs only this statement's conduct
-premise in place of the withdrawal's: `v4_kept_gives_left_alone` (`Headline/Conduct.lean`, proved)
-turns the conclusion into `LeftAloneBefore` and `LeftAloneInside`.
+Its conduct premise, part 6, is for the world at the reading the withdrawal statement's own
+(`KeptAsReadThroughout`, by `keptAsReadThroughout_of_keptThroughout`, `Headline/Conduct.lean`), so
+the withdrawal statement does not need this conclusion. `v4_kept_gives_left_alone`
+(`Headline/Conduct.lean`, proved) turns the conclusion into `LeftAloneBefore` and
+`LeftAloneInside`, the withdrawal statement's conduct premises before 2026-12-11, which only the
+parked Safe statement still asks.
 
 What it does not say: anything about the position inside the withdrawal, beyond who may act on
 it; and anything about a transaction other than this withdrawal.

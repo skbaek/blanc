@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PositionManager.TransferEntries
 import Blanc.Lift.UniswapV4.PositionManager.TransferSites
 import Blanc.Uniswap.V4.Proof.IntegrityApprovalEntries
+import Blanc.Uniswap.V4.Proof.IntegrityStoreFree
 
 /-! # Integrity of the deployed transfer entries (row B2c)
 
@@ -201,37 +202,6 @@ private theorem transferStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
     intro base small
     rcases small with rfl | rfl | rfl | rfl | rfl <;> decide
 
-private theorem transferShape {F : Frame.Run.Node}
-    (steps : ∀ x ∈ Frame.Run.spine F.run,
-      (IsSStoreNode x → TransferStore F x) ∧ ∀ s, nodeSpawn x = some s → TransferCall x s)
-    (free : ∀ x ∈ Frame.Run.spine F.run,
-      UniswapV4.PositionManager.TransferSites.transientFree (x.start.context.code.getOp x.start.pc) = true) :
-    PosmFrameShape F := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro t c s hc spawn _ selector _
-    have sent := ((steps c hc).2 s spawn).1
-    rw [selector] at sent
-    exact (by decide +kernel : selModifyLiquidity ∉ sentSelectors) sent |>.elim
-  · intro c s hc spawn _ selector
-    have sent := ((steps c hc).2 s spawn).1
-    rw [selector] at sent
-    exact (by decide +kernel : selUnlockSent ∉ sentSelectors) sent |>.elim
-  · intro kept m hm _
-    apply spine_all_of_edges (P := fun w => locker w = locker (nodeWorldN F)) rfl _ m hm
-    intro x hx n next previous
-    cases call : IsCallNode x with
-    | true => exact (kept x hx call n next).trans previous
-    | false =>
-      have notTransient : x.start.context.code.getOp x.start.pc ≠ some (.next (.plain .tstore)) := by
-        intro decoded
-        have safe := free x hx
-        rw [decoded] at safe
-        cases safe
-      have unchanged := quiet_parentNext_transient call next notTransient
-      apply Eq.trans _ previous
-      unfold locker tload
-      rw [unchanged]
-
 private theorem transferEntryOf {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2c) :
     ∃ entry : TransferEntry, entrySelector F = transferSelector entry := by
   simp only [rowB2c, transferSelectors, List.mem_cons, List.not_mem_nil, or_false] at member
@@ -240,6 +210,54 @@ private theorem transferEntryOf {F : Frame.Run.Node} (member : entrySelector F �
   · exact ⟨.safeTransferFrom, h⟩
   · exact ⟨.safeTransferFromData, h⟩
 
+/-- **Row B2c is quiet**: the transfers write no transient word, and their calls (`exttload`,
+`notifyUnsubscribe`, `onERC721Received`) are no liquidity action. -/
+theorem transfer_entries_quiet : PosmQuietOn (· ∈ rowB2c) := by
+  intro F member frame
+  obtain ⟨entry, eq⟩ := transferEntryOf member
+  have steps := transferSteps entry eq frame
+  refine ⟨fun x hx decoded => ?_, fun c s hc spawn _ => ?_⟩
+  · have safe := UniswapV4.PositionManager.TransferSites.entry_spine entry frame.code frame.entered.pc
+      frame.entered.stack (transferWord entry eq) (x := x) hx
+    rw [decoded] at safe
+    cases safe
+  · have sent := ((steps c hc).2 s spawn).1
+    refine ⟨fun selector => ?_, fun selector => ?_⟩
+    · rw [selector] at sent
+      exact (by decide +kernel : selModifyLiquidity ∉ sentSelectors) sent
+    · rw [selector] at sent
+      exact (by decide +kernel : selUnlockSent ∉ sentSelectors) sent
+
+/-- **Row B2c stores nothing to `nextTokenId`**: every store's key hashes a pair the frame hashed. -/
+theorem transfer_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2c) := by
+  intro F member frame apart w store
+  obtain ⟨entry, eq⟩ := transferEntryOf member
+  obtain ⟨key, base, seen, atKey, -⟩ :=
+    storeBase ((transferSteps entry eq frame w store.1).1 store.2.1)
+  exact not_nextId_of_pair apart seen atKey store
+
+
+/-- **Row B2c spares every record**: a transfer's store to a token's record word (the unsubscribe)
+keeps it above the flag byte, and no transfer store reaches a filed key. -/
+theorem transfer_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2c) := by
+  intro F member frame ref t a apart
+  obtain ⟨entry, eq⟩ := transferEntryOf member
+  have steps := transferSteps entry eq frame
+  refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
+  · have h := tokenWrite (b := Posm.infoBase) frame apart steps (Or.inr (Or.inr (Or.inr rfl)))
+      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+    exact infoValue frame store (h.2 rfl)
+  · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
+    have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
+    have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    unfold filedSlot at store
+    rw [preEq] at mem store
+    have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
+    refine (nestedBase apart offset mem store ((steps w store.1).1 store.2.1) ?_).elim
+    intro base small
+    rcases small with rfl | rfl | rfl | rfl | rfl <;> decide
+
 /-- **Row B2c**: all integrity clauses in I0 for `transferFrom` and the two `safeTransferFrom`
 entries, proved from the deployed bytecode, for every frame of the position manager, whatever its
 exit (prefix form). -/
@@ -247,9 +265,9 @@ theorem transfer_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2c) := by
   intro F member frame _static _sized
   obtain ⟨entry, eq⟩ := transferEntryOf member
   have steps := transferSteps entry eq frame
-  have free := fun x hx => UniswapV4.PositionManager.TransferSites.entry_spine entry frame.code frame.entered.pc
-    frame.entered.stack (transferWord entry eq) (x := x) hx
-  exact ⟨transferShape steps free, fun _ _ _ apart => transferStores entry eq frame apart steps⟩
+  obtain ⟨noTransient, sends⟩ := transfer_entries_quiet F member frame
+  exact ⟨frame_shape_of_calls noTransient sends,
+    fun _ _ _ apart => transferStores entry eq frame apart steps⟩
 
 /-- **Every spawn of a frame of row B2c is a `TransferCall`** (F2, H-self): its selector is
 `exttload`'s, `notifyUnsubscribe`'s or `onERC721Received`'s. -/

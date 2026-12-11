@@ -1,6 +1,6 @@
 import Blanc.Uniswap.V4.Proof.FeesOwedHelpers
 import Blanc.Uniswap.V4.Proof.F2Integrity
-import Blanc.Uniswap.V4.Proof.FeeAccrualCallBooks
+import Blanc.Uniswap.V4.Proof.SolvencyCallCore
 
 /-!
 # Moment-by-moment operation chains on the recorded call view
@@ -412,18 +412,18 @@ theorem OpChain.extendStorage {S : List Bytes} {key : PoolKey} {entry before aft
 
 /-! ## 3. Private helpers for frame/segment walks -/
 
-private theorem FrameEntryFacts.sized' {F : Frame.Run.Node} (facts : FrameEntryFacts F) : FrameSized F :=
+theorem FrameEntryFacts.sized' {F : Frame.Run.Node} (facts : FrameEntryFacts F) : FrameSized F :=
   ⟨facts.calldata.trans (by decide), frame_spine_reply_length_lt facts.noStateGas
     (Blanc.Chain.entered_memoryPotential_lt facts.entered)⟩
 
-private theorem FrameEntryFacts.spineHasCode' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
+theorem FrameEntryFacts.spineHasCode' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
     (member : w ∈ Frame.Run.spine F.run) : ((nodeWorldN w).state.get manager).code.size ≠ 0 := by
   change ((nodeWorldN w).state.getCode manager).size ≠ 0
   unfold nodeWorldN
   rw [facts.spineCode member]
   exact managerCode_size_ne
 
-private theorem finishNode_managerKept' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
+theorem finishNode_managerKept' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
     (inSpine : w ∈ Frame.Run.spine F.run) (finishes : IsFinishNode w = true)
     {e : Frame.Exit} (exited : F.exit = .ok e) :
     AccountKept manager (nodeWorldN w) e.state.world := by
@@ -444,25 +444,17 @@ private theorem finishNode_managerKept' {F w : Frame.Run.Node} (facts : FrameEnt
     exact finished_node_keeps_account (protected_of_code code) (fun h => (safe h).1) head
   · cases finishes
 
-private theorem preApart_of_collision {hist : History} {listed : List Bytes}
-    (separated : NoSlotCollision hist listed.toFinset) :
-    PreApart ((managerHashed hist ++ listed) ++ constantPres) := by
-  apply separated.preApart
-  intro pre member
-  simpa only [List.mem_append, Finset.mem_toList, List.mem_toFinset] using member
-
-private theorem preApart_f2 {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem preApart_f2 {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F : Frame.Run.Node} (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
     (sized : FrameSized F)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
-    {y : Pos} (hy : ∀ b ∈ y.readPre, b ∈ managerHashed hist ++ listed) :
+    (seeded : HashedAmong S₀ (did F.run))
+    {y : Pos} (hy : ∀ b ∈ y.readPre, b ∈ S₀ ++ listed) :
     PreApart (frameHashes F ++ namedPre F ++ y.readPre) := by
-  have apart := preApart_of_collision separated
-  have hframe : ∀ b ∈ frameHashes F, b ∈ managerHashed hist ++ listed := by
+  have hframe : ∀ b ∈ frameHashes F, b ∈ S₀ ++ listed := by
     intro b hb
     obtain ⟨node, inSpine, hashed⟩ := List.mem_filterMap.mp hb
-    exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained frame.runsAs node inSpine b hashed)
+    exact List.mem_append_left _ (spine_hashes_mem_seeds seeded frame.runsAs node inSpine b hashed)
   refine preApart_sub apart fun b hb => ?_
   apply List.mem_append_left
   rcases List.mem_append.mp hb with left | hy'
@@ -478,18 +470,18 @@ private theorem preApart_f2 {hist : History} {block : Block.Run hist.cfg}
 
 /-- Any segment of a manager frame `F` that does not write to `y`'s position record preserves
 `positionLiquidity` and `positionLast` for `y`. -/
-private theorem segment_keeps_position {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem segment_keeps_position {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F n m : Frame.Run.Node} (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
     (sized : FrameSized F) (facts : FrameEntryFacts F)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (nF : n ∈ Frame.Run.spine F.run) (finish : SegEndN n m)
-    {y : Pos} (hy : ∀ b ∈ y.readPre, b ∈ managerHashed hist ++ listed)
+    {y : Pos} (hy : ∀ b ∈ y.readPre, b ∈ S₀ ++ listed)
     (notOwner : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity ∧
       liquidityPos F = y)) :
     positionLiquidity (nodeWorldN m) y = positionLiquidity (nodeWorldN n) y ∧
       ∀ i : Fin 2, positionLast (nodeWorldN m) y i = positionLast (nodeWorldN n) y i := by
-  have apart := preApart_f2 inHistory separated frame finished sized retained hy
+  have apart := preApart_f2 apart frame finished sized seeded hy
   have keepSlot (j : Nat) (hj : j < 3) :
       sload manager (nodeWorldN m) (hashSlot (positionPre y) j) =
         sload manager (nodeWorldN n) (hashSlot (positionPre y) j) := by
@@ -503,30 +495,29 @@ private theorem segment_keeps_position {hist : History} {block : Block.Run hist.
 
 /-- A non-update segment of a manager frame `F` that does not own any tracked position on `key`
 (i.e. not `modifyLiquidity` on `key`) is `QuietOnPool`. -/
-private theorem segment_quiet_nonOp {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem segment_quiet_nonOp {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {Gstart Gend : Ghost} {key : PoolKey}
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
     (facts : FrameEntryFacts F)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (start : SegStartDone F prev n) (finish : SegEndN n m)
-    (booksStart : RelOn (managerHashed hist ++ listed) (nodeWorldN n) Gstart)
-    (booksEnd : RelOn (managerHashed hist ++ listed) (nodeWorldN m) Gend)
+    (booksStart : RelOn (S₀ ++ listed) (nodeWorldN n) Gstart)
+    (booksEnd : RelOn (S₀ ++ listed) (nodeWorldN m) Gend)
     (notModKey : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity ∧
       (frameKey F).id = key.id))
     (notUpdate : ¬ IsUpdateSegment F (feeSegmentPrev n prev) n key) :
-    QuietOnPool (managerHashed hist ++ listed) key (nodeWorldN n) (nodeWorldN m) := by
-  let S := managerHashed hist ++ listed
-  have apart := preApart_of_collision separated
+    QuietOnPool (S₀ ++ listed) key (nodeWorldN n) (nodeWorldN m) := by
+  let S := S₀ ++ listed
   have track : ∀ pre ∈ segPreN n m, pre ∈ S := fun pre prod => by
     obtain ⟨w, within, hashed⟩ := List.mem_filterMap.mp prod
-    exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained frame.runsAs w
+    exact List.mem_append_left _ (spine_hashes_mem_seeds seeded frame.runsAs w
       (mem_spine_trans start.mem (List.mem_of_mem_take within)) pre hashed)
   have keepPos : ∀ y : Pos, y.key = key → (∀ b ∈ y.readPre, b ∈ S) →
       positionLiquidity (nodeWorldN m) y = positionLiquidity (nodeWorldN n) y ∧
         ∀ i : Fin 2, positionLast (nodeWorldN m) y i = positionLast (nodeWorldN n) y i := by
     intro y hk hy
-    refine segment_keeps_position inHistory separated frame finished facts.sized' facts retained
+    refine segment_keeps_position apart frame finished facts.sized' facts seeded
       start.mem finish hy ?_
     rintro ⟨hsel, hpos⟩
     apply notModKey
@@ -552,7 +543,7 @@ private theorem segment_quiet_nonOp {hist : History} {block : Block.Run hist.cfg
   have freshSeg : FreshZero S (segPreN n m) (nodeWorldN n) := fun b hb absent => (absent (track b hb)).elim
   exact growthFrame_of_swap_modify growthFrameAt_swapCase growthFrameAt_modifyCase
     F S (feeSegmentPrev n prev) n m Gstart frame finished (allStaticProtectedKept F) facts.sized'
-    (feeSegmentStart frame start) finish (priorFrameHashes_of_retained inHistory retained frame.runsAs listed)
+    (feeSegmentStart frame start) finish (priorFrameHashes_of_seeds seeded frame.runsAs listed)
     (facts.spineHasCode' start.mem) apartSeg freshSeg booksStart key r i notUpdate
     (mem_poolKeysOf_iff.mpr ⟨idMem, baseMem⟩) baseMem loMem hiMem loS hiS loE hiE
 
@@ -647,25 +638,32 @@ private theorem totalGrowth_isInRange (y : Pos) (credits : List Blanc.CL.StepCre
   rw [totalGrowth_eq_sum]
   congr 1
 
-/-- Modify-liquidity branch of `updateSegment_opStep`. -/
-private theorem updateSegment_opStep_modify {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+/-- **What a liquidity call's update segment does, over seeds** (the modify-liquidity branch of
+`updateSegment_opStep`). For a manager frame that ran `modifyLiquidity` on the pool with key `key`
+and returned, whose manager hashes are among the seeds `S₀`, and its update segment `n … m`: the
+position the call names is on the pool with its preimages tracked; its liquidity moves by the
+amount asked; its snapshot is the fee growth inside after (while it holds liquidity); the fees the
+call reports on each side are the fees owed to it where the call reads the pool (`feesOwed`); every
+other tracked position on the pool keeps its liquidity, its snapshots and (while it holds
+liquidity) its fee growth inside; and the rest of the spine writes no storage of the manager. -/
+theorem updateSegment_opStep_modify {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F n m u : Frame.Run.Node} {prev : Option Frame.Run.Node} {made : Call} {resumed : World}
     {key : PoolKey} {Gstart Gend : Ghost} {sel : Nat}
     (view : ManagerCallOnView made F) (facts : FrameEntryFacts F)
     (ctxEq : made.message.context = F.start.context)
     (reply : ∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? made.result = some out)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (idListed : key.idPre ∈ listed) (hpoolId : (frameKey F).id = key.id)
     (hBeforeSel : beforeSelOf made = some sel)
     (start : SegStartDone F prev n) (finish : SegEndN n m)
     (updStart : IsUpdateStart F sel (feeSegmentPrev n prev) n)
     (updNode : updateNode F sel = some u)
-    (booksStart : RelOn (managerHashed hist ++ listed) (nodeWorldN n) Gstart)
-    (booksEnd : RelOn (managerHashed hist ++ listed) (nodeWorldN m) Gend)
-    (keepEntryPrice : KeepsPoolPrices (managerHashed hist ++ listed) (nodeWorldN F) (nodeWorldN n))
+    (booksStart : RelOn (S₀ ++ listed) (nodeWorldN n) Gstart)
+    (booksEnd : RelOn (S₀ ++ listed) (nodeWorldN m) Gend)
+    (keepEntryPrice : KeepsPoolPrices (S₀ ++ listed) (nodeWorldN F) (nodeWorldN n))
     (hsel : calldataSelector F.start.context.calldata = selModifyLiquidity) :
-    let S := managerHashed hist ++ listed
+    let S := S₀ ++ listed
     let op : PoolOp := ⟨made, did F.run, resumed⟩
     let p := positionNamed made
     (p.key = key ∧ (∀ b ∈ p.readPre, b ∈ S) ∧
@@ -679,12 +677,11 @@ private theorem updateSegment_opStep_modify {hist : History} {block : Block.Run 
         (0 < positionLiquidity (nodeWorldN m) y → ∀ i : Fin 2,
           feeGrowthInsideAt (nodeWorldN m) key i y.lo y.hi = feeGrowthInsideAt op.reads key i y.lo y.hi))) ∧
     SpineSStoreP m (fun _ => False) := by
-  let S := managerHashed hist ++ listed
+  let S := S₀ ++ listed
   let op : PoolOp := ⟨made, did F.run, resumed⟩
-  have apart := preApart_of_collision separated
   have track : ∀ b ∈ segPreN n m, b ∈ S := fun b hb => by
     obtain ⟨w, within, hashed⟩ := List.mem_filterMap.mp hb
-    exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained view.frame.runsAs w
+    exact List.mem_append_left _ (spine_hashes_mem_seeds seeded view.frame.runsAs w
       (mem_spine_trans start.mem (List.mem_of_mem_take within)) b hashed)
   have hreads : op.reads = nodeWorldN u := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
@@ -709,7 +706,7 @@ private theorem updateSegment_opStep_modify {hist : History} {block : Block.Run 
       fun _ _ _ _ new hm => (new ((same _).mp hm)).elim⟩
   obtain ⟨⟨u', hu', hwu'⟩, hc1, hc7, ⟨out, sf, hex, hlen, hc4⟩, hquietM, hdistinct⟩ :=
     modifyLiquidity_feesOwed view.frame view.finished facts.sized' selW updStart finish
-      (priorFrameHashes_of_retained inHistory retained view.frame.runsAs listed)
+      (priorFrameHashes_of_seeds seeded view.frame.runsAs listed)
       (fun hb nz => keepEntryPrice (frameKey F) hb nz) apartM freshM parseM booksStart
   have huEq : u' = u := Option.some.inj (hu'.symm.trans updNode)
   subst huEq
@@ -717,7 +714,7 @@ private theorem updateSegment_opStep_modify {hist : History} {block : Block.Run 
   have hreadPre : ∀ b ∈ (liquidityPos F).readPre, b ∈ S := fun b hb => by
     have hmem := manager_modifyLiquidity_readPre_mem_frameHashes view.frame view.finished facts.sized' selW b hb
     obtain ⟨node, inSpine, hashed⟩ := List.mem_filterMap.mp hmem
-    exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained view.frame.runsAs node inSpine b hashed)
+    exact List.mem_append_left _ (spine_hashes_mem_seeds seeded view.frame.runsAs node inSpine b hashed)
   have hidFrame : (frameKey F).idPre ∈ S :=
     hreadPre (frameKey F).idPre (by show (frameKey F).idPre ∈ (liquidityPos F).readPre; exact List.mem_cons_self)
   have hfk : frameKey F = key :=
@@ -746,8 +743,8 @@ private theorem updateSegment_opStep_modify {hist : History} {block : Block.Run 
     rw [feesOwed_eq_fees hdistP]
     rfl
   · intro y hyk hne hyS
-    have hkp := segment_keeps_position inHistory separated view.frame view.finished facts.sized' facts
-      retained start.mem finish hyS (fun h => hne h.2.symm)
+    have hkp := segment_keeps_position apart view.frame view.finished facts.sized' facts
+      seeded start.mem finish hyS (fun h => hne h.2.symm)
     refine ⟨hkp.1, hkp.2, fun hpos i => ?_⟩
     have hposStart : 0 < positionLiquidity (nodeWorldN n) y := by rwa [← hkp.1]
     obtain ⟨ord, loS, hiS⟩ := position_ticks_of_relOn booksStart hyS hposStart
@@ -764,26 +761,26 @@ private theorem updateSegment_opStep_modify {hist : History} {block : Block.Run 
     have hiMem : tickPre key y.hi ∈ S := by rw [← hyk]; exact hyS _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true])
     exact growthFrame_of_swap_modify growthFrameAt_swapCase growthFrameAt_modifyCase
       F S (feeSegmentPrev n prev) n m Gstart view.frame view.finished (allStaticProtectedKept F) facts.sized'
-      (feeSegmentStart view.frame start) finish (priorFrameHashes_of_retained inHistory retained view.frame.runsAs listed)
+      (feeSegmentStart view.frame start) finish (priorFrameHashes_of_seeds seeded view.frame.runsAs listed)
       (facts.spineHasCode' start.mem) apartM freshM booksStart key r i notUpd
       (mem_poolKeysOf_iff.mpr ⟨idMem, baseMem⟩) baseMem loMem hiMem loS hiS loE hiE
 
 /-- Swap branch of `updateSegment_opStep`. -/
-private theorem updateSegment_opStep_swap {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem updateSegment_opStep_swap {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F n m u : Frame.Run.Node} {prev : Option Frame.Run.Node} {made : Call} {resumed : World}
     {key : PoolKey} {Gstart G₀ : Ghost} {sel : Nat}
     (view : ManagerCallOnView made F) (facts : FrameEntryFacts F)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (idListed : key.idPre ∈ listed) (hpoolId : (frameKey F).id = key.id)
     (hBeforeSel : beforeSelOf made = some sel)
     (start : SegStartDone F prev n) (finish : SegEndN n m)
     (updStart : IsUpdateStart F sel (feeSegmentPrev n prev) n)
     (updNode : updateNode F sel = some u)
-    (booksStart : RelOn (managerHashed hist ++ listed) (nodeWorldN n) Gstart)
-    (booksEntry : RelOn (managerHashed hist ++ listed) (nodeWorldN F) G₀)
+    (booksStart : RelOn (S₀ ++ listed) (nodeWorldN n) Gstart)
+    (booksEntry : RelOn (S₀ ++ listed) (nodeWorldN F) G₀)
     (hsel : calldataSelector F.start.context.calldata = selSwap) :
-    let S := managerHashed hist ++ listed
+    let S := S₀ ++ listed
     let op : PoolOp := ⟨made, did F.run, resumed⟩
     (∀ y : Pos, y.key = key → (∀ b ∈ y.readPre, b ∈ S) →
       positionLiquidity (nodeWorldN m) y = positionLiquidity op.reads y ∧
@@ -799,12 +796,11 @@ private theorem updateSegment_opStep_swap {hist : History} {block : Block.Run hi
               if side.idx = (if Blanc.Chain.calldataWord op.call.message.context.calldata 5 ≠ 0 then 0 else 1) then
                 totalGrowth (res.credits.filter (isInRange y))
               else 0) := by
-  let S := managerHashed hist ++ listed
+  let S := S₀ ++ listed
   let op : PoolOp := ⟨made, did F.run, resumed⟩
-  have apart := preApart_of_collision separated
   have track : ∀ b ∈ segPreN F m, b ∈ S := fun b hb => by
     obtain ⟨w, within, hashed⟩ := List.mem_filterMap.mp hb
-    exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained view.frame.runsAs w
+    exact List.mem_append_left _ (spine_hashes_mem_seeds seeded view.frame.runsAs w
       (List.mem_of_mem_take within) b hashed)
   have hreads : op.reads = nodeWorldN u := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
@@ -821,8 +817,8 @@ private theorem updateSegment_opStep_swap {hist : History} {block : Block.Run hi
       positionLiquidity (nodeWorldN m) y = positionLiquidity op.reads y ∧
         ∀ i : Fin 2, positionLast (nodeWorldN m) y i = positionLast op.reads y i := by
     intro y _ hyS
-    have h1 := segment_keeps_position inHistory separated view.frame view.finished facts.sized' facts
-      retained start.mem finish hyS (fun h => notMod h.1)
+    have h1 := segment_keeps_position apart view.frame view.finished facts.sized' facts
+      seeded start.mem finish hyS (fun h => notMod h.1)
     have hreadsEq : positionLiquidity op.reads y = positionLiquidity (nodeWorldN n) y ∧
         ∀ i : Fin 2, positionLast op.reads y i = positionLast (nodeWorldN n) y i := by
       rw [hreads]
@@ -830,8 +826,8 @@ private theorem updateSegment_opStep_swap {hist : History} {block : Block.Run hi
     exact ⟨h1.1.trans hreadsEq.1.symm, fun i => (h1.2 i).trans (hreadsEq.2 i).symm⟩
   refine ⟨hkp, fun y hyk hyS hpos => ?_⟩
   have hposN : 0 < positionLiquidity (nodeWorldN n) y := by
-    have h1 := (segment_keeps_position inHistory separated view.frame view.finished facts.sized' facts
-      retained start.mem finish hyS (fun h => notMod h.1)).1
+    have h1 := (segment_keeps_position apart view.frame view.finished facts.sized' facts
+      seeded start.mem finish hyS (fun h => notMod h.1)).1
     rwa [← h1]
   obtain ⟨ord, loS, hiS⟩ := position_ticks_of_relOn booksStart hyS hposN
   rw [hyk] at loS hiS
@@ -865,20 +861,20 @@ private theorem updateSegment_opStep_swap {hist : History} {block : Block.Run hi
     · rw [ite_eq_right hp, ite_eq_right hp]; rfl
 
 /-- Donate branch of `updateSegment_opStep`. -/
-private theorem updateSegment_opStep_donate {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem updateSegment_opStep_donate {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F n m u : Frame.Run.Node} {prev : Option Frame.Run.Node} {made : Call} {resumed : World}
     {key : PoolKey} {Gstart : Ghost} {sel : Nat}
     (view : ManagerCallOnView made F) (facts : FrameEntryFacts F)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (hpoolId : (frameKey F).id = key.id)
     (hBeforeSel : beforeSelOf made = some sel)
     (start : SegStartDone F prev n) (finish : SegEndN n m)
     (updStart : IsUpdateStart F sel (feeSegmentPrev n prev) n)
     (updNode : updateNode F sel = some u)
-    (booksStart : RelOn (managerHashed hist ++ listed) (nodeWorldN n) Gstart)
+    (booksStart : RelOn (S₀ ++ listed) (nodeWorldN n) Gstart)
     (hsel : calldataSelector F.start.context.calldata = selDonate) :
-    let S := managerHashed hist ++ listed
+    let S := S₀ ++ listed
     let op : PoolOp := ⟨made, did F.run, resumed⟩
     (∀ y : Pos, y.key = key → (∀ b ∈ y.readPre, b ∈ S) →
       positionLiquidity (nodeWorldN m) y = positionLiquidity op.reads y ∧
@@ -891,12 +887,11 @@ private theorem updateSegment_opStep_donate {hist : History} {block : Block.Run 
         (feeGrowthInsideAt (nodeWorldN m) key side.idx y.lo y.hi).toU256 =
           (feeGrowthInsideAt op.reads key side.idx y.lo y.hi).toU256 +
             totalGrowth ([c].filter (isInRange y))) := by
-  let S := managerHashed hist ++ listed
+  let S := S₀ ++ listed
   let op : PoolOp := ⟨made, did F.run, resumed⟩
-  have apart := preApart_of_collision separated
   have track : ∀ b ∈ segPreN F m, b ∈ S := fun b hb => by
     obtain ⟨w, within, hashed⟩ := List.mem_filterMap.mp hb
-    exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained view.frame.runsAs w
+    exact List.mem_append_left _ (spine_hashes_mem_seeds seeded view.frame.runsAs w
       (List.mem_of_mem_take within) b hashed)
   have hreads : op.reads = nodeWorldN u := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
@@ -913,8 +908,8 @@ private theorem updateSegment_opStep_donate {hist : History} {block : Block.Run 
       positionLiquidity (nodeWorldN m) y = positionLiquidity op.reads y ∧
         ∀ i : Fin 2, positionLast (nodeWorldN m) y i = positionLast op.reads y i := by
     intro y _ hyS
-    have h1 := segment_keeps_position inHistory separated view.frame view.finished facts.sized' facts
-      retained start.mem finish hyS (fun h => notMod h.1)
+    have h1 := segment_keeps_position apart view.frame view.finished facts.sized' facts
+      seeded start.mem finish hyS (fun h => notMod h.1)
     have hreadsEq : positionLiquidity op.reads y = positionLiquidity (nodeWorldN n) y ∧
         ∀ i : Fin 2, positionLast op.reads y i = positionLast (nodeWorldN n) y i := by
       rw [hreads]
@@ -922,8 +917,8 @@ private theorem updateSegment_opStep_donate {hist : History} {block : Block.Run 
     exact ⟨h1.1.trans hreadsEq.1.symm, fun i => (h1.2 i).trans (hreadsEq.2 i).symm⟩
   refine ⟨hkp, fun y hyk hyS hpos side => ?_⟩
   have hposN : 0 < positionLiquidity (nodeWorldN n) y := by
-    have h1 := (segment_keeps_position inHistory separated view.frame view.finished facts.sized' facts
-      retained start.mem finish hyS (fun h => notMod h.1)).1
+    have h1 := (segment_keeps_position apart view.frame view.finished facts.sized' facts
+      seeded start.mem finish hyS (fun h => notMod h.1)).1
     rwa [← h1]
   obtain ⟨ord, _, _⟩ := position_ticks_of_relOn booksStart hyS hposN
   let r : TickRange := ⟨y.lo, y.hi, ord⟩
@@ -955,48 +950,48 @@ private theorem updateSegment_opStep_donate {hist : History} {block : Block.Run 
 
 /-- Build the `OpStep` for the update segment `n … m` of an op manager frame `F` on `key`,
 together with `SpineSStoreP m (fun _ => False)` when `F` is `modifyLiquidity`. -/
-private theorem updateSegment_opStep {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem updateSegment_opStep {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F n m u : Frame.Run.Node} {prev : Option Frame.Run.Node} {made : Call} {resumed : World}
     {key : PoolKey} {Gstart Gend G₀ : Ghost} {sel : Nat}
     (view : ManagerCallOnView made F) (facts : FrameEntryFacts F)
     (ctxEq : made.message.context = F.start.context)
     (reply : ∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? made.result = some out)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (idListed : key.idPre ∈ listed)
     (isOp : isOpOn key made = true)
     (hBeforeSel : beforeSelOf made = some sel)
     (start : SegStartDone F prev n) (finish : SegEndN n m)
     (updStart : IsUpdateStart F sel (feeSegmentPrev n prev) n)
     (updNode : updateNode F sel = some u)
-    (booksStart : RelOn (managerHashed hist ++ listed) (nodeWorldN n) Gstart)
-    (booksEnd : RelOn (managerHashed hist ++ listed) (nodeWorldN m) Gend)
-    (booksEntry : RelOn (managerHashed hist ++ listed) (nodeWorldN F) G₀)
+    (booksStart : RelOn (S₀ ++ listed) (nodeWorldN n) Gstart)
+    (booksEnd : RelOn (S₀ ++ listed) (nodeWorldN m) Gend)
+    (booksEntry : RelOn (S₀ ++ listed) (nodeWorldN F) G₀)
     (keepEntryPrice : calldataSelector F.start.context.calldata = selModifyLiquidity →
-      KeepsPoolPrices (managerHashed hist ++ listed) (nodeWorldN F) (nodeWorldN n)) :
-    OpStep (managerHashed hist ++ listed) key ⟨made, did F.run, resumed⟩ (nodeWorldN m) ∧
+      KeepsPoolPrices (S₀ ++ listed) (nodeWorldN F) (nodeWorldN n)) :
+    OpStep (S₀ ++ listed) key ⟨made, did F.run, resumed⟩ (nodeWorldN m) ∧
       (calldataSelector F.start.context.calldata = selModifyLiquidity → SpineSStoreP m (fun _ => False)) := by
   have hreads : (PoolOp.mk made (did F.run) resumed).reads = nodeWorldN u := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start updNode).2
   have hEqUN : ∀ k, sload manager (nodeWorldN u) k = sload manager (nodeWorldN n) k :=
     Owed.update_prefix_of_recipientOK view.frame facts.recipient updStart updNode
-  have hRelReads : RelOn (managerHashed hist ++ listed) (PoolOp.mk made (did F.run) resumed).reads Gstart := by
+  have hRelReads : RelOn (S₀ ++ listed) (PoolOp.mk made (did F.run) resumed).reads Gstart := by
     rw [hreads]; exact relOn_sload hEqUN booksStart
   have hpoolId : (frameKey F).id = key.id := by
     have hop := of_decide_eq_true isOp; rw [view.calldata] at hop; exact hop.2.2.2.2
   refine ⟨⟨isOp, ⟨Gstart, hRelReads⟩, ⟨Gend, booksEnd⟩, ?_, ?_, ?_⟩, ?_⟩
   · intro hsel; rw [view.calldata] at hsel
-    exact (updateSegment_opStep_modify inHistory separated view facts ctxEq reply retained idListed
+    exact (updateSegment_opStep_modify apart view facts ctxEq reply seeded idListed
       hpoolId hBeforeSel start finish updStart updNode booksStart booksEnd (keepEntryPrice hsel) hsel).1
   · intro hsel; rw [view.calldata] at hsel
-    exact updateSegment_opStep_swap inHistory separated view facts retained idListed
+    exact updateSegment_opStep_swap apart view facts seeded idListed
       hpoolId hBeforeSel start finish updStart updNode booksStart booksEntry hsel
   · intro hsel; rw [view.calldata] at hsel
-    exact updateSegment_opStep_donate inHistory separated view facts retained
+    exact updateSegment_opStep_donate apart view facts seeded
       hpoolId hBeforeSel start finish updStart updNode booksStart hsel
   · intro hsel
-    exact (updateSegment_opStep_modify (resumed := resumed) inHistory separated view facts ctxEq reply retained idListed
+    exact (updateSegment_opStep_modify (resumed := resumed) apart view facts ctxEq reply seeded idListed
       hpoolId hBeforeSel start finish updStart updNode booksStart booksEnd (keepEntryPrice hsel) hsel).2
 
 /-- Helper: if `beforeCall F sel = none` then `beforeCallback (did F.run) sel = none`, and if
@@ -1029,7 +1024,7 @@ private theorem beforeCallback_isSome_iff {F u : Frame.Run.Node} {sel : Nat} {ma
       simp only [hc, hb, beforeSpawn, hsp, Option.bind_some, Option.map_none, Option.map_some, reduceCtorEq] at h1
 
 /-- Helper: a `SegEndN F m` starting at `F` ends at `firstCallNode F` whenever `firstCallNode F = some c`. -/
-private theorem segEnd_eq_firstCall {F c m : Frame.Run.Node}
+theorem segEnd_eq_firstCall {F c m : Frame.Run.Node}
     (frame : ManagerFrame F) (first : firstCallNode F = some c) (finish : SegEndN F m) : m = c := by
   unfold firstCallNode at first
   obtain ⟨cCall, j, hj, hcj, hprev⟩ := List.find?_eq_some_iff_getElem.mp first
@@ -1113,7 +1108,7 @@ private theorem opChain_nonManager {S : List Bytes} {F : Frame.Run.Node} {key : 
         exact stepChain.append after
   exact walk _ F rfl (spine_self_mem F)
 
-private theorem firstCallNode_of_beforeCall {F c : Frame.Run.Node} {sel : Nat}
+theorem firstCallNode_of_beforeCall {F c : Frame.Run.Node} {sel : Nat}
     (hb : beforeCall F sel = some c) : firstCallNode F = some c := by
   unfold beforeCall at hb
   cases hf : firstCallNode F with
@@ -1130,7 +1125,7 @@ private theorem firstCallNode_of_beforeCall {F c : Frame.Run.Node} {sel : Nat}
       · cases hb; rfl
       · cases hb
 
-private theorem modifyLiquidity_beforeCall_world_ran {F c u : Frame.Run.Node}
+theorem modifyLiquidity_beforeCall_world_ran {F c u : Frame.Run.Node}
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
     (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
     (hb : beforeCall F (liquidityBeforeSel F) = some c) (next : c.parentNext = some u) :
@@ -1152,32 +1147,32 @@ private theorem modifyLiquidity_beforeCall_world_ran {F c u : Frame.Run.Node}
 
 /-- Close a `RelatedSegments` walk starting at the update segment `(prevStart, nStart)` of an op
 manager frame `F` on `key`: yields `op :: opsOf key (did nStart.run)` from `nStart` to `last`. -/
-private theorem opChain_fromUpdateSegment {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem opChain_fromUpdateSegment {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F nStart last uUpd : Frame.Run.Node} {prevStart : Option Frame.Run.Node}
     {made : Call} {resumed : World} {key : PoolKey} {G₀ : Ghost} {sel : Nat}
     (view : ManagerCallOnView made F) (facts : FrameEntryFacts F)
     (ctxEq : made.message.context = F.start.context)
     (reply : ∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? made.result = some out)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (idListed : key.idPre ∈ listed)
     (hop : isOpOn key made = true)
     (hBeforeSel : beforeSelOf made = some sel)
     (hUpdStart : IsUpdateStart F sel (feeSegmentPrev nStart prevStart) nStart)
     (hUpdNode : updateNode F sel = some uUpd)
-    (notUpdLater : ∀ prev' n' m', RelatedSegment (managerHashed hist ++ listed) F prev' n' m' →
+    (notUpdLater : ∀ prev' n' m', RelatedSegment (S₀ ++ listed) F prev' n' m' →
       n' ≠ nStart → ¬ IsUpdateSegment F (feeSegmentPrev n' prev') n' key)
     (hNotSelfCall : ∀ m, SegEndN nStart m → IsCallNode m = true → m ≠ nStart)
-    (entryBooks : RelOn (managerHashed hist ++ listed) (nodeWorldN F) G₀)
+    (entryBooks : RelOn (S₀ ++ listed) (nodeWorldN F) G₀)
     (hKeepEntry : calldataSelector F.start.context.calldata = selModifyLiquidity →
-      KeepsPoolPrices (managerHashed hist ++ listed) (nodeWorldN F) (nodeWorldN nStart))
+      KeepsPoolPrices (S₀ ++ listed) (nodeWorldN F) (nodeWorldN nStart))
     (resumeOnly : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
-      ∀ G, RelOn (managerHashed hist ++ listed) (nodeWorldN m) G →
-        OpChain (managerHashed hist ++ listed) key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m)))
-    (walkUpd : RelatedSegments (managerHashed hist ++ listed) F prevStart nStart last) :
-    OpChain (managerHashed hist ++ listed) key (nodeWorldN nStart) (nodeWorldN last)
+      ∀ G, RelOn (S₀ ++ listed) (nodeWorldN m) G →
+        OpChain (S₀ ++ listed) key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m)))
+    (walkUpd : RelatedSegments (S₀ ++ listed) F prevStart nStart last) :
+    OpChain (S₀ ++ listed) key (nodeWorldN nStart) (nodeWorldN last)
       (⟨made, did F.run, resumed⟩ :: opsOf key (did nStart.run)) := by
-  let S := managerHashed hist ++ listed
+  let S := S₀ ++ listed
   have hreads : (PoolOp.mk made (did F.run) resumed).reads = nodeWorldN uUpd := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start hUpdNode).2
@@ -1200,13 +1195,13 @@ private theorem opChain_fromUpdateSegment {hist : History} {block : Block.Run hi
         sload_after_quiet seg.finish (facts.spineHasCode' seg.start.mem) (spine_self_mem n') seg.finish.1 qn' hk
     · obtain ⟨Gs, bs⟩ := seg.atStart
       obtain ⟨Ge, be⟩ := seg.atEnd
-      exact segment_quiet_nonOp inHistory separated view.frame view.finished facts retained
+      exact segment_quiet_nonOp apart view.frame view.finished facts seeded
         seg.start seg.finish bs be (fun h => hmod h.1) (afterUpd prev' n' m' seg hn')
   cases walkUpd with
   | finish seg finishes =>
     obtain ⟨Gs, bs⟩ := seg.atStart
     obtain ⟨Ge, be⟩ := seg.atEnd
-    obtain ⟨hStep, _⟩ := updateSegment_opStep inHistory separated view facts ctxEq reply retained idListed
+    obtain ⟨hStep, _⟩ := updateSegment_opStep apart view facts ctxEq reply seeded idListed
       hop hBeforeSel seg.start seg.finish hUpdStart hUpdNode bs be entryBooks hKeepEntry
     have term := finishNode_shape finishes
     have noRan : IsRanCall last = false := by
@@ -1217,7 +1212,7 @@ private theorem opChain_fromUpdateSegment {hist : History} {block : Block.Run hi
   | @next _ _ m u _ seg advance rest =>
     obtain ⟨Gs, bs⟩ := seg.atStart
     obtain ⟨Ge, be⟩ := seg.atEnd
-    obtain ⟨hStep, hModQuiet⟩ := updateSegment_opStep inHistory separated view facts ctxEq reply retained idListed
+    obtain ⟨hStep, hModQuiet⟩ := updateSegment_opStep apart view facts ctxEq reply seeded idListed
       hop hBeforeSel seg.start seg.finish hUpdStart hUpdNode bs be entryBooks hKeepEntry
     rw [opsOf_did_segEnd key seg.finish]
     have mCall : IsCallNode m = true := by
@@ -1242,26 +1237,26 @@ private theorem opChain_fromUpdateSegment {hist : History} {block : Block.Run hi
     exact .step hStartToReads hStep restChain
 
 /-- Late-effect (`beforeCall F sel = some c`) branch of `retainedManager_opChain`. -/
-private theorem retainedManager_opChain_late {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+private theorem retainedManager_opChain_late {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F last c uUpd : Frame.Run.Node} {made : Call} {resumed : World} {key : PoolKey} {G₀ : Ghost} {sel : Nat}
     (view : ManagerCallOnView made F) (facts : FrameEntryFacts F)
     (ctxEq : made.message.context = F.start.context)
     (reply : ∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? made.result = some out)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (idListed : key.idPre ∈ listed)
     (hop : isOpOn key made = true) (hBeforeSel : beforeSelOf made = some sel)
     (hUpdNode : updateNode F sel = some uUpd) (hbc : beforeCall F sel = some c)
     (hLateEq : takesEffectLate made (did F.run) = (beforeCall F sel).isSome)
-    (walk : RelatedSegments (managerHashed hist ++ listed) F none F last)
-    (entryBooks : RelOn (managerHashed hist ++ listed) (nodeWorldN F) G₀)
+    (walk : RelatedSegments (S₀ ++ listed) F none F last)
+    (entryBooks : RelOn (S₀ ++ listed) (nodeWorldN F) G₀)
     (resumeChain : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
-      ∀ G, RelOn (managerHashed hist ++ listed) (nodeWorldN m) G →
-        KeepsPoolPrices (managerHashed hist ++ listed) (nodeWorldN m) (nodeWorldN u) ∧
-        OpChain (managerHashed hist ++ listed) key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m))) :
-    OpChain (managerHashed hist ++ listed) key (nodeWorldN F) (nodeWorldN last)
+      ∀ G, RelOn (S₀ ++ listed) (nodeWorldN m) G →
+        KeepsPoolPrices (S₀ ++ listed) (nodeWorldN m) (nodeWorldN u) ∧
+        OpChain (S₀ ++ listed) key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m))) :
+    OpChain (S₀ ++ listed) key (nodeWorldN F) (nodeWorldN last)
       (opsOf key [.call made (did F.run) resumed]) := by
-  let S := managerHashed hist ++ listed
+  let S := S₀ ++ listed
   have resumeOnly : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
       ∀ G, RelOn S (nodeWorldN m) G →
         OpChain S key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m)) :=
@@ -1311,7 +1306,7 @@ private theorem retainedManager_opChain_late {hist : History} {block : Block.Run
             · exact not_mem_next hus.2 hcMem
             · have hcf : IsCallNode F = true := hus.2 ▸ hcCall
               rw [managerFrame_entry_not_call view.frame] at hcf; cases hcf
-        exact segment_quiet_nonOp inHistory separated view.frame view.finished facts retained
+        exact segment_quiet_nonOp apart view.frame view.finished facts seeded
           seg₀.start seg₀.finish bs₀ be₀ (fun h => hmod h.1) notUpdF
     rcases adv₀ with ⟨huC, hcDone⟩ | ⟨hcRes, hcRan⟩
     · subst u₀
@@ -1334,7 +1329,7 @@ private theorem retainedManager_opChain_late {hist : History} {block : Block.Run
       have hUpdStartC : IsUpdateStart F sel (feeSegmentPrev c (some c)) c := by
         simp only [IsUpdateStart, hbc, hcNotRan, Bool.false_eq_true, ↓reduceIte, feeSegmentPrev, hcDone]
         exact ⟨trivial, trivial⟩
-      have hFromC := opChain_fromUpdateSegment (resumed := resumed) inHistory separated view facts ctxEq reply retained idListed
+      have hFromC := opChain_fromUpdateSegment (resumed := resumed) apart view facts ctxEq reply seeded idListed
         hop hBeforeSel hUpdStartC hUpdNode (fun prev' n' _ _ hne => by
           rintro ⟨_, ⟨hs, hus⟩ | ⟨hd, hus⟩⟩
           · have hselEq : sel = selBeforeSwap :=
@@ -1371,7 +1366,7 @@ private theorem retainedManager_opChain_late {hist : History} {block : Block.Run
           (hselEq ▸ hbc) hcNext).1
         intro k hk nz
         exact hChildPrice k hk (by rw [hworld]; exact nz)
-      have hFromU := opChain_fromUpdateSegment (resumed := resumed) inHistory separated view facts ctxEq reply retained idListed
+      have hFromU := opChain_fromUpdateSegment (resumed := resumed) apart view facts ctxEq reply seeded idListed
         hop hBeforeSel hUpdStartU hUpdNode (fun prev' n' _ _ hne => by
           rintro ⟨_, ⟨hs, hus⟩ | ⟨hd, hus⟩⟩
           · have hselEq : sel = selBeforeSwap :=
@@ -1386,24 +1381,24 @@ private theorem retainedManager_opChain_late {hist : History} {block : Block.Run
         entryBooks hKeepEntryU resumeOnly rest₀
       exact (hChildChain.prependQuiet preQuiet).append hFromU
 
-/-- A retained manager frame produces an `OpChain` for `opsOf key [.call made (did F.run) resumed]`. -/
-private theorem retainedManager_opChain {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+/-- A seeded manager frame produces an `OpChain` for `opsOf key [.call made (did F.run) resumed]`. -/
+private theorem retainedManager_opChain {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F last : Frame.Run.Node} {made : Call} {resumed : World} {key : PoolKey} {G₀ : Ghost}
     (view : ManagerCallOnView made F) (facts : FrameEntryFacts F)
     (ctxEq : made.message.context = F.start.context)
     (reply : ∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? made.result = some out)
-    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (seeded : HashedAmong S₀ (did F.run))
     (idListed : key.idPre ∈ listed)
-    (walk : RelatedSegments (managerHashed hist ++ listed) F none F last)
-    (entryBooks : RelOn (managerHashed hist ++ listed) (nodeWorldN F) G₀)
+    (walk : RelatedSegments (S₀ ++ listed) F none F last)
+    (entryBooks : RelOn (S₀ ++ listed) (nodeWorldN F) G₀)
     (resumeChain : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
-      ∀ G, RelOn (managerHashed hist ++ listed) (nodeWorldN m) G →
-        KeepsPoolPrices (managerHashed hist ++ listed) (nodeWorldN m) (nodeWorldN u) ∧
-        OpChain (managerHashed hist ++ listed) key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m))) :
-    OpChain (managerHashed hist ++ listed) key (nodeWorldN F) (nodeWorldN last)
+      ∀ G, RelOn (S₀ ++ listed) (nodeWorldN m) G →
+        KeepsPoolPrices (S₀ ++ listed) (nodeWorldN m) (nodeWorldN u) ∧
+        OpChain (S₀ ++ listed) key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m))) :
+    OpChain (S₀ ++ listed) key (nodeWorldN F) (nodeWorldN last)
       (opsOf key [.call made (did F.run) resumed]) := by
-  let S := managerHashed hist ++ listed
+  let S := S₀ ++ listed
   have resumeOnly : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
       ∀ G, RelOn S (nodeWorldN m) G →
         OpChain S key (nodeWorldN m) (nodeWorldN u) (opsOf key (nodeRawItems m)) :=
@@ -1430,7 +1425,7 @@ private theorem retainedManager_opChain {hist : History} {block : Block.Run hist
       have hUpdStartF : IsUpdateStart F sel (feeSegmentPrev F none) F := by
         simp only [IsUpdateStart, hbc, feeSegmentPrev]
         split <;> exact ⟨rfl, trivial⟩
-      refine opChain_fromUpdateSegment inHistory separated view facts ctxEq reply retained idListed
+      refine opChain_fromUpdateSegment apart view facts ctxEq reply seeded idListed
         hop hBeforeSel hUpdStartF hUpdNode ?_ (fun m _ mCall eq => by
           rw [eq, managerFrame_entry_not_call view.frame] at mCall; cases mCall)
         entryBooks (fun _ _ _ h => h) resumeOnly walk
@@ -1443,7 +1438,7 @@ private theorem retainedManager_opChain {hist : History} {block : Block.Run hist
           Option.some.inj (hBeforeSel.symm.trans (beforeSelOf_eq_donate (by rw [view.calldata]; exact hd)))
         rw [← hselEq] at hus; simp only [IsUpdateStart, hbc] at hus; exact hne hus.2
     | some c =>
-      exact retainedManager_opChain_late inHistory separated view facts ctxEq reply retained idListed
+      exact retainedManager_opChain_late apart view facts ctxEq reply seeded idListed
         hop hBeforeSel hUpdNode hbc hLateEq walk entryBooks resumeChain
   · have hnot : isOpOn key made = false := Bool.eq_false_iff.mpr hop
     rw [opsOf_nonOp_call key hnot]
@@ -1459,26 +1454,13 @@ private theorem retainedManager_opChain {hist : History} {block : Block.Run hist
     refine opChain_of_allQuietSegments walk resumeOnly fun prev n m seg => ?_
     obtain ⟨Gs, bs⟩ := seg.atStart
     obtain ⟨Ge, be⟩ := seg.atEnd
-    exact segment_quiet_nonOp inHistory separated view.frame view.finished facts retained seg.start seg.finish
+    exact segment_quiet_nonOp apart view.frame view.finished facts seeded seg.start seg.finish
       bs be (fun h => hcond ⟨.inr (.inr h.1), h.2⟩) (by
         rintro ⟨hpool, ⟨hs, _⟩ | ⟨hd, _⟩⟩
         · exact hcond ⟨.inl hs, hpool⟩
         · exact hcond ⟨.inr (.inl hd), hpool⟩)
 
-private theorem keepsPoolPrices_of_sload {S : List Bytes} {w₁ w₂ : World}
-    (hw : ∀ k, sload manager w₂ k = sload manager w₁ k) :
-    KeepsPoolPrices S w₁ w₂ := by
-  intro key _ nz
-  unfold sqrtPrice slot0 at nz ⊢
-  rw [hw]
-  exact nz
-
-private theorem keepsPoolPrices_trans {S : List Bytes} {w₁ w₂ w₃ : World}
-    (h₁ : KeepsPoolPrices S w₁ w₂) (h₂ : KeepsPoolPrices S w₂ w₃) :
-    KeepsPoolPrices S w₁ w₃ :=
-  fun key hk nz => h₂ key hk (h₁ key hk nz)
-
-private theorem poolBooks_nonManagerSpine' {S : List Bytes} {F : Frame.Run.Node} (facts : FrameEntryFacts F)
+theorem poolBooks_nonManagerSpine' {S : List Bytes} {F : Frame.Run.Node} (facts : FrameEntryFacts F)
     (other : F.start.context.recipient ≠ manager)
     (resumeBooks : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
       ∀ G, RelOn S (nodeWorldN m) G →
@@ -1521,24 +1503,62 @@ private theorem poolBooks_nonManagerSpine' {S : List Bytes} {F : Frame.Run.Node}
     obtain ⟨G'', booksM, priceM⟩ := after
     exact ⟨G'', booksM, fun key listed nonzero => priceM key listed (price key listed nonzero)⟩
 
-/-- Every retained frame produces an `OpChain` for `opsOf key [.call made (did F.run) resumed]`. -/
-theorem retainedFrame_opChain {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+/-- The manager's spine walk over seeds: `manager_spineWalk` for a frame whose manager hashes
+are among the seeds `S₀`, wherever it ran. -/
+theorem seededManager_spineWalk {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    {F : Frame.Run.Node} (facts : FrameEntryFacts F) (frame : ManagerFrame F)
+    (finished : Frame.rawFinished F.exit = true) (seeded : HashedAmong S₀ (did F.run))
+    (resumeBooks : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
+      ∀ G, RelOn (S₀ ++ listed) (nodeWorldN m) G →
+        ∃ G', RelOn (S₀ ++ listed) (nodeWorldN u) G' ∧
+          KeepsPoolPrices (S₀ ++ listed) (nodeWorldN m) (nodeWorldN u))
+    {G : Ghost} (initial : RelOn (S₀ ++ listed) F.start.state.world G) :
+    ∃ m ∈ Frame.Run.spine F.run, IsFinishNode m = true ∧
+      ∃ G', RelOn (S₀ ++ listed) (nodeWorldN m) G' ∧
+        KeepsPoolPrices (S₀ ++ listed) F.start.state.world (nodeWorldN m) ∧
+          RelatedSegments (S₀ ++ listed) F none F m :=
+  manager_spineWalk facts frame finished facts.sized' apart
+    (fun _ => priorFrameHashes_of_seeds seeded frame.runsAs listed)
+    (fun _ _ _ start => segPreN_mem_seeds seeded frame.runsAs start)
+    (fun _ _ start => seededSegment_priorUnlock apart facts finished seeded start)
+    resumeBooks initial
+
+/-- The books over seeds across a finished frame: `frame_poolBooks` with the seeded spine walk. -/
+theorem seededFrame_poolBooks {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres)) :
+    ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
+      HashedAmong S₀ (did F.run) →
+      ∀ G, RelOn (S₀ ++ listed) F.start.state.world G →
+        ∀ e, F.exit = .ok e →
+          ∃ G', RelOn (S₀ ++ listed) e.state.world G' ∧
+            KeepsPoolPrices (S₀ ++ listed) F.start.state.world e.state.world :=
+  frame_poolBooks (fun item => ∀ pre, managerHash? item = some pre → pre ∈ S₀)
+    (fun _ facts frame finished seeded resumeBooks _ initial =>
+      (seededManager_spineWalk apart facts frame finished seeded resumeBooks initial).imp
+        fun _ ⟨member, finishes, G', books, prices, _⟩ => ⟨member, finishes, G', books, prices⟩)
+
+/-- **Every seeded frame produces an `OpChain`** for `opsOf key [.call made (did F.run) resumed]`:
+a finished frame whose manager hashes are among the seeds `S₀` (`HashedAmong`), wherever it ran,
+entered with books over `S₀ ++ listed`. `retainedFrame_opChain` reads it for a frame of a block
+of a history. -/
+theorem seededFrame_opChain {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
     {key : PoolKey} (idListed : key.idPre ∈ listed) :
     ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
-      (∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block)) →
-      ∀ G, RelOn (managerHashed hist ++ listed) F.start.state.world G →
+      HashedAmong S₀ (did F.run) →
+      ∀ G, RelOn (S₀ ++ listed) F.start.state.world G →
         ∀ (made : Call) resumed, made.message.context = F.start.context → made.start = F.start.state.world →
           made.ranCode = true → succeeded made.result = true →
           (∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? made.result = some out) →
           ∀ e, F.exit = .ok e →
-            OpChain (managerHashed hist ++ listed) key F.start.state.world e.state.world
+            OpChain (S₀ ++ listed) key F.start.state.world e.state.world
               (opsOf key [.call made (did F.run) resumed]) := by
-  let S := managerHashed hist ++ listed
+  let S := S₀ ++ listed
   intro F
   induction F using Frame.Run.Node.strongRec with
   | step F ih =>
-    intro facts finished retained G initial made resumed context start ranCode success reply e exited
+    intro facts finished seeded G initial made resumed context start ranCode success reply e exited
     have childCase : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
         ∀ G, RelOn S (nodeWorldN m) G →
           (∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u)) ∧
@@ -1564,16 +1584,15 @@ theorem retainedFrame_opChain {hist : History} {block : Block.Run hist.cfg}
             · exact Relation.TransGen.trans (.single childOf)
                 (((Frame.Run.Node.prefix_iff_mem_spine F m).mpr onSpine).lt same)
           have ok : succeeded (raw >>= settle f) = true := by rw [result]; rfl
-          have childRetained : ∀ item ∈ everywhere (did child), item ∈ everywhere (blockDid block) := by
-            intro item seen
-            exact retained _ (everywhere_of_spine F.run onSpine item
-              (everywhere_of_keptChild stepped entered child returned rest ok item seen))
+          have childRetained : HashedAmong S₀ (did child) :=
+            seeded.of_subset fun item seen => everywhere_of_spine F.run onSpine item
+              (everywhere_of_keptChild stepped entered child returned rest ok item seen)
           have entryWords := (callRan_entry_words (a := manager) head code).1
           have childFacts := facts.childAt onSpine child stepped entered
           have childFinishes := Frame.finished_of_settlementCommits commits
           obtain ⟨ex, rawExit, _⟩ := Except.bind_eq_ok result
           have startsRelated : RelOn S cr.state.world GM := relOn_sload entryWords atM
-          obtain ⟨G', books, prices⟩ := retainedFrame_poolBooks inHistory separated c childFacts
+          obtain ⟨G', books, prices⟩ := seededFrame_poolBooks apart c childFacts
             childFinishes childRetained GM startsRelated ex rawExit
           have exitKept := (return_keeps manager m f cr raw pc state head).1 ex rawExit commits
             (create_recipient_ne stepped code)
@@ -1612,9 +1631,9 @@ theorem retainedFrame_opChain {hist : History} {block : Block.Run hist.cfg}
       have view : ManagerCallOnView made F :=
         ⟨frame, finished, ranCode, success, congrArg CallContext.calldata context,
           congrArg CallContext.recipient context, start⟩
-      obtain ⟨last, member, finishes, _, _, _, walk⟩ := retainedManager_spineWalk inHistory separated facts
-        frame finished facts.sized' retained resumeBooks initial
-      have chain := retainedManager_opChain (resumed := resumed) inHistory separated view facts context reply retained idListed
+      obtain ⟨last, member, finishes, _, _, _, walk⟩ := seededManager_spineWalk apart facts
+        frame finished seeded resumeBooks initial
+      have chain := retainedManager_opChain (resumed := resumed) apart view facts context reply seeded idListed
         walk initial (fun m hm u hu ran G b =>
           ⟨(childCase m hm u hu ran G b).1.choose_spec.2, (childCase m hm u hu ran G b).2⟩)
       exact chain.extendWords (fun _ => rfl) (finishNode_managerKept' facts member finishes exited).sload_eq
@@ -1631,15 +1650,34 @@ theorem retainedFrame_opChain {hist : History} {block : Block.Run hist.cfg}
       rw [opsOf_nonOp_call key notOp]
       exact chain
 
-private theorem recordedRoot_opChain {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
-    {root : TopLevel.Execution} (inBlock : root ∈ block.body.executions)
+/-- A top-level call's code starts with the manager's storage as at the call's checkpoint. -/
+theorem root_entry_storage {root : TopLevel.Execution}
     (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
-    (code : RootCodeAt root manager managerCode) (books : PoolBooksAtRoot (managerHashed hist ++ listed) root)
+    (code : RootCodeAt root manager managerCode) :
+    StorageUnchanged manager root.frame.checkpoint.world.state root.running.state.world.state := by
+  have codeSize : (root.frame.checkpoint.world.state.get manager).code.size ≠ 0 := by
+    change (root.frame.checkpoint.world.state.getCode manager).size ≠ 0
+    rw [code.checkpoint]; exact managerCode_size_ne
+  exact ((enterWith_keeps_account manager root.frame root.frame.checkpoint
+    (protected_of_code codeSize) code.depositOther).1 root.running entry).storage
+
+/-- **A top-level call produces an `OpChain`, over seeds**, and carries the books from where its
+code starts to where it settles: a call that enters as `RootEntry` says, with the manager's code in
+place, whose manager hashes (when it succeeds) are among the seeds `S₀`, wherever it ran. -/
+theorem seededRoot_opChain {S₀ listed : List Bytes}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    {root : TopLevel.Execution} (rootOK : RootEntry root)
+    (seeded : succeeded root.settled = true → HashedAmong S₀ (did root.run))
+    (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
+    (code : RootCodeAt root manager managerCode)
+    {G : Ghost} (books : RelOn (S₀ ++ listed) root.frame.checkpoint.world G)
     {key : PoolKey} (idListed : key.idPre ∈ listed) :
-    OpChain (managerHashed hist ++ listed) key root.frame.checkpoint.world (settledWorld root)
-      (opsOf key [executionDid root]) := by
-  let S := managerHashed hist ++ listed
+    (∃ G', RelOn (S₀ ++ listed) (settledWorld root) G') ∧
+      OpChain (S₀ ++ listed) key root.frame.checkpoint.world (settledWorld root)
+        (opsOf key [executionDid root]) := by
+  let S := S₀ ++ listed
+  have entryKept := root_entry_storage entry code
+  have runBooks : RelOn S root.running.state.world G := relOn_of_storageUnchanged entryKept books
   cases kept : succeeded root.settled with
   | false =>
     have failed : Frame.settlementCommits root.frame root.outcome = false := by
@@ -1651,7 +1689,7 @@ private theorem recordedRoot_opChain {hist : History} {block : Block.Run hist.cf
       simp only [isOpOn, kept, Bool.false_eq_true, false_and, and_false, decide_false]
     simp only [executionDid, kept, Bool.false_eq_true, ↓reduceIte, opsOf_nonOp_call key notOp, opsOf_nil]
     rw [settledWorld_of_not_commits failed]
-    exact .quiet (.refl S key _)
+    exact ⟨⟨G, books⟩, .quiet (.refl S key _)⟩
   | true =>
     have commits : Frame.settlementCommits root.frame root.outcome = true := by
       rcases result : root.settled with err | resultValue
@@ -1662,25 +1700,41 @@ private theorem recordedRoot_opChain {hist : History} {block : Block.Run hist.cf
           exact Frame.settlementCommits_iff.mpr ⟨bytes, gas, meter, world, sub, trail, result⟩
     obtain ⟨bytes, gas, meter, world, sub, trail, success⟩ := Frame.settlementCommits_iff.mp commits
     obtain ⟨ex, rawExit, settlement⟩ := Except.bind_eq_ok success
-    have codeSize : (root.frame.checkpoint.world.state.get manager).code.size ≠ 0 := by
-      change (root.frame.checkpoint.world.state.getCode manager).size ≠ 0
-      rw [code.checkpoint]; exact managerCode_size_ne
-    have entryKept := (enterWith_keeps_account manager root.frame root.frame.checkpoint
-      (protected_of_code codeSize) code.depositOther).1 root.running entry
     have exitKept := (settle_world settlement).2 manager code.depositOther
     have settledState : settledWorld root = world := by unfold settledWorld TopLevel.Execution.settled; rw [success]
-    obtain ⟨G, initial⟩ := books.1
     have context := (Frame.enterWith_run entry).2.1
     have rootReply : ∀ out' sf', root.outcome = .ok (.finished out' sf') → replyBytes? root.settled = some out' :=
       fun _ _ hex => settle_call_output hex kept
-    have chain := retainedFrame_opChain inHistory separated idListed
-      ⟨root.running, root.outcome, root.run⟩ (FrameEntryFacts.ofRoot inHistory inBlock code)
-      (Frame.finished_of_settlementCommits commits) (everywhere_of_keptRoot inBlock kept) G initial
+    have facts := rootOK.facts code
+    have finishes := Frame.finished_of_settlementCommits commits
+    obtain ⟨G', exitBooks, _⟩ := seededFrame_poolBooks apart ⟨root.running, root.outcome, root.run⟩
+      facts finishes (seeded kept) G runBooks ex rawExit
+    have chain := seededFrame_opChain apart idListed
+      ⟨root.running, root.outcome, root.run⟩ facts finishes (seeded kept) G runBooks
       ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩ (settledWorld root)
       context.symm rfl rfl kept rootReply ex rawExit
     simp only [executionDid, kept, ↓reduceIte]
-    refine chain.extendStorage entryKept.storage ?_
-    rw [settledState]; exact exitKept.storage
+    rw [settledState] at chain ⊢
+    exact ⟨⟨G', relOn_of_storageUnchanged exitKept.storage exitBooks⟩,
+      chain.extendStorage entryKept exitKept.storage⟩
+
+/-- Every retained frame produces an `OpChain` for `opsOf key [.call made (did F.run) resumed]`:
+`seededFrame_opChain` for a frame of a block of a history. -/
+theorem retainedFrame_opChain {hist : History} {block : Block.Run hist.cfg}
+    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+    {key : PoolKey} (idListed : key.idPre ∈ listed) :
+    ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
+      (∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block)) →
+      ∀ G, RelOn (managerHashed hist ++ listed) F.start.state.world G →
+        ∀ (made : Call) resumed, made.message.context = F.start.context → made.start = F.start.state.world →
+          made.ranCode = true → succeeded made.result = true →
+          (∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? made.result = some out) →
+          ∀ e, F.exit = .ok e →
+            OpChain (managerHashed hist ++ listed) key F.start.state.world e.state.world
+              (opsOf key [.call made (did F.run) resumed]) :=
+  fun F facts finished retained =>
+    seededFrame_opChain separated.preApart_listed idListed F facts finished
+      (hashedAmong_of_retained inHistory retained)
 
 private def opItems (key : PoolKey) (record : Body.OperationResult) : List PoolOp :=
   match record.execution? with
@@ -1716,14 +1770,20 @@ private theorem opChain_recordedBody {S : List Bytes} {key : PoolKey} {ctx : Blo
     | some root => simpa only [opItems, entered, List.filterMap_cons, List.flatMap_cons] using combined
 
 private theorem topLevel_opChain {S : List Bytes} {key : PoolKey} {input : TopLevel.Input}
-    {run : TopLevel.Result} (noGas : input.message.context.block.rules.stateGas = none)
+    {run : TopLevel.Result} (B : World → Prop)
+    (keepsB : ∀ {w w' : World}, StorageUnchanged manager w.state w'.state → B w → B w')
+    (noGas : input.message.context.block.rules.stateGas = none)
     (inputCode : InputCodeOK input) (code : input.checkpoint.world.state.getCode manager = managerCode)
     (noDeletion : manager ∉ input.checkpoint.selfDestructs) (accepted : TopLevel.run input = .ok run)
+    (initial : B input.checkpoint.world)
     (rootChain : ∀ root, run.execution? = some root →
       enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
-        OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [executionDid root])) :
+        B root.frame.checkpoint.world →
+        B (settledWorld root) ∧
+          OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [executionDid root])) :
     ((run.settlement input).state.getCode manager = managerCode ∧
       manager ∉ (run.settlement input).accountsToDelete) ∧
+    B (stateWorld (run.settlement input).state) ∧
     OpChain S key input.checkpoint.world (stateWorld (run.settlement input).state)
       (match run.execution? with | some root => opsOf key [executionDid root] | none => []) := by
   have rootCode {root : TopLevel.Execution} (entered : run.execution? = some root) : RootCodeAt root manager managerCode :=
@@ -1739,11 +1799,12 @@ private theorem topLevel_opChain {S : List Bytes} {key : PoolKey} {input : TopLe
   rcases topLevel_settlement_storage contract noGas accepted with ⟨noRoot, keeps⟩ |
       ⟨root, entered, entry, before, after⟩
   · rw [noRoot]
-    exact .quiet (.of_storageUnchanged keeps)
+    exact ⟨keepsB keeps initial, .quiet (.of_storageUnchanged keeps)⟩
   · rw [entered]
-    refine (rootChain root entered entry (rootCode entered)).extendStorage before ?_
-    change StorageUnchanged manager (settledWorld root).state (run.settlement input).state
-    rw [after]; exact StorageUnchanged.refl _ _
+    have settled : StorageUnchanged manager (settledWorld root).state (run.settlement input).state := by
+      rw [after]; exact StorageUnchanged.refl _ _
+    obtain ⟨atSettled, chain⟩ := rootChain root entered entry (rootCode entered) (keepsB before initial)
+    exact ⟨keepsB settled atSettled, chain.extendStorage before settled⟩
 
 private theorem creditFold_storage' {α : Type} (payments : List α) (payee : α → Address) (amount : α → U256)
     {s : State} (code : s.getCode manager = managerCode) :
@@ -1753,6 +1814,117 @@ private theorem creditFold_storage' {α : Type} (payments : List α) (payee : α
     ⟨code, StorageUnchanged.refl manager s⟩ (fun st ⟨coded, words⟩ payment _ => by
       have prot : st.Protected manager := protected_of_code (by change (st.getCode manager).size ≠ 0; rw [coded]; exact managerCode_size_ne)
       exact ⟨code_addBalance managerCode_size_ne coded _ _, words.trans (addBalance_storageUnchanged manager prot _ _)⟩)).2
+
+/-- **The operations of a block body produce an `OpChain`**, for operations run under a fork
+without state gas from a state with the manager's code, given an `OpChain` for each top-level call
+they record that carries a property `B` of worlds (which every step keeping the manager's storage
+keeps) from where the call is prepared to where it settles. The property is carried to the end. -/
+theorem body_opChain {S : List Bytes} {key : PoolKey} {ctx : BlockContext}
+    (noGas : ctx.rules.stateGas = none) (B : World → Prop)
+    (keepsB : ∀ {w w' : World}, StorageUnchanged manager w.state w'.state → B w → B w')
+    {before : Body.InterimResult} {ops : List BodyOperation} {ran : Body.RecordedResult}
+    (executed : Body.runRecorded ctx before ops = .ok ran)
+    (code : before.state.getCode manager = managerCode) (initial : B (stateWorld before.state))
+    (rootChain : ∀ root ∈ ran.executions,
+      enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
+        B root.frame.checkpoint.world →
+        B (settledWorld root) ∧
+          OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [executionDid root])) :
+    (ran.final.state.getCode manager = managerCode ∧ B (stateWorld ran.final.state)) ∧
+      OpChain S key (stateWorld before.state) (stateWorld ran.final.state)
+        (opsOf key (ran.executions.map executionDid)) := by
+  obtain ⟨records, final⟩ := ran
+  have folded := opChain_recordedBody (S := S) (key := key) (ctx := ctx)
+    (At := fun s => s.getCode manager = managerCode ∧ B (stateWorld s))
+    (before := before) (after := final) (records := records)
+    executed (fun {before after op record} stepOk inRecs ⟨code, atBefore⟩ => by
+      have rootIn (root) (entered : record.execution? = some root) :
+          root ∈ (Body.RecordedResult.mk records final).executions :=
+        List.mem_filterMap.mpr ⟨record, inRecs, entered⟩
+      have codeAtRoot {root : TopLevel.Execution} (entered : record.execution? = some root) : RootCodeAt root manager managerCode :=
+        stepRun_root_code managerCode_size_ne Owed.managerCode_not_designator noGas code stepOk entered
+      have codeAfter := (stepRun_code_noDeletion managerCode_size_ne Owed.managerCode_not_designator noGas code stepOk
+        (fun _ entered v seen recipient => (code_in_root (codeAtRoot entered) seen (beq_iff_eq.mpr recipient)).2.1)).1
+      have quietStep {s : State} (keeps : StorageUnchanged manager before.state s) :
+          B (stateWorld s) ∧ OpChain S key (stateWorld before.state) (stateWorld s) [] :=
+        ⟨keepsB keeps atBefore, .quiet (.of_storageUnchanged keeps)⟩
+      cases op with
+      | transaction tx index =>
+        simp only [Body.stepRecorded, Body.stepWith] at stepOk
+        obtain ⟨⟨run, output⟩, ran, stepOk⟩ := Except.bind_eq_ok stepOk
+        cases stepOk
+        obtain ⟨admitted, prepared, preparedOk, entryEq, messageRan⟩ := transaction_run_input ran
+        obtain ⟨inputCode, inputBlock, codeAtInput⟩ := transaction_prepare_code managerCode_size_ne code preparedOk
+        obtain ⟨_, _, _, noDelete⟩ := transaction_prepare_start preparedOk
+        have inputNoGas : run.entry.message.context.block.rules.stateGas = none := by rw [entryEq, inputBlock, noGas]
+        have prepKeeps : StorageUnchanged manager (stateWorld before.state).state run.entry.checkpoint.world.state := by
+          rw [show (stateWorld before.state).state = before.state from rfl, entryEq]
+          exact transaction_prepare_storageUnchanged (by rw [code]; exact managerCode_size_ne) preparedOk
+        obtain ⟨⟨settledCode, noDelete⟩, atSettled, chain⟩ := topLevel_opChain (S := S) (key := key) B keepsB
+          inputNoGas (entryEq.symm ▸ inputCode) (entryEq.symm ▸ codeAtInput) (entryEq.symm ▸ noDelete manager)
+          messageRan (keepsB prepKeeps atBefore) (fun root entered => rootChain root (rootIn root entered))
+        have postKeeps : StorageUnchanged manager (run.messageResult.settlement run.entry).state run.state := by
+          rw [← txSettledState_of_run ran]
+          exact txSettledState_storageUnchanged managerCode_size_ne inputNoGas settledCode noDelete
+        exact ⟨⟨codeAfter, keepsB (w := stateWorld (run.messageResult.settlement run.entry).state)
+          (w' := stateWorld run.state) postKeeps atSettled⟩, chain.extendStorage prepKeeps postKeeps⟩
+      | systemCall target data index =>
+        simp only [Body.stepRecorded, Body.stepWith] at stepOk
+        obtain ⟨bytes, _, stepOk⟩ := Except.bind_eq_ok stepOk
+        obtain ⟨run, ran, stepOk⟩ := Except.bind_eq_ok stepOk
+        cases stepOk
+        obtain ⟨stateEq, atBlock, inputCode, noDelete, messageRan⟩ := systemRun_input (Except.mapError_eq_ok_iff.mp ran)
+        have prepKeeps : StorageUnchanged manager (stateWorld before.state).state run.input.checkpoint.world.state := by
+          rw [StorageUnchanged, stateWorld, stateEq]
+        obtain ⟨_, atSettled, chain⟩ := topLevel_opChain (S := S) (key := key) B keepsB (by rw [atBlock, noGas])
+          inputCode (by rw [stateEq, code]) (noDelete manager) messageRan (keepsB prepKeeps atBefore)
+          (fun root entered => rootChain root (rootIn root entered))
+        exact ⟨⟨codeAfter, atSettled⟩, chain.extendStorage prepKeeps (StorageUnchanged.refl _ _)⟩
+      | requestCall kind target index =>
+        simp only [Body.stepRecorded, Body.stepWith] at stepOk
+        obtain ⟨run, ran, stepOk⟩ := Except.bind_eq_ok stepOk
+        cases stepOk
+        obtain ⟨stateEq, atBlock, inputCode, noDelete, messageRan⟩ := systemRun_input (requestCall_native ran)
+        have prepKeeps : StorageUnchanged manager (stateWorld before.state).state run.input.checkpoint.world.state := by
+          rw [StorageUnchanged, stateWorld, stateEq]
+        obtain ⟨_, atSettled, chain⟩ := topLevel_opChain (S := S) (key := key) B keepsB (by rw [atBlock, noGas])
+          inputCode (by rw [stateEq, code]) (noDelete manager) messageRan (keepsB prepKeeps atBefore)
+          (fun root entered => rootChain root (rootIn root entered))
+        exact ⟨⟨codeAfter, atSettled⟩, chain.extendStorage prepKeeps (StorageUnchanged.refl _ _)⟩
+      | withdrawals payments index =>
+        simp only [Body.stepRecorded, Body.stepWith] at stepOk
+        cases stepOk
+        refine ⟨⟨codeAfter, ?_⟩, ?_⟩ <;>
+        · have keeps : StorageUnchanged manager before.state (payments.foldl withdrawalStep before.state) :=
+            (List.foldlRecOn (motive := fun st => st.getCode manager = managerCode ∧ StorageUnchanged manager before.state st)
+              payments withdrawalStep ⟨code, StorageUnchanged.refl manager before.state⟩ (fun st ⟨coded, words⟩ payment _ => by
+                have prot : st.Protected manager := protected_of_code (by change (st.getCode manager).size ≠ 0; rw [coded]; exact managerCode_size_ne)
+                unfold withdrawalStep
+                exact ⟨code_addBalance managerCode_size_ne coded _ _, words.trans (addBalance_storageUnchanged manager prot _ _)⟩)).2
+          first
+          | exact (quietStep keeps).1
+          | exact (quietStep keeps).2
+      | rewards coinbase reward payments =>
+        simp only [Body.stepRecorded, Body.stepWith] at stepOk
+        cases stepOk
+        let credited := before.state.addBalance coinbase reward.toU256
+        have prot : before.state.Protected manager := protected_of_code (by change (before.state.getCode manager).size ≠ 0; rw [code]; exact managerCode_size_ne)
+        have creditedCode : credited.getCode manager = managerCode := code_addBalance managerCode_size_ne code _ _
+        have keeps := (addBalance_storageUnchanged manager prot coinbase reward.toU256).trans
+          (creditFold_storage' (s := credited) payments Prod.fst (fun p => p.2.toU256) creditedCode)
+        exact ⟨⟨codeAfter, (quietStep keeps).1⟩, (quietStep keeps).2⟩
+      | depositRequests | checkAccessListLimit =>
+        simp only [Body.stepRecorded, Body.stepWith] at stepOk
+        obtain ⟨_, _, stepOk⟩ := Except.bind_eq_ok stepOk
+        cases stepOk
+        exact ⟨⟨codeAfter, atBefore⟩, .quiet (.refl S key _)⟩
+      | buildAccessList =>
+        simp only [Body.stepRecorded, Body.stepWith] at stepOk
+        cases stepOk
+        exact ⟨⟨codeAfter, atBefore⟩, .quiet (.refl S key _)⟩) ⟨code, initial⟩
+  refine ⟨folded.1, ?_⟩
+  rw [opsOf_roots]
+  exact folded.2
 
 /-- Every accepted block after a fresh block end produces an `OpChain` for `opsIn block key`
 from `stateWorld block.parent.state` to `stateWorld block.post.state`. -/
@@ -1764,7 +1936,6 @@ theorem recordedBlock_opChain {hist : History} (forks : UnderManagerForks hist)
     {key : PoolKey} (idListed : key.idPre ∈ listed) :
     OpChain (managerHashed hist ++ listed) key (stateWorld block.parent.state) (stateWorld block.post.state)
       (opsIn block key) := by
-  let S := managerHashed hist ++ listed
   let ctx := initBlockContext block.fork block.parent block.block.header
   have noGas : ctx.rules.stateGas = none := forks.noStateGas block inHistory
   have accepted := block.run_eq
@@ -1775,86 +1946,15 @@ theorem recordedBlock_opChain {hist : History} (forks : UnderManagerForks hist)
   have post := block.post_state
   rw [body] at post
   change final.state = block.post.state at post
-  obtain ⟨_, folded⟩ := opChain_recordedBody (S := S) (key := key) (ctx := ctx)
-    (At := fun s => s.getCode manager = managerCode)
-    (before := Body.InterimResult.init block.parent.state) (after := final) (records := records)
-    executed (fun {before after op record} stepOk inRecs code => by
-      have inBody : record ∈ block.body.operationResults := by rw [body]; exact inRecs
-      have rootIn (root) (entered : record.execution? = some root) : root ∈ block.body.executions :=
-        List.mem_filterMap.mpr ⟨record, inBody, entered⟩
-      have rootChain (root) (entered : record.execution? = some root)
-          (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
-          (rcode : RootCodeAt root manager managerCode) :
-          OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [executionDid root]) :=
-        recordedRoot_opChain inHistory separated (rootIn root entered) entry rcode
-          (rootBooks root (rootIn root entered)) idListed
-      have codeAtRoot {root : TopLevel.Execution} (entered : record.execution? = some root) : RootCodeAt root manager managerCode :=
-        stepRun_root_code managerCode_size_ne Owed.managerCode_not_designator noGas code stepOk entered
-      have codeAfter := (stepRun_code_noDeletion managerCode_size_ne Owed.managerCode_not_designator noGas code stepOk
-        (fun _ entered v seen recipient => (code_in_root (codeAtRoot entered) seen (beq_iff_eq.mpr recipient)).2.1)).1
-      refine ⟨codeAfter, ?_⟩
-      cases op with
-      | transaction tx index =>
-        simp only [Body.stepRecorded, Body.stepWith] at stepOk
-        obtain ⟨⟨run, output⟩, ran, stepOk⟩ := Except.bind_eq_ok stepOk
-        cases stepOk
-        obtain ⟨admitted, prepared, preparedOk, entryEq, messageRan⟩ := transaction_run_input ran
-        obtain ⟨inputCode, inputBlock, codeAtInput⟩ := transaction_prepare_code managerCode_size_ne code preparedOk
-        obtain ⟨_, _, _, noDelete⟩ := transaction_prepare_start preparedOk
-        have inputNoGas : run.entry.message.context.block.rules.stateGas = none := by rw [entryEq, inputBlock, noGas]
-        obtain ⟨⟨settledCode, noDelete⟩, chain⟩ := topLevel_opChain (S := S) (key := key) inputNoGas
-          (entryEq.symm ▸ inputCode) (entryEq.symm ▸ codeAtInput) (entryEq.symm ▸ noDelete manager) messageRan rootChain
-        refine chain.extendStorage ?_ ?_
-        · rw [show (stateWorld before.state).state = before.state from rfl, entryEq]
-          exact transaction_prepare_storageUnchanged (by rw [code]; exact managerCode_size_ne) preparedOk
-        · change StorageUnchanged manager (run.messageResult.settlement run.entry).state run.state
-          rw [← txSettledState_of_run ran]
-          exact txSettledState_storageUnchanged managerCode_size_ne inputNoGas settledCode noDelete
-      | systemCall target data index =>
-        simp only [Body.stepRecorded, Body.stepWith] at stepOk
-        obtain ⟨bytes, _, stepOk⟩ := Except.bind_eq_ok stepOk
-        obtain ⟨run, ran, stepOk⟩ := Except.bind_eq_ok stepOk
-        cases stepOk
-        obtain ⟨stateEq, atBlock, inputCode, noDelete, messageRan⟩ := systemRun_input (Except.mapError_eq_ok_iff.mp ran)
-        obtain ⟨_, chain⟩ := topLevel_opChain (S := S) (key := key) (by rw [atBlock, noGas]) inputCode
-          (by rw [stateEq, code]) (noDelete manager) messageRan rootChain
-        exact chain.extendStorage (by rw [StorageUnchanged, stateWorld, stateEq]) (StorageUnchanged.refl _ _)
-      | requestCall kind target index =>
-        simp only [Body.stepRecorded, Body.stepWith] at stepOk
-        obtain ⟨run, ran, stepOk⟩ := Except.bind_eq_ok stepOk
-        cases stepOk
-        obtain ⟨stateEq, atBlock, inputCode, noDelete, messageRan⟩ := systemRun_input (requestCall_native ran)
-        obtain ⟨_, chain⟩ := topLevel_opChain (S := S) (key := key) (by rw [atBlock, noGas]) inputCode
-          (by rw [stateEq, code]) (noDelete manager) messageRan rootChain
-        exact chain.extendStorage (by rw [StorageUnchanged, stateWorld, stateEq]) (StorageUnchanged.refl _ _)
-      | withdrawals payments index =>
-        simp only [Body.stepRecorded, Body.stepWith] at stepOk
-        cases stepOk
-        refine .quiet (.of_storageUnchanged ?_)
-        change StorageUnchanged manager before.state (payments.foldl withdrawalStep before.state)
-        exact (List.foldlRecOn (motive := fun st => st.getCode manager = managerCode ∧ StorageUnchanged manager before.state st)
-          payments withdrawalStep ⟨code, StorageUnchanged.refl manager before.state⟩ (fun st ⟨coded, words⟩ payment _ => by
-            have prot : st.Protected manager := protected_of_code (by change (st.getCode manager).size ≠ 0; rw [coded]; exact managerCode_size_ne)
-            unfold withdrawalStep
-            exact ⟨code_addBalance managerCode_size_ne coded _ _, words.trans (addBalance_storageUnchanged manager prot _ _)⟩)).2
-      | rewards coinbase reward payments =>
-        simp only [Body.stepRecorded, Body.stepWith] at stepOk
-        cases stepOk
-        let credited := before.state.addBalance coinbase reward.toU256
-        have prot : before.state.Protected manager := protected_of_code (by change (before.state.getCode manager).size ≠ 0; rw [code]; exact managerCode_size_ne)
-        have creditedCode : credited.getCode manager = managerCode := code_addBalance managerCode_size_ne code _ _
-        exact .quiet (.of_storageUnchanged ((addBalance_storageUnchanged manager prot coinbase reward.toU256).trans
-          (creditFold_storage' (s := credited) payments Prod.fst (fun p => p.2.toU256) creditedCode)))
-      | depositRequests | checkAccessListLimit =>
-        simp only [Body.stepRecorded, Body.stepWith] at stepOk
-        obtain ⟨_, _, stepOk⟩ := Except.bind_eq_ok stepOk
-        cases stepOk
-        exact .quiet (.refl S key _)
-      | buildAccessList =>
-        simp only [Body.stepRecorded, Body.stepWith] at stepOk
-        cases stepOk
-        exact .quiet (.refl S key _)) parentCode
-  rw [opsIn_eq_opsOf, blockDid, opsOf_roots, Block.BodyRecord.executions, body, ← post]
-  exact folded
+  have chain := (body_opChain (S := managerHashed hist ++ listed) (key := key) (ctx := ctx) noGas
+    (fun _ => True) (fun _ _ => trivial) (before := Body.InterimResult.init block.parent.state)
+    executed parentCode trivial (fun root member entry code _ => by
+      have inBlock : root ∈ block.body.executions := by rw [body]; exact member
+      obtain ⟨⟨G, books⟩, _⟩ := rootBooks root inBlock
+      exact ⟨trivial, (seededRoot_opChain separated.preApart_listed (RootEntry.ofBlock inHistory inBlock)
+        (fun kept => hashedAmong_of_retained inHistory (everywhere_of_keptRoot inBlock kept))
+        entry code (relOn_of_storageUnchanged (root_entry_storage entry code).symm books) idListed).2⟩)).2
+  rw [opsIn_eq_opsOf, blockDid, Block.BodyRecord.executions, body, ← post]
+  exact chain
 
 end Blanc.V4.Headline

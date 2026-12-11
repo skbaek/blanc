@@ -35,7 +35,9 @@ of the span, each decided by a check proved equal to or sound for the definition
 Expected, and printed: on the honest run every check holds. On the stranger run `keptByB` and
 `nobodyNewFreeB` are false (the approval and the call that follows it), `leftTheSameB` holds (the
 approval is not part of `SamePosition`), and `nestedClauseB` holds vacuously (no member's call nests
-a call in this span). So the repaired `KeptBy` is false through its second part, not its third.
+a call in this span). So the repaired `KeptBy` is false through its second part, not its third, in
+a history that keeps the stranger's operator word apart (since 2026-12-11 `KeptBy`'s parts 2 and 3
+speak only of such accounts; `keptByB` checks the first draft's form, about every account).
 
 **Not checked.** `NobodyNewIn` itself needs `PosmSlotsApart` for the stranger, a premise about the
 hashed storage that the constructed world does not supply (its history is empty); the premise-free

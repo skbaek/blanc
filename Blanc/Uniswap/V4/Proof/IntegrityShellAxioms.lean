@@ -25,3 +25,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.posmShellRules_rowB2ef
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.withoutUnlock_entryClear
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.modify_entryClear
+  [propext, Classical.choice, Quot.sound]

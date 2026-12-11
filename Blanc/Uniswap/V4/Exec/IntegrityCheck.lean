@@ -22,12 +22,20 @@ transaction, each proved to imply (or to be equivalent to) the part it checks:
 
 **Repair (b)** of the evidence note `d14-integrity-price-20261210.md` was taken on 2026-12-10:
 `KeptBy` (`Headline/Integrity.lean`) now has a third part about every call nested in a call by an
-account that may act at the reading. Here that part alone is `NestedClause`, and `KeptBy` is
-`KeptAtEnds` and `NestedClause` together (`keptBy_iff`). `nestedViolationB` finds a violation of
+account that may act at the reading. Here that part alone is `NestedClause`, and `KeptAtEnds` and
+`NestedClause` together give `KeptBy` (`keptBy_of_parts`). `nestedViolationB` finds a violation of
 `NestedClause`; `not_nestedClause_of_check` proves that a violation it finds refutes it, and
-`not_keptBy_of_check` that it refutes `KeptBy`. `nestedClauseB` is a sufficient check of
-`NestedClause` (`nestedClause_of_check`), so with `keptByB` it shows `KeptBy` true on a run
+`not_keptBy_of_check` that it refutes `KeptBy` in any history whose hash premise keeps the
+violating account's operator word apart. `nestedClauseB` is a sufficient check of `NestedClause`
+(`nestedClause_of_check`), so with `keptByB` it shows `KeptBy` true on a run, for any history
 (`keptBy_of_check`).
+
+**The restriction of 2026-12-11.** `KeptBy`'s parts 2 and 3 now speak only of accounts whose
+operator word is kept apart (`PosmSlotsApart hist read t account run`). `KeptAtEnds` and
+`NestedClause` keep the first draft's form, about every account: they are stronger, so the checks
+that show them show `KeptBy` for any history and `run`. A refutation needs the restriction's
+premise for the account it finds, a fact about a history's hashes that a constructed world does not
+have; `not_keptBy_of_check` takes it.
 
 **The conclusion read by the withdrawal** (`LeftTheSame`, section 6 of `Headline/Integrity.lean`):
 `leftTheSameB` decides it (`leftTheSameB_iff`). It is read over a list of items, as every part
@@ -231,17 +239,15 @@ def NestedClause (read : World) (t : U256) (items : List Item) : Prop :=
     ∀ n ninside nafter, Item.call n ninside nafter ∈ everywhere inside →
       ∀ account, Lp.ApprovedOrOwner n.start account t → Lp.ApprovedOrOwner made.start account t
 
-/-- **`KeptBy` is its first draft and the nested clause together.** -/
-theorem keptBy_iff (read : World) (t : U256) (items : List Item) :
-    KeptBy read t items ↔ KeptAtEnds read t items ∧ NestedClause read t items := by
-  constructor
-  · intro h
-    exact ⟨fun made inside after hmem hposm hread =>
-        ⟨(h made inside after hmem hposm hread).1, (h made inside after hmem hposm hread).2.1⟩,
-      fun made inside after hmem hposm hread => (h made inside after hmem hposm hread).2.2⟩
-  · rintro ⟨hends, hnested⟩ made inside after hmem hposm hread
-    exact ⟨(hends made inside after hmem hposm hread).1, (hends made inside after hmem hposm hread).2,
-      hnested made inside after hmem hposm hread⟩
+/-- **The first draft and the nested clause give `KeptBy`**, for any history and `run`: they speak
+of every account, `KeptBy` of those whose operator word is kept apart. -/
+theorem keptBy_of_parts {hist : History} {run : List Item} {read : World} {t : U256}
+    {items : List Item} (hends : KeptAtEnds read t items) (hnested : NestedClause read t items) :
+    KeptBy hist read t run items :=
+  fun made inside after hmem hposm hread =>
+    ⟨(hends made inside after hmem hposm hread).1,
+      fun account _ => (hends made inside after hmem hposm hread).2 account,
+      fun n ninside nafter hn account _ => hnested made inside after hmem hposm hread n ninside nafter hn account⟩
 
 /-- A violation of the nested clause: a member's call to the position manager, a call nested in it,
 and an account (the owner or the approved address where the nested call starts) that may act
@@ -295,9 +301,35 @@ theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
         cases this
     · simp only [List.not_mem_nil] at hv
 
-theorem not_keptBy_of_check {read : World} {t : U256} {items : List Item}
-    (h : nestedViolationB read t items ≠ []) : ¬ KeptBy read t items :=
-  fun hk => not_nestedClause_of_check h ((keptBy_iff read t items).mp hk).2
+/-- **A violation the check finds refutes `KeptBy`**, in any history whose hash premise keeps the
+violating account's operator word apart (`KeptBy`'s parts 2 and 3 speak of no other account). -/
+theorem not_keptBy_of_check {hist : History} {run : List Item} {read : World} {t : U256}
+    {items : List Item} {v : NestedViolation} (found : v ∈ nestedViolationB read t items)
+    (apart : PosmSlotsApart hist read t v.account run) : ¬ KeptBy hist read t run items := by
+  intro hk
+  unfold nestedViolationB at found
+  simp only [List.mem_flatMap] at found
+  obtain ⟨item, hitem, hv⟩ := found
+  match item with
+  | .step _ => simp only [List.not_mem_nil] at hv
+  | .call made inside after =>
+    simp only at hv
+    split at hv
+    · rename_i hguard
+      simp only [Bool.and_eq_true] at hguard
+      simp only [List.mem_flatMap] at hv
+      obtain ⟨nitem, hn, hv⟩ := hv
+      match nitem with
+      | .step _ => simp only [List.not_mem_nil] at hv
+      | .call n ninside nafter =>
+        simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hv
+        obtain ⟨a, ⟨_, hs, hr⟩, rfl⟩ := hv
+        have := (hk made inside after hitem ((runsPosmB_iff _).mp hguard.1)
+          ((approvedOrOwnerB_iff _ _ _).mp hguard.2)).2.2 n ninside nafter hn a apart
+          ((approvedOrOwnerB_iff _ _ _).mp hs)
+        rw [← approvedOrOwnerB_iff, hr] at this
+        cases this
+    · simp only [List.not_mem_nil] at hv
 
 /-- **The nested clause, a sufficient check**: inside every call to the position manager sent by
 an account that may act on `t` at `read`, every nested call starts with nobody able to act who
@@ -322,10 +354,10 @@ theorem nestedClause_of_check {read : World} {t : U256} {items : List Item}
   exact noNewActor_of_check hinner
 
 /-- **The two checks together show `KeptBy`**, the conduct premise as repaired. -/
-theorem keptBy_of_check {read : World} {t : U256} {items : List Item}
-    (hends : keptByB read t items = true) (hnested : nestedClauseB read t items = true) :
-    KeptBy read t items :=
-  (keptBy_iff read t items).mpr (And.intro (keptAtEnds_of_check hends) (nestedClause_of_check hnested))
+theorem keptBy_of_check {hist : History} {run : List Item} {read : World} {t : U256}
+    {items : List Item} (hends : keptByB read t items = true) (hnested : nestedClauseB read t items = true) :
+    KeptBy hist read t run items :=
+  keptBy_of_parts (keptAtEnds_of_check hends) (nestedClause_of_check hnested)
 
 /-! ### The conclusion the withdrawal reads: `LeftTheSame` -/
 

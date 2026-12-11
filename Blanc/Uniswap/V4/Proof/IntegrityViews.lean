@@ -20,19 +20,25 @@ theorem view_quiet {F : Frame.Run.Node} (member : entrySelector F ∈ selectors)
     (n := entrySelector F) rfl small
   exact fun w hw => view_spine member frame.code frame.entered.pc frame.entered.stack word hw
 
+/-- **The twenty call-free views are quiet**: no transient write, no call at all. -/
+theorem view_entries_quiet : PosmQuietOn (· ∈ selectors) := by
+  intro F member frame
+  have permitted := view_quiet member frame
+  refine ⟨(fun w hw op => by have h := permitted w hw; rw [op] at h; cases h), ?_⟩
+  intro c s hc spawn _
+  obtain ⟨m, op⟩ := nodeSpawn_getOp spawn
+  have h := permitted c hc
+  rw [op] at h
+  cases h
+
 /-- All six storage clauses, both protected call clauses, and the lock clause hold for every
 frame entered with any of the twenty listed ABI signatures. -/
 theorem view_frame_rules : PosmFrameRulesOn (· ∈ selectors) := by
   intro F member frame _static _sized
   have permitted := view_quiet member frame
+  obtain ⟨noTransient, sends⟩ := view_entries_quiet F member frame
   obtain ⟨shape, stores⟩ := frame_rules_without_stores (F := F)
-    (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h)
-    (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h)
-    (fun c s hc spawn _ => by
-      obtain ⟨m, op⟩ := nodeSpawn_getOp spawn
-      have h := permitted c hc
-      rw [op] at h
-      cases h)
+    (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h) noTransient sends
   exact ⟨shape, fun ref t a _ => stores ref t a⟩
 
 end Blanc.V4.Proof

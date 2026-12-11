@@ -4,6 +4,7 @@ import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksA
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksB
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
+import Blanc.Lift.UniswapV4.PoolManager.GasPricedTicks
 
 /-!
 # W12: the manager's `modifyLiquidity`, the two tick updates of a removal walked with their gas
@@ -582,6 +583,253 @@ theorem tickFlags_walk {ctx : CallContext} {s : Frame.State} {W : World} {G c : 
   flipCallerBoth R h (mm35_size W ctx) (mm35_w80 W ctx) (mm35_w240 W ctx) (mm35_w2c0 W ctx)
     lowerAligned upperAligned gas k
 
+/-! ### The bitmap flips, priced by what the walk knows
+
+A taken flip reads its bitmap word at `0x4135` just before it writes it at `0x4138`, so the write
+is to a warm slot and costs at most `20000` (`Sh.sstore_warm`) in place of `22100`. Whether the
+write sets a clear word depends on the bit being set, a fact the walk does not carry, so no cheaper
+price is claimed. -/
+
+private theorem flipTick_store_priced {s : Frame.State} {m : Memory} {G c : Nat} {S : List U256}
+    {slot compressed ret : U256} (hc : ctx.code = code)
+    (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
+    (h : Sh W s (slot :: 0xff :: 1 :: compressed :: ret :: S) m G (c + 134))
+    (dest : jumpdestOk code ret.toNat = true) (gas : c + 22260 ≤ G) (room : S.length + 8 < 1024)
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 22000 →
+      Sh (sstoreWorld W ctx.recipient slot
+        ((sget W ctx slot).xor ((1 : U256) <<< (compressed.and 0xff).toNat))) s' S m G' (c + 22260) →
+        Reach ⟨ret.toNat, ctx, s'⟩ P) :
+    Reach ⟨0x4131, ctx, s⟩ P := by
+  have opcodes := forks_opcodes _ fork
+  let mask := (1 : U256) <<< (compressed.and 0xff).toNat
+  refine h.swap hc 2 (S' := compressed :: 0xff :: 1 :: slot :: ret :: S) rfl (pc := 0x4131) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 137) rfl fun _ h137 => ?_
+  refine h137.bin hc (pc := 0x4132) (op := .and) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega) (compressed.and 0xff) rfl
+    (c + 140) rfl fun _ h140 => ?_
+  refine h140.shl hc (pc := 0x4133)
+    (nextAt_trie (by decide +kernel)) opcodes.2 (by omega) (by simp only [List.length_cons]; omega) mask rfl
+    (c + 143) rfl fun _ h143 => ?_
+  refine h143.dup hc 1 rfl (pc := 0x4134)
+    (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega)
+    (c + 146) rfl fun _ h146 => ?_
+  refine h146.sload_mark hc (pc := 0x4135)
+    (nextAt_trie (by decide +kernel)) fork (by omega) (by simp only [List.length_cons]; omega)
+    (c + 2246) (by omega) fun _ loadStart loadLower loadUpper h2246 hot => ?_
+  refine Sh.warm (pc' := 0x4138) (R := fun t => Sh W t (slot :: (sget W ctx slot).xor mask :: ret :: S)
+      m loadStart (c + 2252)) hot ?_ ?_
+  · intro P' kw
+    refine h2246.bin hc (pc := 0x4136) (op := .xor) rfl
+      (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega) ((sget W ctx slot).xor mask) rfl
+      (c + 2249) rfl fun _ h2249 => ?_
+    exact h2249.swap hc 0 (S' := slot :: (sget W ctx slot).xor mask :: ret :: S) rfl (pc := 0x4137) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 2252) rfl kw
+  intro _ h2252 hot2252
+  refine h2252.sstore_warm hc (pc := 0x4138) (nextAt_trie (by decide +kernel)) fork notStatic hot2252
+    (by omega) (c + 22252) (by omega) fun _ writeStart writeLower writeUpper h22252 => ?_
+  refine h22252.jump hc (pc := 0x4139) (jumpAt_trie (by decide +kernel)) dest (by omega) ret.toNat
+    (c + 22260) (by omega) rfl fun state ready => ?_
+  exact k state writeStart (by omega) (by omega) ready
+
+/-- **The deployed bitmap helper, priced**: `flipTick_forward` with the word's write warm (it is
+read just before), at most `22260` gas in place of `24360`. -/
+theorem flipTick_forward_priced {s : Frame.State} {m : Memory} {G c : Nat} {S : List U256}
+    {bitmapBase tick spacing ret : U256} (hc : ctx.code = code)
+    (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
+    (h : Sh W s (bitmapBase :: tick :: spacing :: ret :: S) m G c)
+    (paid : m.size = 768)
+    (aligned : (U256.signextend 2 tick).smod (U256.signextend 2 spacing) = 0)
+    (dest : jumpdestOk code ret.toNat = true) (gas : c + 22260 ≤ G)
+    (room : S.length + 8 < 1024)
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 22000 →
+      Sh (flipTickWorld W ctx bitmapBase tick spacing) s' S (flipTickMemory m bitmapBase tick spacing)
+        G' (c + 22260) → Reach ⟨ret.toNat, ctx, s'⟩ P) :
+    Reach ⟨0x410c, ctx, s⟩ P := by
+  refine flipTick_align hc h aligned (by omega) room fun _ alignedState => ?_
+  refine flipTick_hash hc fork (tick := tick) (spacing := spacing)
+    alignedState paid (by omega) room fun _ storedHash => ?_
+  exact flipTick_store_priced hc fork notStatic storedHash dest gas room k
+
+private theorem flipCallerLower_priced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {flag : U256} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (0x1c85 :: flag :: tickFlagTail ctx) m G c)
+    (paid : m.size = 768) (base : m.wordAt 0x80 = poolSlot ctx)
+    (spacing : m.wordAt 0x240 = U256.signextend 2 (cw ctx 0x64))
+    (aligned : flag ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (gas : c + 22332 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 22000 →
+      Sh (if flag = 0 then W else
+          flipTickWorld W ctx (poolSlot ctx + 5) (tickFlagTick ctx 0xa4) (tickFlagSpacing ctx))
+        t (tickFlagTail ctx) (if flag = 0 then m else
+          flipTickMemory m (poolSlot ctx + 5) (tickFlagTick ctx 0xa4) (tickFlagSpacing ctx))
+        G' (c + (if flag = 0 then 10 else 22332)) →
+      Reach ⟨0x1c5f, ctx, t⟩ P) :
+    Reach ⟨0x1c5e, ctx, s⟩ P := by
+  have hc := R.code
+  by_cases clear : flag = 0
+  · simp only [ite_eq_left clear] at k
+    exact (h.snd_eq clear).jumpi_fall hc (pc := 0x1c5e) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 10) rfl fun t ready => k t G (Nat.le_refl _) (by omega) ready
+  · simp only [ite_eq_right clear] at k
+    refine h.jumpi_taken hc (pc := 0x1c5e) (jumpAt_trie (by decide +kernel)) clear (by decide +kernel)
+      (by omega) 0x1c85 (c + 10) rfl rfl fun _ h10 => ?_
+    refine flipCaller_prepareLower hc h10 paid base spacing (by omega) fun _ prepared => ?_
+    refine flipTick_forward_priced hc R.fork R.notStatic prepared paid (aligned clear)
+      (by decide +kernel) (by omega) (by change 12 + 8 < 1024; decide)
+      fun _ G' lower upper returned => ?_
+    have h22320 := returned.regas (G' := G') (c' := c + 22320) (by omega) (by omega)
+    refine h22320.jumpdest hc (pc := 0x1c9c) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 22321) (by omega) fun _ h22321 => ?_
+    refine h22321.push hc (pc := 0x1c9d) [0x1c, 0x5f] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by change 12 < 1024; decide)
+      0x1c5f (c + 22324) rfl (by omega) fun _ h22324 => ?_
+    exact h22324.jump hc (pc := 0x1ca0) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x1c5f (c + 22332) rfl (by omega) fun t ready => k t G' lower upper ready
+
+private theorem flipCallerUpper_priced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {flag : U256} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (tickFlagTail ctx) m G c)
+    (paid : m.size = 768) (base : m.wordAt 0x80 = poolSlot ctx)
+    (spacing : m.wordAt 0x240 = U256.signextend 2 (cw ctx 0x64))
+    (flagWord : m.wordAt 0x2c0 = flag)
+    (aligned : flag ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (gas : c + 22350 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 22000 →
+      Sh (if flag = 0 then W else
+          flipTickWorld W ctx (poolSlot ctx + 5) (tickFlagTick ctx 0xc4) (tickFlagSpacing ctx))
+        t (tickFlagTail ctx) (if flag = 0 then m else
+          flipTickMemory m (poolSlot ctx + 5) (tickFlagTick ctx 0xc4) (tickFlagSpacing ctx))
+        G' (c + (if flag = 0 then 29 else 22350)) →
+      Reach ⟨0x165a, ctx, t⟩ P) :
+    Reach ⟨0x1c5f, ctx, s⟩ P := by
+  have hc := R.code
+  have flagInside : memorySizeAfterAccess m.size 0x2c0 32 = m.size := by rw [paid]; decide
+  refine h.jumpdest hc (pc := 0x1c5f) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x1c60) [0x40] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 12 < 1024; decide)
+    0x40 (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x1c62) 4 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 13 < 1024; decide) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.bin hc (pc := 0x1c63) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 12 < 1024; decide)
+    0x2c0 (by decide +kernel) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.mload hc (pc := 0x1c64) (nextAt_trie (by decide +kernel)) flagInside
+    (by omega) (by change 12 < 1024; decide) flag flagWord (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.un hc (pc := 0x1c65) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 12 < 1024; decide)
+    (U256.eqCheck flag 0) rfl (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.push hc (pc := 0x1c66) [0x16, 0x5a] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 13 < 1024; decide)
+    0x165a (c + 19) rfl (by omega) fun _ h19 => ?_
+  by_cases clear : flag = 0
+  · simp only [ite_eq_left clear] at k
+    have taken : U256.eqCheck flag 0 ≠ 0 := by rw [U256.eqCheck, ite_eq_left clear]; decide
+    exact h19.jumpi_taken hc (pc := 0x1c69) (jumpAt_trie (by decide +kernel)) taken (by decide +kernel)
+      (by omega) 0x165a (c + 29) rfl (by omega) fun t ready => k t G (Nat.le_refl _) (by omega) ready
+  · simp only [ite_eq_right clear] at k
+    have fall : U256.eqCheck flag 0 = 0 := by rw [U256.eqCheck, ite_eq_right clear]
+    refine (h19.snd_eq fall).jumpi_fall hc (pc := 0x1c69) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 29) (by omega) fun _ h29 => ?_
+    refine flipCaller_prepareUpper hc h29 paid base spacing (by omega) fun _ prepared => ?_
+    refine flipTick_forward_priced hc R.fork R.notStatic prepared paid (aligned clear)
+      (by decide +kernel) (by omega) (by change 12 + 8 < 1024; decide)
+      fun _ G' lower upper returned => ?_
+    have h22338 := returned.regas (G' := G') (c' := c + 22338) (by omega) (by omega)
+    refine h22338.jumpdest hc (pc := 0x1c80) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 22339) (by omega) fun _ h22339 => ?_
+    refine h22339.push hc (pc := 0x1c81) [0x16, 0x5a] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by change 12 < 1024; decide)
+      0x165a (c + 22342) rfl (by omega) fun _ h22342 => ?_
+    exact h22342.jump hc (pc := 0x1c84) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x165a (c + 22350) rfl (by omega) fun t ready => k t G' lower upper ready
+
+private theorem flipCallerBoth_priced {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {lowerFlag upperFlag : U256} {P : Frame.Running → Prop} (R : Req ctx)
+    (h : Sh W s (0x1c85 :: lowerFlag :: tickFlagTail ctx) m G c)
+    (paid : m.size = 768) (baseWord : m.wordAt 0x80 = poolSlot ctx)
+    (spacingWord : m.wordAt 0x240 = U256.signextend 2 (cw ctx 0x64))
+    (upperWord : m.wordAt 0x2c0 = upperFlag)
+    (lowerAligned : lowerFlag ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (upperAligned : upperFlag ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (gas : c + 44682 ≤ G)
+    (k :
+      let base := poolSlot ctx + 5
+      let spacing := tickFlagSpacing ctx
+      let lower := tickFlagTick ctx 0xa4
+      let upper := tickFlagTick ctx 0xc4
+      let W0 := W
+      let m0 := m
+      let W1 := if lowerFlag = 0 then W0 else flipTickWorld W0 ctx base lower spacing
+      let m1 := if lowerFlag = 0 then m0 else flipTickMemory m0 base lower spacing
+      let W2 := if upperFlag = 0 then W1 else flipTickWorld W1 ctx base upper spacing
+      let m2 := if upperFlag = 0 then m1 else flipTickMemory m1 base upper spacing
+      ∀ t G', G ≤ G' → G' ≤ G + 44000 →
+        Sh W2 t (tickFlagTail ctx) m2 G'
+          (c + (if lowerFlag = 0 then 10 else 22332) + (if upperFlag = 0 then 29 else 22350)) →
+        Reach ⟨0x165a, ctx, t⟩ P) :
+    Reach ⟨0x1c5e, ctx, s⟩ P := by
+  let base := poolSlot ctx + 5
+  let spacing := tickFlagSpacing ctx
+  let lower := tickFlagTick ctx 0xa4
+  let m1 := if lowerFlag = 0 then m else flipTickMemory m base lower spacing
+  have afterLowerPaid : m1.size = 768 := by
+    by_cases clear : lowerFlag = 0
+    · simpa only [m1, ite_eq_left clear] using paid
+    · simpa only [m1, ite_eq_right clear] using flipTickMemory_size paid base lower spacing
+  have afterLowerWord (i : Nat) (outside : 64 ≤ i) : m1.wordAt i = m.wordAt i := by
+    change (if lowerFlag = 0 then m else flipTickMemory m base lower spacing).wordAt i = m.wordAt i
+    split
+    · rfl
+    · exact flipCaller_scratchWord m base lower spacing i outside
+  have lowerBound : (if lowerFlag = 0 then 10 else 22332) ≤ 22332 := by
+    split <;> decide
+  have lowerBudget : c + (if lowerFlag = 0 then 10 else 22332) + 22350 ≤ G := by omega
+  refine flipCallerLower_priced R h paid baseWord spacingWord lowerAligned (by omega)
+    fun _ G1 low1 high1 ready => ?_
+  refine flipCallerUpper_priced R ready afterLowerPaid
+    ((afterLowerWord 0x80 (by decide)).trans baseWord)
+    ((afterLowerWord 0x240 (by decide)).trans spacingWord)
+    ((afterLowerWord 0x2c0 (by decide)).trans upperWord) upperAligned
+    (lowerBudget.trans low1) fun t G2 low2 high2 done => ?_
+  exact k t G2 (low1.trans low2) (by omega) done
+
+/-- **`tickFlags_walk`, priced**: each taken flip writes its bitmap word warm, `22332` and
+`22350` in place of `24432` and `24450`. -/
+theorem tickFlags_walk_priced {ctx : CallContext} {s : Frame.State} {W : World} {G c : Nat}
+    {P : Frame.Running → Prop} (R : Req ctx)
+    (h : Sh (worldTicks W ctx) s (0x1c85 :: U256.eqCheck (lowerSame W ctx) 0 :: tickFlagTail ctx)
+      (mm35 W ctx) G c)
+    (lowerAligned : U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (upperAligned : U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (gas : c + 44682 ≤ G)
+    (k :
+      let lowerFlag := U256.eqCheck (lowerSame W ctx) 0
+      let upperFlag := U256.eqCheck (upperSame W ctx) 0
+      let base := poolSlot ctx + 5
+      let spacing := tickFlagSpacing ctx
+      let lower := tickFlagTick ctx 0xa4
+      let upper := tickFlagTick ctx 0xc4
+      let W0 := worldTicks W ctx
+      let m0 := mm35 W ctx
+      let W1 := if lowerFlag = 0 then W0 else flipTickWorld W0 ctx base lower spacing
+      let m1 := if lowerFlag = 0 then m0 else flipTickMemory m0 base lower spacing
+      let W2 := if upperFlag = 0 then W1 else flipTickWorld W1 ctx base upper spacing
+      let m2 := if upperFlag = 0 then m1 else flipTickMemory m1 base upper spacing
+      ∀ t G', G ≤ G' → G' ≤ G + 44000 →
+        Sh W2 t (tickFlagTail ctx) m2 G'
+          (c + (if lowerFlag = 0 then 10 else 22332) + (if upperFlag = 0 then 29 else 22350)) →
+        Reach ⟨0x165a, ctx, t⟩ P) :
+    Reach ⟨0x1c5e, ctx, s⟩ P :=
+  flipCallerBoth_priced R h (mm35_size W ctx) (mm35_w80 W ctx) (mm35_w240 W ctx) (mm35_w2c0 W ctx)
+    lowerAligned upperAligned gas k
+
 private def flipMemoryIf (flag : U256) (m : Memory) (bitmapBase tick spacing : U256) : Memory :=
   if flag = 0 then m else flipTickMemory m bitmapBase tick spacing
 
@@ -777,18 +1025,16 @@ private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
     (c + 88) rfl fun _ h88 => ?_
   exact k _ h88
 
-private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : Nat}
+private theorem inside_upper_slot_toRead {s : Frame.State} {m : Memory} {G c : Nat}
     {base pid tp off len up d lo rp : U256}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [tickSlot base lo, d, 0, 0x140, pid, tp, off, len, up, base + 4,
       lo, 0xa0, rp, 0x5a6bcfda] (insideScratch m base lo) G (c + 88))
-    (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 2297 ≤ G)
-    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
-      Sh W t [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
-        insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+    (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 166 ≤ G)
+    (k : ∀ t, Sh W t [base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
         tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda]
-        (insideScratch (insideScratch m base lo) base up) G' (c + 2297) →
-      Reach ⟨0x1690, ctx, t⟩ P) :
+        (insideScratch (insideScratch m base lo) base up) G (c + 166) →
+      Reach ⟨0x1681, ctx, t⟩ P) :
     Reach ⟨0x1670, ctx, s⟩ P := by
   have opcodes := forks_opcodes _ fork
   let ml := insideScratch m base lo
@@ -843,33 +1089,64 @@ private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : N
       change memorySizeAfterAccess mu.size 128 32 = mu.size
       rw [muSize]; decide) (by omega) (by change 14 < 1024; decide) base upperBaseLoad
     (c + 166) rfl fun _ h166 => ?_
-  refine h166.sload hc (pc := 0x1681) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 14 < 1024; decide)
-    (c + 2266) (by omega) fun _ G' hG hG' h2266 => ?_
+  exact k _ h166
+
+private theorem inside_upper_slot_after {s : Frame.State} {m : Memory} {G c : Nat}
+    {base pid tp off len up d lo rp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h2266 : Sh W s [sget W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+        tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda] m G c)
+    (gas : c + 31 ≤ G)
+    (k : ∀ t, Sh W t [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
+        insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+        tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda] m G (c + 31) →
+      Reach ⟨0x1690, ctx, t⟩ P) :
+    Reach ⟨0x1682, ctx, s⟩ P := by
+  have opcodes := forks_opcodes _ fork
   refine h2266.push hc (pc := 0x1682) [0xa0] (by decide) (nextAt_trie (by decide +kernel))
-    (by decide) (by omega) (by change 15 < 1024; decide) 0xa0 (c + 2269) rfl rfl fun _ h2269 => ?_
+    (by decide) (by omega) (by change 15 < 1024; decide) 0xa0 (c + 3) rfl rfl fun _ h2269 => ?_
   refine h2269.shrv hc (pc := 0x1684) (nextAt_trie (by decide +kernel)) opcodes.2 (by omega) (by change 14 < 1024; decide)
     (sget W ctx base >>> U256.toNat 0xa0) rfl
-    (c + 2272) rfl fun _ h2272 => ?_
+    (c + 6) rfl fun _ h2272 => ?_
   refine h2272.push hc (pc := 0x1685) [0x02] (by decide) (nextAt_trie (by decide +kernel))
-    (by decide) (by omega) (by change 15 < 1024; decide) 0x02 (c + 2275) rfl rfl fun _ h2275 => ?_
+    (by decide) (by omega) (by change 15 < 1024; decide) 0x02 (c + 9) rfl rfl fun _ h2275 => ?_
   refine h2275.binLow hc (pc := 0x1687) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by change 14 < 1024; decide) (insideCurrentTick W ctx base) rfl
-    (c + 2280) rfl fun _ h2280 => ?_
+    (c + 14) rfl fun _ h2280 => ?_
   refine h2280.dup hc 11 rfl (pc := 0x1688) (nextAt_trie (by decide +kernel)) (by omega) (by change 15 < 1024; decide)
-    (c + 2283) rfl fun _ h2283 => ?_
+    (c + 17) rfl fun _ h2283 => ?_
   refine h2283.dup hc 1 rfl (pc := 0x1689) (nextAt_trie (by decide +kernel)) (by omega) (by change 16 < 1024; decide)
-    (c + 2286) rfl fun _ h2286 => ?_
+    (c + 20) rfl fun _ h2286 => ?_
   refine h2286.bin hc (pc := 0x168a) (op := .slt) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by change 15 < 1024; decide) (U256.sltCheck (insideCurrentTick W ctx base) lo) rfl
-    (c + 2289) rfl fun _ h2289 => ?_
+    (c + 23) rfl fun _ h2289 => ?_
   refine h2289.push0 hc (pc := 0x168b) (by decide) (nextAt_trie (by decide +kernel)) opcodes.1 (by omega) (by change 16 < 1024; decide)
-    (c + 2291) rfl fun _ h2291 => ?_
+    (c + 25) rfl fun _ h2291 => ?_
   refine h2291.bin hc (pc := 0x168c) (op := .eq) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by change 15 < 1024; decide) (U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo)) rfl
-    (c + 2294) rfl fun _ h2294 => ?_
+    (c + 28) rfl fun _ h2294 => ?_
   refine h2294.push hc (pc := 0x168d) [0x1a, 0xcf] (by decide) (nextAt_trie (by decide +kernel))
-    (by decide) (by omega) (by change 16 < 1024; decide) 0x1acf (c + 2297) rfl rfl fun _ h2297 => ?_
-  exact k _ G' hG hG' h2297
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x1acf (c + 31) rfl rfl fun _ h2297 => ?_
+  exact k _ h2297
+
+
+private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : Nat}
+    {base pid tp off len up d lo rp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s [tickSlot base lo, d, 0, 0x140, pid, tp, off, len, up, base + 4,
+      lo, 0xa0, rp, 0x5a6bcfda] (insideScratch m base lo) G (c + 88))
+    (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 2297 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
+        insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+        tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda]
+        (insideScratch (insideScratch m base lo) base up) G' (c + 2297) →
+      Reach ⟨0x1690, ctx, t⟩ P) :
+    Reach ⟨0x1670, ctx, s⟩ P := by
+  refine inside_upper_slot_toRead hc fork h paid hb (by omega) fun _ h166 => ?_
+  refine h166.sload hc (pc := 0x1681) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 14 < 1024; decide)
+    (c + 2266) (by omega) fun _ G' hG hG' h2266 => ?_
+  exact inside_upper_slot_after hc fork h2266 (by omega) fun t ready => k t G' hG hG' ready
 
 /-- From the shared fee-growth entry to the first fee-growth branch. The static charge is 197
 and the storage read is priced at 2100, returning any warm-read saving in `G'`. -/
@@ -887,6 +1164,39 @@ theorem inside_to_first_branch {s : Frame.State} {m : Memory} {G c : Nat}
     Reach ⟨0x165a, ctx, s⟩ P := by
   refine inside_lower_slot hc fork h paid hb (by omega) fun _ lower => ?_
   exact inside_upper_slot_branch hc fork lower paid hb gas k
+
+/-- **`inside_to_first_branch`, priced**: with the pool's first word already read in the frame
+(the head reads it at `0x3577`), its read here at `0x1681` costs `100`: `297` gas in place of
+`2297`. -/
+theorem inside_to_first_branch_priced {s : Frame.State} {m : Memory} {G c : Nat}
+    {base pid tp off len up d lo rp : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s [0, 0x140, pid, tp, off, len, up, d, lo, 0xa0, rp, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (hb : m.wordAt 0x80 = base)
+    (hot : (ctx.recipient, base) ∈ s.accessedStorageKeys) (gas : c + 297 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G →
+      Sh W t [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
+        insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+        tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda]
+        (insideScratch (insideScratch m base lo) base up) G' (c + 297) →
+      (ctx.recipient, base) ∈ t.accessedStorageKeys →
+      Reach ⟨0x1690, ctx, t⟩ P) :
+    Reach ⟨0x165a, ctx, s⟩ P := by
+  refine Sh.warm (pc' := 0x1681) (R := fun t => Sh W t [base, tickSlot base up, d, 0, 0x140, pid, tp,
+      off, len, up, tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda]
+      (insideScratch (insideScratch m base lo) base up) G (c + 166)) hot
+    (fun kw => inside_lower_slot hc fork h paid hb (by omega) fun _ lower =>
+      inside_upper_slot_toRead hc fork lower paid hb (by omega) kw) fun _ h166 hot166 => ?_
+  refine Sh.warm (pc' := 0x1690) (R := fun t => Sh W t [0x1acf,
+      U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
+      insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+      tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda]
+      (insideScratch (insideScratch m base lo) base up) G (c + 266 + 31)) hot166 ?_
+    fun t ready warm => k t G (Nat.le_refl _) (Nat.le_refl _) ready warm
+  intro P' kw
+  refine h166.sload_warm hc (pc := 0x1681) (nextAt_trie (by decide +kernel)) fork hot166 (by omega)
+    (by change 14 < 1024; decide) (c + 266) (by omega) fun _ h266 => ?_
+  exact inside_upper_slot_after hc fork h266 (by omega) kw
 
 /-- Reserve from the first fee-growth branch to the position record. -/
 def insideBranchReserve (ct lo up : U256) : Nat :=
@@ -1477,6 +1787,31 @@ theorem positionFeeMemory_facts (W : World) (ctx : CallContext) (updated : Bool)
   · exact positionFeeMemory_from ctx (tickFlagsMemory W ctx) (tickFlagsMemory_paid W ctx).1
       (tickFlagsMemory_wordAt W ctx)
 
+/-- **The clear flags the removal's body reads** at `0x280` and `0x2c0` of its fee-entry memory are
+the two ticks' flip flags of the world it entered with: `0` exactly when the tick's gross liquidity
+is zero after the removal exactly when it was before. -/
+theorem positionFeeEntryMemory_flags (W : World) (ctx : CallContext) :
+    (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)).wordAt 0x280 =
+        U256.eqCheck (lowerSame W ctx) 0 ∧
+      (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)).wordAt 0x2c0 =
+        U256.eqCheck (upperSame W ctx) 0 := by
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let salt := cw ctx 0x104
+  have entry (i : Nat) (outside : 64 ≤ i) (beforeHash : i + 32 ≤ 0x300) :
+      (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)).wordAt i =
+        (mm35 W ctx).wordAt i := by
+    unfold positionFeeEntryMemory
+    dsimp only
+    rw [positionMemory_wordAt _ ctx.caller lo up salt base i outside beforeHash,
+      insideScratch_wordAt _ base up i outside, insideScratch_wordAt _ base lo i outside]
+    unfold tickFlagsMemory
+    dsimp only
+    rw [flipMemoryIf_wordAt _ _ _ _ _ i outside, flipMemoryIf_wordAt _ _ _ _ _ i outside]
+  exact ⟨(entry 0x280 (by decide) (by decide)).trans (mm35_w280 W ctx),
+    (entry 0x2c0 (by decide) (by decide)).trans (mm35_w2c0 W ctx)⟩
+
 /-- A fresh deployed call reaches the fee calculation with its position liquidity step performed.
 The two successful branches either keep the existing position or update its packed liquidity
 word. Both pass the original liquidity to the fee calculation. -/
@@ -1560,5 +1895,206 @@ theorem to_position_fees {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W 
   refine positionUpdate_walk (slot := slot) R loaded sign live fits (by omega)
     fun t G3 low3 high3 fees => ?_
   exact k t G3 (low1.trans (low2.trans low3)) (by omega) fees
+
+/-! ### The prefix of a removal, priced by what the walk knows
+
+The head, the two tick updates, the bitmap tests and flips, the fee growth inside the range and
+the position update, with the storage accesses the walk can price below their worst case:
+both ticks' first words (`ticks_walk_priced`, `38400` less), each taken bitmap flip
+(`tickFlags_walk_priced`, `2100` less each), the pool's first word re-read warm at `0x1681`
+(`inside_to_first_branch_priced`, `2000` less; the head reads it at `0x3577`, `head_walk_mark`)
+and the position's liquidity word (`positionLoad_walk_priced`, `positionUpdate_walk_priced`,
+`21200` less). Every other stretch is the old walk's; the pool's first word's warmth is carried
+across them (`Sh.warm`) and handed to the continuation, for the principal's own read of it
+(`principal_nonzero_route_priced`). -/
+
+/-- The charge through both nonzero-delta bitmap tests and any taken flips, with both ticks'
+first-word writes priced warm and nonzero (`ticks_walk_priced`) and each taken flip's write warm
+(`tickFlags_walk_priced`): `tickFlagsCharge` less `38400` and `2100` per taken flip. -/
+def tickFlagsChargePriced (W : World) (ctx : CallContext) : Nat :=
+  15292 + (if U256.eqCheck (lowerSame W ctx) 0 = 0 then 10 else 22332) +
+    (if U256.eqCheck (upperSame W ctx) 0 = 0 then 29 else 22350)
+
+theorem tickFlagsChargePriced_add (W : World) (ctx : CallContext) :
+    tickFlagsChargePriced W ctx + 38400 +
+        (if U256.eqCheck (lowerSame W ctx) 0 = 0 then 0 else 2100) +
+        (if U256.eqCheck (upperSame W ctx) 0 = 0 then 0 else 2100) = tickFlagsCharge W ctx := by
+  unfold tickFlagsChargePriced tickFlagsCharge
+  split <;> split <;> omega
+
+private theorem tickFlagsChargePriced_le (W : World) (ctx : CallContext) :
+    tickFlagsChargePriced W ctx ≤ 59974 := by
+  unfold tickFlagsChargePriced
+  split <;> split <;> omega
+
+/-- **`to_inside` for a nonzero delta, priced** (`tickFlagsChargePriced` in place of
+`tickFlagsCharge`): from the frame's entry to the shared liquidity body, handing on the warmth of
+the pool's first word. -/
+theorem to_inside_priced {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0)
+    (T : TickFacts W ctx)
+    (lowerAligned : U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (upperAligned : U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (budget : 59974 ≤ G)
+    (k : ∀ state G', G ≤ G' → G' ≤ G + 55800 →
+      (tickFlagsMemory W ctx).size = 768 → (tickFlagsMemory W ctx).wordAt 0x80 = poolSlot ctx →
+      Sh (tickFlagsWorld W ctx) state (tickFlagTail ctx) (tickFlagsMemory W ctx) G'
+        (tickFlagsChargePriced W ctx) →
+      (ctx.recipient, poolSlot ctx) ∈ state.accessedStorageKeys →
+      Reach ⟨0x165a, ctx, state⟩ P) :
+    Reach ⟨0, ctx, s⟩ P := by
+  have bound := tickFlagsChargePriced_le W ctx
+  refine head_walk_mark R F initial (by omega) fun state G1 headLower headUpper ready hot => ?_
+  refine Sh.warm (pc' := 0x1c5e) (R := fun t => ∃ G2, G1 ≤ G2 ∧ G2 ≤ G1 + 9800 ∧
+      Sh (worldTicks W ctx) t (0x1c85 :: U256.eqCheck (lowerSame W ctx) 0 :: tickFlagTail ctx)
+        (mm35 W ctx) G2 15292) hot
+    (fun kw => ticks_walk_priced R T ready (by omega) fun t G2 low high atFlags =>
+      kw t ⟨G2, low, high, atFlags⟩) ?_
+  rintro state ⟨G2, ticksLower, ticksUpper, atFlags⟩ hot
+  refine Sh.warm (pc' := 0x165a) (R := fun t => ∃ G3, G2 ≤ G3 ∧ G3 ≤ G2 + 44000 ∧
+      Sh (tickFlagsWorld W ctx) t (tickFlagTail ctx) (tickFlagsMemory W ctx) G3
+        (tickFlagsChargePriced W ctx)) hot
+    (fun kw => tickFlags_walk_priced R atFlags lowerAligned upperAligned (by omega)
+      fun t G3 low high inside => kw t ⟨G3, low, high, inside⟩) ?_
+  rintro state ⟨G3, flagsLower, flagsUpper, inside⟩ hot
+  have paid := tickFlagsMemory_paid W ctx
+  exact k state G3 (by omega) (by omega) paid.1 paid.2 inside hot
+
+/-- **`to_position` for a nonzero delta, priced**: `to_inside_priced`, then the fee growth inside
+the range, with the pool's first word re-read warm at `0x1681` (`297` in place of `2297`). -/
+theorem to_position_priced {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0)
+    (T : TickFacts W ctx)
+    (lowerAligned : U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (upperAligned : U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (budget : 73015 ≤ G) :
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let W1 := tickFlagsWorld W ctx
+    (∀ state G', G ≤ G' → G' ≤ G + 67800 →
+      Sh W1 state [0x1c0, U256.signextend 0xf (cw ctx 0xe4), 0, 0x140, poolId ctx,
+        0x280, 0x164, 0, up, insideWord W1 ctx.recipient base lo up 1,
+        lo, 0xa0, insideWord W1 ctx.recipient base lo up 2, 0x5a6bcfda]
+        (insideScratch (insideScratch (tickFlagsMemory W ctx) base lo) base up) G'
+        (tickFlagsChargePriced W ctx + 297 + insideBranchReserve (insideCurrentTick W1 ctx base) lo up) →
+      (ctx.recipient, base) ∈ state.accessedStorageKeys →
+      Reach ⟨0x16aa, ctx, state⟩ P) →
+    Reach ⟨0, ctx, s⟩ P := by
+  intro base lo up W1 k
+  have charges := tickFlagsChargePriced_le W ctx
+  have branchReserve := insideBranchReserve_le (insideCurrentTick W1 ctx base) lo up
+  refine to_inside_priced R F initial T lowerAligned upperAligned (by omega)
+    fun state G1 headLower headUpper paid baseWord ready hot => ?_
+  change Sh W1 state (tickFlagTail ctx) (tickFlagsMemory W ctx) G1 (tickFlagsChargePriced W ctx)
+    at ready
+  refine inside_to_first_branch_priced R.code R.fork (base := base) ready paid baseWord hot (by omega)
+    fun state G2 firstLower firstUpper atBranch hot => ?_
+  let m := insideScratch (insideScratch (tickFlagsMemory W ctx) base lo) base up
+  have branchPaid : m.size = 768 := insideScratch_size (insideScratch_size paid base lo) base up
+  have branchBase : m.wordAt 0x80 = base :=
+    (insideScratch_wordAt _ _ _ 0x80 (by decide)).trans
+      ((insideScratch_wordAt _ _ _ 0x80 (by decide)).trans baseWord)
+  have branchReads := insideBranchReads_le (insideCurrentTick W1 ctx base) lo up
+  have branchGas : tickFlagsChargePriced W ctx + 297 +
+      insideBranchReserve (insideCurrentTick W1 ctx base) lo up ≤ G2 := by
+    omega
+  refine Sh.warm (pc' := 0x16aa) (R := fun t => ∃ G3, G2 ≤ G3 ∧
+      G3 ≤ G2 + 2000 * insideBranchReads (insideCurrentTick W1 ctx base) lo up ∧
+      Sh W1 t [0x1c0, U256.signextend 0xf (cw ctx 0xe4), 0, 0x140, poolId ctx,
+        0x280, 0x164, 0, up, insideWord W1 ctx.recipient base lo up 1,
+        lo, 0xa0, insideWord W1 ctx.recipient base lo up 2, 0x5a6bcfda] m G3
+        (tickFlagsChargePriced W ctx + 297 + insideBranchReserve (insideCurrentTick W1 ctx base) lo up))
+    hot (fun kw => inside_branch_to_position R.code R.fork (base := base) (lo := lo) (up := up)
+      atBranch branchPaid branchBase branchGas fun t G3 low high atPosition =>
+        kw t ⟨G3, low, high, atPosition⟩) ?_
+  rintro state ⟨G3, branchLower, branchUpper, atPosition⟩ hot
+  exact k state G3 (headLower.trans (firstLower.trans branchLower)) (by omega) atPosition hot
+
+/-- **`to_position_fees` for a removal, priced**: from the frame's entry to the fee computation,
+`tickFlagsChargePriced + 297 + insideBranchReserve + 2365 + 3187` (at most `78567`) in place of
+`tickFlagsCharge + 2297 + insideBranchReserve + 2365 + 24387` (at most `144367`), handing on the
+warmth of the pool's first word. The position word's nonzero-ness, which prices its write,
+follows from the removal's own facts: the delta is negative (`TickFacts.deltaNegative`) and the
+new liquidity fits (`word_ne_zero_of_neg_fits`). -/
+theorem to_position_fees_priced {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0) :
+    let d := U256.signextend 0xf (cw ctx 0xe4)
+    let W1 := tickFlagsWorld W ctx
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let salt := cw ctx 0x104
+    let slot := positionSlot base ctx.caller lo up salt
+    let old := sget W1 ctx slot
+    let m := insideScratch (insideScratch (tickFlagsMemory W ctx) base lo) base up
+    d ≠ 0 →
+    TickFacts W ctx →
+    (U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    78567 ≤ G →
+    (∀ t G', G ≤ G' → G' ≤ G + 67800 + 4900 →
+      Sh (sstoreWorld W1 ctx.recipient slot (positionLiquidityStoreWord old (positionLiquiditySum old d)))
+        t (positionFeeStack old slot up d (poolId ctx) 0x280 0x164 0
+        (insideWord W1 ctx.recipient base lo up 1) lo (insideWord W1 ctx.recipient base lo up 2))
+        (positionLoadMemory (positionKeyMemory m ctx.caller lo up salt) (positionKey ctx.caller lo up salt) base)
+        G' (tickFlagsChargePriced W ctx + 297 + insideBranchReserve (insideCurrentTick W1 ctx base) lo up
+          + 2365 + 3187) →
+      (ctx.recipient, base) ∈ t.accessedStorageKeys →
+      Reach ⟨0x173e, ctx, t⟩ P) →
+    Reach ⟨0, ctx, s⟩ P := by
+  intro d W1 base lo up salt slot old m nonzero tickFacts lowerAligned upperAligned fits budget k
+  have sign : U256.signextend 0xf d = d := signextend_15_idem _
+  have sameDelta : U256.signextend 0xf d = d := sign
+  have neg : U256.eqCheck (U256.sltCheck d 0) 0 = 0 := by
+    have h := tickFacts.deltaNegative
+    change U256.eqCheck (U256.sltCheck (U256.signextend 0xf d) 0x0) 0 = 0x0 at h
+    rw [sameDelta] at h
+    exact h
+  have held : old ≠ 0 := word_ne_zero_of_neg_fits neg fits
+  have headBound := tickFlagsChargePriced_le W ctx
+  let cursor := tickFlagsChargePriced W ctx + 297 +
+    insideBranchReserve (insideCurrentTick W1 ctx base) lo up
+  have branchBound := insideBranchReserve_le (insideCurrentTick W1 ctx base) lo up
+  have totalBudget : cursor + 2365 + 3187 ≤ G := by
+    dsimp only [cursor]
+    omega
+  have paid : m.size = 768 :=
+    insideScratch_size (insideScratch_size (tickFlagsMemory_paid W ctx).1 _ _) _ _
+  have wordAt (i : Nat) (outside : 64 ≤ i) (beforeFlags : i + 32 ≤ 0x280) :
+      m.wordAt i = (mm27 ctx).wordAt i := by
+    dsimp only [m]
+    rw [insideScratch_wordAt _ _ _ i outside, insideScratch_wordAt _ _ _ i outside]
+    exact tickFlagsMemory_wordAt W ctx i outside beforeFlags
+  refine to_position_priced R F initial tickFacts lowerAligned upperAligned (by omega)
+    fun t G1 low1 high1 ready hot => ?_
+  have ready' : Sh W1 t [0x1c0, d, 0, 0x140, poolId ctx, 0x280, 0x164, 0, up,
+      insideWord W1 ctx.recipient base lo up 1, lo, 0xa0,
+      insideWord W1 ctx.recipient base lo up 2, 0x5a6bcfda] m G1 cursor := ready
+  refine Sh.warm (pc' := 0x173e) (R := fun t => ∃ G3, G1 ≤ G3 ∧ G3 ≤ G1 + 4900 ∧
+      Sh (sstoreWorld W1 ctx.recipient slot (positionLiquidityStoreWord old (positionLiquiditySum old d)))
+        t (positionFeeStack old slot up d (poolId ctx) 0x280 0x164 0
+        (insideWord W1 ctx.recipient base lo up 1) lo (insideWord W1 ctx.recipient base lo up 2))
+        (positionLoadMemory (positionKeyMemory m ctx.caller lo up salt) (positionKey ctx.caller lo up salt) base)
+        G3 (cursor + 2365 + 3187)) hot ?_ ?_
+  · intro P' kw
+    refine positionLoad_walk_priced (owner := ctx.caller) (base := base) (salt := salt) R ready' paid
+      ((wordAt 0x40 (by decide) (by decide)).trans (mm27_free ctx))
+      ((wordAt 0x1c0 (by decide) (by decide)).trans (mm27_owner ctx))
+      ((wordAt 0x260 (by decide) (by decide)).trans (mm27_salt ctx))
+      ((wordAt 0x80 (by decide) (by decide)).trans (mm27_w80 ctx)) (by omega)
+      fun _ G2 low2 high2 loaded hot' => ?_
+    refine positionUpdate_walk_priced (slot := slot) R loaded hot' sign nonzero held fits (by omega)
+      fun t G3 low3 high3 fees => ?_
+    exact kw t ⟨G3, low2.trans low3, by omega, fees⟩
+  rintro t ⟨G3, low, high, fees⟩ hot
+  exact k t G3 (low1.trans low) (by omega) fees hot
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify

@@ -100,7 +100,8 @@ theorem preDid_not_entersUsdc {hist : History} (landing : BlockInProgress hist)
 
 /-- `KeptBy` holds of what the system calls did. -/
 theorem keptBy_preDid {hist : History} (landing : BlockInProgress hist)
-    (quiet : SystemCodesQuiet hist) (read : World) (t : U256) : KeptBy read t (preDid landing) :=
+    (quiet : SystemCodesQuiet hist) (read : World) (t : U256) (run : List Item) :
+    KeptBy hist read t run (preDid landing) :=
   fun made inside after seen posm => (preDid_not_runsPosm landing quiet made inside after seen posm).elim
 
 /-- `NoPermitAccepted` holds of what the system calls did. -/
@@ -159,9 +160,9 @@ theorem everywhere_didSoFar {hist : History} (landing : BlockInProgress hist)
 
 /-- `KeptBy` of `didSoFar`, from the earlier transactions. -/
 theorem keptBy_didSoFar {hist : History} (landing : BlockInProgress hist)
-    (quiet : SystemCodesQuiet hist) {read : World} {t : U256}
-    (txs : KeptBy read t (txsDid landing)) : KeptBy read t (didSoFar landing) :=
-  everywhere_didSoFar landing (keptBy_preDid landing quiet read t) txs
+    (quiet : SystemCodesQuiet hist) {read : World} {t : U256} {run : List Item}
+    (txs : KeptBy hist read t run (txsDid landing)) : KeptBy hist read t run (didSoFar landing) :=
+  everywhere_didSoFar landing (keptBy_preDid landing quiet read t run) txs
 
 /-- `NoPermitAccepted` of `didSoFar`, from the earlier transactions. -/
 theorem noPermitAccepted_didSoFar {hist : History} (landing : BlockInProgress hist)

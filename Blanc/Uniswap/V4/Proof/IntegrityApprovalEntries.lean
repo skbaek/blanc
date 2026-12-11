@@ -4,7 +4,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
 import Blanc.Lift.UniswapV4.PositionManager.ApprovalNonce
 import Blanc.Lift.UniswapV4.PositionManager.ApprovalOperator
 import Blanc.Lift.UniswapV4.PositionManager.ApproveStore
-import Blanc.Uniswap.V4.Proof.IntegrityInterface
+import Blanc.Uniswap.V4.Proof.IntegrityQuiet
 import Blanc.Uniswap.V4.Proof.WithdrawalCallbackGas
 
 /-! # Integrity of the deployed approval entries
@@ -114,6 +114,16 @@ theorem pairPre_eq {key key' base base' : U256}
   exact ⟨U256.toNat_inj _ _ keys, U256.toNat_inj _ _ bases⟩
 
 theorem zeroOffset : 0 ∈ slotOffsets := by decide
+
+/-- **A store whose key hashes a pair the frame hashed is not to `nextTokenId`**, under the hash
+premise for the frame's own preimages (its plain-slot clause). -/
+theorem not_nextId_of_pair {F w : Frame.Run.Node} (apart : PosmPreApart (ownHashes F)) {k b : U256}
+    (seen : pairPre k b ∈ ownHashes F) (key : SStoreKey w = keccakTwoWords k b) :
+    ¬ StoreTo F w Posm.nextTokenIdSlot := by
+  intro store
+  have eq := store.2.2
+  rw [key, ← pairPre_zero] at eq
+  exact apart.2 _ seen 0 zeroOffset _ (by decide) eq
 
 theorem alignWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a))
@@ -274,6 +284,65 @@ theorem approval_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2a) := by
   obtain ⟨shape, noSpawn⟩ := approvalShape free
   exact ⟨shape, fun _ _ _ apart => approvalStores frame apart
     (fun _ => positionManagerStores entry eq frame) noSpawn⟩
+
+/-- **Row B2a is quiet**: `approve`, `setApprovalForAll` and `revokeNonce` write no transient word
+and make no call. -/
+theorem approval_entries_quiet : PosmQuietOn (· ∈ rowB2a) := by
+  intro F member frame
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  have free := fun x hx => entry_spine entry frame.code frame.entered.pc frame.entered.stack
+    (selectorWord entry eq) (x := x) hx
+  refine ⟨fun x hx decoded => ?_, sendsNoLiquidityAction_of_noSpawn (approvalShape free).2⟩
+  have safe := free x hx
+  rw [decoded] at safe
+  cases safe
+
+/-- **Row B2a stores nothing to `nextTokenId`**: every store's key hashes a pair the frame hashed. -/
+theorem approval_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2a) := by
+  intro F member frame apart w store
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  cases positionManagerStores entry eq frame store.1 store.2.1 with
+  | approval _ write =>
+    obtain ⟨token, -, observed, atKey, _⟩ := write
+    exact not_nextId_of_pair apart observed atKey store
+  | operator _ write =>
+    obtain ⟨op, inner, outer, atKey, -⟩ := write
+    exact not_nextId_of_pair apart outer atKey store
+  | nonce write =>
+    obtain ⟨holder, index, inner, outer, atKey⟩ := write
+    exact not_nextId_of_pair apart outer atKey store
+
+
+/-- **Row B2a spares every record**: no store reaches a token's record word or a filed key (every
+store is `approve`'s, an operator's or a nonce's). -/
+theorem approval_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2a) := by
+  intro F member frame ref t a apart
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  have evidence : ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → WriteEvidence F w :=
+    fun _ hw st => positionManagerStores entry eq frame hw st
+  refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
+  · have preEq : Posm.tokenPre t Posm.infoBase = pairPre t Posm.infoBase.toU256 := Posm.tokenPre_eq t _
+    have mem : Posm.tokenPre t Posm.infoBase ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    rw [preEq] at mem
+    unfold tokenSlot at store
+    rw [preEq] at store
+    have width : Posm.plainSlots < 2 ^ 256 := by decide +kernel
+    have small : Posm.infoBase < Posm.plainSlots := by decide
+    have less : Posm.infoBase.toU256.toNat < Posm.plainSlots := by
+      rw [U256.toNat_toU256_of_lt (Nat.lt_trans small width)]
+      exact small
+    obtain ⟨-, base, -, -⟩ := plainWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
+    exact ((by decide : Posm.infoBase.toU256 ≠ 4) base).elim
+  · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
+    have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
+    have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    unfold filedSlot at store
+    rw [preEq] at mem store
+    have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
+    have h := plainWrite apart (evidence w store.1 store.2.1) (by decide) offset mem store
+    exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
 
 /-- **A frame of row B2a spawns nothing** (F2, H-self). -/
 theorem approval_entries_no_spawn {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2a)
