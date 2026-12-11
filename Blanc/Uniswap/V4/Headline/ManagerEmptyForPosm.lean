@@ -5,8 +5,8 @@ import Blanc.Uniswap.V4.Headline.Withdrawal
 
 User decision of 2026-12-11 (goal `blanc-uniswap-line-v1`): the additions headline may take a state
 premise read at the end of block `posmFreshAt`, the block that creates the position manager. This
-file states it, in the style of `FreshAtBlockEnd` and `PosmFreshAtBlockEnd`. It is not yet a premise
-of `v4_adds_as_asked_headline`; that edit is reviewed separately.
+file states the premise used by `v4_adds_as_asked_headline`, in the style of `FreshAtBlockEnd`
+and `PosmFreshAtBlockEnd`.
 
 Why a premise is needed at all: in Jaune's model the manager's lock is global and a creation's code
 runs as the address it creates, so a creation code other than the position manager's could add
