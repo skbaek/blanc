@@ -410,6 +410,88 @@ theorem request_posWords_after (runs : PosmCodeRunsIn L) (callsBack : ManagerCal
     (modify_tailHyps scopeR recipientR entryR u)
   exact fun e exit finished m lt => (inR e exit finished m lt).trans (atU m lt)
 
+/-- **The kept calls of a `modifyLiquiditiesWithoutUnlock` frame run frames the untouched carry
+walks**, for its nonzero sender (the twin of `callback_child_quiet`): the frame calls out only while
+its sender holds the lock (`withoutUnlock_heldCalls`), sends no `unlock` (`handlersSendNoUnlock`)
+and no `DELEGATECALL` (only `multicall` does). -/
+theorem withoutUnlock_child_quiet (runs : PosmCodeRunsIn L) {R : Frame.Run.Node}
+    (scope : ScopeFrame L R) (recipient : R.start.context.recipient = Posm.addr)
+    (entry : entrySelector R = selModifyLiquiditiesWithoutUnlock) (nonzero : senderOf R ≠ 0)
+    {i : Nat} (c : RanAt R i) (kept : succeeded c.made.result = true) :
+    QuietFrm L (senderOf R) c.childNode := by
+  have frame := scope.posmFrame recipient
+  have member := c.node_mem
+  have ctxChild : c.cr.context = c.f.message.context := Frame.enter_run_context c.entered
+  have ctxP : c.r.context = R.start.context := spine_context R.run c.node member
+  have noGas : c.r.context.block.rules.stateGas = none := by rw [ctxP]; exact scope.facts.noStateGas
+  obtain ⟨op, hop, route⟩ := step_spawn_callerRoute c.stepped noGas
+  rw [ctxP] at route
+  have sender : c.f.message.context.caller = Posm.addr := by
+    rcases route with callerEq | ⟨hd, -, -⟩
+    · exact callerEq.trans recipient
+    · subst hd
+      have multi := (Blanc.Lift.UniswapV4.PositionManager.DelegateSite.delegatecall_entrySelector
+        frame.code scope.facts.entered.pc scope.facts.entered.stack member hop).2
+      exact absurd (entry.symm.trans multi) (by decide +kernel)
+  have lockKept := lockKept_of_callsRestoreBy scope.posmCodedStart
+    (scope_lock posmFrameRules runs R scope).2.1
+  have lockedAt : locker (nodeWorldN c.node) = senderOf R :=
+    withoutUnlock_heldCalls entry frame scope.facts.frameSized_core lockKept c.node _ member c.nodeSpawn
+  have entered : locker (nodeWorldN c.childNode) = senderOf R := (c.locker_entered scope).trans lockedAt
+  have senderC : senderOf c.childNode = Posm.addr := by
+    change c.cr.context.caller = _
+    rw [ctxChild]
+    exact sender
+  refine ⟨scope.child runs c kept, entered, ?_, fun _ _ => by rw [senderC]; exact CarryFrm.manager_ne_posm.symm,
+    fun _ fromManager => absurd (senderC.symm.trans fromManager) CarryFrm.manager_ne_posm.symm,
+    fun toManager sel _ => ?_⟩
+  · change ¬ ShellCall c.cr.context
+    rw [ctxChild]
+    exact c.not_shell runs scope kept (by
+      change locker c.cr.state.world ≠ 0
+      rw [show locker c.cr.state.world = senderOf R from entered]
+      exact nonzero)
+  · have toManager' : c.f.message.context.recipient = manager := by
+      rw [← ctxChild]
+      exact toManager
+    have sel' : calldataSelector c.f.message.context.calldata = selUnlockSent := by
+      rw [← ctxChild]
+      exact sel
+    exact handlersSendNoUnlock R (.inl entry) frame (allStaticProtectedKept R)
+      scope.facts.frameSized_core c.node _ member c.nodeSpawn toManager' sel'
+
+/-- **After a `modifyLiquiditiesWithoutUnlock` request's liquidity call, the request's finished exit
+keeps `p`'s words** as where it resumed after the call. For such a frame `R` of the position manager
+in the scope, sent by a nonzero sender, and its call `c`, its only `modifyLiquidity` (`once`). -/
+theorem withoutUnlock_posWords_after (runs : PosmCodeRunsIn L)
+    (callsBack : ManagerCallsBackToUnlocker L) {p : Pos} (owner : p.owner = Posm.addr)
+    (apart : ManagerApartIn L p) {R : Frame.Run.Node} (scope : ScopeFrame L R)
+    (recipient : R.start.context.recipient = Posm.addr)
+    (entry : entrySelector R = selModifyLiquiditiesWithoutUnlock) (nonzero : senderOf R ≠ 0)
+    {i : Nat} (c : RanAt R i)
+    (once : ∀ x ∈ Frame.Run.spine R.run, ∀ sp, nodeSpawn x = some sp →
+      calldataSelector sp.child.message.context.calldata = selModifyLiquidity → x = c.node) :
+    ∀ e, R.exit = .ok e → Frame.rawFinished R.exit = true → PosWordsAs p c.state.world e.state.world := by
+  refine tail_posWords (s := senderOf R) runs callsBack nonzero owner apart
+    { scope := scope, own := ?_, child := ?_ }
+  · intro k n _ m _
+    let node : Frame.Run.Node := ⟨n.r, n.out, .next n.stepped n.rest⟩
+    have member : node ∈ Frame.Run.spine R.run := List.mem_of_getElem? n.onSpine
+    have ctx : n.r.context = R.start.context := spine_context R.run node member
+    exact n.sload_other (scope.managerCoded member)
+      (by rw [ctx, recipient]; exact CarryFrm.manager_ne_posm.symm) _
+  · intro k d beyond kept
+    have ctxChild : d.cr.context = d.f.message.context := Frame.enter_run_context d.entered
+    refine ⟨withoutUnlock_child_quiet runs scope recipient entry nonzero d kept,
+      Frame.finished_of_settlementCommits ((succeeded_bind_settle d.f d.raw).symm.trans kept),
+      fun _ sel _ => ?_⟩
+    change calldataSelector d.cr.context.calldata = _ at sel
+    rw [ctxChild] at sel
+    have same := once d.node d.node_mem _ d.nodeSpawn sel
+    have atC : (Frame.Run.spine R.run)[i]? = some d.node := by rw [same]; exact c.onSpine
+    have := spine_index_unique R.run d.onSpine atC
+    omega
+
 end
 
 end Blanc.V4.Proof

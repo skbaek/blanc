@@ -13,3 +13,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.unlock_tailHyps [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.modify_tailHyps [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.request_posWords_after [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.withoutUnlock_child_quiet [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.withoutUnlock_posWords_after [propext, Classical.choice, Quot.sound]
