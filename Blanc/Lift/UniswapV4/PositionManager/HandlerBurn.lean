@@ -300,8 +300,8 @@ theorem tload_pc_or {f : SFunc} {hp : [(0x41 : UInt8), 0xf1].length ≤ 32}
     exact HandlerLockSites.burn_tload_site hstart hop' op1
 
 /-- **The burn's front stretch** (`0x41c1` to `0x425f`): the lock's holder passes the check for the
-token, every store is a `BurnStore`, every spawn is a static call whose data begins with `0x1e`
-(it meets `C` by `SendsSafe C`), and the walk goes on at `0x425f` from
+token with a nonzero owner at the check, every store is a `BurnStore`, and every spawn is
+a static call whose data begins with `0x1e` (it meets `C` by `SendsSafe C`), and the walk goes on at `0x425f` from
 the check's node `g`. Given a valid free-memory pointer at the entry (`fmp`, which the action
 loop supplies), the pointer is still valid at `0x425f`. -/
 theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
@@ -312,6 +312,7 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (k : ∀ g mid (p1 tl o info liq tu : U256) (M' : Memory), GuardAt F g x0 →
+      (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 →
       SFunc.RunPrefix cert mid t_425f_c317 ek → mid.start.context = F.start.context →
       mid.start.state.stack = x4 :: p1 :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: x0 ::
         ret :: rest →
@@ -340,8 +341,12 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
       hwR.trans gw.symm⟩
   clear pcR hwR locR
   have gc := hc
-  refine guardWalk hs hc hst hm gw ?_
-  intro mid v M1 same hc hst hm hw pass fm1
+  refine guardWalkZ hs hc hst hm gw ?_
+  intro mid v M1 same hc hst hm hw pass owner fm1
+  have ownerNZ : (loadedOwner F.start.context gN.start.state.world x0).toU256 ≠ 0 := by
+    rw [gw]
+    exact owner
+  clear owner
   have f1 := fm1 fmp
   clear fm1 fmp
   have hs := cont mid same
@@ -358,7 +363,7 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     have pass' := pass v0
     rw [key] at pass'
     have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-    clear * - rules hS safe k hs hc hst hm hw guard f1
+    clear * - rules hS safe k hs hc hst hm hw guard f1 ownerNZ
     show SAhead F gN S C nx ek
     dsimp only [t_41f7_c272] at hs
     step_spine_all
@@ -368,7 +373,7 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     refine positionS f1 hs hc hst hm hw ?_
     intro mid i0 i1 M2 same hc hst hm f2
     have hs := cont mid same
-    clear * - rules hS safe k hs hc hst hm guard f2
+    clear * - rules hS safe k hs hc hst hm guard f2 ownerNZ
     obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
     show SAhead F gN S C mid ek
     dsimp only [t_4200_c272] at hs
@@ -380,7 +385,7 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     refine liquidityS rules safe f2 hs hc hst hm hw ?_
     intro mid l0 M3 same hc hst hm f3
     have hs := cont mid same
-    clear * - rules hS safe k hs hc hst hm guard f3
+    clear * - rules hS safe k hs hc hst hm guard f3 ownerNZ
     show SAhead F gN S C mid ek
     dsimp only [t_4222_c272] at hs
     obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
@@ -391,7 +396,7 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     step_spine_all
     simp only [List.set] at hst
     have f3 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f3
-    clear * - rules hS safe k hs hc hst hm hw guard f3
+    clear * - rules hS safe k hs hc hst hm hw guard f3 ownerNZ
     refine SAhead.enterCall (show cert.prog[137]? = some t_2648_c137 from rfl) hs hc hst hm hw ?_
     intro nx ek' _ _ hs hc hst hm hw cont
     refine ownerReadS hs hc hst hm hw ?_
@@ -400,13 +405,13 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     have f4 := fm f3
     show SAhead F gN S C mid ek
     dsimp only [t_4241_c303] at hs
-    clear * - rules hS safe k hs hc hst hm hw guard f4
+    clear * - rules hS safe k hs hc hst hm hw guard f4 ownerNZ
     iterate 12 step_spine
     simp only [List.set] at hst
     apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen9
     have f4 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f4
-    clear * - rules hS safe k hs hc hst hm hw guard seen9 f4
+    clear * - rules hS safe k hs hc hst hm hw guard seen9 f4 ownerNZ
     show SAhead F gN S C nx ek
     step_spine_all
     refine cpsPre_jump (show cert.prog[317]? = some t_4255_c317 from rfl) hs hc hst hm hw ?_
@@ -425,7 +430,7 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
     generalize hw : nx.start.state.world = W3
-    clear * - rules hS safe k hs hc hst hm hw guard f4
+    clear * - rules hS safe k hs hc hst hm hw guard f4 ownerNZ
     show SAhead F gN S C nx ek
     step_spine_all
     have f4 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f4
@@ -433,7 +438,7 @@ theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
     intro nx ek' _ _ hs hc hst hm hw cont
     refine burnTokenS guard hS hs hc hst hm hw ?_
     intro mid M5 same hc hst hm f5
-    exact k gN mid _ _ _ _ _ _ _ guard (cont mid same) hc hst hm (f5 f4)
+    exact k gN mid _ _ _ _ _ _ _ guard ownerNZ (cont mid same) hc hst hm (f5 f4)
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
@@ -452,6 +457,7 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
         ret :: rest →
       mid.start.state.memory.ByteEq M' → FmpOk M' → SAhead F g S C mid ek)
     (fmp : FmpOk M) : Ahead F S C nd ek :=
-  burnFrontAt rules (fun x h => hS x (BurnStore.of h)) safe hs hc hst hm hw k fmp
+  burnFrontAt rules (fun x h => hS x (BurnStore.of h)) safe hs hc hst hm hw
+    (fun g mid p1 tl o info liq tu M' guard _ => k g mid p1 tl o info liq tu M' guard) fmp
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
