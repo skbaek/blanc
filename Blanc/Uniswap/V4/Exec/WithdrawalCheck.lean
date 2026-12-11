@@ -353,16 +353,26 @@ theorem noFrameInProgressB_iff (a : Address) (c : CallTried) :
       simpa only [Bool.not_eq_true'] using this
     | call => rfl
 
+/-- `SubscriberSetAt`, decided. -/
+def subscriberSetAtB (w : World) (held : Holding) : Bool :=
+  decide (held.subscribed = true → Lp.subscriber w held.t ≠ 0)
+
+theorem subscriberSetAtB_iff (w : World) (held : Holding) :
+    subscriberSetAtB w held = true ↔ SubscriberSetAt w held := by
+  unfold subscriberSetAtB SubscriberSetAt
+  exact decide_eq_true_iff
+
 /-- `ReadyAt`, decided. -/
 def readyAtB (c : CallTried) (held : Holding) (caller : Address) : Bool :=
-  heldAsB c.made.call.start held && decide (caller = held.owner) && lockedB c.made.call.start &&
+  heldAsB c.made.call.start held && subscriberSetAtB c.made.call.start held &&
+    decide (caller = held.owner) && lockedB c.made.call.start &&
     noRequestB c.made.call.start && noFrameInProgressB manager c
 
 theorem readyAtB_iff (c : CallTried) (held : Holding) (caller : Address) :
     readyAtB c held caller = true ↔ ReadyAt c held caller := by
   unfold readyAtB ReadyAt
-  simp only [Bool.and_eq_true, heldAsB_iff, decide_eq_true_eq, lockedB_iff, noRequestB_iff,
-    noFrameInProgressB_iff, and_assoc]
+  simp only [Bool.and_eq_true, heldAsB_iff, subscriberSetAtB_iff, decide_eq_true_eq, lockedB_iff,
+    noRequestB_iff, noFrameInProgressB_iff, and_assoc]
 
 /-- `PlainAt`, decided. -/
 def plainAtB (w : World) (r : Address) : Bool :=
