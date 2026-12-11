@@ -9,6 +9,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.removeCalldata_words [propext, Quot.sound]
 #expect_axioms Blanc.V4.Proof.sel_drop_length [propext, Quot.sound]
 #expect_axioms Blanc.V4.Proof.positionNamed_removeCalldata [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.liquidityAsked_negated [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.liquidityAsked_removeCalldata [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.decreaseParams_drop [propext]
 #expect_axioms Blanc.V4.Proof.decrease_word [propext, Classical.choice, Quot.sound]

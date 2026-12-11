@@ -280,7 +280,8 @@ theorem managerRemovalMoves : ManagerRemovalMoves := by
   intro hist freshAt posmFreshAt readAt forks placed blk inBlk P i c factsP itemIn coded toManager hsel kept
     after t a apart named _record untouched
   obtain ⟨apartP, idListed, view, facts, ctx, -, seeded, hselF, ⟨G₀, initial⟩, -⟩ :=
-    managerSide_core forks placed inBlk c factsP itemIn toManager hsel kept apart named
+    managerSide_core forks placed inBlk c factsP itemIn toManager hsel kept
+      (noSlotCollision_of_positionSlotsApart apart) named
   have hpoolId : (frameKey c.childNode).id = (positionNamed c.made).key.id := by
     rw [positionNamed_eq_liquidityPos ctx]; rfl
   exact ⟨liquidity_before_call apartP idListed c coded view facts seeded hpoolId hselF initial untouched,

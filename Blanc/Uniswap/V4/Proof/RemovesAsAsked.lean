@@ -202,19 +202,31 @@ theorem positionNamed_removeCalldata {made : Call} {p : Pos} {ask : RemoveAsk}
   · rw [U256.toNat_toU256_of_lt salt.toNat_lt]
     exact Jaune.toU256_toNat salt
 
+/-- Both a decrease and a burn encode the negated liquidity in word seven. The trailing
+bytes do not affect that word. -/
+theorem liquidityAsked_negated {data : Bytes} (p : Pos) (amount : Word128) (tail : Bytes)
+    (cd : data =
+      (wordOf selModifyLiquidity).drop 28 ++ p.key.idPre ++ intWord p.lo ++ intWord p.hi ++
+        intWord (-(amount.val : Int)) ++ tail) :
+    Blanc.CL.wrapI 256 (calldataWord data 7) = -(amount.val : Int) := by
+  have l := U256.length_toBytes
+  have hs := sel_drop_length
+  simp only [cd, PoolKey.idPre, addrWord, intWord, wordOf, List.append_assoc]
+  unfold wordOf at hs
+  simp only [calldataWord_succ_of hs (l _), calldataWord_zero_of hs]
+  rw [U256.toNat_toU256_of_lt (Blanc.CL.wrapU_lt 256 _), Blanc.CL.wrapU_emod]
+  have lt := amount.isLt
+  unfold Blanc.CL.wrapI
+  rw [Int.emod_emod_of_dvd _ (dvd_refl _)]
+  split <;> omega
+
 /-- **The change a removal call asks for** is the amount, negated. -/
 theorem liquidityAsked_removeCalldata {op : PoolOp} {p : Pos} {ask : RemoveAsk}
     (cd : op.call.message.context.calldata = removeCalldata p ask) :
     op.liquidityAsked = -(ask.liquidity.val : Int) := by
-  have l := U256.length_toBytes
-  have hs := sel_drop_length
   unfold PoolOp.liquidityAsked
-  simp only [cd, removeCalldata_words, calldataWord_succ_of hs (l _), calldataWord_zero_of hs]
-  rw [U256.toNat_toU256_of_lt (Blanc.CL.wrapU_lt 256 _), Blanc.CL.wrapU_emod]
-  have lt := ask.liquidity.isLt
-  unfold Blanc.CL.wrapI
-  rw [Int.emod_emod_of_dvd _ (dvd_refl _)]
-  split <;> omega
+  apply liquidityAsked_negated p ask.liquidity (wordOf p.salt.toNat ++ wordOf 0x140 ++ Lp.abiBytes ask.hookData)
+  simp only [cd, removeCalldata, List.append_assoc]
 
 /-! ## 3. The decrease's parameters -/
 
