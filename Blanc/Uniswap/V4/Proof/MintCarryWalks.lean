@@ -22,40 +22,10 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
 
-/-- **`RequestPositionCall` with the owner nonzero at the locker's check**: every manager liquidity
-call of an action frame has its same-round check; an approved call names the position filed at that
-check, where the token has an owner (solmate's `ownerOf`, `NOT_MINTED`); a mint has the
-`ALREADY_MINTED` check. The mint branch is `RequestPositionCall`'s. -/
-def RequestPositionCallOwned (F x : Frame.Run.Node) (s : Spawn) : Prop :=
-  ∀ t : U256, s.child.message.context.recipient = manager →
-    calldataSelector s.child.message.context.calldata = selModifyLiquidity →
-    calldataWord s.child.message.context.calldata 8 = t.toNat →
-    CheckedBefore F x (fun w => LockerPasses F t w ∧ Lp.owner w t ≠ 0 ∧
-        SpawnNamesPosition s (Lp.position w t)) ∨
-      CheckedBefore F x (Unminted t)
-
-/-- **G2, `guardOwnerNonzero`, in the form the mint carry consumes**: `requestPositionWalk`'s
-signature with the strengthened conclusion `RequestPositionCallOwned` (master decision 2026-12-12).
-`[antecedent]`: not proved here; WSL is proving it in its own file, and its theorem discharges this
-once it lands. -/
-def GuardOwnerNonzero : Prop :=
-  ∀ {F : Frame.Run.Node},
-    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
-    PosmFrame F → AllStaticProtectedKept F → FrameSized F → BurnRequestPositionSpec F →
-    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → RequestPositionCallOwned F x s
-
-/-- **The walks the mint carry takes as named hypotheses.** -/
-structure MintCarryWalks : Prop where
-  /-- G2: the locker's check of an increase or decrease finds the token owned. -/
-  guardOwnerNonzero : GuardOwnerNonzero
-
-/-- `RequestPositionCallOwned` weakens to `RequestPositionCall`. -/
-theorem RequestPositionCallOwned.toCall {F x : Frame.Run.Node} {s : Spawn}
-    (h : RequestPositionCallOwned F x s) : RequestPositionCall F x s := by
-  intro t r sel w
-  rcases h t r sel w with ⟨y, up, quiet, pass, -, names⟩ | un
-  · exact .inl ⟨y, up, quiet, pass, names⟩
-  · exact .inr un
+/-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
+decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
+at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. -/
+structure MintCarryWalks : Prop
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
@@ -152,7 +122,7 @@ theorem mint_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
   exact ⟨fun _ => ⟨ownerNe, posEq.trans position⟩, fun _ => infoEq.trans info⟩
 
 /-- **The obligations of the mint carry, from the walks and (a)**: (e) is `mint_posmNext`. The walks
-are not used yet: G2 enters with (a). -/
+are not used yet. -/
 theorem mintCarryObligations_of_walks (_walks : MintCarryWalks)
     (request : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat) (read : World) (t : U256) (p : Pos),
       MintCtx hist freshAt posmFreshAt readAt read t p →
