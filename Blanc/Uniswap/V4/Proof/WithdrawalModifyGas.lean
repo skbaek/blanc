@@ -2521,7 +2521,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
 fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
 differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
 restated at the modification child the tail is read at).  Within the gas the branch needs: for a child given at least `M`
-gas, `M` covering the prefix's costliest `144367` and the branch's need
+gas, `M` covering the priced prefix's costliest `78567` and the branch's need
 (`negativeModifyBudget`), the receipt's charge is at most `M`. -/
 theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
     {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
@@ -2541,7 +2541,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    144367 ≤ M → M ≤ child.message.gas →
+    78567 ≤ M → M ≤ child.message.gas →
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
