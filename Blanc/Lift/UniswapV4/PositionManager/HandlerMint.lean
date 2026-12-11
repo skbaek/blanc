@@ -396,19 +396,27 @@ theorem decodeKeyCanonical {off sz r : U256} (fmp : FmpOk M)
       simp (disch := first | (rw [U256.length_toBytes]; omega) | omega) only
         [Memory.wordAt_write_disjoint, Memory.wordAt_write_self] <;>
       first | exact hv0.symm | exact hv1.symm | exact hv2.symm | exact hv3.symm | exact hv4.symm
-  · constructor
-    · simpa only [cdWord, hv0, show (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat -
-        Bytes.toU256 [1]) = PoolManager.mask160 by decide] using clean0
-    · simpa only [cdWord, hv1, show Bytes.toU256 [32] = (32 : U256) by decide,
-        show (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) =
-          PoolManager.mask160 by decide] using clean1
-    · simpa only [cdWord, hv2, show Bytes.toU256 [64] = (64 : U256) by decide,
-        show Bytes.toU256 [255, 255, 255] = (0xffffff : U256) by decide] using clean2
-    · simpa only [cdWord, hv3, show Bytes.toU256 [96] = (96 : U256) by decide,
-        show Bytes.toU256 [2] = (2 : U256) by decide] using clean3
-    · simpa only [cdWord, hv4, show Bytes.toU256 [128] = (128 : U256) by decide,
-        show (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) =
-          PoolManager.mask160 by decide] using clean4
+  · have m : (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) =
+        PoolManager.mask160 := by decide
+    have c32 : Bytes.toU256 [32] = (32 : U256) := by decide
+    have c64 : Bytes.toU256 [64] = (64 : U256) := by decide
+    have c96 : Bytes.toU256 [96] = (96 : U256) := by decide
+    have c128 : Bytes.toU256 [128] = (128 : U256) := by decide
+    have f24 : Bytes.toU256 [255, 255, 255] = (0xffffff : U256) := by decide
+    have two : Bytes.toU256 [2] = (2 : U256) := by decide
+    rw [m] at clean0 clean1 clean4
+    rw [f24] at clean2
+    rw [two] at clean3
+    rw [c32] at hv1
+    rw [c64] at hv2
+    rw [c96] at hv3
+    rw [c128] at hv4
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> unfold cdWord
+    · rw [hv0]; exact clean0
+    · rw [hv1]; exact clean1
+    · rw [hv2]; exact clean2
+    · rw [hv3]; exact clean3
+    · rw [hv4]; exact clean4
 
 /-- The validated decoder, keeping its five memory equations. -/
 theorem decodeKeyV {off sz r : U256} (fmp : FmpOk M)

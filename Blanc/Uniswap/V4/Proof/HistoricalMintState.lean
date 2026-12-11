@@ -32,7 +32,7 @@ def FiledKeyAtMint (F : Frame.Run.Node) (P : Pos) : Prop :=
 /-- The actual mint check and its ordered stores, with the resulting owner and position at the
 manager call. -/
 structure AtCall (F x : Frame.Run.Node) (P : Pos) : Prop where
-  stores : ∃ g (owner info : U256), Upto F g x ∧ QuietUpto g x ∧ Unminted P.salt (nodeWorldN g) ∧
+  stores : ∃ g, ∃ (owner info : U256), Upto F g x ∧ QuietUpto g x ∧ Unminted P.salt (nodeWorldN g) ∧
     owner.toNat % 2 ^ 160 ≠ 0 ∧ MintStoreNodes g x P.salt owner info ∧
     Lp.owner (nodeWorldN x) P.salt = wordAddr owner.toNat ∧ Posm.info (nodeWorldN x) P.salt = info.toNat
   owner : Lp.owner (nodeWorldN x) P.salt ≠ 0
@@ -56,10 +56,10 @@ private theorem call_key_words {cd out : Bytes} {p lo hi liq salt : U256} {hook 
       calldataWord out 2 = (cdWord cd (p + 64)).toNat ∧
       calldataWord out 3 = (cdWord cd (p + 96)).toNat ∧
       calldataWord out 4 = (cdWord cd (p + 128)).toNat := by
-  have selLen : selBytes.length = 4 := rfl
+  have selLen : Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.selBytes.length = 4 := rfl
   simp only [data, cdKey_canonical clean, callBytes, List.cons_append, List.nil_append,
     List.map_cons, List.map_nil, List.flatten_cons, List.flatten_nil, List.append_nil,
-    calldataWord_succ_of selLen (U256.length_toBytes _), calldataWord_zero_of selLen, and_self]
+    List.append_assoc, calldataWord_succ_of selLen (U256.length_toBytes _), calldataWord_zero_of selLen, and_self]
 
 private theorem key_fields {cd out : Bytes} {p lo hi liq salt : U256} {hook : Bytes} {key : PoolKey}
     (clean : CanonicalKeyCd cd p) (data : out = callBytes (cdKey cd p) lo hi liq salt hook)
@@ -74,7 +74,8 @@ private theorem key_fields {cd out : Bytes} {p lo hi liq salt : U256} {hook : By
   have addressWord (x : U256) (h : x.and Blanc.Lift.UniswapV4.PoolManager.mask160 = x) :
       x = (wordAddr x.toNat).toU256 := by
     rw [Blanc.Lift.UniswapV4.PoolManager.wordAddr_eq_toAddress,
-      ← Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256, h]
+      ← Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256]
+    exact h.symm
   have shiftZero (x : U256) : x >>> (0 : Nat) = x := by
     apply U256.toNat_inj
     rw [U256.toNat_shiftRight, Nat.shiftRight_zero]
@@ -108,9 +109,12 @@ private theorem tick_of_call {W : Nat} {I : U256} {shift : Nat} {tick : TickInde
     TickIndex.ofInt (Blanc.CL.wrapI 24 (bits I.toNat shift 24)) = tick := by
   rw [word] at read
   rw [tickOf_wrapped]
-  change TickIndex.ofInt (((((Bytes.toU256 [2]).signextend
-    ((Bytes.toU256 [2]).signextend (I >>> shift))).toNat % 2 ^ 24 : Nat) : Int)) = tick at read
-  rwa [signextend_two_mod, signextend_two_mod, U256.toNat_shiftRight, Nat.shiftRight_eq_div_pow] at read
+  have e : bits ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend
+      (I >>> shift))).toNat 0 24 = bits I.toNat shift 24 := by
+    unfold bits
+    rw [Nat.pow_zero, Nat.div_one, signextend_two_mod, signextend_two_mod, U256.toNat_shiftRight,
+      Nat.shiftRight_eq_div_pow]
+  rwa [e] at read
 
 /-- Read the mint's owner and position from the actual call's world, under the watched key's
 filing condition. -/
@@ -135,8 +139,8 @@ theorem atCall_of_writes {F x g y y' : Frame.Run.Node} {s : Spawn} {P : Pos}
       L P.salt (F.start.context.calldata.sliceD a7.toNat a8.toNat 0)) : AtCall F x P := by
   obtain ⟨key, _, low, high, _⟩ := names
   obtain ⟨c0, c1, fee, spacing, hooks⟩ := key_fields clean data key
-  have prefix := key_prefix c0 c1 fee spacing hooks hash
-  have pool := read_filed_key reads prefix c0 c1 fee spacing hooks (owner := 0) (lo := P.lo)
+  have idPrefix := key_prefix c0 c1 fee spacing hooks hash
+  have pool := read_filed_key reads idPrefix c0 c1 fee spacing hooks (owner := 0) (lo := P.lo)
     (hi := P.hi) (filed g y y' mint slot)
   have readLo : TickIndex.ofInt (Blanc.CL.wrapI 24 (bits I.toNat 8 24)) = P.lo :=
     tick_of_call lo low
@@ -158,7 +162,7 @@ theorem atCall_of_writes {F x g y y' : Frame.Run.Node} {s : Spawn} {P : Pos}
       Nat.and_two_pow_sub_one_eq_mod] at masked
     exact nonzero (masked.trans (by decide))
   · cases P
-    simp only [Lp.position, Lp.poolKey, reads.info, prefix, pool, readLo, readHi, Pos.mk.injEq,
+    simp only [Lp.position, Lp.poolKey, reads.info, idPrefix, pool, readLo, readHi, Pos.mk.injEq,
       true_and, and_true]
     exact posm.symm
 

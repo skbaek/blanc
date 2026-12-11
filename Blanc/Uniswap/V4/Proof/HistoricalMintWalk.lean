@@ -12,10 +12,17 @@ open Blanc.Lift.UniswapV4.PositionManager.HandlerBurn (GuardAt)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerEntry
   (ActionSpecs HandlerSpec spine_length_lt_of_parentNext)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (SAhead StaticPrefix SendsSafe)
-open Blanc.Lift.UniswapV4.PositionManager.HandlerMint (MintStoreNodes)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerMint (MintStoreNodes mintFrontAtOfStores)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas (mintDeltasWalkWithMint)
+open Blanc.Lift.UniswapV4.PositionManager.ShellLoop (allSpecs)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec (increaseSpec decreaseSpec deltasSpec)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerEntryBurn (burnSpec)
+open Blanc.Lift.UniswapV4.PositionManager.ActionBodies
+  (body0b body0d body0e body11 body12 body13 body14 body15 body16)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerMintCall (mintCallP)
-open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (Ahead FmpOk)
+open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (FmpOk)
 open Blanc.Lift.UniswapV4.PositionManager.TailKit
+open Blanc.V4.Proof.MintPostWrites (ReadMintWrites)
 
 /-- A watched liquidity call is either guarded for its salt or comes from an actual mint of it. -/
 private def MintC (F : Frame.Run.Node) (P : Pos) (x : Frame.Run.Node) (s : Spawn) : Prop :=
@@ -38,7 +45,7 @@ private theorem mint_body {F : Frame.Run.Node} {P : Pos}
   intro nd ek M args ret rest len bound fmp hs hc hst hm k
   match args, len, bound, hst with
   | [a0, a1, a2, a3, a4, a5, a6, a7, a8], _, bound, hst =>
-    refine HandlerMint.mintFrontAtOfStores (fun _ _ => trivial) hs hc hst hm rfl fmp ?_
+    refine mintFrontAtOfStores (fun _ _ => trivial) hs hc hst hm rfl fmp ?_
     intro z g T L I M' V check seen2 hs hc hst hm hw fmp low _ _ _ _
       ⟨y, y', slot, _, yWorld⟩ nonzero writes key clean stores
     refine SAhead.rebaseFrom fun locG preGZ => ?_
@@ -52,7 +59,7 @@ private theorem mint_body {F : Frame.Run.Node} {P : Pos}
     refine mintCallP frame.noStateGas ?_ bound low fmp hs hc hst hm hw k
     intro x s locZ preZX spawn sel lo hi _ salt _ _ data _ tail _ names
     have watched : T = P.salt := U256.toNat_inj _ _ (salt.symm.trans names.2.2.2.2)
-    subst T
+    subst watched
     have later : ∀ mid, ek = some mid → x ∉ Frame.Run.spine mid.run := by
       intro mid same mem
       have locX := preZX.suffix.trans locZ
@@ -74,8 +81,8 @@ private theorem mint_body {F : Frame.Run.Node} {P : Pos}
         have le := (spine_suffix_of_mem (spine_mem_spine_trans inNx mem)).length_le
         exact (Nat.not_le_of_gt (spine_length_lt_of_parentNext step)) le
     have same : ∀ k, Posm.word (nodeWorldN x) k = Posm.word (nodeWorldN z) k := by
-      obtain ⟨prefix, eq, static⟩ := preZX
-      have ns : ∀ w ∈ prefix, ¬ IsSStoreNode w := by
+      obtain ⟨front, eq, static⟩ := preZX
+      have ns : ∀ w ∈ front, ¬ IsSStoreNode w := by
         intro w hw store
         obtain ⟨mid, ret, beyond⟩ := (noStore locZ w (eq ▸ List.mem_append_left _ hw)).1 store
         obtain ⟨j, lt, atJ⟩ := List.getElem_of_mem hw
@@ -85,7 +92,7 @@ private theorem mint_body {F : Frame.Run.Node} {P : Pos}
           rw [spine_drop z.run j w index, ← eq, List.drop_append_of_le_length (Nat.le_of_lt lt)]
           exact List.mem_append_right _ (spine_self_mem _)
         exact later mid ret (spine_mem_spine_trans beyond tailMem)
-      exact storage_of_static_stretch prefix z x eq ns static
+      exact storage_of_static_stretch front z x eq ns static
         (spine_coded coded z (locZ.subset (spine_self_mem _)))
     have reads : ReadMintWrites F a0 a6 P.salt I (nodeWorldN y) (nodeWorldN x) := by
       apply Blanc.V4.Proof.ReadMintWrites.at_call (V := nodeWorldN z) _ same
@@ -105,7 +112,7 @@ private theorem mint_deltas_body {F : Frame.Run.Node} {P : Pos}
   intro nd ek M args ret rest len bound fmp hs hc hst hm k
   match args, len, bound, hst with
   | [x0, x1, x2, x3, x4, x5, x6, x7], _, bound, hst =>
-    exact HandlerMintDeltas.mintDeltasWalkWithMint rules mintC_safe body fmp bound hs hc hst hm rfl k
+    exact mintDeltasWalkWithMint rules mintC_safe body fmp bound hs hc hst hm rfl k
 
 private theorem specs {F : Frame.Run.Node} {P : Pos} (frame : PosmFrame F)
     (posm : P.owner = Posm.addr)
@@ -128,16 +135,16 @@ private theorem specs {F : Frame.Run.Node} {P : Pos} (frame : PosmFrame F)
   have b1 : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xb1 →
       MintC F P x s := fun _ _ _ head => mintC_of_head (by rw [head]; decide)
   have mint := mint_body frame posm coded apart finished filed
-  exact ShellLoop.allSpecs
-    (HandlerIncDecSpec.increaseSpec rules guarded d8)
-    (HandlerIncDecSpec.decreaseSpec rules guarded d8) mint
-    (HandlerEntryBurn.burnSpec rules (fun _ _ => trivial) (fun _ _ => trivial) mintC_safe guarded b1)
-    (HandlerIncDecSpec.deltasSpec rules mintC_safe guarded d8) (mint_deltas_body rules mint)
-    ⟨ActionBodies.body0b rules mintC_safe, ActionBodies.body0d rules mintC_safe,
-      ActionBodies.body0e rules mintC_safe, ActionBodies.body11 rules mintC_safe,
-      ActionBodies.body12 rules mintC_safe, ActionBodies.body13 rules mintC_safe,
-      ActionBodies.body14 rules mintC_safe, ActionBodies.body15 rules mintC_safe,
-      ActionBodies.body16 rules mintC_safe⟩
+  exact allSpecs
+    (increaseSpec rules guarded d8)
+    (decreaseSpec rules guarded d8) mint
+    (burnSpec rules (fun _ _ => trivial) (fun _ _ => trivial) mintC_safe guarded b1)
+    (deltasSpec rules mintC_safe guarded d8) (mint_deltas_body rules mint)
+    ⟨body0b rules mintC_safe, body0d rules mintC_safe,
+      body0e rules mintC_safe, body11 rules mintC_safe,
+      body12 rules mintC_safe, body13 rules mintC_safe,
+      body14 rules mintC_safe, body15 rules mintC_safe,
+      body16 rules mintC_safe⟩
 
 /-- In either deployed action loop, any manager liquidity call naming the watched position has
 the locker's guard or the mint's ordered nonzero-owner and position-record stores. The mint's
