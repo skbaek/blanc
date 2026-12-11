@@ -105,6 +105,43 @@ local macro "inherited_routing" name:ident " for " op:term : command =>
 inherited_routing message_callcode_recipient for .callcode
 inherited_routing message_delegatecall_recipient for .delegatecall
 
+/-- The code a call-family child runs is the code stored at the address delegation resolution
+selects, whether or not that resolution followed a designator. -/
+private theorem accessDelegation_code_resolved (rules : ForkRules) (s : Frame.State) (adr : Address) :
+    (rules.accessDelegation s adr).2.2.1 = s.code (rules.accessDelegation s adr).2.1 := by
+  unfold ForkRules.accessDelegation
+  split
+  · unfold GasSchedule.accessDelegation
+    dsimp only
+    split <;> rfl
+  · rfl
+
+local macro "codeAddress_routing" name:ident " for " op:term : command =>
+  `(private theorem $name (ctx : CallContext) {s : Frame.State} {W : State} {t : Address}
+      {code : ByteArray} (hw : WK (StateIs W) s) (hcode : W.getCode t = code)
+      (hn : ctx.block.rules.stateGas = none) :
+      SpawnProperty (fun f => f.message.codeAddress = some t → f.message.context.code = code)
+        (MessageOp.step ctx s $op) := by
+    simp only [MessageOp.step, hn]
+    apply spawnProperty_ofExcept (H := WK (StateIs W))
+    have hread (state : Frame.State) (hs : WK (StateIs W) state) : state.code t = code := by
+      change state.world.state = W at hs
+      change state.world.state.getCode t = code
+      rw [hs, hcode]
+    route_walk
+    all_goals
+      apply prepareCall_property
+      intro h
+      have h' := Option.some.inj h
+      rw [accessDelegation_code_resolved]
+      change Frame.State.code _ _ = _
+      rw [h']
+      apply hread
+      route_state)
+
+codeAddress_routing message_callcode_codeAddress_code for .callcode
+codeAddress_routing message_delegatecall_codeAddress_code for .delegatecall
+
 private theorem ofHalt_not_spawn (pc : Nat) (result : Except (ExceptionalHalt × Frame.State) Frame.State)
     (child : Frame) (pending : Pending) (dest : Nat) :
     Step.ofHalt pc result ≠ .spawn child pending dest := by
@@ -183,5 +220,33 @@ theorem spawn_code_at_recipient {r : Frame.Running} {f : Frame} {p : Pending} {p
     have h := message_create2_kind r.context r.state
     rw [ho] at h
     cases h.symm.trans hkind
+
+/-- **A delegating spawn**: a `DELEGATECALL` or `CALLCODE` child keeps its caller's storage
+recipient and runs the code stored, where it is spawned, at its code address. -/
+theorem delegate_spawn_route {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn f p pc)) (hn : r.context.block.rules.stateGas = none)
+    (hop : r.getOp = some (.next (.message .delegatecall)) ∨
+      r.getOp = some (.next (.message .callcode))) :
+    f.message.context.recipient = r.context.recipient ∧
+      ∀ t, f.message.codeAddress = some t →
+        f.message.context.code = r.state.world.state.getCode t := by
+  obtain ⟨op, hop', ho⟩ := spawn_opcode hs
+  rcases hop with h | h <;> rw [h] at hop' <;> cases hop'
+  · refine ⟨?_, fun t ht => ?_⟩
+    · have k := message_delegatecall_recipient r.context r.state hn
+      rw [ho] at k
+      exact k
+    · have k := @message_delegatecall_codeAddress_code r.context r.state r.state.world.state t _ rfl
+        rfl hn
+      rw [ho] at k
+      exact k ht
+  · refine ⟨?_, fun t ht => ?_⟩
+    · have k := message_callcode_recipient r.context r.state hn
+      rw [ho] at k
+      exact k
+    · have k := @message_callcode_codeAddress_code r.context r.state r.state.world.state t _ rfl
+        rfl hn
+      rw [ho] at k
+      exact k ht
 
 end Blanc.Chain
