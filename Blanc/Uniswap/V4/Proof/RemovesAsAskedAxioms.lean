@@ -19,3 +19,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.liq_listed [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.request_untouched [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.v4_removes_as_asked_of [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.removalRequestIsolated [propext, Classical.choice, Quot.sound]
