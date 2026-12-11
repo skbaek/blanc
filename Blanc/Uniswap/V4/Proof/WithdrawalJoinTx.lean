@@ -279,12 +279,12 @@ theorem withdrawnIn_executionDid {books : RuleBooks} {held : Holding} {ask : Ask
   exact h
 
 /-- `withdrawnIn_executionDid`, with what the removal is (`Lp.RemovalCallIs`) carried along. -/
-theorem withdrawnIn_executionDid' {books : RuleBooks} {held : Holding} {ask : Ask}
+theorem withdrawnIn_executionDid' {books : RuleBooks} {held : Holding} {ask : Ask} {W0 : World}
     {execution : TopLevel.Execution}
     (h : WithdrawnIn books held ask (ownCall execution).made.call.result (ownCall execution).made.kept ∧
-      Lp.RemovalCallIs held ask (ownCall execution).made.kept) :
+      Lp.RemovalCallIs held ask W0 (ownCall execution).made.kept) :
     WithdrawnIn books held ask execution.settled (executionDid execution) ∧
-      Lp.RemovalCallIs held ask (executionDid execution) := by
+      Lp.RemovalCallIs held ask W0 (executionDid execution) := by
   have success : succeeded execution.settled = true := by
     obtain ⟨⟨_, _, ⟨⟨_, _, _, _, _, returned⟩, _⟩, _⟩, _⟩ := h
     change succeeded (ownCall execution).made.call.result = true
@@ -413,7 +413,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
           SamePosition held.t c.call.start c.after) → SamePosition held.t removal.after w') →
       Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask execution.settled (executionDid execution) ∧
-      Lp.RemovalCallIs held ask (executionDid execution) := by
+      Lp.RemovalCallIs held ask W (executionDid execution) := by
   obtain ⟨frame, running, ent⟩ := execution
   obtain ⟨pc, c, st⟩ := running
   obtain rfl : pc = 0 := entered.pc
@@ -586,7 +586,7 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
     Withdrawn books held ask landing tx execution ∧
-      Lp.RemovalCallIs held ask (executionDid execution) := by
+      Lp.RemovalCallIs held ask execution.running.state.world (executionDid execution) := by
   obtain ⟨⟨managerInPlace, posmInPlace⟩, ⟨pool, quiet, hside, hpart, _⟩, apart, apart0, ordered,
     ⟨⟨Gh, related⟩, positionListed, facts, preApart, hlocked, owed⟩,
     ⟨tracked0, tracked1, lowerBitmap, upperBitmap⟩, seedsApart, atCallback⟩ := joined
@@ -773,7 +773,7 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
     Withdrawn books held ask landing tx execution ∧
-      Lp.RemovalCallIs held ask (executionDid execution) :=
+      Lp.RemovalCallIs held ask execution.running.state.world (executionDid execution) :=
   v4_withdrawn_of_sendsAt forks sends run behave minimaMet joined read same unsubscribed
     (fun callback state site access after atSite actual receipt =>
       (payments callback state site access after atSite actual receipt).worst)

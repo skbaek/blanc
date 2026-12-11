@@ -18,6 +18,8 @@ a moment some number of moments after the reading. The removal is the position m
 * `Lp.RemovalCallIs.opOn`: the removal is an operation on the pool as read;
 * `Lp.RemovalCallIs.mem_ops`: it is among the operations on that pool in what the call kept;
 * `removal_place_of_removalCallIs`: the first clause.
+
+The third clause, the liquidity where the removal starts, is `Lp.RemovalCallIs.liquidity_read`.
 -/
 
 namespace Blanc.V4.Headline
@@ -77,10 +79,10 @@ theorem mem_liquidityCallsIn {kept : Item} {r : CallMade} (member : r ∈ liquid
 /-- **The withdrawal's removal is an operation on the pool as read** (`isOpOn`): it runs as the
 manager, ran its code and succeeded, selects `modifyLiquidity`, and its call data carries the
 token's pool key, which is the pool as read. -/
-theorem Lp.RemovalCallIs.opOn {held : Holding} {ask : Ask} {kept : Item} {r : CallMade}
-    (is : Lp.RemovalCallIs held ask kept) (only : liquidityCallsIn kept = [r]) :
+theorem Lp.RemovalCallIs.opOn {held : Holding} {ask : Ask} {W0 : World} {kept : Item} {r : CallMade}
+    (is : Lp.RemovalCallIs held ask W0 kept) (only : liquidityCallsIn kept = [r]) :
     isOpOn held.pool r.call = true := by
-  obtain ⟨ran, ok, -, -, W, cd, pool⟩ := is r only
+  obtain ⟨ran, ok, -, -, ⟨W, cd, pool⟩, -, -⟩ := is r only
   have role := (mem_liquidityCallsIn (kept := kept) (by rw [only]; exact List.mem_singleton_self r)).1
   obtain ⟨-, toManager, sel⟩ := role
   unfold isOpOn
@@ -90,8 +92,8 @@ theorem Lp.RemovalCallIs.opOn {held : Holding} {ask : Ask} {kept : Item} {r : Ca
 
 /-- **The withdrawal's removal is among the operations on the pool as read in what its call
 kept.** -/
-theorem Lp.RemovalCallIs.mem_ops {held : Holding} {ask : Ask} {kept : Item} {r : CallMade}
-    (is : Lp.RemovalCallIs held ask kept) (only : liquidityCallsIn kept = [r]) :
+theorem Lp.RemovalCallIs.mem_ops {held : Holding} {ask : Ask} {W0 : World} {kept : Item} {r : CallMade}
+    (is : Lp.RemovalCallIs held ask W0 kept) (only : liquidityCallsIn kept = [r]) :
     (⟨r.call, r.inside, r.after⟩ : PoolOp) ∈ opsOf held.pool [kept] :=
   mem_opsOf.mpr ⟨(mem_liquidityCallsIn (by rw [only]; exact List.mem_singleton_self r)).2,
     is.opOn only⟩
@@ -102,14 +104,28 @@ moments after the reading at the end of block `readAt`, among the moments from t
 theorem removal_place_of_removalCallIs {hist : History} {k readAt : Nat}
     (le : k ≤ readAt) (inHist : readAt < hist.runs.length)
     {landing : BlockInProgress hist} {execution : TopLevel.Execution}
-    {books : RuleBooks} {held : Holding} {ask : Ask}
+    {books : RuleBooks} {held : Holding} {ask : Ask} {W0 : World}
     (withdrawn : WithdrawnIn books held ask execution.settled (executionDid execution))
-    (is : Lp.RemovalCallIs held ask (executionDid execution)) :
+    (is : Lp.RemovalCallIs held ask W0 (executionDid execution)) :
     ∃ (count : Nat) (removal : PoolOp),
       (momentsThrough hist held.pool k landing execution)[blockEndPlace hist held.pool k readAt +
         count]? = some (.op removal) ∧
       liquidityCallsIn (executionDid execution) = [⟨removal.call, removal.inside, removal.after⟩] := by
   obtain ⟨-, r, -, only, -⟩ := withdrawn
   exact removal_place_of_liquidityCall le inHist only (is.mem_ops only)
+
+/-- **The third clause of `PaidFromReading`**: where the withdrawal's removal starts, the token's
+liquidity is the liquidity read. The removal starts where the token has the liquidity it has in
+`W0` (`Lp.RemovalCallIs`), and there the position is the one read at the end of block `readAt`
+(integrity's `same`). -/
+theorem Lp.RemovalCallIs.liquidity_read {hist : History} {freshAt posmFreshAt readAt : Nat}
+    {held : Holding} {ask : Ask} {W0 : World} {kept : Item} {r : CallMade}
+    (is : Lp.RemovalCallIs held ask W0 kept) (only : liquidityCallsIn kept = [r])
+    (read : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
+    (same : ∀ inHist : readAt < hist.runs.length,
+      SamePosition held.t (stateWorld hist.runs[readAt].post.state) W0) :
+    Lp.liquidity r.call.start held.t = held.liquidity := by
+  obtain ⟨-, ⟨inHist, -, -, -, liquidity, -⟩, -⟩ := read
+  exact (is r only).2.2.2.2.2.2.trans ((same inHist).2.2.1.trans liquidity)
 
 end Blanc.V4.Headline

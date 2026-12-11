@@ -167,22 +167,45 @@ theorem withdrawalCallback_removal_call {W : World} {a recipient : Address} {t :
       · obtain ⟨row, inTail, holds⟩ := CallsAre.row_of_mem observed.2 later
         exact (take_pair_row_not_removal inTail holds role).elim
 
+/-- The position a token names depends on the world only through its state. -/
+theorem Lp.position_of_state {w w' : World} (h : w.state = w'.state) {t : U256} :
+    Lp.position w t = Lp.position w' t := by
+  simp only [Lp.position, Lp.poolKey, filedUnder, Posm.info, sload, h]
+
+/-- The liquidity of a token depends on the world only through its state. -/
+theorem Lp.liquidity_of_state {w w' : World} (h : w.state = w'.state) {t : U256} :
+    Lp.liquidity w t = Lp.liquidity w' t := by
+  simp only [Lp.liquidity, positionLiquidity, Lp.position_of_state h, sload, h]
+
 /-- **The withdrawal's removal, as a call**, in a call with what it kept (`kept`): its only
 liquidity call ran the manager's code, succeeded, made no call of its own, and carried the call
 data for the token's position and the amount, in a world where the token's pool is the pool as
-read, sent by the position manager. -/
-def Lp.RemovalCallIs (held : Holding) (ask : Ask) (kept : Item) : Prop :=
+read, sent by the position manager; and where it starts, the token names the position it names in
+`W0`, with the liquidity it has there. -/
+def Lp.RemovalCallIs (held : Holding) (ask : Ask) (W0 : World) (kept : Item) : Prop :=
   ∀ r : CallMade, liquidityCallsIn kept = [r] →
     r.call.ranCode = true ∧ succeeded r.call.result = true ∧ calls r.inside = [] ∧
       r.call.message.context.caller = Posm.addr ∧
-      ∃ W, r.call.message.context.calldata = Lp.modifyCalldata W held.t ask.amount ∧
-        Lp.poolKey W held.t = held.pool
+      (∃ W, r.call.message.context.calldata = Lp.modifyCalldata W held.t ask.amount ∧
+        Lp.poolKey W held.t = held.pool) ∧
+      Lp.position r.call.start held.t = Lp.position W0 held.t ∧
+      Lp.liquidity r.call.start held.t = Lp.liquidity W0 held.t
 
 /-- `Lp.RemovalCallIs` depends on the kept item only through its liquidity calls. -/
-theorem Lp.RemovalCallIs.of_liquidityCalls {held : Holding} {ask : Ask} {kept kept' : Item}
-    (h : Lp.RemovalCallIs held ask kept') (same : liquidityCallsIn kept = liquidityCallsIn kept') :
-    Lp.RemovalCallIs held ask kept :=
+theorem Lp.RemovalCallIs.of_liquidityCalls {held : Holding} {ask : Ask} {W0 : World}
+    {kept kept' : Item}
+    (h : Lp.RemovalCallIs held ask W0 kept') (same : liquidityCallsIn kept = liquidityCallsIn kept') :
+    Lp.RemovalCallIs held ask W0 kept :=
   fun r only => h r (same ▸ only)
+
+/-- `Lp.RemovalCallIs` moves to a world where the token names the same position, with the same
+liquidity. -/
+theorem Lp.RemovalCallIs.of_world {held : Holding} {ask : Ask} {W0 W1 : World} {kept : Item}
+    (h : Lp.RemovalCallIs held ask W0 kept) (position : Lp.position W0 held.t = Lp.position W1 held.t)
+    (liquidity : Lp.liquidity W0 held.t = Lp.liquidity W1 held.t) :
+    Lp.RemovalCallIs held ask W1 kept := fun r only =>
+  let ⟨a, b, c, d, e, f, g⟩ := h r only
+  ⟨a, b, c, d, e, f.trans position, g.trans liquidity⟩
 
 /-- The actual removal, callback and unlocking call are read together from the same request.
 The committed takes are exactly the callback's, and its raw own calls remain available for the

@@ -142,7 +142,7 @@ theorem v4_withdrawn_of_headline_parts {hist : History}
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
     Withdrawn books held ask landing tx execution ∧
-      Lp.RemovalCallIs held ask (executionDid execution) := by
+      Lp.RemovalCallIs held ask execution.running.state.world (executionDid execution) := by
   have joined := Lp.joinPremises_of_headline' forks read sends run behave certain same
   obtain ⟨code, ⟨pool, -, -, part, apart⟩, -, -, -, ⟨⟨Gh, related⟩, listed, -⟩, -⟩ := id joined
   have holds := (Lp.positionParts_of_same read sends.1 same).2.2.2.2
