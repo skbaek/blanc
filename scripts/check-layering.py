@@ -1335,6 +1335,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.GasPricedTicks",
     "Lift.UniswapV4.PoolManager.GasPricedCharges",
     "Lift.UniswapV4.PoolManager.GasPricedAxioms",
+    "Lift.UniswapV4.PositionManager.GasWarmCallsAxioms",
     "Uniswap.V4.Checks",
     "Uniswap.V4.Code",
     "Uniswap.V4.CodeLines",

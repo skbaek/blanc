@@ -1,4 +1,5 @@
 import Blanc.Lift.GasWalk
+import Jaune.FrameRun.Warmth
 
 /-!
 # Storage priced by what the walk knows (W12, contract-neutral)
@@ -828,6 +829,176 @@ theorem Sh.sload_mark {pc : Nat} {s : Frame.State} {key : U256} {S : List U256} 
   · rw [hgas, h.gas]
     omega
   · rw [hw, h.world]
+
+/-! ### Accessed addresses (EIP-2929) at a walk's calls
+
+The address counterparts of `CallFreePrefix.keys`, `Reach.keys` and `Sh.warm`: accessed
+addresses only grow along a stretch that makes no call (Jaune's `step_next_accessedAddresses`).
+A `CALL` or `STATICCALL` whose callee is warm pays the warm access price, `100`, so its step
+opens the child with `except64th (G − c − 100)` gas, with no existential over the price. -/
+
+/-- Every address accessed at the start of a stretch that makes no call is accessed at its end. -/
+theorem CallFreePrefix.warmAddr {r s : Frame.Running} (p : Frame.Run.Prefix r s) (hp : CallFree p)
+    {a : Address} (ha : a ∈ r.state.accessedAddresses) : a ∈ s.state.accessedAddresses := by
+  cases p with
+  | stop => exact ha
+  | next h rest => exact CallFreePrefix.warmAddr rest hp (step_next_accessedAddresses h ha)
+  | callDone => exact hp.elim
+  | callRan => exact hp.elim
+termination_by sizeOf p
+
+/-- A walk keeps a warm address: what it reaches is reached with the address still warm. -/
+theorem Reach.warmAddr {r : Frame.Running} {Q : Frame.Running → Prop} {a : Address}
+    (h : Reach r Q) (ha : a ∈ r.state.accessedAddresses) :
+    Reach r fun t => Q t ∧ a ∈ t.state.accessedAddresses := by
+  obtain ⟨e, ⟨p, hp⟩, he⟩ := h
+  exact ⟨e, ⟨⟨p, hp⟩⟩, he, CallFreePrefix.warmAddr p hp ha⟩
+
+/-- **A warm address stays warm across a stretch of a walk**, as `Sh.warm` for a storage key. -/
+theorem Sh.warmAddr {ctx : CallContext} {pc pc' : Nat} {s : Frame.State} {a : Address}
+    {R : Frame.State → Prop} {P : Frame.Running → Prop}
+    (ha : a ∈ s.accessedAddresses)
+    (run : ∀ {P' : Frame.Running → Prop}, (∀ t, R t → Reach ⟨pc', ctx, t⟩ P') →
+      Reach ⟨pc, ctx, s⟩ P')
+    (k : ∀ t, R t → a ∈ t.accessedAddresses → Reach ⟨pc', ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have hr := Reach.warmAddr (run (P' := fun e => e.pc = pc' ∧ e.context = ctx ∧ R e.state)
+    fun t ht => Reach.here ⟨rfl, rfl, ht⟩) ha
+  refine hr.trans fun e he => ?_
+  obtain ⟨⟨hpc, hctx, hR⟩, hwarm⟩ := he
+  rcases e with ⟨epc, ectx, es⟩
+  dsimp only at hpc hctx hR hwarm
+  subst hpc hctx
+  exact k es hR hwarm
+
+/-- Under a fork with the walks' rules, a warm address costs the warm access price. -/
+theorem accessCost_warm {ctx : CallContext} (hf : WalkRules ctx.block.fork) {a : Address}
+    {s : Frame.State} (warm : a ∈ s.accessedAddresses) :
+    ctx.block.rules.gas.accessCost a s.accessedAddresses = 100 := by
+  rw [show ctx.block.rules.gas = pragueGasSchedule from (forks_gas _ hf).1, GasSchedule.accessCost,
+    ite_eq_left warm]
+  rfl
+
+/-- The quote of a call with no value whose requested gas is exactly what is left, `G − c`, and
+whose callee is warm. -/
+private theorem warmQuote {ctx : CallContext} (hf : WalkRules ctx.block.fork) {a : Address}
+    {s : Frame.State} (warm : a ∈ s.accessedAddresses) {G c : Nat}
+    (hgl : s.machine.gasLeft = G - c) (hg : c + 100 ≤ G) (hG : G < 2 ^ 256) :
+    MessageCall.gasCostAndChildGas 0 ((G - c).toU256).toNat s.machine.gasLeft 0
+      (ctx.block.rules.gas.accessCost a s.accessedAddresses) =
+        (except64th (G - c - 100) + 100, except64th (G - c - 100)) := by
+  have hcover : G - c ≤ ((G - c).toU256).toNat := by
+    rw [U256.toNat_toU256_of_lt (by omega)]
+  have hq := callQuote_eq (gas := ((G - c).toU256).toNat) (gasLeft := G - c) (memoryCost := 0)
+    (extraGas := 100) (cs := Gas.callStipend) hcover (by omega)
+  rw [Nat.sub_zero] at hq
+  rw [accessCost_warm hf warm, hgl]
+  exact hq
+
+/-- **The `CALL` step of a walk, on a warm callee.** As `Sh.call_step`, with the callee's warmth
+in the frame state and `c + 100 ≤ G`: the access costs `100`, so the step opens the child with
+exactly `except64th (G − c − 100)` gas, and the caller's checkpoint has paid that and `100`. -/
+theorem Sh.call_step_warm {pc : Nat} {s : Frame.State} {callee inI inS outI outS : U256}
+    {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s ((G - c).toU256 :: callee :: 0 :: inI :: inS :: outI :: outS :: S) m G c)
+    (hc : ctx.code = code) (hdec : nextAt code pc (.message .call) = true)
+    (hf : WalkRules ctx.block.fork)
+    (hnd : getDelegatedCodeAddress (W.state.get callee.toAddress).code = none)
+    (hdepth : ctx.depthLeft ≠ 0)
+    (hext : calculateMemoryGasCost (memorySizeAfterAccesses m.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) - calculateMemoryGasCost m.size = 0)
+    (warm : callee.toAddress ∈ s.accessedAddresses)
+    (hg : c + 100 ≤ G) (hG : G < 2 ^ 256) :
+    step ⟨pc, ctx, s⟩ = .ok (.spawn
+      ⟨callMessage ctx (except64th (G - c - 100)) 0 ctx.recipient callee.toAddress
+          callee.toAddress true false (Array.sliceD m.data inI.toNat inS.toNat 0)
+          (W.state.get callee.toAddress).code false,
+        callCheckpoint s callee.toAddress S (except64th (G - c - 100) + 100)
+          [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (pc + 1)) := by
+  have hgl : s.machine.gasLeft = G - c := h.gas
+  have hext' : calculateMemoryGasCost (memorySizeAfterAccesses s.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost s.machine.memory.size = 0 := by
+    rw [h.memory]
+    exact hext
+  have hs := Forward.step_call (r := ⟨pc, ctx, s⟩)
+    (dec_next hc hdec)
+    (forks_gas _ hf).2 (forks_access _ hf).2 h.stack
+    (by
+      show getDelegatedCodeAddress (Jaune.State.get s.world.state _).code = none
+      rw [h.world]
+      exact hnd)
+    hdepth hext'
+    (by
+      show ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses + 0 ≤
+        s.machine.gasLeft
+      rw [accessCost_warm hf warm, hgl]
+      omega)
+    (warmQuote hf warm hgl hg hG)
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at hs
+  rw [h.memory, h.world] at hs
+  exact hs
+
+/-- **The `STATICCALL` step of a walk, on a warm callee.** At an `Sh` whose stack holds the `GAS`
+word `G − c`, a callee and two windows inside the memory, under a covered fork, with the callee's
+code not a delegation designator, depth left, the callee warm and `c + 100 ≤ G < 2^256`: the step
+opens a static child of the callee's code as the callee, from the frame's account, with no value,
+on the bytes of the input window, with exactly `except64th (G − c − 100)` gas; the caller's
+checkpoint has paid that and `100`. -/
+theorem Sh.staticcall_step_warm {pc : Nat} {s : Frame.State} {callee inI inS outI outS : U256}
+    {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s ((G - c).toU256 :: callee :: inI :: inS :: outI :: outS :: S) m G c)
+    (hc : ctx.code = code) (hdec : nextAt code pc (.message .staticcall) = true)
+    (hf : WalkRules ctx.block.fork)
+    (hnd : getDelegatedCodeAddress (W.state.get callee.toAddress).code = none)
+    (hdepth : ctx.depthLeft ≠ 0)
+    (hext : calculateMemoryGasCost (memorySizeAfterAccesses m.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) - calculateMemoryGasCost m.size = 0)
+    (warm : callee.toAddress ∈ s.accessedAddresses)
+    (hg : c + 100 ≤ G) (hG : G < 2 ^ 256) :
+    step ⟨pc, ctx, s⟩ = .ok (.spawn
+      ⟨callMessage ctx (except64th (G - c - 100)) 0 ctx.recipient callee.toAddress
+          callee.toAddress true true (Array.sliceD m.data inI.toNat inS.toNat 0)
+          (W.state.get callee.toAddress).code false,
+        callCheckpoint s callee.toAddress S (except64th (G - c - 100) + 100)
+          [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (pc + 1)) := by
+  have hgl : s.machine.gasLeft = G - c := h.gas
+  have hext' : calculateMemoryGasCost (memorySizeAfterAccesses s.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost s.machine.memory.size = 0 := by
+    rw [h.memory]
+    exact hext
+  have hs := Forward.step_staticcall (r := ⟨pc, ctx, s⟩)
+    (dec_next hc hdec)
+    (forks_gas _ hf).2 (forks_access _ hf).2 h.stack
+    (by
+      show getDelegatedCodeAddress (Jaune.State.get s.world.state _).code = none
+      rw [h.world]
+      exact hnd)
+    hdepth hext'
+    (by
+      show ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses + 0 ≤
+        s.machine.gasLeft
+      rw [accessCost_warm hf warm, hgl]
+      omega)
+    (warmQuote hf warm hgl hg hG)
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at hs
+  rw [h.memory, h.world] at hs
+  exact hs
+
+/-- A caller's `CALL` checkpoint keeps every address the caller had accessed. -/
+theorem callCheckpoint_warm {s : Frame.State} {a callee : Address} {rest : List U256} {cost : Nat}
+    {ranges : List (Nat × Nat)} (ha : a ∈ s.accessedAddresses) :
+    a ∈ (callCheckpoint s callee rest cost ranges).accessedAddresses :=
+  Std.HashSet.mem_insert.2 (.inr ha)
+
+/-- A caller's `CALL` checkpoint has the callee accessed. -/
+theorem callCheckpoint_callee_warm {s : Frame.State} {callee : Address} {rest : List U256}
+    {cost : Nat} {ranges : List (Nat × Nat)} :
+    callee ∈ (callCheckpoint s callee rest cost ranges).accessedAddresses :=
+  Std.HashSet.mem_insert.2 (.inl (BEq.refl _))
 
 /-! ### Moving the start figure
 
