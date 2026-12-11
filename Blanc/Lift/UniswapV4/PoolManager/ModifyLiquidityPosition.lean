@@ -1,3 +1,4 @@
+import Blanc.Lift.GasWalkPriced
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyKit
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
 
@@ -835,6 +836,64 @@ private theorem positionUpdate_store {ctx : CallContext} {s : Frame.State} {W : 
     (by omega) 0x173e (c + 24230) rfl (by omega) fun t ready =>
       k t G2 (lower1.trans lower2) (by omega) ready
 
+/-- `positionUpdate_store` with the position word's slot warm (it was read at `0x1718`) and
+the word nonzero (a removal from a position with liquidity): the read at `0x1ac6` costs `100`
+(`Sh.sload_warm`) and the write at `0x1aca` at most `2900` (`Sh.sstore_warm_nz`), so `3030` gas
+in place of `24230`. -/
+private theorem positionUpdate_store_warm {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {new slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx)
+    (h : Sh W s (new :: mask128W :: positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1) m G c)
+    (hot : (ctx.recipient, slot) ∈ s.accessedStorageKeys)
+    (held : sget W ctx slot ≠ 0)
+    (gas : c + 3030 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2900 →
+      Sh (sstoreWorld W ctx.recipient slot (positionLiquidityStoreWord (sget W ctx slot) new))
+        t (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1) m G' (c + 3030) →
+      Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x1aa2, ctx, s⟩ P := by
+  have hc := R.code
+  let old := sget W ctx slot
+  refine Sh.warm (pc' := 0x1ac6) (R := fun t => Sh W t (slot :: highMask128W :: new.and mask128W ::
+    positionFeeStack old slot up d pid tp off len in0 lo in1) m G (c + 10)) hot ?_ ?_
+  · intro P' kw
+    refine h.jumpdest hc (pc := 0x1aa2) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 1) (by omega) fun _ h1 => ?_
+    refine h1.bin hc (pc := 0x1aa3) (op := .and) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 20 < 1024; decide) (new.and mask128W) rfl
+      (c + 4) (by omega) fun _ h4 => ?_
+    refine h4.push hc (pc := 0x1aa4)
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+      (by change 21 < 1024; decide) highMask128W (c + 7) rfl (by omega) fun _ h7 => ?_
+    exact h7.dup hc (pc := 0x1ac5) 4 (v := slot) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 22 < 1024; decide) (c + 10) (by omega) kw
+  intro _ h10 hot10
+  refine Sh.warm (pc' := 0x1aca) (R := fun t => Sh W t (slot :: positionLiquidityStoreWord old new ::
+    positionFeeStack old slot up d pid tp off len in0 lo in1) m G (c + 119)) hot10 ?_ ?_
+  · intro P' kw
+    refine h10.sload_warm hc (pc := 0x1ac6) (nextAt_trie (by decide +kernel)) R.fork hot10
+      (by omega) (by change 22 < 1024; decide) (c + 110) (by omega) fun _ h110 => ?_
+    refine h110.bin hc (pc := 0x1ac7) (op := .and) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 21 < 1024; decide) (old.and highMask128W) rfl
+      (c + 113) (by omega) fun _ h113 => ?_
+    refine h113.bin hc (pc := 0x1ac8) (op := .or) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 20 < 1024; decide) (positionLiquidityStoreWord old new) rfl
+      (c + 116) (by omega) fun _ h116 => ?_
+    exact h116.dup hc (pc := 0x1ac9) 3 (v := slot) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 21 < 1024; decide) (c + 119) (by omega) kw
+  intro _ h119 hot119
+  refine h119.sstore_warm_nz hc (pc := 0x1aca) (nextAt_trie (by decide +kernel)) R.fork R.notStatic
+    hot119 (fun hz => held hz.1) (by omega) (c + 3019) (by omega) fun _ G2 lower2 upper2 h3019 => ?_
+  refine h3019.push hc (pc := 0x1acb) [0x17, 0x3e] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 20 < 1024; decide) 0x173e
+    (c + 3022) rfl (by omega) fun _ h3022 => ?_
+  exact h3022.jump hc (pc := 0x1ace) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x173e (c + 3030) rfl (by omega) fun t ready =>
+      k t G2 lower2 (by omega) ready
+
 private theorem positionUpdate_storeDest :
     jumpdestOk code (0x1aa2 : U256).toNat = true := by decide +kernel
 
@@ -929,6 +988,46 @@ theorem positionUpdate_walk {ctx : CallContext} {s : Frame.State} {W : World}
       (ordered.regas (G' := G) (c' := c + 84) (by omega) (by omega))
   · simp only [ite_eq_right zero] at gas k ⊢
     exact positionUpdate_nonzero R branch sign (fits zero) gas k
+
+/-- **The position update of a removal, priced by what the walk knows** (pc `0x1719` to
+`0x173e`, `3187` gas in place of `24387`): `positionUpdate_walk` for a nonzero change, with the
+position word's slot warm (read at `0x1718`, `positionLoad_walk_priced`) and the word nonzero, so
+its re-read costs `100` and its write at most `2900`. -/
+theorem positionUpdate_walk_priced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx)
+    (h : Sh W s (positionLoadedStack (sget W ctx slot) slot up d pid tp off len in0 lo in1) m G c)
+    (hot : (ctx.recipient, slot) ∈ s.accessedStorageKeys)
+    (sign : U256.signextend 0xf d = d)
+    (nonzero : d ≠ 0)
+    (held : sget W ctx slot ≠ 0)
+    (fits : positionLiquiditySum (sget W ctx slot) d >>> (128 : Nat) = 0)
+    (gas : c + 3187 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2900 →
+      Sh (sstoreWorld W ctx.recipient slot
+          (positionLiquidityStoreWord (sget W ctx slot) (positionLiquiditySum (sget W ctx slot) d)))
+        t (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+        m G' (c + 3187) →
+      Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x1719, ctx, s⟩ P := by
+  let old := sget W ctx slot
+  refine Sh.warm (pc' := 0x1aa2) (R := fun t => Sh W t (positionLiquiditySum old d :: mask128W ::
+    positionFeeStack old slot up d pid tp off len in0 lo in1) m G (c + 157)) hot ?_ ?_
+  · intro P' kw
+    refine positionUpdate_branch R h sign (by omega) fun _ branch => ?_
+    rw [ite_eq_right nonzero]
+    refine branch.jumpdest R.code (pc := 0x1a72) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 39) (by omega) fun _ h39 => ?_
+    refine positionUpdate_reorder (pc := 0x1a73) R.code (.inr rfl) h39 (by omega) fun _ ordered => ?_
+    have h66 := ordered.regas (G' := G) (c' := c + 66) (by omega) (by omega)
+    refine positionUpdate_openAdd R.code h66 sign (by omega) fun _ opened => ?_
+    refine positionUpdate_addDelta R opened sign fits positionUpdate_storeDest
+      (by omega) (by change 21 + 6 < 1024; decide) fun _ added => ?_
+    exact kw _ (added.regas (G' := G) (c' := c + 157) (by omega) (by omega))
+  intro _ added hot'
+  exact positionUpdate_store_warm R added hot' held (by omega) fun t G' lower upper done =>
+    k t G' lower upper (done.regas (G' := G') (c' := c + 3187) (by have := done.le; omega) (by omega))
 
 private abbrev ownerMask : U256 := Nat.toU256 (2 ^ 160 - 1)
 
@@ -1056,15 +1155,16 @@ private theorem positionKey_walk {s : Frame.State} {m : Memory} {G c : Nat}
     (c + 150) (by omega) fun _ h150 => ?_
   exact k _ h150
 
-private theorem positionSlot_walk {s : Frame.State} {m : Memory} {G c : Nat}
+/-- The position slot's derivation, up to its read (pc `0x16e8` to `0x1718`, `115` gas). -/
+private theorem positionSlot_toRead {s : Frame.State} {m : Memory} {G c : Nat}
     {up d pid tp off len in0 lo in1 key base : U256} (R : Req ctx)
     (h150 : Sh W s [key, 0, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]
       m G (c + 150))
-    (packedSize : m.size = 864) (baseWordAtEntry : m.wordAt 0x80 = base) (gas : c + 2365 ≤ G)
-    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+    (packedSize : m.size = 864) (baseWordAtEntry : m.wordAt 0x80 = base) (gas : c + 265 ≤ G)
+    (k : ∀ t,
       let slot := keccakTwoWords key (base + 6)
-      Sh W t [(sget W ctx slot), mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
-        in1, 0x5a6bcfda] (positionLoadMemory m key base) G' (c + 2365) → Reach ⟨0x1719, ctx, t⟩ P) :
+      Sh W t [slot, mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
+        in1, 0x5a6bcfda] (positionLoadMemory m key base) G (c + 265) → Reach ⟨0x1718, ctx, t⟩ P) :
     Reach ⟨0x16e8, ctx, s⟩ P := by
   have push0On := (forks_opcodes _ R.fork).1
   let packedMemory := m
@@ -1154,9 +1254,37 @@ private theorem positionSlot_walk {s : Frame.State} {m : Memory} {G c : Nat}
   refine h259.push R.code (pc := 0x1706) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 14 < 1024; decide) mask128W
     (c + 262) rfl (by omega) fun _ h262 => ?_
-  refine h262.dup R.code (pc := 0x1717) 9 (v := slot) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by change 15 < 1024; decide) (c + 265) (by omega) fun _ h265 => ?_
+  exact h262.dup R.code (pc := 0x1717) 9 (v := slot) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (c + 265) (by omega) k
+
+private theorem positionSlot_walk {s : Frame.State} {m : Memory} {G c : Nat}
+    {up d pid tp off len in0 lo in1 key base : U256} (R : Req ctx)
+    (h150 : Sh W s [key, 0, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]
+      m G (c + 150))
+    (packedSize : m.size = 864) (baseWordAtEntry : m.wordAt 0x80 = base) (gas : c + 2365 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      let slot := keccakTwoWords key (base + 6)
+      Sh W t [(sget W ctx slot), mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
+        in1, 0x5a6bcfda] (positionLoadMemory m key base) G' (c + 2365) → Reach ⟨0x1719, ctx, t⟩ P) :
+    Reach ⟨0x16e8, ctx, s⟩ P := by
+  refine positionSlot_toRead R h150 packedSize baseWordAtEntry (by omega) fun _ h265 => ?_
   exact h265.sload R.code (pc := 0x1718) (nextAt_trie (by decide +kernel)) R.fork (by omega)
+    (by change 15 < 1024; decide) (c + 2365) (by omega) k
+
+/-- `positionSlot_walk`, handing on the position slot's warmth after its read. -/
+private theorem positionSlot_walk_priced {s : Frame.State} {m : Memory} {G c : Nat}
+    {up d pid tp off len in0 lo in1 key base : U256} (R : Req ctx)
+    (h150 : Sh W s [key, 0, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]
+      m G (c + 150))
+    (packedSize : m.size = 864) (baseWordAtEntry : m.wordAt 0x80 = base) (gas : c + 2365 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      let slot := keccakTwoWords key (base + 6)
+      Sh W t [(sget W ctx slot), mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
+        in1, 0x5a6bcfda] (positionLoadMemory m key base) G' (c + 2365) →
+      (ctx.recipient, slot) ∈ t.accessedStorageKeys → Reach ⟨0x1719, ctx, t⟩ P) :
+    Reach ⟨0x16e8, ctx, s⟩ P := by
+  refine positionSlot_toRead R h150 packedSize baseWordAtEntry (by omega) fun _ h265 => ?_
+  exact h265.sload_mark R.code (pc := 0x1718) (nextAt_trie (by decide +kernel)) R.fork (by omega)
     (by change 15 < 1024; decide) (c + 2365) (by omega) k
 
 /-- The deployed bytecode packs and hashes the position key, hashes the position mapping slot,
@@ -1186,5 +1314,34 @@ theorem positionLoad_walk {s : Frame.State} {m : Memory} {G c : Nat}
     exact baseWord
   refine positionKey_walk R h paid free ownerWord saltWord (by omega) fun _ hk => ?_
   exact positionSlot_walk R hk packedSize packedBase gas k
+
+/-- `positionLoad_walk`, handing on the position slot's warmth after its read (`0x1718`), so the
+position update re-reads it at the warm price (`positionUpdate_walk_priced`). -/
+theorem positionLoad_walk_priced {s : Frame.State} {m : Memory} {G c : Nat}
+    {up d pid tp off len in0 lo in1 base salt : U256} {owner : Address} (R : Req ctx)
+    (h : Sh W s [0x1c0, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (free : m.wordAt 0x40 = 0x300) (ownerWord : m.wordAt 0x1c0 = owner.toU256)
+    (saltWord : m.wordAt 0x260 = salt) (baseWord : m.wordAt 0x80 = base) (gas : c + 2365 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      let slot := positionSlot base owner lo up salt
+      Sh W t [(sget W ctx slot), mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
+        in1, 0x5a6bcfda] (positionLoadMemory (positionKeyMemory m owner lo up salt)
+          (positionKey owner lo up salt) base) G' (c + 2365) →
+      (ctx.recipient, slot) ∈ t.accessedStorageKeys → Reach ⟨0x1719, ctx, t⟩ P) :
+    Reach ⟨0x16aa, ctx, s⟩ P := by
+  have m1 := (size_mstore paid (by decide) 0x326 salt).trans
+    (by decide : memorySizeAfterAccess 768 0x326 32 = 864)
+  have m2 := (size_mstore m1 (by decide) 0x306 up).trans
+    (by decide : memorySizeAfterAccess 864 0x306 32 = 864)
+  have m3 := (size_mstore m2 (by decide) 0x303 lo).trans
+    (by decide : memorySizeAfterAccess 864 0x303 32 = 864)
+  have packedSize : (positionKeyMemory m owner lo up salt).size = 864 :=
+    (size_mstore m3 (by decide) 0x300 owner.toU256).trans (by decide)
+  have packedBase : (positionKeyMemory m owner lo up salt).wordAt 0x80 = base := by
+    unfold positionKeyMemory
+    iterate 4 rw [wordAt_mstore_ne _ 0x80 _ _ (by decide)]
+    exact baseWord
+  refine positionKey_walk R h paid free ownerWord saltWord (by omega) fun _ hk => ?_
+  exact positionSlot_walk_priced R hk packedSize packedBase gas k
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
