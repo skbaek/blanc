@@ -4,7 +4,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
 import Blanc.Lift.UniswapV4.PositionManager.ApprovalNonce
 import Blanc.Lift.UniswapV4.PositionManager.ApprovalOperator
 import Blanc.Lift.UniswapV4.PositionManager.ApproveStore
-import Blanc.Uniswap.V4.Proof.IntegrityInterface
+import Blanc.Uniswap.V4.Proof.IntegrityQuiet
 import Blanc.Uniswap.V4.Proof.WithdrawalCallbackGas
 
 /-! # Integrity of the deployed approval entries
@@ -274,6 +274,18 @@ theorem approval_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2a) := by
   obtain ⟨shape, noSpawn⟩ := approvalShape free
   exact ⟨shape, fun _ _ _ apart => approvalStores frame apart
     (fun _ => positionManagerStores entry eq frame) noSpawn⟩
+
+/-- **Row B2a is quiet**: `approve`, `setApprovalForAll` and `revokeNonce` write no transient word
+and make no call. -/
+theorem approval_entries_quiet : PosmQuietOn (· ∈ rowB2a) := by
+  intro F member frame
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  have free := fun x hx => entry_spine entry frame.code frame.entered.pc frame.entered.stack
+    (selectorWord entry eq) (x := x) hx
+  refine ⟨fun x hx decoded => ?_, sendsNoLiquidityAction_of_noSpawn (approvalShape free).2⟩
+  have safe := free x hx
+  rw [decoded] at safe
+  cases safe
 
 /-- **A frame of row B2a spawns nothing** (F2, H-self). -/
 theorem approval_entries_no_spawn {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2a)

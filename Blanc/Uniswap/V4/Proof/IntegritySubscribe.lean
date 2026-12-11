@@ -230,6 +230,16 @@ private theorem subscribeEntryOf {F : Frame.Run.Node} (member : entrySelector F 
   · exact ⟨.subscribe, h⟩
   · exact ⟨.unsubscribe, h⟩
 
+/-- **Row B2d is quiet**: `subscribe` and `unsubscribe` write no transient word, and their calls
+(`exttload` and the notifications) are no liquidity action. -/
+theorem subscribe_entries_quiet : PosmQuietOn (· ∈ rowB2d) := by
+  intro F member frame
+  obtain ⟨entry, eq⟩ := subscribeEntryOf member
+  have word := selectorWord entry eq
+  have walk := subscribeWalk entry word frame
+  exact ⟨fun _ hx => subscribe_no_tstore entry frame.code frame.entered.pc frame.entered.stack word hx,
+    fun c s hc spawn _ => callSafe ((walk c hc).2 s spawn)⟩
+
 /-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`, for every frame of
 the position manager, whatever its exit (prefix form). -/
 theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
@@ -242,9 +252,8 @@ theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
     cases entry
     · exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ List.mem_cons_self
-  have shape : PosmFrameShape F := frame_shape_of_calls
-    (fun _ hx => subscribe_no_tstore entry frame.code frame.entered.pc frame.entered.stack word hx)
-    (fun c s hc spawn _ => callSafe ((walk c hc).2 s spawn))
+  obtain ⟨noTransient, sends⟩ := subscribe_entries_quiet F member frame
+  have shape : PosmFrameShape F := frame_shape_of_calls noTransient sends
   exact ⟨shape, fun _ _ _ apart => subscriptionStores frame selected apart (fun w hw => (walk w hw).1)⟩
 
 /-- **Every spawn of a frame of row B2d is a `SubCall`** (F2, H-self): its data begins with `0xf1`

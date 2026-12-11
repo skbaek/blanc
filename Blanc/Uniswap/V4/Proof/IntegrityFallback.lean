@@ -36,19 +36,25 @@ theorem fallback_quiet {F : Frame.Run.Node} (absent : entrySelector F ∉ dispat
   exact fun w member =>
     fallback_spine absent bound frame.code frame.entered.pc frame.entered.stack selector member
 
+/-- **Every unrecognized selector is quiet**: no transient write, no call at all. -/
+theorem fallback_entries_quiet : PosmQuietOn (· ∉ dispatchedSelectors) := by
+  intro F absent frame
+  have quiet := fallback_quiet absent frame
+  refine ⟨(fun w hw op => by have h := quiet w hw; rw [op] at h; cases h), ?_⟩
+  intro w _ hw spawn _
+  obtain ⟨_, op⟩ := nodeSpawn_getOp spawn
+  have h := quiet w hw
+  rw [op] at h
+  cases h
+
 /-- Every unrecognized selector, including zero on the empty-calldata receive path, satisfies
 the storage, protected-call and lock rules. -/
 theorem fallback_frame_rules : PosmFrameRulesOn (· ∉ dispatchedSelectors) := by
   intro F absent frame _static _sized
   have quiet := fallback_quiet absent frame
+  obtain ⟨noTransient, sends⟩ := fallback_entries_quiet F absent frame
   obtain ⟨shape, stores⟩ := frame_rules_without_stores (F := F)
-    (fun w hw op => by have h := quiet w hw; rw [op] at h; cases h)
-    (fun w hw op => by have h := quiet w hw; rw [op] at h; cases h)
-    (fun w _ hw spawn _ => by
-      obtain ⟨_, op⟩ := nodeSpawn_getOp spawn
-      have h := quiet w hw
-      rw [op] at h
-      cases h)
+    (fun w hw op => by have h := quiet w hw; rw [op] at h; cases h) noTransient sends
   exact ⟨shape, fun ref t a _ => stores ref t a⟩
 
 end Blanc.V4.Proof

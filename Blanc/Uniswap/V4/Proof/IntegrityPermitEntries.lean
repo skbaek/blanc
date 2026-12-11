@@ -234,17 +234,25 @@ private theorem permitEntryOf {F : Frame.Run.Node} (member : entrySelector F ∈
   · exact ⟨.permit, h⟩
   · exact ⟨.permitForAll, h⟩
 
+/-- **Row B2b is quiet**: `permit` and `permitForAll` write no transient word, and their calls
+(signature checks) are no liquidity action. -/
+theorem permit_entries_quiet : PosmQuietOn (· ∈ rowB2b) := by
+  intro F member frame
+  obtain ⟨entry, eq⟩ := permitEntryOf member
+  have word := permitSelectorWord entry eq
+  have walk := permitFrameWalk entry word frame
+  exact ⟨fun _ hx => permit_no_tstore entry frame.code frame.entered.pc frame.entered.stack word hx,
+    fun c s hc spawn toManager => callSafe ((walk c hc).2 s spawn) toManager⟩
+
 /-- **Row B2b** at one frame, whatever its exit: all integrity clauses in I0 for `permit` and
 `permitForAll`. -/
 theorem permit_entries_frame_rules_at {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b) :
     PosmFrameRulesAt F := by
   intro frame _static _sized
   obtain ⟨entry, eq⟩ := permitEntryOf member
-  have word := permitSelectorWord entry eq
-  have walk := permitFrameWalk entry word frame
-  have shape : PosmFrameShape F := frame_shape_of_calls
-    (fun _ hx => permit_no_tstore entry frame.code frame.entered.pc frame.entered.stack word hx)
-    (fun c s hc spawn toManager => callSafe ((walk c hc).2 s spawn) toManager)
+  have walk := permitFrameWalk entry (permitSelectorWord entry eq) frame
+  obtain ⟨noTransient, sends⟩ := permit_entries_quiet F member frame
+  have shape : PosmFrameShape F := frame_shape_of_calls noTransient sends
   exact ⟨shape, fun _ _ _ apart => permitStores frame apart
     (fun w hw store => evidenceOf eq ((walk w hw).1 store))
     (fun x hx s spawn => ((walk x hx).2 s spawn).1)⟩
