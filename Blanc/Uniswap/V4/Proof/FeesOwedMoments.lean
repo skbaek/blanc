@@ -412,18 +412,18 @@ theorem OpChain.extendStorage {S : List Bytes} {key : PoolKey} {entry before aft
 
 /-! ## 3. Private helpers for frame/segment walks -/
 
-private theorem FrameEntryFacts.sized' {F : Frame.Run.Node} (facts : FrameEntryFacts F) : FrameSized F :=
+theorem FrameEntryFacts.sized' {F : Frame.Run.Node} (facts : FrameEntryFacts F) : FrameSized F :=
   ⟨facts.calldata.trans (by decide), frame_spine_reply_length_lt facts.noStateGas
     (Blanc.Chain.entered_memoryPotential_lt facts.entered)⟩
 
-private theorem FrameEntryFacts.spineHasCode' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
+theorem FrameEntryFacts.spineHasCode' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
     (member : w ∈ Frame.Run.spine F.run) : ((nodeWorldN w).state.get manager).code.size ≠ 0 := by
   change ((nodeWorldN w).state.getCode manager).size ≠ 0
   unfold nodeWorldN
   rw [facts.spineCode member]
   exact managerCode_size_ne
 
-private theorem finishNode_managerKept' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
+theorem finishNode_managerKept' {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
     (inSpine : w ∈ Frame.Run.spine F.run) (finishes : IsFinishNode w = true)
     {e : Frame.Exit} (exited : F.exit = .ok e) :
     AccountKept manager (nodeWorldN w) e.state.world := by
@@ -1024,7 +1024,7 @@ private theorem beforeCallback_isSome_iff {F u : Frame.Run.Node} {sel : Nat} {ma
       simp only [hc, hb, beforeSpawn, hsp, Option.bind_some, Option.map_none, Option.map_some, reduceCtorEq] at h1
 
 /-- Helper: a `SegEndN F m` starting at `F` ends at `firstCallNode F` whenever `firstCallNode F = some c`. -/
-private theorem segEnd_eq_firstCall {F c m : Frame.Run.Node}
+theorem segEnd_eq_firstCall {F c m : Frame.Run.Node}
     (frame : ManagerFrame F) (first : firstCallNode F = some c) (finish : SegEndN F m) : m = c := by
   unfold firstCallNode at first
   obtain ⟨cCall, j, hj, hcj, hprev⟩ := List.find?_eq_some_iff_getElem.mp first
@@ -1108,7 +1108,7 @@ private theorem opChain_nonManager {S : List Bytes} {F : Frame.Run.Node} {key : 
         exact stepChain.append after
   exact walk _ F rfl (spine_self_mem F)
 
-private theorem firstCallNode_of_beforeCall {F c : Frame.Run.Node} {sel : Nat}
+theorem firstCallNode_of_beforeCall {F c : Frame.Run.Node} {sel : Nat}
     (hb : beforeCall F sel = some c) : firstCallNode F = some c := by
   unfold beforeCall at hb
   cases hf : firstCallNode F with
@@ -1125,7 +1125,7 @@ private theorem firstCallNode_of_beforeCall {F c : Frame.Run.Node} {sel : Nat}
       · cases hb; rfl
       · cases hb
 
-private theorem modifyLiquidity_beforeCall_world_ran {F c u : Frame.Run.Node}
+theorem modifyLiquidity_beforeCall_world_ran {F c u : Frame.Run.Node}
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
     (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
     (hb : beforeCall F (liquidityBeforeSel F) = some c) (next : c.parentNext = some u) :
@@ -1505,7 +1505,7 @@ private theorem poolBooks_nonManagerSpine' {S : List Bytes} {F : Frame.Run.Node}
 
 /-- The manager's spine walk over seeds: `manager_spineWalk` for a frame whose manager hashes
 are among the seeds `S₀`, wherever it ran. -/
-private theorem seededManager_spineWalk {S₀ listed : List Bytes}
+theorem seededManager_spineWalk {S₀ listed : List Bytes}
     (apart : PreApart (S₀ ++ listed ++ constantPres))
     {F : Frame.Run.Node} (facts : FrameEntryFacts F) (frame : ManagerFrame F)
     (finished : Frame.rawFinished F.exit = true) (seeded : HashedAmong S₀ (did F.run))
@@ -1525,7 +1525,7 @@ private theorem seededManager_spineWalk {S₀ listed : List Bytes}
     resumeBooks initial
 
 /-- The books over seeds across a finished frame: `frame_poolBooks` with the seeded spine walk. -/
-private theorem seededFrame_poolBooks {S₀ listed : List Bytes}
+theorem seededFrame_poolBooks {S₀ listed : List Bytes}
     (apart : PreApart (S₀ ++ listed ++ constantPres)) :
     ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
       HashedAmong S₀ (did F.run) →
