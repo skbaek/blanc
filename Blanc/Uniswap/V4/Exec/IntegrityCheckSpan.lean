@@ -256,4 +256,38 @@ theorem overSpan_of_check (P : List Item → Prop) (attempt : Item)
       · exact absurd ((oursB_iff _).mp h) hnot
     simp only [hf', Bool.false_eq_true, ↓reduceIte]
 
+/-! ### The call statement's conduct: `KeptAsReadInside` and `TriedAsAsked` -/
+
+/-- `KeptAsReadInside`, checked: over each inside the span reads from `run` (`spanInsidesC`),
+`KeptBy` for `read` (its two checks) and `NoPermitAccepted` for the owner in `read`. -/
+def keptAsReadInsideB (read : World) (t : U256) (run : Item) : Bool :=
+  (spanInsidesC run).all fun L =>
+    Blanc.V4.Witness.Integrity.keptByB read t L && Blanc.V4.Witness.Integrity.nestedClauseB read t L &&
+      Blanc.V4.Witness.Integrity.noPermitB (Lp.owner read t) t L
+
+theorem keptAsReadInside_of_check {read : World} {t : U256} {run : Item}
+    (h : keptAsReadInsideB read t run = true) : KeptAsReadInside read t run := by
+  have hall := List.all_eq_true.mp h
+  refine And.intro (overSpan_of_check _ run fun L hL => ?_) (overSpan_of_check _ run fun L hL => ?_)
+  · have hL' := hall L hL
+    rw [Bool.and_eq_true, Bool.and_eq_true] at hL'
+    exact Blanc.V4.Witness.Integrity.keptBy_of_check hL'.1.1 hL'.1.2
+  · have hL' := hall L hL
+    rw [Bool.and_eq_true] at hL'
+    exact Blanc.V4.Witness.Integrity.noPermit_of_check hL'.2
+
+/-- `TriedAsAsked`, checked, on the computable attempt (`attemptC`). -/
+def triedAsAskedB (held : Holding) (ask : Ask) (c : CallMade) : Bool :=
+  keptAsReadInsideB c.call.start held.t (Blanc.V4.Witness.Withdrawal.attemptC c) &&
+    Blanc.V4.Witness.Withdrawal.noCallFromZeroB [Blanc.V4.Witness.Withdrawal.attemptC c] &&
+    Blanc.V4.Witness.Withdrawal.minimaMetB held ask (Blanc.V4.Witness.Withdrawal.attemptC c)
+
+theorem triedAsAsked_of_check {held : Holding} {ask : Ask} {c : CallMade}
+    (h : triedAsAskedB held ask c = true) : TriedAsAsked held ask c := by
+  unfold triedAsAskedB at h
+  rw [Bool.and_eq_true, Bool.and_eq_true, Blanc.V4.Witness.Withdrawal.attemptC_eq] at h
+  exact ⟨keptAsReadInside_of_check h.1.1,
+    (Blanc.V4.Witness.Withdrawal.noCallFromZeroB_iff _).mp h.1.2,
+    Blanc.V4.Witness.Withdrawal.minimaMet_of_check h.2⟩
+
 end Blanc.V4.Witness.IntegritySpan

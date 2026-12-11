@@ -16,7 +16,7 @@ checks of the statements' parts:
   its six parts, `withdrawnParts`), `HeldAs`, `Lp.ApprovedOrOwner`, `ReadyAt`, `Keeps`,
   `LeftAlone`, `NoCallFromZero`;
 * sound (`…_of_check`): `LeftAloneInside`, `UntouchedInside`, `BelowLimit`, `MinimaMet`,
-  `TriedAsAsked`, `PlainAt`, `RecipientFits`, `AskFits`, `NotPast`, `NotPastIn`, `IsPlainCallTo`,
+  `PlainAt`, `RecipientFits`, `AskFits`, `NotPast`, `NotPastIn`, `IsPlainCallTo`,
   and `Asks` and `SendsAs` given their gas part, which reads the gas figure the statements take as a
   parameter (and, for `SendsAs`, the block's admission and its deadline part, read from the block).
 
@@ -514,15 +514,8 @@ theorem minimaMet_of_check {held : Holding} {ask : Ask} {run : Item} (h : minima
   rw [Bool.and_eq_true] at this
   exact ⟨of_decide_eq_true this.1, of_decide_eq_true this.2⟩
 
-/-- `TriedAsAsked`, decided. -/
-def triedAsAskedB (held : Holding) (ask : Ask) (run : Item) : Bool :=
-  untouchedInsideB held.t run && minimaMetB held ask run
-
-theorem triedAsAsked_of_check {held : Holding} {ask : Ask} {run : Item}
-    (h : triedAsAskedB held ask run = true) : TriedAsAsked held ask run := by
-  unfold triedAsAskedB at h
-  rw [Bool.and_eq_true] at h
-  exact ⟨untouchedInside_of_check h.1, minimaMet_of_check h.2⟩
+-- `TriedAsAsked` reads `KeptAsReadInside` since 2026-12-11; its check needs `KeptBy`'s, so it is
+-- in `Exec/IntegrityCheckSpan.lean` (`triedAsAsked_of_check`).
 
 /-! ### The request -/
 

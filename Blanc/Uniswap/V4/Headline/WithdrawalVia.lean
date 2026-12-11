@@ -31,6 +31,14 @@ the holder's code.
   while the proxy's call still succeeded. It now reads the calls kept through the return of the
   proxy's call, as the Safe statement's conclusion does. The premises still read what was tried.
 
+## What changed on 2026-12-11
+
+* **The `ALMProxy` statement's conduct** (`BehavesInside`, part 1) is the call statement's
+  `TriedAsAsked`, which now asks `KeptAsReadInside`: the transaction statement's conduct
+  (`KeptBy`, `NoPermitAccepted`) read over what outside code does inside the position manager's
+  call. It asked `UntouchedInside` (`LeftAloneInside`). The Safe statement is parked and keeps
+  `UntouchedInside`.
+
 ## Why one is for a transaction and the other for a call
 
 A Safe's owners send it a transaction, so the Safe statement is laid out as the withdrawal
@@ -532,22 +540,21 @@ def v4_withdraws_through_safe (code : SafeCode) (gasFigure : SafeGasFigure) : Pr
 /-- **What is asked of others inside the holder's call**, for each call to the position manager
 the holder `a` makes in it: the call statement's premises.
 
-1. Inside it nobody who may act on the position touches it, and no call comes from the zero
-   address. Conduct, and virtually certain.
+1. What that call tried is as asked (`TriedAsAsked`): inside it the position is kept as read where
+   it starts, and no permit for it is accepted (`KeptAsReadInside`; conduct); no call comes from
+   the zero address (virtually certain); and the principal meets the request's minima (chosen,
+   against the market).
 2. Each currency of the pool behaves. The token; for ether, virtually certain and the recipient.
-3. The hash premise. Virtually certain.
-4. Where the removal starts, the principal meets the request's minima (`MinimaMet`). Chosen,
-   against the market. -/
+3. The hash premise. Virtually certain. -/
 def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding) (ask : Ask)
     (depth : Nat) (outer : CallTried) (a : Address) : Prop :=
   ∀ inner, RequestBy outer a inner →
-    UntouchedInside held.t inner.made.attempt ∧
+    TriedAsAsked held ask inner.made ∧
     CurrenciesBehave books hist freshAt landing inner held ask depth
       (PlainAt inner.made.call.start ask.recipient) ∧
     WithdrawalSlotsApart hist inner.made.call.start held.t a
-      (didSoFar landing ++ [allTried execution]) ∧
-    MinimaMet held ask inner.made.attempt
+      (didSoFar landing ++ [allTried execution])
 
 /-- **The withdrawal is made through the holder's call.**
 
@@ -627,7 +634,8 @@ The statement, part by part, with how each is settled:
 6. `ReadyAt`: where the call starts the position is as read, `ALMProxy` owns it, both contracts
    are at rest, and no frame of the manager is in progress. The caller.
 7. `BehavesInside`: what is asked of others inside the call, of each call to the position manager
-   that `ALMProxy` tried in it.
+   that `ALMProxy` tried in it: the call statement's premises, with its conduct
+   (`KeptAsReadInside`).
 8. `WithdrawnThrough`: the call succeeds, and among what it kept is a call by `ALMProxy` to the
    position manager in which the withdrawal is made.
 

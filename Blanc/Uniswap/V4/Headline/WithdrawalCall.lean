@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Headline.Withdrawal
+import Blanc.Uniswap.V4.Headline.Integrity
 
 /-!
 # Uniswap v4 withdrawal, for a call (a first draft)
@@ -70,6 +71,14 @@ That the transaction keeps the withdrawal. A caller that reverts after the call 
   has its subscriber's address recorded where the call starts. It is the transaction statement's
   `SubscriberSetAtBlockEnd`, read where the call starts: the deployed `unsubscribe` reverts on a
   zero word, and the flag alone does not give it.
+
+* **The conduct inside the call** (`TriedAsAsked`, part 1; `KeptAsReadInside`). The call asked
+  `LeftAloneInside`, phrased by what the calls of whoever may act on the position do where each
+  starts. It now asks the transaction statement's conduct (`KeptAsReadThroughout`, built from
+  `KeptBy` and `NoPermitAccepted`), read over what outside code does inside the call, for the world
+  the call starts in. One conduct premise of the same party along the chain (goal rule 4.1.17). No
+  call from the zero address stays a separate part, as the transaction statement keeps it in
+  `CertainThroughout`.
 
 ## A limit
 
@@ -231,15 +240,50 @@ position manager from the zero address.**
 1. In whatever outside code called by the two contracts does (the subscriber being told of its
    removal, a token, the recipient), nobody who may act on the position touches it. Conduct.
 2. No call in what the call tried reaches the position manager from the zero address. Virtually
-   certain. -/
+   certain.
+
+The Safe statement asks this (`BehavesInsideAsRead`). Since 2026-12-11 the call statement and the
+`ALMProxy` statement ask `KeptAsReadInside` instead, the transaction statement's conduct read over
+the call. -/
 def UntouchedInside (t : U256) (run : Item) : Prop :=
   LeftAloneInside t run ∧ NoCallFromZero [run]
 
-/-- **What the call tried, as asked.** 1. Nobody who may act on the position touches it, and no call
-comes from the zero address (`UntouchedInside`). Conduct; virtually certain. 2. The removal meets
-the request's minima (`MinimaMet`). Chosen, against the market. -/
-def TriedAsAsked (held : Holding) (ask : Ask) (run : Item) : Prop :=
-  UntouchedInside held.t run ∧ MinimaMet held ask run
+/-- **`P` holds of what outside code did inside a call**: of what code did inside each call the two
+contracts made to outside code in what the call tried (the subscriber being told of its removal, a
+token, the recipient). The call's own calls to the two contracts are not among them.
+
+It is the third stretch of `OverWithdrawalSpan`, for a call in place of the transaction's own. -/
+def InsideOutsideCode (run : Item) (P : List Item → Prop) : Prop :=
+  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context → P c.inside
+
+/-- **Inside the call, the position is kept as read where the call starts**: the transaction
+statement's `KeptAsReadThroughout`, read over the call's inside, for the world `read` the call
+starts in (`KeptThroughout`'s two parts). How it is settled: conduct.
+
+1. In what outside code did inside the call, the accounts that may act on `t` in `read` (its owner
+   there, the address approved for it there, an operator of its owner there) leave it the same and
+   let nobody in, at the ends of their calls and inside them (`KeptBy`). Conduct, of the owner and
+   of the accounts the owner's side had let in by then.
+2. In what outside code did inside the call, the position manager accepts no permit for `t` and no
+   permit-for-all that names an operator for its owner (`NoPermitAccepted`). Conduct, of whoever
+   holds the owner's key: sign neither.
+
+The withdrawal's own calls to the position manager are not in the span, so making them does not
+break part 1. -/
+def KeptAsReadInside (read : World) (t : U256) (run : Item) : Prop :=
+  InsideOutsideCode run (KeptBy read t) ∧
+    InsideOutsideCode run (NoPermitAccepted (Lp.owner read t) t)
+
+/-- **What the call tried, as asked.**
+
+1. Inside it the position is kept as read where the call starts (`KeptAsReadInside`). Conduct.
+2. No call in what it tried reaches the position manager from the zero address
+   (`NoCallFromZero`). Virtually certain, as in the transaction statement's `CertainThroughout`.
+3. Where the removal starts, the principal meets the request's minima (`MinimaMet`). Chosen,
+   against the market. -/
+def TriedAsAsked (held : Holding) (ask : Ask) (c : CallMade) : Prop :=
+  KeptAsReadInside c.call.start held.t c.attempt ∧ NoCallFromZero [c.attempt] ∧
+    MinimaMet held ask c.attempt
 
 /-! ## 5. The statement -/
 
@@ -260,10 +304,10 @@ The statement, part by part, with how each is settled:
 5. `ReadyAt`: where the call starts the position is as read, with its subscriber's address
    recorded if it has one, the caller owns it, both contracts are at rest, and no frame of the
    manager is in progress. The caller.
-6. `TriedAsAsked`: inside the call nobody who may act on the position touches it, and no call
-   comes from the zero address (`UntouchedInside`; conduct, and virtually certain); and where the
-   removal starts, the principal meets the request's minima (`MinimaMet`; chosen, against the
-   market).
+6. `TriedAsAsked`: inside the call the position is kept as read where the call starts, and no
+   permit for it is accepted (`KeptAsReadInside`; conduct); no call comes from the zero address
+   (`NoCallFromZero`; virtually certain); and where the removal starts, the principal meets the
+   request's minima (`MinimaMet`; chosen, against the market).
 7. `CurrenciesBehave`: each currency of the pool behaves, in this call, at the depth the caller
    leaves each payment. The token; for ether, virtually certain and, for a recipient that is a
    plain account where the call starts (`PlainAt`), the caller; otherwise the recipient's code.
@@ -291,7 +335,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
     ReadyAt c held (sentBy c.made.call) →
     -- For any rule books for the pool's two currencies:
     ∀ books : RuleBooks,
-      TriedAsAsked held ask c.made.attempt →
+      TriedAsAsked held ask c.made →
       CurrenciesBehave books hist freshAt landing c held ask depth
         (PlainAt c.made.call.start ask.recipient) →
       WithdrawalSlotsApart hist c.made.call.start held.t (sentBy c.made.call)
