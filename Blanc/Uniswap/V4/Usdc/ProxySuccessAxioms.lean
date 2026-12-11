@@ -11,3 +11,6 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Usdc.ProxySuccess.proxy_caller_admin
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.ProxySuccess.proxy_caller_admin_at
+  [propext, Classical.choice, Quot.sound]
