@@ -8,3 +8,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.mint_posmNext [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintCarryObligations_of_walks [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.NestedZeroSpacing.mono [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.BurnRemovesAll.mono [propext, Classical.choice, Quot.sound]

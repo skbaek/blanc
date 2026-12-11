@@ -48,13 +48,45 @@ theorem NestedZeroSpacing.mono {hist : History} {a b : Nat} (h : NestedZeroSpaci
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
   exact h _ (getElem_mem_drop hj (by omega))
 
+/-- **The burn's manager call removes all of the burned record's liquidity before it returns** (W-B
+remainder, brief `v4-mac-mintcarry7-20261212`; named, WSL proves the burn): in every block from
+`start` on, inside every kept request shell of the position manager, every kept call the position
+manager sends to the manager selecting `modifyLiquidity` with salt word `t`, where `t` has no owner
+as the call starts, leaves the position it names (the record of `t` before the burn cleared it,
+`BurnRequestPositionSpec`) without liquidity where it returns. Only the burn sends such a call: a
+minting stores the owner before its call, and an increase or decrease finds the token owned at its
+check (`RequestPositionCall`). The consumer is the in-request carry of obligation (a): from the
+burn's clearing stores to this call's return the invariant is the burn window (owner zero, record
+cleared), and this fact closes the window. -/
+def BurnRemovesAll (hist : History) (start : Nat) : Prop :=
+  ∀ blk ∈ hist.runs.drop (start + 1), ∀ (made : Call) (inside : List Item) (after : World),
+    Item.call made inside after ∈ everywhere (blockDid blk) → ShellCall made.message.context →
+    succeeded made.result = true →
+    ∀ (m : Call) (mInside : List Item) (mAfter : World), Item.call m mInside mAfter ∈ everywhere inside →
+    succeeded m.result = true → m.message.context.recipient = manager →
+    m.message.context.caller = Posm.addr →
+    calldataSelector m.message.context.calldata = selModifyLiquidity →
+    ∀ t : U256, calldataWord m.message.context.calldata 8 = t.toNat → Lp.owner m.start t = 0 →
+    NoSlotCollision hist (positionNamed m).readPre.toFinset →
+      positionLiquidity mAfter (positionNamed m) = 0
+
+/-- A later start keeps the fact. -/
+theorem BurnRemovesAll.mono {hist : History} {a b : Nat} (h : BurnRemovesAll hist a)
+    (le : a ≤ b) : BurnRemovesAll hist b := by
+  intro blk member
+  obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
+  exact h _ (getElem_mem_drop hj (by omega))
+
 /-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
 decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
-at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. `nestedZeroSpacing`: the fact
-named above, from the manager's forks and both contracts in place (the form its prover gives). -/
+at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. `nestedZeroSpacing` and
+`burnRemovesAll`: the facts named above, from the manager's forks and both contracts in place (the
+form their provers give). -/
 structure MintCarryWalks : Prop where
   nestedZeroSpacing : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
     ContractsInPlaceBy hist freshAt posmFreshAt readAt → NestedZeroSpacing hist (max freshAt posmFreshAt)
+  burnRemovesAll : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
+    ContractsInPlaceBy hist freshAt posmFreshAt readAt → BurnRemovesAll hist (max freshAt posmFreshAt)
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
