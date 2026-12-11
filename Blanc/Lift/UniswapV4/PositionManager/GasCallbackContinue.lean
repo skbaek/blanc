@@ -2854,8 +2854,8 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
     (notStatic : ctx.isStatic = false) (depth : 2 + dFloor ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -2925,8 +2925,8 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
       (PoolManager.deltaSlotU256 ctx.recipient.toU256 (recipientTag currency)) = _
     rw [savedWorld, takePair_debitSlot]
     exact credit
-  have childOrdinary : getDelegatedCodeAddress (child.checkpoint.world.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none := by
+  have childOrdinary : recipientTag currency ≠ 0 → getDelegatedCodeAddress (child.checkpoint.world.state.get
+      (recipientTag currency).toAddress).code = none := by
     rw [savedWorld]
     exact ordinary
   have childFunds : recipientTag currency = 0 →
@@ -3079,8 +3079,8 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
     (notStatic : ctx.isStatic = false) (depth : 2 + dFloor ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -3116,8 +3116,8 @@ theorem takePair_positiveDeltaKeeps {ctx : CallContext} {s : Frame.State} {W : W
     (notStatic : ctx.isStatic = false) (depth : 2 ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -3160,8 +3160,8 @@ theorem takePair_positiveDelta {ctx : CallContext} {s : Frame.State} {W : World}
     (notStatic : ctx.isStatic = false) (depth : 2 ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -3283,9 +3283,8 @@ structure TakePairStage (ctx : CallContext) (W : World) (currency selected : U25
     currencyDeltaKey ctx currency ≠ PoolManager.countSlotU256
   unlocked : takePairCredit ctx W currency ≠ 0 →
     (W.transientStorage.getD managerWord.toAddress .empty).get PoolManager.GasUnlock.unlockKey ≠ 0
-  ordinary : takePairCredit ctx W currency ≠ 0 →
-    getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none
+  ordinary : takePairCredit ctx W currency ≠ 0 → recipientTag currency ≠ 0 →
+    getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none
   funds : takePairCredit ctx W currency ≠ 0 → recipientTag currency = 0 →
     ¬ (W.state.get managerWord.toAddress).balance < takePairCredit ctx W currency
 

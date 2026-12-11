@@ -2084,26 +2084,100 @@ theorem take_erc20TransferCall {ctx : CallContext} {s : Frame.State} {W : World}
   rintro r ⟨atCall, sameContext, _, left, paid, access, bounded, spawned⟩
   exact ⟨atCall, sameContext, left, paid, access, bounded, spawned⟩
 
-/-- The native CALL's access, possible account creation, and value transfer charge. -/
+/-- **The native CALL's code access** (EIP-7702): with the callee warmed, the fork's resolution
+of a delegation designator in the callee's code. Its five parts are whether precompiles are
+disabled, the address whose code runs, that code, the charge for the delegate's access, and the
+state with the delegate warmed. With no designator (or delegation off) it is the callee's own code
+at no charge. -/
+def takeNativeAccess (ctx : CallContext) (s : Frame.State) (callee : Address) :
+    Bool × Address × ByteArray × Nat × Frame.State :=
+  ForkRules.accessDelegation ctx.block.rules (s.addAccessedAddress callee) callee
+
+/-- The native CALL's access (the callee's, then a delegate's), possible account creation, and
+value transfer charge. -/
 def takeNativeTariff (ctx : CallContext) (s : Frame.State) (callee : Address) : Nat :=
-  ctx.block.rules.gas.accessCost callee s.accessedAddresses +
+  ctx.block.rules.gas.accessCost callee s.accessedAddresses + (takeNativeAccess ctx s callee).2.2.2.1 +
     (if ¬ (s.account callee).isEmpty then 0 else Gas.newAccount) + ctx.block.rules.gas.callValue
+
+/-- The native CALL's checkpoint: `callCheckpoint`, with the callee and any delegate warmed. -/
+def takeNativeCheckpoint (ctx : CallContext) (s : Frame.State) (callee : Address)
+    (rest : List U256) (cost : Nat) : Frame.State :=
+  { callCheckpoint s callee rest cost [(0, 0), (0, 0)] with
+    substate := (takeNativeAccess ctx s callee).2.2.2.2.substate }
+
+/-- The child message of the native CALL: the transfer to `callee` of `amount`, with gas
+`childGas`, running the code the access resolves to. -/
+def takeNativeMessage (ctx : CallContext) (s : Frame.State) (callee : Address) (childGas : Nat)
+    (amount : U256) : Message :=
+  callMessage ctx childGas amount ctx.recipient callee (takeNativeAccess ctx s callee).2.1 true false []
+    (takeNativeAccess ctx s callee).2.2.1 (takeNativeAccess ctx s callee).1
+
+/-- With delegation on and a designator naming `d` in the callee's code, the nested code access
+runs `d`'s code, charging `d`'s access and warming it. -/
+theorem accessDelegation_of_some (rules : ForkRules) (s : Frame.State) (a d : Address)
+    (on : rules.delegationEnabled = true) (h : getDelegatedCodeAddress (s.code a) = some d) :
+    ForkRules.accessDelegation rules s a =
+      ⟨true, d, s.code d, rules.gas.accessCost d s.accessedAddresses, s.addAccessedAddress d⟩ := by
+  unfold ForkRules.accessDelegation GasSchedule.accessDelegation
+  simp only [on, ↓reduceIte, h]
+
+/-- With delegation off, the nested code access is the callee's own code at no charge. -/
+theorem accessDelegation_of_off (rules : ForkRules) (s : Frame.State) (a : Address)
+    (off : rules.delegationEnabled = false) :
+    ForkRules.accessDelegation rules s a = ⟨false, a, s.code a, 0, s⟩ := by
+  unfold ForkRules.accessDelegation
+  simp only [off, Bool.false_eq_true, ↓reduceIte]
+
+/-- Under the walks' rules the delegate's charge and the account-creation charge of a native
+CALL together cost at most `Gas.newAccount`: a delegated callee holds code, so it is not new. -/
+theorem takeNativeAccess_charge_le {ctx : CallContext} (fork : WalkRules ctx.block.fork)
+    (s : Frame.State) (callee : Address) :
+    (takeNativeAccess ctx s callee).2.2.2.1 +
+      (if ¬ (s.account callee).isEmpty then 0 else Gas.newAccount) ≤ 25000 := by
+  have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
+  unfold takeNativeAccess
+  cases on : ctx.block.rules.delegationEnabled with
+  | false =>
+    rw [accessDelegation_of_off _ _ _ on]
+    change 0 + _ ≤ 25000
+    have fee : Gas.newAccount = 25000 := rfl
+    split <;> omega
+  | true =>
+    cases h : getDelegatedCodeAddress ((s.addAccessedAddress callee).code callee) with
+    | none =>
+      rw [accessDelegation_of_none _ _ _ h]
+      change 0 + _ ≤ 25000
+      have fee : Gas.newAccount = 25000 := rfl
+      split <;> omega
+    | some d =>
+      rw [accessDelegation_of_some _ _ _ _ on h, schedule]
+      have cold := accessCost_le_cold d (s.addAccessedAddress callee).accessedAddresses
+      have held : ¬ (s.account callee).isEmpty := by
+        intro empty
+        have sized : ((s.addAccessedAddress callee).code callee).size = 23 := by
+          unfold getDelegatedCodeAddress at h
+          split at h
+          · rename_i valid
+            exact valid.1
+          · cases h
+        exact absurd (empty.1.symm.trans sized) (by decide)
+      simp only [held, not_false_eq_true, ↓reduceIte]
+      change pragueGasSchedule.accessCost d _ + 0 ≤ 25000
+      omega
 
 private theorem take_nativeCallStep {ctx : CallContext} {s : Frame.State}
     {requested recipient amount : U256} {S : List U256} {cost childGas : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (stack : s.machine.stack = requested :: recipient :: amount :: 0 :: 0 :: 0 :: 0 :: S)
-    (ordinary : getDelegatedCodeAddress (s.code recipient.toAddress) = none)
     (depth : ctx.depthLeft ≠ 0) (nonzero : amount ≠ 0)
     (funds : ¬ (s.account ctx.recipient).balance < amount)
     (pay : cost ≤ s.machine.gasLeft)
     (quote : MessageCall.gasCostAndChildGas amount.toNat requested.toNat s.machine.gasLeft
       0 (takeNativeTariff ctx s recipient.toAddress) = (cost, childGas)) :
     step ⟨0x3222, ctx, s⟩ = .ok (.spawn
-      ⟨callMessage ctx childGas amount ctx.recipient recipient.toAddress recipient.toAddress true false
-          [] (s.code recipient.toAddress) false,
-        callCheckpoint s recipient.toAddress S cost [(0, 0), (0, 0)]⟩
+      ⟨takeNativeMessage ctx s recipient.toAddress childGas amount,
+        takeNativeCheckpoint ctx s recipient.toAddress S cost⟩
       ⟨.call 0 0, false⟩ 0x3223) := by
   have decoded : NextOp.At ctx.code 0x3222 (.message .call) :=
     dec_next hc (nextAt_trie (by decide +kernel))
@@ -2111,23 +2185,38 @@ private theorem take_nativeCallStep {ctx : CallContext} {s : Frame.State}
   have hacc : ctx.block.rules.access = .eip2929 := (forks_access _ fork).2
   obtain ⟨⟨stk, mem, gl, sg, rd⟩, w, sub, tr⟩ := s
   dsimp only [Frame.State.code, Frame.State.account, Frame.State.state,
-    Frame.State.accessedAddresses, takeNativeTariff] at stack ordinary funds pay quote ⊢
+    Frame.State.accessedAddresses, takeNativeTariff, takeNativeMessage, takeNativeCheckpoint,
+    takeNativeAccess] at stack funds pay quote ⊢
   subst stk
   have extension (machine : Machine) : machine.memoryExpansionCost [(0, 0), (0, 0)] = 0 := by
     change calculateMemoryGasCost machine.memory.size - calculateMemoryGasCost machine.memory.size = 0
     exact Nat.sub_self _
-  have ownCode (machine : Machine) : ForkRules.accessDelegation ctx.block.rules
+  have resolve : ∃ dis ca cd dc sub', ∀ machine : Machine, ForkRules.accessDelegation ctx.block.rules
       (Frame.State.addAccessedAddress ⟨machine, w, sub, tr⟩ recipient.toAddress) recipient.toAddress =
-        ⟨false, recipient.toAddress, Frame.State.code ⟨machine, w, sub, tr⟩ recipient.toAddress, 0,
-          Frame.State.addAccessedAddress ⟨machine, w, sub, tr⟩ recipient.toAddress⟩ :=
-    accessDelegation_of_none _ _ _ ordinary
+        ⟨dis, ca, cd, dc, ⟨machine, w, sub', tr⟩⟩ := by
+    cases on : ctx.block.rules.delegationEnabled with
+    | false =>
+      exact ⟨false, recipient.toAddress, (w.state.get recipient.toAddress).code, 0,
+        sub.addAccessedAddress recipient.toAddress, fun machine => accessDelegation_of_off _ _ _ on⟩
+    | true =>
+      cases h : getDelegatedCodeAddress (w.state.get recipient.toAddress).code with
+      | none =>
+        exact ⟨false, recipient.toAddress, (w.state.get recipient.toAddress).code, 0,
+          sub.addAccessedAddress recipient.toAddress, fun machine => accessDelegation_of_none _ _ _ h⟩
+      | some d =>
+        exact ⟨true, d, (w.state.get d).code,
+          ctx.block.rules.gas.accessCost d (sub.addAccessedAddress recipient.toAddress).accessedAddresses,
+          (sub.addAccessedAddress recipient.toAddress).addAccessedAddress d,
+          fun machine => accessDelegation_of_some _ _ _ _ on h⟩
+  obtain ⟨dis, ca, cd, dc, sub', resolved⟩ := resolve
+  simp only [resolved] at quote ⊢
   rw [step_of_next decoded]
   simp only [NextOp.step, MessageOp.step, hsg, hacc, MessageOp.Outcome.ofExcept,
     MessageOp.Outcome.toStep, NextOp.size, Frame.State.pop, Frame.State.popToAddress,
     Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
-    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, ownCode]
+    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, resolved]
   simp only [Frame.State.gasLeft, Frame.State.memoryExpansionCost, Frame.State.accessedAddresses,
-    Frame.State.addAccessedAddress, Frame.State.withSubstate, Frame.State.account, Frame.State.state,
+    Frame.State.account, Frame.State.state,
     extension, U256.toNat_zero, nonzero, or_false, ↓reduceIte, Nat.add_zero, Frame.State.chargeGas,
     Frame.State.liftMachine, Machine.chargeGas, safeSub, quote, pay, Frame.State.withMachine,
     Except.assert, funds, notStatic, Bool.not_false, prepareCall.step, depth]
@@ -2139,7 +2228,6 @@ private theorem take_nativeTransferCallWithWorld {ctx : CallContext} {s : Frame.
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
-    (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0) (funds : ¬ (W.state.get ctx.recipient).balance < amount)
     (gas : c + 61 + 36600 ≤ G) (width : G < 2 ^ 256) (room : S.length + 9 < 1024) :
     Reach ⟨0x31f8, ctx, s⟩ fun r => r.pc = 0x3222 ∧ r.context = ctx ∧ r.state.world = W ∧
@@ -2147,10 +2235,8 @@ private theorem take_nativeTransferCallWithWorld {ctx : CallContext} {s : Frame.
       let tariff := takeNativeTariff ctx r.state recipient.toAddress
       let forwarded := except64th (G - (c + 61) - tariff)
       tariff ≤ 36600 ∧ step r = .ok (.spawn
-        ⟨callMessage ctx (forwarded + Gas.callStipend) amount ctx.recipient recipient.toAddress
-            recipient.toAddress true false [] (W.state.get recipient.toAddress).code false,
-          callCheckpoint r.state recipient.toAddress (recipient :: S) (forwarded + tariff)
-            [(0, 0), (0, 0)]⟩
+        ⟨takeNativeMessage ctx r.state recipient.toAddress (forwarded + Gas.callStipend) amount,
+          takeNativeCheckpoint ctx r.state recipient.toAddress (recipient :: S) (forwarded + tariff)⟩
         ⟨.call 0 0, false⟩ 0x3223) := by
   refine (take_nativeTransferReady hc fork h (by omega) room).mono ?_
   rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, ready⟩
@@ -2164,11 +2250,13 @@ private theorem take_nativeTransferCallWithWorld {ctx : CallContext} {s : Frame.
     have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
     have access : pragueGasSchedule.accessCost recipient.toAddress state.accessedAddresses ≤ 2600 :=
       accessCost_le_cold _ _
+    have charge := takeNativeAccess_charge_le fork state recipient.toAddress
     unfold tariff takeNativeTariff
     rw [schedule]
     change pragueGasSchedule.accessCost recipient.toAddress state.accessedAddresses +
-      (if ¬ (state.account recipient.toAddress).isEmpty then 0 else 25000) + 9000 ≤ 36600
-    split <;> omega
+      (takeNativeAccess ctx state recipient.toAddress).2.2.2.1 +
+      (if ¬ (state.account recipient.toAddress).isEmpty then 0 else Gas.newAccount) + 9000 ≤ 36600
+    omega
   have pay : tariff + 0 ≤ state.machine.gasLeft := by rw [ready.gas]; omega
   have covered : state.machine.gasLeft ≤ ((G - (c + 61)).toU256).toNat := by
     rw [ready.gas, U256.toNat_toU256_of_lt (by omega)]
@@ -2190,16 +2278,11 @@ private theorem take_nativeTransferCallWithWorld {ctx : CallContext} {s : Frame.
     dsimp only [forwarded]
     have cap := except64th_le (G - (c + 61) - tariff)
     omega
-  have actualCode : state.code recipient.toAddress = (W.state.get recipient.toAddress).code := by
-    change (state.world.state.get recipient.toAddress).code = _
-    rw [ready.world]
   have canPay : ¬ (state.account ctx.recipient).balance < amount := by
     change ¬ (state.world.state.get ctx.recipient).balance < amount
     rw [ready.world]
     exact funds
-  have stepEq := take_nativeCallStep hc fork notStatic ready.stack
-    (by rw [actualCode]; exact ordinary) depth nonzero canPay priced quote
-  rw [actualCode] at stepEq
+  have stepEq := take_nativeCallStep hc fork notStatic ready.stack depth nonzero canPay priced quote
   exact ⟨rfl, rfl, ready.world, ready.gas, tariffBound, stepEq⟩
 
 /-- The native arm opens the actual value CALL, with the transfer stipend
@@ -2209,7 +2292,6 @@ theorem take_nativeTransferCall {ctx : CallContext} {s : Frame.State} {W : World
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
-    (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0) (funds : ¬ (W.state.get ctx.recipient).balance < amount)
     (gas : c + 61 + 36600 ≤ G) (width : G < 2 ^ 256) (room : S.length + 9 < 1024) :
     Reach ⟨0x31f8, ctx, s⟩ fun r => r.pc = 0x3222 ∧ r.context = ctx ∧
@@ -2217,12 +2299,10 @@ theorem take_nativeTransferCall {ctx : CallContext} {s : Frame.State} {W : World
       let tariff := takeNativeTariff ctx r.state recipient.toAddress
       let forwarded := except64th (G - (c + 61) - tariff)
       tariff ≤ 36600 ∧ step r = .ok (.spawn
-        ⟨callMessage ctx (forwarded + Gas.callStipend) amount ctx.recipient recipient.toAddress
-            recipient.toAddress true false [] (W.state.get recipient.toAddress).code false,
-          callCheckpoint r.state recipient.toAddress (recipient :: S) (forwarded + tariff)
-            [(0, 0), (0, 0)]⟩
+        ⟨takeNativeMessage ctx r.state recipient.toAddress (forwarded + Gas.callStipend) amount,
+          takeNativeCheckpoint ctx r.state recipient.toAddress (recipient :: S) (forwarded + tariff)⟩
         ⟨.call 0 0, false⟩ 0x3223) := by
-  refine (take_nativeTransferCallWithWorld hc fork h notStatic nonzero ordinary depth funds
+  refine (take_nativeTransferCallWithWorld hc fork h notStatic nonzero depth funds
     gas width room).mono ?_
   rintro r ⟨atCall, sameContext, _, left, bounded, spawned⟩
   exact ⟨atCall, sameContext, left, bounded, spawned⟩
@@ -2782,7 +2862,6 @@ private theorem take_nativeTransferRunKeeps {postWorld : World → Prop} {ctx : 
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: 0x0e2f :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
-    (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0) (funds : ¬ (W.state.get ctx.recipient).balance < amount)
     (gas : c + 38389 ≤ G) (width : G < 2 ^ 256) (room : S.length + 10 < 1024)
     (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x31f8, ctx, s⟩ site) →
@@ -2798,7 +2877,7 @@ private theorem take_nativeTransferRunKeeps {postWorld : World → Prop} {ctx : 
         TakeTransferBounds ctx 0 G c made]) ∧
       postWorld out.world ∧ G - (c + 34388) - spend ≤ out.machine.gasLeft := by
   obtain ⟨⟨pc, actual, state⟩, ⟨pre⟩, atCall, sameContext, sameWorld, left, bounded, spawned⟩ :=
-    take_nativeTransferCallWithWorld hc fork h notStatic nonzero ordinary depth funds (by omega) width (by omega)
+    take_nativeTransferCallWithWorld hc fork h notStatic nonzero depth funds (by omega) width (by omega)
   change pc = 0x3222 at atCall
   change actual = ctx at sameContext
   subst pc
@@ -2806,9 +2885,8 @@ private theorem take_nativeTransferRunKeeps {postWorld : World → Prop} {ctx : 
   let tariff := takeNativeTariff ctx state recipient.toAddress
   let forwarded := except64th (G - (c + 61) - tariff)
   let child : Frame :=
-    ⟨callMessage ctx (forwarded + Gas.callStipend) amount ctx.recipient recipient.toAddress
-        recipient.toAddress true false [] (W.state.get recipient.toAddress).code false,
-      callCheckpoint state recipient.toAddress (recipient :: 0x0e2f :: S) (forwarded + tariff) [(0, 0), (0, 0)]⟩
+    ⟨takeNativeMessage ctx state recipient.toAddress (forwarded + Gas.callStipend) amount,
+      takeNativeCheckpoint ctx state recipient.toAddress (recipient :: 0x0e2f :: S) (forwarded + tariff)⟩
   have stepEq : step ⟨0x3222, ctx, state⟩ = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3223) := spawned
   have checkpointWorld : child.checkpoint.world = W := sameWorld
   have gasFloor : except64th (G - (c + 36661)) + 2300 ≤ child.message.gas := by
@@ -2866,7 +2944,6 @@ private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallC
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: 0x0e2f :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
-    (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0) (funds : ¬ (W.state.get ctx.recipient).balance < amount)
     (gas : c + 38389 ≤ G) (width : G < 2 ^ 256) (room : S.length + 10 < 1024)
     (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x31f8, ctx, s⟩ site) →
@@ -2879,7 +2956,7 @@ private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallC
       ∃ result : TakeTransferReturn child postWorld, child.message.gas ≤ result.gas + spend) :
     ∃ out, Nonempty (Frame.Run ⟨0x31f8, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
       postWorld out.world ∧ G - (c + 34388) - spend ≤ out.machine.gasLeft :=
-  let ⟨out, keeps, post, outGas⟩ := take_nativeTransferRunKeeps hc fork h notStatic nonzero ordinary depth funds gas width room success
+  let ⟨out, keeps, post, outGas⟩ := take_nativeTransferRunKeeps hc fork h notStatic nonzero depth funds gas width room success
   ⟨out, keeps.nonempty, post, outGas⟩
 
 private theorem take_erc20TransferRunKeeps {postWorld : World → Prop} {ctx : CallContext} {s : Frame.State} {W : World}
@@ -3017,8 +3094,8 @@ theorem take_successfulCallWithPostedWorldKeeps {f : Frame} {a : Address} {curre
     (distinct : deltaSlotU256 f.message.context.caller.toU256 currency ≠ countSlotU256)
     (credit : ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get
       (deltaSlotU256 f.message.context.caller.toU256 currency)) = amount)
-    (ordinary : getDelegatedCodeAddress (f.checkpoint.world.state.get
-      ((if currency = 0 then recipient else currency).toAddress)).code = none)
+    (ordinary : currency ≠ 0 →
+      getDelegatedCodeAddress (f.checkpoint.world.state.get currency.toAddress).code = none)
     (funds : currency = 0 → ¬ (f.checkpoint.world.state.get f.message.context.recipient).balance < amount)
     (depth : f.message.context.depthLeft ≠ 0)
     (gas : 1240 + (if currency = 0 then 38389 else 8755) ≤ f.message.gas)
@@ -3071,13 +3148,9 @@ theorem take_successfulCallWithPostedWorldKeeps {f : Frame} {a : Address} {curre
       simp only [postedWorld, takePostedWorld, tstoreWorld]
     have remaining := gas
     by_cases native : currency = 0
-    · rw [ite_eq_left native] at ordinary remaining ⊢
+    · rw [ite_eq_left native] at remaining ⊢
       have nativeReady : Sh postedWorld state [0, recipient, amount, 0x0e2f, 0x0b0d9c09]
           memory f.message.gas 1240 := ready.stack_eq (by rw [native])
-      have nativeOrdinary :
-          getDelegatedCodeAddress (postedWorld.state.get recipient.toAddress).code = none := by
-        rw [sameState]
-        exact ordinary
       have nativeFunds : ¬ (postedWorld.state.get f.message.context.recipient).balance < amount := by
         rw [sameState]
         exact funds native
@@ -3085,7 +3158,7 @@ theorem take_successfulCallWithPostedWorldKeeps {f : Frame} {a : Address} {curre
         from by rw [native], show TakeTransferBounds f.message.context currency =
         TakeTransferBounds f.message.context 0 from by rw [native]]
       refine take_nativeTransferRunKeeps (postWorld := postWorld) (W := postedWorld) (S := [0x0b0d9c09])
-        (spend := spend) hc fork nativeReady notStatic positive nativeOrdinary depth nativeFunds
+        (spend := spend) hc fork nativeReady notStatic positive depth nativeFunds
         remaining width (by simp only [List.length_cons, List.length_nil]; decide) ?_
       intro site child ⟨beforeCall⟩ atCall stepEq checkpointWorld gasFloor gasUpper childDepth childStatic
       obtain ⟨result, spendCap, _⟩ := success running site child entered
@@ -3097,11 +3170,11 @@ theorem take_successfulCallWithPostedWorldKeeps {f : Frame} {a : Address} {curre
         (by simpa only [native, ↓reduceIte] using gasUpper)
         childDepth childStatic
       exact ⟨result, spendCap⟩
-    · rw [ite_eq_right native] at ordinary remaining ⊢
+    · rw [ite_eq_right native] at remaining ⊢
       have tokenOrdinary :
           getDelegatedCodeAddress (postedWorld.state.get currency.toAddress).code = none := by
         rw [sameState]
-        exact ordinary
+        exact ordinary native
       refine take_erc20TransferRunKeeps (postWorld := postWorld) (W := postedWorld) (S := [0x0b0d9c09])
         (spend := spend) hc fork ready notStatic native canonicalCurrency canonicalRecipient size
         pointer depth tokenOrdinary remaining width
@@ -3144,8 +3217,8 @@ theorem take_transferItem {f : Frame} {a : Address} {currency recipient amount :
     (distinct : deltaSlotU256 f.message.context.caller.toU256 currency ≠ countSlotU256)
     (credit : ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get
       (deltaSlotU256 f.message.context.caller.toU256 currency)) = amount)
-    (ordinary : getDelegatedCodeAddress (f.checkpoint.world.state.get
-      ((if currency = 0 then recipient else currency).toAddress)).code = none)
+    (ordinary : currency ≠ 0 →
+      getDelegatedCodeAddress (f.checkpoint.world.state.get currency.toAddress).code = none)
     (funds : currency = 0 → ¬ (f.checkpoint.world.state.get f.message.context.recipient).balance < amount)
     (depth : f.message.context.depthLeft ≠ 0)
     (gas : 1240 + (if currency = 0 then 38389 else 8755) ≤ f.message.gas)
@@ -3199,8 +3272,8 @@ theorem take_successfulCallWithPostedWorld {f : Frame} {a : Address} {currency r
     (distinct : deltaSlotU256 f.message.context.caller.toU256 currency ≠ countSlotU256)
     (credit : ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get
       (deltaSlotU256 f.message.context.caller.toU256 currency)) = amount)
-    (ordinary : getDelegatedCodeAddress (f.checkpoint.world.state.get
-      ((if currency = 0 then recipient else currency).toAddress)).code = none)
+    (ordinary : currency ≠ 0 →
+      getDelegatedCodeAddress (f.checkpoint.world.state.get currency.toAddress).code = none)
     (funds : currency = 0 → ¬ (f.checkpoint.world.state.get f.message.context.recipient).balance < amount)
     (depth : f.message.context.depthLeft ≠ 0)
     (gas : 1240 + (if currency = 0 then 38389 else 8755) ≤ f.message.gas)
@@ -3250,8 +3323,8 @@ theorem take_successfulCall {f : Frame} {a : Address} {currency recipient amount
     (distinct : deltaSlotU256 f.message.context.caller.toU256 currency ≠ countSlotU256)
     (credit : ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get
       (deltaSlotU256 f.message.context.caller.toU256 currency)) = amount)
-    (ordinary : getDelegatedCodeAddress (f.checkpoint.world.state.get
-      ((if currency = 0 then recipient else currency).toAddress)).code = none)
+    (ordinary : currency ≠ 0 →
+      getDelegatedCodeAddress (f.checkpoint.world.state.get currency.toAddress).code = none)
     (funds : currency = 0 → ¬ (f.checkpoint.world.state.get f.message.context.recipient).balance < amount)
     (depth : f.message.context.depthLeft ≠ 0)
     (gas : 1240 + (if currency = 0 then 38389 else 8755) ≤ f.message.gas)

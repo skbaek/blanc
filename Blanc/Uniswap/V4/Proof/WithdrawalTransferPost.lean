@@ -212,15 +212,9 @@ theorem Lp.takePairStage_of_kept {ctx : CallContext} {W W' : World} {currency se
     exact stage.distinct
   · rw [credit, kept.transient]
     exact stage.unlocked
-  · intro nonzero
+  · intro nonzero foreign
     rw [credit] at nonzero
-    have ordinary := stage.ordinary nonzero
-    split
-    · rename_i native
-      exact absurd native token
-    · rename_i token'
-      rw [ite_eq_right token'] at ordinary
-      exact (congrArg getDelegatedCodeAddress code).trans ordinary
+    exact (congrArg getDelegatedCodeAddress code).trans (stage.ordinary nonzero foreign)
   · intro _ native
     exact absurd native token
 
