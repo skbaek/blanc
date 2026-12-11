@@ -142,32 +142,52 @@ def FilingOrder (A : Frame.Run.Node) (t : U256) : Prop :=
     ∃ i' g, i' ≤ i ∧ (Frame.Run.spine A.run)[i']? = some g ∧ Unfiled ref t (nodeWorldN g) ∧
       OnlyStoresFromTo A (fun y => ∃ j' < 3, StoreTo A y (filedSlot ref t j')) i' i
 
-/-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
-decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
-at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. The in-request zero-spacing fact
-is proved (`nestedZeroSpacing`, `Proof/ZeroSpacingNested.lean`). `burnRemovesAll`: the W-B
-remainder named above, from the manager's forks and both contracts in place (the form its prover
-gives). -/
+/-- **The record at a manager liquidity call of an action frame** (Mac-named clause, brief
+`v4-mac-mintcarry12-20261212`; consumer form for route Y's `liqCross`): in a frame `A` that
+finishes, every call it makes to the manager's `modifyLiquidity` with salt `t`, read where the call
+is made (node `y`), either asks to remove exactly the liquidity of the position it names (the burn;
+`HistoricalBurnDelta.burnLiquidityAsked`), or finds `t` owned, the record's filed key's preimage
+hashed by `A`, and the record naming the position the call names or another key filed for good under
+that position's id prefix (`FiledOther`). Increases and decreases read the record at their approval
+check, with no store to the token's words before the call; a mint stores its owner and record and
+files or reads the key (hashing its slot) before the call.
+
+Why the call's own world: `RequestPositionHashedCall` gives the record at the approval check, but
+the clauses on stores (`BurnStoreOrder`, `FilingOrder`) do not place that check after the action's
+last store to the token's owner and record words, so they do not carry the record from the check to
+the call. -/
+def CallRecordAt (A : Frame.Run.Node) (t : U256) : Prop :=
+  Frame.rawFinished A.exit = true →
+  ∀ y ∈ Frame.Run.spine A.run, ∀ s, nodeSpawn y = some s →
+    s.child.message.context.recipient = manager →
+    calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+    calldataWord s.child.message.context.calldata 8 = t.toNat →
+    ∀ made : Call, made.message = s.child.message →
+      (Lp.owner (nodeWorldN y) t ≠ 0 ∧ Posm.poolKeyPre (nodeWorldN y) t ∈ ownHashes A ∧
+        (Lp.position (nodeWorldN y) t = positionNamed made ∨
+          FiledOther (positionNamed made) (nodeWorldN y))) ∨
+      Blanc.CL.wrapI 256 (calldataWord s.child.message.context.calldata 7) =
+        -(positionLiquidity (nodeWorldN y) (positionNamed made) : Int)
+
+/-- **The walks the mint carry takes as named hypotheses.** W-B (`burnRemovesAll`) and the hashed
+request walk (`requestPositionHashed`) are proved (WSL, `HistoricalBurnMoves`,
+`IntegrityRequestPosition`) and used directly. -/
 structure MintCarryWalks : Prop where
-  burnRemovesAll : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
-    ContractsInPlaceBy hist freshAt posmFreshAt readAt → BurnRemovesAll hist (max freshAt posmFreshAt)
-  /-- Every manager liquidity call of an action frame, for any action list, has its check with the
-  filed key's preimage hashed by the frame (`RequestPositionHashedCall`): `requestPositionWalk`'s
-  shape with the stronger clause and no burn premise. -/
-  requestPositionHashed : ∀ {F : Frame.Run.Node},
-    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
-    PosmFrame F → AllStaticProtectedKept F → FrameSized F →
-    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → RequestPositionHashedCall F x s
   /-- Every action frame, for any action list, orders its stores to a token's owner and record
   words as `BurnStoreOrder` says (named, master decision (b); the burn walk's prover gives it). -/
   burnStoreOrder : ∀ {F : Frame.Run.Node},
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
     PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, BurnStoreOrder F t
-  /-- Every action frame files a pool key as one unit (`FilingOrder`; named, master decision G3,
-  Mac-proved). -/
+  /-- Every action frame files a pool key as one unit (`FilingOrder`; named, master decision G3;
+  WSL proves it). -/
   filingOrder : ∀ {F : Frame.Run.Node},
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
     PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, FilingOrder F t
+  /-- Every action frame, for any action list, gives the record at its manager liquidity calls as
+  `CallRecordAt` says (named 2026-12-12, part 12). -/
+  callRecord : ∀ {F : Frame.Run.Node},
+    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
+    PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, CallRecordAt F t
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
@@ -294,38 +314,89 @@ where
         · exact absurd h e
         · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))
 
-/-- **(e): a plain step of an examined frame of the position manager, entered by neither a shell
-nor the callback, keeps `MintInv hist t p`**, in a block after `max freshAt posmFreshAt`. The entry
-spares the record (`posm_sparesRecord_off_requests`). In the first case the reference world is the
-reading's with the step's record word (`recordRef`): its owner is the reading's and its filed key's
-preimage is among what the position manager hashed (the invariant), so the hash premise covers it
-(`posmSlotsApart_of_ref`), and the record and the filed words under its id prefix are kept, with the
-same preimage. In the second case `read`'s id bits are `p`'s (`MintCtx.idBits`), so the words filed
-under `p`'s id prefix are kept. The owner word is kept by every row but the transfers'
-(`*_sparesOwner`), and a transfer stores a nonzero owner (W-T). -/
-theorem mint_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
+/-- **The invariant's cases without its liquidity condition** in world `w`: `t` has an owner, its
+record names `p`, and its filed key's preimage is among what the position manager hashed; or another
+key is filed for good under `p`'s id prefix. It reads only the position manager's words. -/
+def MintNamed (hist : History) (t : U256) (p : Pos) (w : World) : Prop :=
+  (Lp.owner w t ≠ 0 ∧ Lp.position w t = p ∧ Posm.poolKeyPre w t ∈ posmHashed hist) ∨ FiledOther p w
+
+/-- **(e)'s first case without the liquidity condition**: a plain step of an examined frame of the
+position manager, entered by neither a shell nor the callback, in a block after
+`max freshAt posmFreshAt`, keeps an owner of `t`, a record naming `p`, and its filed key's preimage
+among what the position manager hashed. The entry spares the record
+(`posm_sparesRecord_off_requests`); the reference world is the reading's with the step's record word
+(`recordRef`): its owner is the reading's and its filed key's preimage is hashed, so the hash premise
+covers it (`posmSlotsApart_of_ref`), and the record and the filed words under its id prefix are kept,
+with the same preimage. The owner word is kept by every row but the transfers' (`*_sparesOwner`), and
+a transfer stores a nonzero owner (W-T). -/
+theorem mintFirst3_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
     {read : World} {t : U256} {p : Pos} (ctx : MintCtx hist freshAt posmFreshAt readAt read t p)
     {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1))
     {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) (frm : MintFrm (blockDid blk) F)
     (recipient : F.start.context.recipient = Posm.addr) (callback : entrySelector F ≠ selCallbackEntry)
-    (upTo : SpineUpTo (MintInv hist t p) F i) : MintInv hist t p c.state.world := by
-  let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
-  have at_ : (Frame.Run.spine F.run)[i]? = some node := c.onSpine
-  have onSpine : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? at_
-  have inv : MintInv hist t p c.r.state.world := upTo i (Nat.le_refl i) node at_
-  have ctxF : c.r.context = F.start.context := spine_context F.run node onSpine
+    (named : Lp.owner c.r.state.world t ≠ 0 ∧ Lp.position c.r.state.world t = p ∧
+      Posm.poolKeyPre c.r.state.world t ∈ posmHashed hist) :
+    Lp.owner c.state.world t ≠ 0 ∧ Lp.position c.state.world t = p ∧
+      Posm.poolKeyPre c.state.world t ∈ posmHashed hist := by
+  obtain ⟨owner, position, hashedPre⟩ := named
   have frame := frm.scope.posmFrame recipient
   have notRow := frm.notRequest recipient callback
   have apart := posmApart_of_block (List.mem_of_mem_drop member) F frm.scope.listed frame _ ctx.apart.2
   have SR := posm_sparesRecord_off_requests F notRow frame read t _ apart
-  have mgr : ∀ k, sload manager c.state.world k = sload manager c.r.state.world k :=
-    c.sload_other (frm.scope.managerCoded onSpine) (by rw [ctxF, recipient]; exact CarryFrm.manager_ne_posm.symm)
-  have liq : positionLiquidity c.state.world p = positionLiquidity c.r.state.world p := by
-    unfold positionLiquidity
-    rw [mgr]
-  intro nonzero
-  rw [liq] at nonzero
-  -- the words filed under `read`'s id prefix, which is `p`'s, are kept
+  -- the reference world: the reading's owner, the record word where the step starts
+  have apartRef := posmApart_of_block (List.mem_of_mem_drop member) F frm.scope.listed frame _
+    (posmSlotsApart_of_ref ctx.apart.2 (recordRef_owner (w := c.r.state.world) apart)
+      (by rw [poolKeyPre_recordRef]; exact hashedPre))
+  have SRr := posm_sparesRecord_off_requests F notRow frame _ t _ apartRef
+  have infoEq : Posm.info c.state.world t / 2 ^ 8 = Posm.info c.r.state.world t / 2 ^ 8 := by
+    show sload Posm.addr c.state.world (tokenSlot t Posm.infoBase) / 2 ^ 8 =
+      sload Posm.addr c.r.state.world (tokenSlot t Posm.infoBase) / 2 ^ 8
+    rcases PosmFrame.next_word frame frm.scope.posmCodedStart c (k := tokenSlot t Posm.infoBase)
+        (Nat.mod_lt _ (by decide)) with same | ⟨st, val⟩
+    · rw [same]
+    · rw [val, SR.1 _ st]
+      rfl
+  have slotEq : ∀ j, filedSlot (recordRef read c.r.state.world t) t j = filedSlot c.r.state.world t j := by
+    intro j
+    unfold filedSlot
+    rw [poolKeyPre_recordRef]
+  have filedR : ∀ j < 3, sload Posm.addr c.state.world (filedSlot c.r.state.world t j) =
+      sload Posm.addr c.r.state.world (filedSlot c.r.state.world t j) := by
+    intro j lt
+    rw [← slotEq]
+    rcases PosmFrame.next_word frame frm.scope.posmCodedStart c
+        (k := filedSlot (recordRef read c.r.state.world t) t j) (Nat.mod_lt _ (by decide)) with same | ⟨st, -⟩
+    · exact same
+    · exact absurd st (SRr.2 _ j lt)
+  have posEq : Lp.position c.state.world t = Lp.position c.r.state.world t :=
+    Lp.position_eq_of_recordKept ⟨infoEq, filedR⟩
+  have preEq : Posm.poolKeyPre c.state.world t = Posm.poolKeyPre c.r.state.world t := by
+    unfold Posm.poolKeyPre
+    rw [bits_idBits_eq infoEq]
+  have ownerNe : Lp.owner c.state.world t ≠ 0 := by
+    show wordAddr (sload Posm.addr c.state.world (tokenSlot t Posm.ownerOfBase)) ≠ 0
+    rcases PosmFrame.next_word frame frm.scope.posmCodedStart c (k := tokenSlot t Posm.ownerOfBase)
+        (Nat.mod_lt _ (by decide)) with same | ⟨st, val⟩
+    · rw [same]
+      exact owner
+    · rw [val]
+      exact posm_ownerStore_nonzero frame notRow apart _ st
+  refine ⟨ownerNe, posEq.trans position, ?_⟩
+  rw [preEq]
+  exact hashedPre
+
+/-- **(e)'s second case**: such a step keeps another key filed for good under `p`'s id prefix. `read`'s
+id bits are `p`'s pool id's (`MintCtx.idBits`), and the entry spares the words filed under them. -/
+theorem filedOther_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
+    {read : World} {t : U256} {p : Pos} (ctx : MintCtx hist freshAt posmFreshAt readAt read t p)
+    {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1))
+    {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) (frm : MintFrm (blockDid blk) F)
+    (recipient : F.start.context.recipient = Posm.addr) (callback : entrySelector F ≠ selCallbackEntry)
+    (other : FiledOther p c.r.state.world) : FiledOther p c.state.world := by
+  have frame := frm.scope.posmFrame recipient
+  have notRow := frm.notRequest recipient callback
+  have apart := posmApart_of_block (List.mem_of_mem_drop member) F frm.scope.listed frame _ ctx.apart.2
+  have SR := posm_sparesRecord_off_requests F notRow frame read t _ apart
   have filedEq : ∀ j < 3, sload Posm.addr c.state.world (filedSlot read t j) =
       sload Posm.addr c.r.state.world (filedSlot read t j) := by
     intro j lt
@@ -340,53 +411,36 @@ theorem mint_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
     have e := filedEq j lt
     unfold filedSlot Posm.poolKeyPre at e
     rwa [ctx.idBits] at e
+  unfold FiledOther
+  rw [filedJ]
+  exact other
+
+/-- **(e): a plain step of an examined frame of the position manager, entered by neither a shell
+nor the callback, keeps `MintInv hist t p`**, in a block after `max freshAt posmFreshAt`: the
+manager's words are kept, so `p`'s liquidity is, and both cases are kept (`mintFirst3_posmNext`,
+`filedOther_posmNext`). -/
+theorem mint_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
+    {read : World} {t : U256} {p : Pos} (ctx : MintCtx hist freshAt posmFreshAt readAt read t p)
+    {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1))
+    {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) (frm : MintFrm (blockDid blk) F)
+    (recipient : F.start.context.recipient = Posm.addr) (callback : entrySelector F ≠ selCallbackEntry)
+    (upTo : SpineUpTo (MintInv hist t p) F i) : MintInv hist t p c.state.world := by
+  let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
+  have at_ : (Frame.Run.spine F.run)[i]? = some node := c.onSpine
+  have onSpine : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? at_
+  have inv : MintInv hist t p c.r.state.world := upTo i (Nat.le_refl i) node at_
+  have ctxF : c.r.context = F.start.context := spine_context F.run node onSpine
+  have mgr : ∀ k, sload manager c.state.world k = sload manager c.r.state.world k :=
+    c.sload_other (frm.scope.managerCoded onSpine) (by rw [ctxF, recipient]; exact CarryFrm.manager_ne_posm.symm)
+  have liq : positionLiquidity c.state.world p = positionLiquidity c.r.state.world p := by
+    unfold positionLiquidity
+    rw [mgr]
+  intro nonzero
+  rw [liq] at nonzero
   rcases inv nonzero with ⟨owner, position, hashedPre, spacing⟩ | other
-  · refine .inl ?_
-    -- the reference world: the reading's owner, the record word where the step starts
-    have apartRef := posmApart_of_block (List.mem_of_mem_drop member) F frm.scope.listed frame _
-      (posmSlotsApart_of_ref ctx.apart.2 (recordRef_owner (w := c.r.state.world) apart)
-        (by rw [poolKeyPre_recordRef]; exact hashedPre))
-    have SRr := posm_sparesRecord_off_requests F notRow frame _ t _ apartRef
-    have infoEq : Posm.info c.state.world t / 2 ^ 8 = Posm.info c.r.state.world t / 2 ^ 8 := by
-      show sload Posm.addr c.state.world (tokenSlot t Posm.infoBase) / 2 ^ 8 =
-        sload Posm.addr c.r.state.world (tokenSlot t Posm.infoBase) / 2 ^ 8
-      rcases PosmFrame.next_word frame frm.scope.posmCodedStart c (k := tokenSlot t Posm.infoBase)
-          (Nat.mod_lt _ (by decide)) with same | ⟨st, val⟩
-      · rw [same]
-      · rw [val, SR.1 _ st]
-        rfl
-    have slotEq : ∀ j, filedSlot (recordRef read c.r.state.world t) t j = filedSlot c.r.state.world t j := by
-      intro j
-      unfold filedSlot
-      rw [poolKeyPre_recordRef]
-    have filedR : ∀ j < 3, sload Posm.addr c.state.world (filedSlot c.r.state.world t j) =
-        sload Posm.addr c.r.state.world (filedSlot c.r.state.world t j) := by
-      intro j lt
-      rw [← slotEq]
-      rcases PosmFrame.next_word frame frm.scope.posmCodedStart c
-          (k := filedSlot (recordRef read c.r.state.world t) t j) (Nat.mod_lt _ (by decide)) with same | ⟨st, -⟩
-      · exact same
-      · exact absurd st (SRr.2 _ j lt)
-    have posEq : Lp.position c.state.world t = Lp.position c.r.state.world t :=
-      Lp.position_eq_of_recordKept ⟨infoEq, filedR⟩
-    have preEq : Posm.poolKeyPre c.state.world t = Posm.poolKeyPre c.r.state.world t := by
-      unfold Posm.poolKeyPre
-      rw [bits_idBits_eq infoEq]
-    have ownerNe : Lp.owner c.state.world t ≠ 0 := by
-      show wordAddr (sload Posm.addr c.state.world (tokenSlot t Posm.ownerOfBase)) ≠ 0
-      rcases PosmFrame.next_word frame frm.scope.posmCodedStart c (k := tokenSlot t Posm.ownerOfBase)
-          (Nat.mod_lt _ (by decide)) with same | ⟨st, val⟩
-      · rw [same]
-        exact owner
-      · rw [val]
-        exact posm_ownerStore_nonzero frame notRow apart _ st
-    refine ⟨ownerNe, posEq.trans position, ?_, spacing⟩
-    rw [preEq]
-    exact hashedPre
-  · refine .inr ?_
-    unfold FiledOther
-    rw [filedJ]
-    exact other
+  · obtain ⟨o, pos, h⟩ := mintFirst3_posmNext ctx member c frm recipient callback ⟨owner, position, hashedPre⟩
+    exact .inl ⟨o, pos, h, spacing⟩
+  · exact .inr (filedOther_posmNext ctx member c frm recipient callback other)
 
 /-- **The obligations of the mint carry, from the walks and (a)**: (e) is `mint_posmNext`. The walks
 are not used yet. -/

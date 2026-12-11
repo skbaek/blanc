@@ -798,6 +798,11 @@ theorem actHalt {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame
 
 /-! ## The call step of route Y -/
 
+/-- **Frames below a list of items**: every item the frame did is in `U`. Route Y's carries range
+over the frames below an action frame, where no kept call runs a request shell. -/
+def Under (U : List Item) (F : Frame.Run.Node) : Prop :=
+  ∀ x ∈ everywhere (did F.run), x ∈ U
+
 /-- **A call of an action frame is sent by the position manager**: an action frame is not entered
 with `multicall`, so it makes no `DELEGATECALL`. -/
 theorem actChild_caller {L : List Item} {A : Frame.Run.Node} (scope : ScopeFrame L A)
@@ -837,10 +842,11 @@ theorem actRan {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame.
     (scope : ScopeFrame L A) (recipient : A.start.context.recipient = Posm.addr)
     (entry : entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry)
     (runs : PosmCodeRunsIn L)
-    (carry : SpineCarry (MintFrm L) MintJumped (MintInv hist t p) (MintSeen hist t p))
+    (carry : SpineCarry (fun F => MintFrm L F ∧ Under (everywhere (did A.run)) F) MintJumped
+      (MintInv hist t p) (MintSeen hist t p))
     (removes : BurnRemovesIn hist A) (noCollision : NoSlotCollision hist p.readPre.toFinset)
-    (noShell : ∀ {i : Nat} (c : RanAt A i), succeeded c.made.result = true →
-      ¬ ShellCall c.f.message.context)
+    (noShell : ∀ made inside after, Item.call made inside after ∈ everywhere (did A.run) →
+      succeeded made.result = true → ¬ ShellCall made.message.context)
     (liqCross : ∀ {i : Nat} (c : RanAt A i), ActUpTo hist t p A i → ¬ InWindow A t p i →
       succeeded c.made.result = true → c.f.message.context.recipient = manager →
       calldataSelector c.f.message.context.calldata = selModifyLiquidity →
@@ -874,7 +880,7 @@ theorem actRan {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame.
   have frm : MintFrm L c.childNode :=
     ⟨scope.child runs c kept,
       Frame.finished_of_settlementCommits ((succeeded_bind_settle c.f c.raw).symm.trans kept),
-      by change ¬ ShellCall c.cr.context; rw [ctxChild]; exact noShell c kept,
+      by change ¬ ShellCall c.cr.context; rw [ctxChild]; exact noShell _ _ _ c.item_mem kept,
       fun _ s => absurd s notMgr, fun _ _ s => absurd s notMgr,
       fun mgr _ => by
         rw [recipientC] at mgr
@@ -884,7 +890,7 @@ theorem actRan {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame.
     mintInv_respect hist t p _ _
       ⟨(callRan_entry_words (n := c.node) rfl (scope.posmCoded c.node_mem)).1,
         (callRan_entry_words (n := c.node) rfl (scope.managerCoded c.node_mem)).1⟩ inv
-  obtain ⟨-, exits, -⟩ := carry.frame c.childNode frm start
+  obtain ⟨-, exits, -⟩ := carry.frame c.childNode ⟨frm, fun x hx => c.child_mem kept x hx⟩ start
   obtain ⟨e, rawEq, keptP⟩ := c.returned_kept (scope.posmCoded c.node_mem) kept
   obtain ⟨e', rawEq', keptM⟩ := c.returned_kept (scope.managerCoded c.node_mem) kept
   rw [rawEq] at rawEq'
@@ -901,10 +907,11 @@ theorem actionMint {hist : History} {read : World} {t : U256} {p : Pos} {L : Lis
     (recipient : A.start.context.recipient = Posm.addr)
     (entry : entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry)
     (runs : PosmCodeRunsIn L)
-    (carry : SpineCarry (MintFrm L) MintJumped (MintInv hist t p) (MintSeen hist t p))
+    (carry : SpineCarry (fun F => MintFrm L F ∧ Under (everywhere (did A.run)) F) MintJumped
+      (MintInv hist t p) (MintSeen hist t p))
     (removes : BurnRemovesIn hist A) (noCollision : NoSlotCollision hist p.readPre.toFinset)
-    (noShell : ∀ {i : Nat} (c : RanAt A i), succeeded c.made.result = true →
-      ¬ ShellCall c.f.message.context)
+    (noShell : ∀ made inside after, Item.call made inside after ∈ everywhere (did A.run) →
+      succeeded made.result = true → ¬ ShellCall made.message.context)
     (liqCross : ∀ {i : Nat} (c : RanAt A i), ActUpTo hist t p A i → ¬ InWindow A t p i →
       succeeded c.made.result = true → c.f.message.context.recipient = manager →
       calldataSelector c.f.message.context.calldata = selModifyLiquidity →
