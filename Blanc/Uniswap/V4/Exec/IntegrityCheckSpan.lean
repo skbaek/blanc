@@ -265,8 +265,8 @@ def keptAsReadInsideB (read : World) (t : U256) (run : Item) : Bool :=
     Blanc.V4.Witness.Integrity.keptByB read t L && Blanc.V4.Witness.Integrity.nestedClauseB read t L &&
       Blanc.V4.Witness.Integrity.noPermitB (Lp.owner read t) t L
 
-theorem keptAsReadInside_of_check {read : World} {t : U256} {run : Item}
-    (h : keptAsReadInsideB read t run = true) : KeptAsReadInside read t run := by
+theorem keptAsReadInside_of_check {hist : History} {read : World} {t : U256} {hashed : List Item}
+    {run : Item} (h : keptAsReadInsideB read t run = true) : KeptAsReadInside hist read t hashed run := by
   have hall := List.all_eq_true.mp h
   refine And.intro (overSpan_of_check _ run fun L hL => ?_) (overSpan_of_check _ run fun L hL => ?_)
   · have hL' := hall L hL

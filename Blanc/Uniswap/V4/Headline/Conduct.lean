@@ -403,7 +403,7 @@ def v4_conduct_gives_kept_inside : Prop :=
     ReadyAt c held (sentBy c.made.call) →
     InsideOutsideCode c.made.attempt (OwnersSideSendsNothing c.made.call.start held.t) →
     CertainInside hist landing held c →
-    KeptAsReadInside c.made.call.start held.t c.made.attempt
+    KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt
 
 /-- **The one conduct premise gives the summed fee statement's.** If, in every block after the
 reading, the owner's side sends nothing about the position, then no liquidity call on the

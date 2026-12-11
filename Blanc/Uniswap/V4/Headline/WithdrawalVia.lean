@@ -799,7 +799,7 @@ def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure)
     ∀ books : RuleBooks,
       -- the position is kept as read where it starts, and no permit for it is accepted. Conduct.
       ForEachRequest c almProxy (fun inner =>
-        KeptAsReadInside inner.made.call.start held.t inner.made.attempt) →
+        KeptAsReadInside hist inner.made.call.start held.t (callHashed landing inner) inner.made.attempt) →
       -- each of the pool's currencies behaves in it. The token.
       ForEachRequest c almProxy (fun inner =>
         CurrenciesBehave books hist freshAt landing inner held ask depth

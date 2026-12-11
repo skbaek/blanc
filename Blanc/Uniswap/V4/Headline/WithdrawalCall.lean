@@ -302,7 +302,8 @@ def InsideOutsideCode (run : Item) (P : List Item → Prop) : Prop :=
 
 /-- **Inside the call, the position is kept as read where the call starts**: the transaction
 statement's `KeptAsReadThroughout`, read over the call's inside, for the world `read` the call
-starts in (`KeptThroughout`'s two parts). How it is settled: conduct.
+starts in (`KeptThroughout`'s two parts), with the call's hash list `hashed` for the accounts
+`KeptBy` speaks of. How it is settled: conduct.
 
 1. In what outside code did inside the call, the accounts that may act on `t` in `read` (its owner
    there, the address approved for it there, an operator of its owner there) leave it the same and
@@ -319,8 +320,9 @@ Which stated lemma gives it from what the owner's side sends (goal rule 4.1.17):
 `v4_conduct_gives_kept_inside` (`Headline/Conduct.lean`), the call-rooted form of
 `v4_conduct_gives_kept_throughout`: from `OwnersSideSendsNothing` over what outside code did inside
 the call, with this statement's other premises. Stated; its proof is owed. -/
-def KeptAsReadInside (read : World) (t : U256) (run : Item) : Prop :=
-  InsideOutsideCode run (KeptBy read t) ∧
+def KeptAsReadInside (hist : History) (read : World) (t : U256) (hashed : List Item) (run : Item) :
+    Prop :=
+  InsideOutsideCode run (KeptBy hist read t hashed) ∧
     InsideOutsideCode run (NoPermitAccepted (Lp.owner read t) t)
 
 /-! ## 5. The hash premises -/
@@ -404,7 +406,7 @@ deployments.
 4. `ReadyAt c held (sentBy c.made.call)`. About the world where the call starts, which is not in
    `H`: the reasoner cannot Read it. It stays an antecedent, for the caller's theorem to prove from
    a Read at `B` and the conduct after it.
-5. `KeptAsReadInside c.made.call.start held.t c.made.attempt`. Conduct. With
+5. `KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt`. Conduct. With
    `v4_conduct_gives_kept_inside` (Theorem, owed) and Detach it comes from
    `InsideOutsideCode c.made.attempt (OwnersSideSendsNothing c.made.call.start held.t)`, an
    antecedent about what the owner's side sends, and from parts 1 to 4 and 8.
@@ -489,7 +491,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
     ∀ books : RuleBooks,
       -- Inside the call the position is kept as read where it starts, and no permit for it is
       -- accepted. Conduct.
-      KeptAsReadInside c.made.call.start held.t c.made.attempt →
+      KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt →
       -- Each of the pool's currencies behaves in this call, at the depth the caller leaves.
       CurrenciesBehave books hist freshAt landing c held ask depth
         (PlainAt c.made.call.start ask.recipient) →
