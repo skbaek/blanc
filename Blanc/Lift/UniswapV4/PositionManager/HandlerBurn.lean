@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PositionManager.HandlerBoundary
 import Blanc.Lift.UniswapV4.PositionManager.HandlerFmp
 import Blanc.Lift.UniswapV4.PositionManager.GasToCall
 import Blanc.Lift.UniswapV4.PositionManager.TransferKit
@@ -161,46 +162,48 @@ theorem alloc_four_words {x n : U256} (above : x.toNat ≤ n.toNat)
 /-- **Solmate's `_burn` at `0x4faa`, after the check's node `g` for `tok`**: it reads the owner
 (reverting if it is zero), decrements the owner's balance, clears the address bits of the owner and
 approval words, and logs the transfer; every store is a `BurnStore`, and it spawns nothing. -/
-theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
-    {ek : Option Frame.Run.Node} (guard : GuardAt F g tok) (hS : ∀ x, BurnStoreOf F tok x → S x)
+theorem burnTokenS {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
+    {ek : Option Frame.Run.Node} (guard : GuardAt F g tok)
+    (hS : ∀ x, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
+      ReachesBoundary F Q x → BurnStoreOf F tok x → S x)
     (hs : SFunc.RunPrefix cert nd t_4faa_c320 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → (FmpOk M → FmpOk M') →
-      AllocatedMemoryKept M M' → SAhead F g S C mid none) : SAhead F g S C nd ek := by
+      AllocatedMemoryKept M M' → ToBoundary F g S C Q mid none) : ToBoundary F g S C Q nd ek := by
   dsimp only [t_4faa_c320] at hs
   iterate 15 step_spine
   clear * - guard hS k hs hc hst hm hw
-  apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  apply ToBoundary.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw _
   clear * - guard hS k hs hc hst hm hw
-  show SAhead F g S C nx ek
+  show ToBoundary F g S C Q nx ek
   step_spine_all
   clear * - guard hS k hs hc hst hm hw
-  refine SAhead.enterCall (show cert.prog[209]? = some t_25e3_c209 from rfl) hs hc hst hm hw ?_
-  intro nx ek' _ _ hs hc hst hm hw cont
+  refine cpsPre_enterCall (R := ToBoundary F g S C Q) (fun _ _ _ h => h) (show cert.prog[209]? = some t_25e3_c209 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
   dsimp only [t_25e3_c209] at hs
   step_spine_all
-  refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := ToBoundary F g S C Q) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
-    show SAhead F g S C nx ek'
+    show ToBoundary F g S C Q nx ek'
     dsimp only [t_25e9_c209] at hs
-    refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := ToBoundary F g S C Q) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     have hs := cont mid same
     clear * - guard hS k hs hc hst hm hw
-    show SAhead F g S C mid ek
+    show ToBoundary F g S C Q mid ek
     dsimp only [t_4fcc_c320] at hs
     iterate 9 step_spine
     clear * - guard hS k hs hc hst hm hw
-    apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+    apply ToBoundary.mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen3
     clear * - guard hS k hs hc hst hm hw seen3
-    show SAhead F g S C nx ek
+    show ToBoundary F g S C Q nx ek
     iterate 5 step_spine
     simp only [List.set] at hst
-    refine SAhead.store hs (fun _ _ _ => hS _ (Or.inl ⟨_, seen3, ?_⟩)) ?_
+    refine ToBoundary.store hs (fun loc pre reached _ => hS _ loc pre reached (Or.inl ⟨_, seen3, ?_⟩)) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
     intro nx hpn run hs
@@ -209,13 +212,13 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
     generalize hw : nx.start.state.world = W1
     clear * - guard hS k hs hc hst hm hw
-    show SAhead F g S C nx ek
+    show ToBoundary F g S C Q nx ek
     iterate 9 step_spine
     clear * - guard hS k hs hc hst hm hw
-    apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+    apply ToBoundary.mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen2
     clear * - guard hS k hs hc hst hm hw seen2
-    show SAhead F g S C nx ek
+    show ToBoundary F g S C Q nx ek
     step_spine_all
     refine cpsPre_jump (show cert.prog[325]? = some t_5010_c325 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
@@ -223,7 +226,7 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     dsimp only [t_5010_c325] at hs
     step_spine_all
     simp only [List.set] at hst
-    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, guard, loc, pre,
+    refine ToBoundary.store hs (fun loc pre reached _ => hS _ loc pre reached (Or.inr ⟨g, guard, loc, pre,
       Or.inr ⟨2, Or.inl rfl, seen2, ?_, ?_⟩⟩)) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
@@ -235,13 +238,13 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
     generalize hw : nx.start.state.world = W2
     clear * - guard hS k hs hc hst hm hw
-    show SAhead F g S C nx ek
+    show ToBoundary F g S C Q nx ek
     iterate 9 step_spine
     clear * - guard hS k hs hc hst hm hw
-    apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+    apply ToBoundary.mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen4
     clear * - guard hS k hs hc hst hm hw seen4
-    show SAhead F g S C nx ek
+    show ToBoundary F g S C Q nx ek
     step_spine_all
     refine cpsPre_jump (show cert.prog[328]? = some t_503d_c328 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
@@ -249,7 +252,7 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     dsimp only [t_503d_c328] at hs
     step_spine_all
     simp only [List.set] at hst
-    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, guard, loc, pre,
+    refine ToBoundary.store hs (fun loc pre reached _ => hS _ loc pre reached (Or.inr ⟨g, guard, loc, pre,
       Or.inr ⟨4, Or.inr rfl, seen4, ?_, ?_⟩⟩)) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
@@ -261,11 +264,11 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
     generalize hw : nx.start.state.world = W3
     clear * - guard hS k hs hc hst hm hw
-    show SAhead F g S C nx ek
+    show ToBoundary F g S C Q nx ek
     step_spine_all
-    refine cpsPre_log (R := SAhead F g S C) (topics := [_, _, _, _]) hs hc hst rfl hm hw ?_
+    refine cpsPre_log (R := ToBoundary F g S C Q) (topics := [_, _, _, _]) hs hc hst rfl hm hw ?_
     intro nx hs hc hst hm hw
-    refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := ToBoundary F g S C Q) hs hc hst hm hw ?_
     intro mid same hc hst hm _
     refine k mid _ same hc hst hm (fun f => fmpOk_carry hm (by fmp_simp) f) ?_
     constructor
@@ -275,8 +278,8 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
       simp (disch := (apply Nat.le_trans _ low; rw [U256.length_toBytes]; decide)) only
         [Memory.byteAt_write_of_ge]
   · intro nx _ hs _ _ _ _
-    show SAhead F g S C nx ek'
-    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+    show ToBoundary F g S C Q nx ek'
+    exact ToBoundary.closed hs ⟨⟨_, _, quiet_checked, closed_checked, by decide +kernel⟩, by decide +kernel⟩
 
 /-- The burn's read of the lock (`TLOAD`, then `PUSH2 0x41f1`) is at `0x41e7`, unless the frame
 stopped there. -/
@@ -353,15 +356,33 @@ theorem burnRead_any (rules : F.start.context.block.rules.stateGas = none) (safe
   intro mid v _ same _ stack _ _ _
   exact (returned ⟨mid, v, same, stack, trivial⟩).elim
 
+/-- The 0x425f continuation of this same burn, including the exact read and key buffer. -/
+def BurnBoundary (F g : Frame.Run.Node) (t x4 : U256) (R : World → U256 → U256 → Prop)
+    (mid : Frame.Run.Node) : Prop :=
+  ∃ (p tl o info liq tu x1 x2 x3 ret : U256) (rest : List U256) (M : Memory)
+    (ek : Option Frame.Run.Node),
+    BurnPositionAt F g t M p tl info tu ∧ R g.start.state.world t liq ∧
+    SFunc.RunPrefix cert mid t_425f_c317 ek ∧ mid.start.context = F.start.context ∧
+    mid.start.state.stack = x4 :: p :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: t ::
+        ret :: rest ∧ mid.start.state.memory.ByteEq M ∧ FmpOk M
+
+/-- The earlier guard and the next liquidity branch for the same token at a clearing store. -/
+def BurnOrderOf (F : Frame.Run.Node) (t x4 : U256) (R : World → U256 → U256 → Prop)
+    (x : Frame.Run.Node) : Prop :=
+  ∃ g, GuardAt F g t ∧ (loadedOwner F.start.context g.start.state.world t).toU256 ≠ 0 ∧
+    Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ StaticPrefix g x ∧
+    ReachesBoundary F (BurnBoundary F g t x4 R) x
+
 /-- **The burn's front stretch** (`0x41c1` to `0x425f`): the lock's holder passes the check for the
 token with a nonzero owner at the check, every store is a `BurnStore`, and every spawn is
 a static call whose data begins with `0x1e` (it meets `C` by `SendsSafe C`), and the walk goes on at `0x425f` from
 the check's node `g`. Given a valid free-memory pointer at the entry (`fmp`, which the action
 loop supplies), the pointer is still valid at `0x425f`. -/
-theorem burnFrontWith {R : World → U256 → U256 → Prop} (read : BurnRead F S C R)
+theorem burnFrontOrdered {R : World → U256 → U256 → Prop} (read : BurnRead F S C R)
     (rules : F.start.context.block.rules.stateGas = none)
-    {x0 : U256} (hS : ∀ x, BurnStoreOf F x0 x → S x) (safe : SendsSafe C)
-    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x1 x2 x3 x4 ret : U256}
+    {x0 x4 : U256} (hS : ∀ x, BurnStoreOf F x0 x → BurnOrderOf F x0 x4 R x → S x)
+    (safe : SendsSafe C)
+    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x1 x2 x3 ret : U256}
     {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_41c1_c272 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
@@ -491,8 +512,9 @@ theorem burnFrontWith {R : World → U256 → U256 → Prop} (read : BurnRead F 
     dsimp only [t_4255_c317] at hs
     step_spine
     simp only [List.set] at hst
-    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨gN, guard, loc, pre,
-      Or.inl ⟨seen9, ?_, ?_⟩⟩)) ?_
+    refine ToBoundary.ahead (Q := BurnBoundary F gN x0 x4 R) ?_
+    refine ToBoundary.store hs (fun loc pre reached _ => hS _ (Or.inr ⟨gN, guard, loc, pre,
+      Or.inl ⟨seen9, ?_, ?_⟩⟩) ⟨gN, guard, ownerNZ, loc, pre, reached⟩) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
     · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
@@ -503,17 +525,41 @@ theorem burnFrontWith {R : World → U256 → U256 → Prop} (read : BurnRead F 
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
     generalize hw : nx.start.state.world = W3
     clear * - rules value hS safe k hs hc hst hm hw guard f4 ownerNZ pos
-    show SAhead F gN S C nx ek
+    show ToBoundary F gN S C (BurnBoundary F gN x0 x4 R) nx ek
     step_spine_all
     have f4 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f4
-    refine SAhead.enterCall (show cert.prog[320]? = some t_4faa_c320 from rfl) hs hc hst hm hw ?_
-    intro nx ek' _ _ hs hc hst hm hw cont
-    refine burnTokenS guard hS hs hc hst hm hw ?_
+    refine cpsPre_enterCall (R := ToBoundary F gN S C (BurnBoundary F gN x0 x4 R)) (fun _ _ _ h => h)
+      (show cert.prog[320]? = some t_4faa_c320 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    refine burnTokenS guard (fun x loc pre reached store => hS x store ⟨gN, guard, ownerNZ, loc, pre, reached⟩)
+      hs hc hst hm hw ?_
     intro mid M5 same hc hst hm f5 kept
-    exact k gN mid _ _ _ _ _ _ _ guard ownerNZ (pos.keep kept) value (cont mid same) hc hst hm (f5 f4)
+    refine ToBoundary.done ?_ ?_
+    · exact k gN mid _ _ _ _ _ _ _ guard ownerNZ (pos.keep kept) value (cont mid same) hc hst hm (f5 f4)
+    · exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, pos.keep kept, value, cont mid same, hc,
+        hst, hm, f5 f4⟩
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
+
+/-- Forget the future boundary when only the value is needed. -/
+theorem burnFrontWith {R : World → U256 → U256 → Prop} (read : BurnRead F S C R)
+    (rules : F.start.context.block.rules.stateGas = none)
+    {x0 : U256} (hS : ∀ x, BurnStoreOf F x0 x → S x) (safe : SendsSafe C)
+    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x1 x2 x3 x4 ret : U256}
+    {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_41c1_c272 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ g mid (p1 tl o info liq tu : U256) (M' : Memory), GuardAt F g x0 →
+      (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 →
+      BurnPositionAt F g x0 M' p1 tl info tu → R g.start.state.world x0 liq →
+      SFunc.RunPrefix cert mid t_425f_c317 ek → mid.start.context = F.start.context →
+      mid.start.state.stack = x4 :: p1 :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: x0 ::
+        ret :: rest →
+      mid.start.state.memory.ByteEq M' → FmpOk M' → SAhead F g S C mid ek)
+    (fmp : FmpOk M) : Ahead F S C nd ek :=
+  burnFrontOrdered (R := R) read rules (fun x store _ => hS x store) safe hs hc hst hm hw k fmp
 
 /-- The original position walk forgets only the returned liquidity. -/
 theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
