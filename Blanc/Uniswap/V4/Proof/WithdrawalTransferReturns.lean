@@ -169,15 +169,9 @@ private theorem takePairStage_of_returnedFrame {ctx : CallContext} {posted : Wor
     exact stage.distinct
   · rw [credit]
     exact unlocked
-  · intro nonzero
+  · intro nonzero foreign
     rw [credit] at nonzero
-    have ordinary := stage.ordinary nonzero
-    split
-    · rename_i native
-      exact absurd native token
-    · rename_i foreign
-      rw [ite_eq_right foreign] at ordinary
-      exact (congrArg getDelegatedCodeAddress tokenCode).trans ordinary
+    exact (congrArg getDelegatedCodeAddress tokenCode).trans (stage.ordinary nonzero foreign)
   · intro _ native
     exact absurd native token
 
