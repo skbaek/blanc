@@ -476,6 +476,58 @@ theorem AtNode.staticcall {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.
       · exact k _ _ tail next stack
       · exact k _ _ tail next stack
 
+/-- **`STATICCALL`, keeping its reply**: as `AtNode.staticcall`, but the walk goes on with what
+the call left (`staticCallNode_effects`): the flag `0` and the world unchanged, or the flag `1`, the
+static child the node spawned with its call data and entered world, the reply window written with
+the return data, and the child's success with that return data as output and the world after. -/
+theorem AtNode.staticcallReply {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop}
+    {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory}
+    {gas target ii size oi os : U256} {rest : List U256}
+    (run : SFunc.RunPrefix c nd (.next (.message .staticcall) f) endN)
+    (hc : nd.start.context = ctx) (rules : ctx.block.rules.stateGas = none)
+    (hst : nd.start.state.stack = gas :: target :: ii :: size :: oi :: os :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (ob : ∀ s, nodeSpawn nd = some s → s.child.message.context.isStatic = true →
+      s.child.message.context.recipient = target.toAddress →
+      s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 → C nd s)
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = ctx → nd.parentNext = some nx →
+      ((nx.start.state.stack = 0 :: rest ∧ nx.start.state.world = nd.start.state.world) ∨
+        ∃ sp, nodeSpawn nd = some sp ∧ sp.child.message.context.isStatic = true ∧
+          sp.child.message.context.recipient = target.toAddress ∧
+          sp.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 ∧
+          sp.child.enteredWorld = nd.start.state.world ∧ nx.start.state.stack = 1 :: rest ∧
+          nx.start.state.memory = (nd.start.state.memory.extends
+            [(ii.toNat, size.toNat), (oi.toNat, os.toNat)]).write oi.toNat
+            (nx.start.state.machine.returnData.take os.toNat) ∧
+          ∃ g meter sub trail, sp.result =
+            .ok (.success nx.start.state.machine.returnData g meter nx.start.state.world sub trail)) →
+      AtNode F g x S C nx endN) :
+    AtNode F g x S C nd endN := by
+  have ctxRules : nd.start.context.block.rules.stateGas = none := hc ▸ rules
+  have hop' : nd.start.context.code.getOp nd.start.pc = some (.next (.message .staticcall)) := by
+    cases run with
+    | cut hop _ => exact hop
+    | next hop _ _ _ _ => exact hop
+  have here : (IsSStoreNode nd → S nd) ∧ ∀ s, nodeSpawn nd = some s → C nd s := by
+    refine ⟨fun stored => ?_, fun s spawn => ?_⟩
+    · rw [stored.1] at hop'; cases hop'
+    · obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop' spawn
+      obtain ⟨_, static, _, recipient, data, _⟩ :=
+        message_step_spawn_eq_of_staticcall hst ctxRules actual
+      exact ob s spawn static recipient (by rw [data]; exact Memory.read_eq_of_agreeOn (hm.agreeOn _ _))
+  cases run with
+  | cut _ hpn => exact AtNode.stop hpn (fun _ _ => here)
+  | next hop hrun hpn _ tail =>
+    have next := (parentNext_context hpn).1.trans hc
+    refine AtNode.cons hpn (fun _ _ => here) ?_
+    refine k _ tail next hpn ?_
+    rcases staticCallNode_effects hop hpn ctxRules hst with done | ⟨sp, spawn, -, static, -, recipient,
+      data, entered, stack, memory, result⟩
+    · exact .inl done
+    · exact .inr ⟨sp, spawn, static, recipient,
+        by rw [data]; exact Memory.read_eq_of_agreeOn (hm.agreeOn _ _), entered, stack, memory, result⟩
+
 /-- **`CALL`**: as `STATICCALL`, the child's call data is the memory the stack names. -/
 theorem AtNode.call {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     {C : Frame.Run.Node → Spawn → Prop}
