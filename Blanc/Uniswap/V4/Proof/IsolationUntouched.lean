@@ -23,7 +23,8 @@ the position manager's nor the manager's `unlock` sent by it sends the manager n
 
 `untouched_below` is the carry's conclusion; `untouched_ops` puts it in the shape the fee chain
 asks for: no operation of the after-hook's subtree is a liquidity call on a position the position
-manager owns.
+manager owns. `shell_untouched_liquidityCall` gives it for a request shell's liquidity call, either
+shell (`untouched_liquidityCall`, `withoutUnlock_untouched_liquidityCall` its cases).
 -/
 
 namespace Blanc.V4.Proof
@@ -229,14 +230,16 @@ theorem untouched_ops (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToU
       exact this.trans owner
     · cases found
 
-/-- **`untouched` for a request's liquidity call.** In a `modifyLiquidities` frame `R` of the
-position manager in the scope, sent by a nonzero sender, take a kept call `c` (made by a frame of
-the scope, listed among what `R` did) from the position manager to the manager's
+/-- **`untouched` for a request shell's liquidity call.** In a frame `R` of the position manager in
+the scope entered with either request shell (`modifyLiquidities`,
+`modifyLiquiditiesWithoutUnlock`), sent by a nonzero sender, take a kept call `c` (made by a frame
+of the scope, listed among what `R` did) from the position manager to the manager's
 `modifyLiquidity`. At every node of the manager frame it runs, no operation among what the node
 did (the after-hook's subtree included) is a liquidity call on the position the call names. -/
-theorem untouched_liquidityCall (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
+theorem shell_untouched_liquidityCall (runs : PosmCodeRunsIn L)
+    (callsBack : ManagerCallsBackToUnlocker L)
     {R : Frame.Run.Node} (scopeR : ScopeFrame L R) (recipientR : R.start.context.recipient = Posm.addr)
-    (entry : entrySelector R = selModifyLiquidities) (nonzero : senderOf R ≠ 0)
+    (entry : entrySelector R ∈ shellSelectors) (nonzero : senderOf R ≠ 0)
     {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) (scope : ScopeFrame L F)
     (kept : succeeded c.made.result = true) (listed : c.item ∈ everywhere (did R.run))
     (toManager : c.f.message.context.recipient = manager)
@@ -245,7 +248,7 @@ theorem untouched_liquidityCall (runs : PosmCodeRunsIn L) (callsBack : ManagerCa
     ∀ m ∈ Frame.Run.spine c.childNode.run, ∀ op ∈ opsOf key (nodeRawItems m),
       ¬ op.IsLiquidityCallOn (positionNamed c.made) := by
   have ctxChild : c.cr.context = c.f.message.context := Frame.enter_run_context c.entered
-  have held := request_lockHeld runs scopeR recipientR entry nonzero _ listed
+  have held := shell_lockHeld runs scopeR recipientR entry nonzero _ listed
   have entered : locker c.cr.state.world = senderOf R := (held rfl).1
   have recipientC : c.childNode.start.context.recipient = manager := by
     change c.cr.context.recipient = _
@@ -258,6 +261,38 @@ theorem untouched_liquidityCall (runs : PosmCodeRunsIn L) (callsBack : ManagerCa
     (fun _ unlock => by
       have same : selModifyLiquidity = selUnlockSent := sel.symm.trans (by rw [← ctxChild]; exact unlock)
       exact absurd same (by decide +kernel)) member key sender
+
+/-- **`untouched` for a request's liquidity call**: `shell_untouched_liquidityCall` for a
+`modifyLiquidities` frame `R`. -/
+theorem untouched_liquidityCall (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
+    {R : Frame.Run.Node} (scopeR : ScopeFrame L R) (recipientR : R.start.context.recipient = Posm.addr)
+    (entry : entrySelector R = selModifyLiquidities) (nonzero : senderOf R ≠ 0)
+    {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) (scope : ScopeFrame L F)
+    (kept : succeeded c.made.result = true) (listed : c.item ∈ everywhere (did R.run))
+    (toManager : c.f.message.context.recipient = manager)
+    (sel : calldataSelector c.f.message.context.calldata = selModifyLiquidity)
+    (sender : c.f.message.context.caller = Posm.addr) (key : PoolKey) :
+    ∀ m ∈ Frame.Run.spine c.childNode.run, ∀ op ∈ opsOf key (nodeRawItems m),
+      ¬ op.IsLiquidityCallOn (positionNamed c.made) :=
+  shell_untouched_liquidityCall runs callsBack scopeR recipientR
+    (by rw [entry]; exact List.mem_cons_self) nonzero c scope kept listed toManager sel sender key
+
+/-- **`untouched` for a `modifyLiquiditiesWithoutUnlock` request's liquidity call**, as
+`untouched_liquidityCall`. -/
+theorem withoutUnlock_untouched_liquidityCall (runs : PosmCodeRunsIn L)
+    (callsBack : ManagerCallsBackToUnlocker L)
+    {R : Frame.Run.Node} (scopeR : ScopeFrame L R) (recipientR : R.start.context.recipient = Posm.addr)
+    (entry : entrySelector R = selModifyLiquiditiesWithoutUnlock) (nonzero : senderOf R ≠ 0)
+    {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) (scope : ScopeFrame L F)
+    (kept : succeeded c.made.result = true) (listed : c.item ∈ everywhere (did R.run))
+    (toManager : c.f.message.context.recipient = manager)
+    (sel : calldataSelector c.f.message.context.calldata = selModifyLiquidity)
+    (sender : c.f.message.context.caller = Posm.addr) (key : PoolKey) :
+    ∀ m ∈ Frame.Run.spine c.childNode.run, ∀ op ∈ opsOf key (nodeRawItems m),
+      ¬ op.IsLiquidityCallOn (positionNamed c.made) :=
+  shell_untouched_liquidityCall runs callsBack scopeR recipientR
+    (by rw [entry]; exact List.mem_cons_of_mem _ List.mem_cons_self) nonzero c scope kept listed
+    toManager sel sender key
 
 end
 

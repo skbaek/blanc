@@ -15,3 +15,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.untouched_below [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.untouched_ops [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.untouched_liquidityCall [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.shell_untouched_liquidityCall [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.withoutUnlock_untouched_liquidityCall [propext, Classical.choice, Quot.sound]
