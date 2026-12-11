@@ -112,9 +112,9 @@ theorem CarryHypsW.rebase {hist : History} {run : List Item} {read : World} {t :
   conduct := by
     intro m i a member runs
     have q := h.conduct m i a member runs
-    refine ⟨fun may => q.1 (wk.2.2.2 _ (h.callers m i a member runs) may), fun sent => ?_, ?_⟩
+    refine ⟨fun ok may => q.1 ok (wk.2.2.2 _ (h.callers m i a member runs) may), fun ok sent => ?_, ?_⟩
     · rw [wk.1] at sent
-      exact q.2.1 sent
+      exact q.2.1 ok sent
     · rw [wk.1]
       exact q.2.2
   noZero := h.noZero

@@ -150,16 +150,18 @@ theorem not_setsOperator_of_check {cd : Bytes} (h : setsOpB cd = true) : ¬ Sets
 /-! ### `OwnersSideSendsNothing`, over a list of items -/
 
 /-- `OwnersSideSendsNothing`, decided over the calls of a list: each call to the position manager
-(1) sent by an account that may act on `t` in `read` names no position `t` (`notNamesB`); (2) sent
-by the owner sets no operator (`setsOpB`); (3) is not a permit for `t` or permit-for-all for the
+(1) sent by an account that may act on `t` in `read`, if it succeeded, names no position `t`
+(`notNamesB`); (2) sent by the owner, if it succeeded, sets no operator (`setsOpB`); (3) is not a permit for `t` or permit-for-all for the
 owner that the position manager accepted (`permitAcceptedB`). -/
 def ownersQuietB (read : World) (t : U256) (certs : List (Entry × List PosmAction))
     (items : List Item) : Bool :=
   (everywhere items).all fun
     | .call made _ _ =>
       !runsPosmB made.message.context ||
-        ((!approvedOrOwnerB read (sentBy made) t || notNamesB t made.message.context.calldata certs) &&
-          (!decide (sentBy made = Lp.owner read t) || setsOpB made.message.context.calldata) &&
+        ((!succeeded made.result || !approvedOrOwnerB read (sentBy made) t ||
+            notNamesB t made.message.context.calldata certs) &&
+          (!succeeded made.result || !decide (sentBy made = Lp.owner read t) ||
+            setsOpB made.message.context.calldata) &&
           !permitAcceptedB (Lp.owner read t) t made)
     | .step _ => true
 
@@ -170,26 +172,27 @@ theorem ownersQuiet_of_check {read : World} {t : U256} {certs : List (Entry × L
   have := List.all_eq_true.mp h _ hmem
   simp only [(runsPosmB_iff _).mpr hposm, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
   obtain ⟨⟨h1, h2⟩, h3⟩ := this
-  refine ⟨fun hap => ?_, fun hown => ?_, fun hp => ?_⟩
+  refine ⟨fun hok hap => ?_, fun hok hown => ?_, fun hp => ?_⟩
   · have hA := (approvedOrOwnerB_iff _ _ _).mpr hap
-    rw [hA] at h1
+    rw [hok, hA] at h1
     exact not_namesPosition_of_check (by simpa only [Bool.not_true, Bool.false_or] using h1)
   · have hB : decide (sentBy made = Lp.owner read t) = true := decide_eq_true hown
-    rw [hB] at h2
+    rw [hok, hB] at h2
     exact not_setsOperator_of_check (by simpa only [Bool.not_true, Bool.false_or] using h2)
   · have hC := (permitAcceptedB_iff _ _ _).mpr hp
     rw [hC] at h3
     simp only [Bool.not_true, Bool.false_eq_true] at h3
 
-/-- **An approval of `t` by an account that may act on `t` refutes `OwnersSideSendsNothing`.** -/
+/-- **An approval of `t` that succeeded, by an account that may act on `t`, refutes
+`OwnersSideSendsNothing`.** -/
 theorem not_ownersQuiet_of_approve {read : World} {t : U256} {items : List Item} {made : Call}
     {inside : List Item} {after : World} (hmem : Item.call made inside after ∈ everywhere items)
-    (hposm : Lp.RunsPosm made.message.context) (hread : Lp.ApprovedOrOwner read (sentBy made) t)
+    (hposm : Lp.RunsPosm made.message.context) (hok : succeeded made.result = true) (hread : Lp.ApprovedOrOwner read (sentBy made) t)
     (hsel : calldataSelector made.message.context.calldata = selApprove)
     (hw : calldataWord made.message.context.calldata 1 = t.toNat) :
     ¬ OwnersSideSendsNothing read t items := by
   intro hq
-  exact (hq made inside after hmem hposm).1 hread (Or.inl ⟨hsel, hw⟩)
+  exact (hq made inside after hmem hposm).1 hok hread (Or.inl ⟨hsel, hw⟩)
 
 /-! ### The second conclusion's nobody-new part, without the hash premise -/
 

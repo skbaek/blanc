@@ -769,7 +769,8 @@ position manager with other data is asked nothing:
 
 5. `KeptAsReadInside`, read where that call starts. Conduct. It is asked in this outcome form: the
    premise about what the owner's side sends (`OwnersSideSendsNothing`) would give it by
-   `v4_conduct_gives_kept_inside` (stated, proof owed) for a call whose `ReadyAt` holds, and here
+   `v4_conduct_gives_kept_inside` (proved, `v4_conduct_gives_kept_inside_proved`,
+   `Proof/ConductGivesKeptInside.lean`) for a call whose `ReadyAt` holds, and here
    the owner's side is `ALMProxy` and whoever its controllers had it let in, whose sends are made
    through the proxy's own code; that the inner call's `ReadyAt` follows from part 4 is the walk of
    that code, which is not done.
