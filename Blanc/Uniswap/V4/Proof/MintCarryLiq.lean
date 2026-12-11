@@ -208,9 +208,10 @@ theorem liqM_descend {L : List Item} (callsBack : ManagerCallsBackToUnlocker L) 
     exact notJumped
   · intro _ _
     rw [selC]
-    exact Blanc.Lift.UniswapV4.PoolManager.managerFrame_spawn_ne_multicall
+    have ne := Blanc.Lift.UniswapV4.PoolManager.managerFrame_spawn_ne_multicall
       (scopeM.facts.executes mgr) scopeM.facts.entered.pc scopeM.facts.noStateGas
       (entryFacts_spine_memPotential scopeM.facts) member d.nodeSpawn
+    exact ne
   · intro recipient sel _
     rw [recipientC] at recipient
     rw [selC] at sel
@@ -293,30 +294,50 @@ theorem namedCarry {hist : History} {freshAt posmFreshAt readAt : Nat} {read : W
     (noShell : ∀ made inside after, Item.call made inside after ∈ U → succeeded made.result = true →
       ¬ ShellCall made.message.context) :
     SpineCarry (fun F => MintFrm (blockDid blk) F ∧ Under U F) MintJumped (MintNamed hist t p)
-      (fun _ => True) where
-  instruction _ _ _ := trivial
-  next := by
-    intro F i c frm upTo
-    have inv : MintNamed hist t p c.r.state.world := upTo i (Nat.le_refl i) _ c.onSpine
-    by_cases recipient : F.start.context.recipient = Posm.addr
-    · by_cases callback : entrySelector F = selCallbackEntry
-      · exact mintNamed_respect hist t p _ _ (frm.1.strangerCallback_books recipient callback c) inv
-      · rcases inv with first | other
-        · exact .inl (mintFirst3_posmNext ctx member c frm.1 recipient callback first)
-        · exact .inr (filedOther_posmNext ctx member c frm.1 recipient callback other)
-    · exact inv.of_posm (scope_next_posmOther frm.1.scope recipient c)
-  halt c frm upTo := scope_halt (mintNamed_respect hist t p) frm.1.scope c (upTo _ (Nat.le_refl _) _ c.onSpine)
-  callDone c frm upTo :=
-    ⟨(scope_callDone (mintNamed_respect hist t p) frm.1.scope c (upTo _ (Nat.le_refl _) _ c.onSpine)).1, trivial⟩
-  enter c frm upTo := scope_enter (mintNamed_respect hist t p) frm.1.scope c (upTo _ (Nat.le_refl _) c.node c.onSpine)
-  rollback c _ upTo failed :=
-    c.rollback_of_words (readsWords_of_respect (mintNamed_respect hist t p)) failed
-      (upTo _ (Nat.le_refl _) c.node c.onSpine)
-  jumped frm mem jump kept _ := absurd jump (noShell _ _ _ (frm.2 _ mem) kept)
-  descend c frm _ _ kept notJumped :=
-    ⟨frm.1.descend runs callsBack c kept notJumped, fun x hx => frm.2 x (c.child_mem kept x hx)⟩
-  returned c frm _ kept _ exits := scope_returned (mintNamed_respect hist t p) frm.1.scope c kept exits
-  callSeen _ _ _ _ _ := trivial
+      (fun _ => True) := by
+  constructor
+  case instruction =>
+      intros
+      trivial
+  case next =>
+      intro F i c frm upTo
+      have inv : MintNamed hist t p c.r.state.world :=
+        upTo i (Nat.le_refl i) ⟨c.r, c.out, .next c.stepped c.rest⟩ c.onSpine
+      by_cases recipient : F.start.context.recipient = Posm.addr
+      · by_cases callback : entrySelector F = selCallbackEntry
+        · exact mintNamed_respect hist t p _ _ (frm.1.strangerCallback_books recipient callback c) inv
+        · rcases inv with first | other
+          · exact .inl (mintFirst3_posmNext ctx member c frm.1 recipient callback first)
+          · exact .inr (filedOther_posmNext ctx member c frm.1 recipient callback other)
+      · exact inv.of_posm (scope_next_posmOther frm.1.scope recipient c)
+  case halt =>
+      intro F i c frm upTo
+      exact scope_halt (mintNamed_respect hist t p) frm.1.scope c
+        (upTo i (Nat.le_refl i) ⟨c.r, c.out, .halt c.stepped⟩ c.onSpine)
+  case callDone =>
+      intro F i c frm upTo
+      exact ⟨(scope_callDone (mintNamed_respect hist t p) frm.1.scope c
+        (upTo i (Nat.le_refl i) ⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩ c.onSpine)).1,
+        trivial⟩
+  case enter =>
+      intro F i c frm upTo
+      exact scope_enter (mintNamed_respect hist t p) frm.1.scope c (upTo i (Nat.le_refl i) c.node c.onSpine)
+  case rollback =>
+      intro F i c _ upTo failed
+      exact c.rollback_of_words (readsWords_of_respect (mintNamed_respect hist t p)) failed
+        (upTo i (Nat.le_refl i) c.node c.onSpine)
+  case jumped =>
+      intro F made inside after frm mem jump kept _
+      exact absurd jump (noShell _ _ _ (frm.2 _ mem) kept)
+  case descend =>
+      intro F i c frm _ _ kept notJumped
+      exact ⟨frm.1.descend runs callsBack c kept notJumped, fun x hx => frm.2 x (c.child_mem kept x hx)⟩
+  case returned =>
+      intro F i c frm _ kept _ exits
+      exact scope_returned (mintNamed_respect hist t p) frm.1.scope c kept exits
+  case callSeen =>
+      intros
+      trivial
 
 /-- **A plain step of the manager's frame of a liquidity call naming another position keeps `p`'s
 words**: a store to one of them is made by a frame naming `p` (`positionStoresOwned`). -/
@@ -421,7 +442,7 @@ theorem liqCross_of {hist : History} {freshAt posmFreshAt readAt : Nat} {read : 
       have caller := posm_spawn_caller (scope.posmFrame recipient) c.node_mem c.nodeSpawn toMgr
       have empty := removes c kept toMgr caller sel (by rw [q]; exact noCollision) fun _ _ => delta
       rw [q] at empty
-      exact nz empty
+      exact absurd empty nz
   · have inv : MintInv hist t p c.r.state.world :=
       (upTo i (Nat.le_refl i) c.node c.onSpine).resolve_right win
     have carry1 := extendCarry carry (mintInv_respect hist t p)
