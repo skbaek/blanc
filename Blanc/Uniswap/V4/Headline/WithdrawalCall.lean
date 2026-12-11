@@ -80,6 +80,12 @@ That the transaction keeps the withdrawal. A caller that reverts after the call 
   call from the zero address stays a separate part, as the transaction statement keeps it in
   `CertainThroughout`.
 
+* **The callers' hash premise** (`CallSlotsApart`, part 2; `CallersApartInside`). The call
+  statement had the position's hash premise only. It now also asks the transaction statement's
+  `CallersApartThroughout` over the call's inside: whoever calls the position manager there has its
+  operator word for the owner kept apart, so no write lands on the word that would make it an
+  operator.
+
 ## A limit
 
 `CallTried.before` lists what the frames still running did one after the other. A call made from
@@ -285,7 +291,32 @@ def TriedAsAsked (held : Holding) (ask : Ask) (c : CallMade) : Prop :=
   KeptAsReadInside c.call.start held.t c.attempt ∧ NoCallFromZero [c.attempt] ∧
     MinimaMet held ask c.attempt
 
-/-! ## 5. The statement -/
+/-! ## 5. The hash premises -/
+
+/-- **The hash premise for whoever calls the position manager inside the call**: the transaction
+statement's `CallersApartThroughout`, read over the call's inside. In what outside code did inside
+the call, each account that sends the position manager a call has its operator word for the owner
+in world `read` kept apart from what the position manager hashed in `hashed`
+(`CallersSlotsApartIn`). How it is settled: virtually certain, for the accounts that do call. -/
+def CallersApartInside (hist : History) (read : World) (t : U256) (hashed : List Item)
+    (run : Item) : Prop :=
+  InsideOutsideCode run (CallersSlotsApartIn hist read t hashed)
+
+/-- **The hash premises of a withdrawal call.** How it is settled: virtually certain. Both are read
+over the history, the block so far and everything the transaction tried.
+
+1. For the manager and the position manager, the storage words that hold the position where the
+   call starts (`WithdrawalSlotsApart`).
+2. For whoever calls the position manager inside the call, its operator word for the owner
+   (`CallersApartInside`). -/
+def CallSlotsApart (hist : History) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (held : Holding) (c : CallMade) : Prop :=
+  WithdrawalSlotsApart hist c.call.start held.t (sentBy c.call)
+      (didSoFar landing ++ [allTried execution]) ∧
+    CallersApartInside hist c.call.start held.t (didSoFar landing ++ [allTried execution])
+      c.attempt
+
+/-! ## 6. The statement -/
 
 /-- **Uniswap v4: a withdrawal call succeeds.** Any call to the position manager that carries the
 withdrawal request for a position, made in a transaction by the position's owner where no frame of
@@ -311,8 +342,9 @@ The statement, part by part, with how each is settled:
 7. `CurrenciesBehave`: each currency of the pool behaves, in this call, at the depth the caller
    leaves each payment. The token; for ether, virtually certain and, for a recipient that is a
    plain account where the call starts (`PlainAt`), the caller; otherwise the recipient's code.
-8. `WithdrawalSlotsApart`: the hash premise, over the history, the block so far and everything the
-   transaction tried. Virtually certain.
+8. `CallSlotsApart`: the hash premises, over the history, the block so far and everything the
+   transaction tried: for the position where the call starts (`WithdrawalSlotsApart`), and for
+   whoever calls the position manager inside the call (`CallersApartInside`). Virtually certain.
 9. `WithdrawnIn`: the withdrawal is made in the call, read from what the call did and kept.
 
 **Statement only**: `gasFigure` is a parameter until the walk of the position manager delivers the
@@ -338,8 +370,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
       TriedAsAsked held ask c.made →
       CurrenciesBehave books hist freshAt landing c held ask depth
         (PlainAt c.made.call.start ask.recipient) →
-      WithdrawalSlotsApart hist c.made.call.start held.t (sentBy c.made.call)
-        (didSoFar landing ++ [allTried execution]) →
+      CallSlotsApart hist landing execution held c.made →
       WithdrawnIn books held ask c.made.call.result c.made.kept
 
 end Blanc.V4.Headline

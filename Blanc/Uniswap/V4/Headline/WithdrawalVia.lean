@@ -38,6 +38,9 @@ the holder's code.
   (`KeptBy`, `NoPermitAccepted`) read over what outside code does inside the position manager's
   call. It asked `UntouchedInside` (`LeftAloneInside`). The Safe statement is parked and keeps
   `UntouchedInside`.
+* **Its hash premises** (`BehavesInside`, part 3) are the call statement's `CallSlotsApart`, which
+  adds the callers' hash premise (`CallersApartInside`, the transaction statement's
+  `CallersApartThroughout` read over the call) to the position's.
 
 ## Why one is for a transaction and the other for a call
 
@@ -545,7 +548,8 @@ the holder `a` makes in it: the call statement's premises.
    the zero address (virtually certain); and the principal meets the request's minima (chosen,
    against the market).
 2. Each currency of the pool behaves. The token; for ether, virtually certain and the recipient.
-3. The hash premise. Virtually certain. -/
+3. The hash premises (`CallSlotsApart`): for the position where that call starts, and for whoever
+   calls the position manager inside it. Virtually certain. -/
 def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding) (ask : Ask)
     (depth : Nat) (outer : CallTried) (a : Address) : Prop :=
@@ -553,8 +557,7 @@ def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
     TriedAsAsked held ask inner.made ∧
     CurrenciesBehave books hist freshAt landing inner held ask depth
       (PlainAt inner.made.call.start ask.recipient) ∧
-    WithdrawalSlotsApart hist inner.made.call.start held.t a
-      (didSoFar landing ++ [allTried execution])
+    CallSlotsApart hist landing execution held inner.made
 
 /-- **The withdrawal is made through the holder's call.**
 
