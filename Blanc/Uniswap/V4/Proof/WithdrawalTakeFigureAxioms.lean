@@ -14,3 +14,6 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Lp.takeTariffWithin_of_landing
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pairTariffs_of_kept
+  [propext, Classical.choice, Quot.sound]

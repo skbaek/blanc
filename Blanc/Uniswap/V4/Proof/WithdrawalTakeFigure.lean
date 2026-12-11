@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalTakeSolvencyCallback
+import Blanc.Uniswap.V4.Proof.WithdrawalFigureTie
 import Blanc.Uniswap.V4.Headline.GasFigure
 
 /-!
@@ -274,5 +275,41 @@ theorem Lp.takePair_within_figure (query : QueryObservation) {root : CallMade}
   · have h := Lp.takePairBodyGasAt_le_figure false T0 36600 g0 g1
       (by simpa only [ether, decide_false] using ample0) ample1
     simpa only [ether, decide_false, Bool.false_eq_true, ↓reduceIte] using h
+
+/-- **The pair's send tariffs from the recipient's account where the transaction lands**:
+`Lp.pairTariffs_of_landing` when the recipient's account at the world the pair takes from is its
+account at `landing`. -/
+theorem Lp.pairTariffs_of_account {site : Frame.Running} {p : Nat} {currency0 currency1 selected : U256}
+    {before landing : World} {held : Holding} {ask : Ask}
+    (fork : WalkRules site.context.block.fork)
+    (recipient : selected.toAddress = ask.recipient)
+    (account : before.state.get ask.recipient = landing.state.get ask.recipient)
+    (hot : ask.recipient = held.owner → ∀ cut take, Nonempty (Frame.Run.Prefix site cut) →
+      cut.pc = 0x3f51 → step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
+      take.checkpoint.world = before →
+      ∀ running r, enter take = .run running → Nonempty (Frame.Run.Prefix running r) → r.pc = 0x3222 →
+        ask.recipient ∈ r.state.accessedAddresses) :
+    PairTariffs site p currency0 currency1 selected before (Lp.etherTariffIn landing held ask) 36600 :=
+  Lp.pairTariffs_of_landing fork recipient (by rw [account]) (by rw [account]; exact id) hot
+
+/-- **The pair's send tariffs from the run of the transaction**: for a recipient other than the
+sender, at a world `before` reached from the call's starting world `w` by writes that keep every
+account but the writer's (`Lp.OthersKept`, the writer not the recipient), the first take's send is
+charged at most `Lp.etherTariffIn landing.world held ask` (`Lp.recipientAccount_tie_of_kept`). -/
+theorem Lp.pairTariffs_of_kept {gasFigure : Lp.GasFigure} {hist : History}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {held : Holding} {ask : Ask} {execution : TopLevel.Execution} {w before : World} {a : Address}
+    {site : Frame.Running} {p : Nat} {currency0 currency1 selected : U256}
+    (code : landing.state.getCode Posm.addr = Posm.code)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution)
+    (frame : w.state = execution.running.state.world.state) (kept : Lp.OthersKept a w before)
+    (writer : ask.recipient ≠ a) (other : ask.recipient ≠ admitted.sender)
+    (fork : WalkRules site.context.block.fork)
+    (recipient : selected.toAddress = ask.recipient) :
+    PairTariffs site p currency0 currency1 selected before (Lp.etherTariffIn landing.world held ask) 36600 :=
+  Lp.pairTariffs_of_account fork recipient
+    (Lp.recipientAccount_tie_of_kept code sends run frame kept writer other)
+    (fun owner => absurd (owner.trans sends.2.2.2.1.symm) other)
 
 end Blanc.V4
