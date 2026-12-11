@@ -54,6 +54,22 @@ def BurnStore (F x : Frame.Run.Node) : Prop :=
         ∃ b : U256, (b = 2 ∨ b = 4) ∧ tok.toBytes ++ b.toBytes ∈ hashed F ∧
           SStoreKey x = keccakTwoWords tok b ∧ (SStoreVal x).toAddress = 0)
 
+/-- **A store of the burn's front stretch, for the token `tok`**: `BurnStore` with the token whose
+check passed named. -/
+def BurnStoreOf (F : Frame.Run.Node) (tok : U256) (x : Frame.Run.Node) : Prop :=
+  (∃ k : U256, k.toBytes ++ (3 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords k 3) ∨
+    ∃ g, GuardAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ StaticPrefix g x ∧
+      ((tok.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 9 ∧
+          SStoreVal x = 0) ∨
+        ∃ b : U256, (b = 2 ∨ b = 4) ∧ tok.toBytes ++ b.toBytes ∈ hashed F ∧
+          SStoreKey x = keccakTwoWords tok b ∧ (SStoreVal x).toAddress = 0)
+
+/-- A store for a named token is a store of the burn. -/
+theorem BurnStore.of {F x : Frame.Run.Node} {tok : U256} (h : BurnStoreOf F tok x) : BurnStore F x := by
+  rcases h with h | ⟨g, h⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨g, tok, h⟩
+
 variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
   {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
 
@@ -146,7 +162,7 @@ theorem alloc_four_words {x n : U256} (above : x.toNat ≤ n.toNat)
 (reverting if it is zero), decrements the owner's balance, clears the address bits of the owner and
 approval words, and logs the transfer; every store is a `BurnStore`, and it spawns nothing. -/
 theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
-    {ek : Option Frame.Run.Node} (guard : GuardAt F g tok) (hS : ∀ x, BurnStore F x → S x)
+    {ek : Option Frame.Run.Node} (guard : GuardAt F g tok) (hS : ∀ x, BurnStoreOf F tok x → S x)
     (hs : SFunc.RunPrefix cert nd t_4faa_c320 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
@@ -207,7 +223,7 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     dsimp only [t_5010_c325] at hs
     step_spine_all
     simp only [List.set] at hst
-    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, tok, guard, loc, pre,
+    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, guard, loc, pre,
       Or.inr ⟨2, Or.inl rfl, seen2, ?_, ?_⟩⟩)) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
@@ -233,7 +249,7 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     dsimp only [t_503d_c328] at hs
     step_spine_all
     simp only [List.set] at hst
-    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, tok, guard, loc, pre,
+    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, guard, loc, pre,
       Or.inr ⟨4, Or.inr rfl, seen4, ?_, ?_⟩⟩)) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
@@ -288,9 +304,9 @@ token, every store is a `BurnStore`, every spawn is a static call whose data beg
 (it meets `C` by `SendsSafe C`), and the walk goes on at `0x425f` from
 the check's node `g`. Given a valid free-memory pointer at the entry (`fmp`, which the action
 loop supplies), the pointer is still valid at `0x425f`. -/
-theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
-    (hS : ∀ x, BurnStore F x → S x) (safe : SendsSafe C)
-    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x0 x1 x2 x3 x4 ret : U256}
+theorem burnFrontAt (rules : F.start.context.block.rules.stateGas = none)
+    {x0 : U256} (hS : ∀ x, BurnStoreOf F x0 x → S x) (safe : SendsSafe C)
+    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x1 x2 x3 x4 ret : U256}
     {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_41c1_c272 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
@@ -398,7 +414,7 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
     dsimp only [t_4255_c317] at hs
     step_spine
     simp only [List.set] at hst
-    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨gN, x0, guard, loc, pre,
+    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨gN, guard, loc, pre,
       Or.inl ⟨seen9, ?_, ?_⟩⟩)) ?_
     · simp only [SStoreKey, hst, List.headD_cons]
       rfl
@@ -420,5 +436,22 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
     exact k gN mid _ _ _ _ _ _ _ guard (cont mid same) hc hst hm (f5 f4)
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+
+
+/-- **The burn's front stretch** (`burnFrontAt`, every store a `BurnStore`). -/
+theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
+    (hS : ∀ x, BurnStore F x → S x) (safe : SendsSafe C)
+    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x0 x1 x2 x3 x4 ret : U256}
+    {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_41c1_c272 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ g mid (p1 tl o info liq tu : U256) (M' : Memory), GuardAt F g x0 →
+      SFunc.RunPrefix cert mid t_425f_c317 ek → mid.start.context = F.start.context →
+      mid.start.state.stack = x4 :: p1 :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: x0 ::
+        ret :: rest →
+      mid.start.state.memory.ByteEq M' → FmpOk M' → SAhead F g S C mid ek)
+    (fmp : FmpOk M) : Ahead F S C nd ek :=
+  burnFrontAt rules (fun x h => hS x (BurnStore.of h)) safe hs hc hst hm hw k fmp
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
