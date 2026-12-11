@@ -456,4 +456,105 @@ theorem request_isolated_own {hist : History} {freshAt posmFreshAt readAt : Nat}
       conclude G reached c (finish nonzeroG G reached recG startG) (atCall nonzeroG recA startA c keptC)
         words1 words2⟩
 
+/-- Worlds with the position manager's words alike name one position for every token. -/
+theorem Lp.position_of_posm {w w' : World} (h : ∀ k, sload Posm.addr w k = sload Posm.addr w' k)
+    (t : U256) : Lp.position w t = Lp.position w' t :=
+  Lp.position_eq_of_recordKept ⟨by
+    show sload Posm.addr w (tokenSlot t Posm.infoBase) / 2 ^ 8 = sload Posm.addr w' (tokenSlot t Posm.infoBase) / 2 ^ 8
+    rw [h], fun _ _ => h _⟩
+
+/-- **The owner word of the request's tokens is kept** (named hypothesis, item (c) of the isolation
+plan, the same-owner conjunct; owed by request isolation, Mac `v4-iso`). For a request with one
+increase or decrease as `RemovalRequestIsolated` takes it, its action frame `A` and liquidity call
+`c`, and every token `t`: the owner of `t` at every node of `A`'s spine (in particular at the nodes
+before `c` where the handler checks the locker, WSL's guard export) and where the request returns is
+as where it starts.
+
+Why it holds, and what remains to prove it: the record carry (`recordCarry`) walks every frame the
+request runs; among them only a frame of the position manager can store the owner word. The
+request's own frames store nothing (`request_spares_noSStore`, `withoutUnlock_spares_noSStore`). Of
+the entries a walked frame can take, rows B2a, B2b, B2d, B2g and B2h store no owner word (their store
+classifications refute it as they refute the record's, not yet exported); row B2c (the transfers)
+stores it after the sender's check, and is refused only by the deployed `onlyIfPoolManagerLocked`
+check, whose flag the lift hands on unconstrained (`TransferKit.lockCheck`). Proving that the manager
+is unlocked wherever outside code runs in the request is item (c) proper. -/
+def RequestKeepsOwner : Prop :=
+  ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
+    ContractsInPlaceBy hist freshAt posmFreshAt readAt →
+    ∀ (entry : Entry) (pay : Payment) (a : PosmAction), pay.Settles → a.code.toNat ≤ 0x01 →
+    (actionsRequest entry (pay.before ++ a :: pay.after)).length < 2 ^ 32 →
+    ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
+    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
+    made.message.context.calldata = actionsRequest entry (pay.before ++ a :: pay.after) →
+    succeeded made.result = true → sentBy made ≠ 0 →
+    ∀ (A : Frame.Run.Node) (i : Nat) (c : RanAt A i), ScopeFrame (blockDid blk) A → PosmFrame A →
+    Frame.rawFinished A.exit = true →
+    c.childNode.start.context.recipient = manager →
+    calldataSelector c.made.message.context.calldata = selModifyLiquidity →
+    succeeded c.made.result = true →
+    liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] →
+    ∀ t : U256,
+      (∀ g ∈ Frame.Run.spine A.run, Lp.owner (nodeWorldN g) t = Lp.owner made.start t) ∧
+        Lp.owner after t = Lp.owner made.start t
+
+/-- **Request isolation, in the removal assembly's form** (verbatim the conclusion of WP7's
+`RemovalRequestIsolated`, `Proof/RemovesAsAsked.lean` on `claude/v4-wp7` 152a2eda7), with the owner
+at every node of the action frame added: for any action frame `A` and liquidity call `c` of the
+request with `request_spine`'s conjuncts, the record of `t` names one position where `c` is sent,
+where it reads the pool, where the request returns and where it starts; the owner where it returns
+and at every node of `A` is as where it starts; the position's liquidity where `c` is sent is as where
+the request starts; and its three manager words where the request returns are as where `A` resumed
+after `c`. -/
+theorem request_isolated (rounds : LiquidityRoundCalls) (owners : RequestKeepsOwner)
+    {hist : History} {freshAt posmFreshAt readAt : Nat} (forks : UnderManagerForks hist)
+    (placed : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
+    (entry : Entry) (pay : Payment) (a : PosmAction) (settles : pay.Settles) (low : a.code.toNat ≤ 0x01)
+    (short : (actionsRequest entry (pay.before ++ a :: pay.after)).length < 2 ^ 32)
+    (blk : Block.Run hist.cfg) (member : blk ∈ hist.runs.drop (readAt + 1))
+    (made : Call) (inside : List Item) (after : World)
+    (hm : Item.call made inside after ∈ everywhere (blockDid blk))
+    (posm : Lp.RunsPosm made.message.context)
+    (request : made.message.context.calldata = actionsRequest entry (pay.before ++ a :: pay.after))
+    (kept : succeeded made.result = true) (nonzero : sentBy made ≠ 0)
+    (A : Frame.Run.Node) (i : Nat) (c : RanAt A i) (scopeA : ScopeFrame (blockDid blk) A)
+    (frameA : PosmFrame A) (finA : Frame.rawFinished A.exit = true)
+    (toManager : c.childNode.start.context.recipient = manager)
+    (selC : calldataSelector c.made.message.context.calldata = selModifyLiquidity)
+    (keptC : succeeded c.made.result = true)
+    (liq : liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩])
+    (t : U256) (apartT : PositionSlotsApart hist after t (Lp.owner after t)) :
+    Lp.position (nodeWorldN c.node) t = Lp.position made.start t ∧
+      Lp.position (readsPoolIn c.made (did c.child)) t = Lp.position made.start t ∧
+      Lp.position after t = Lp.position made.start t ∧
+      Lp.owner after t = Lp.owner made.start t ∧
+      positionLiquidity (nodeWorldN c.node) (Lp.position made.start t) =
+        positionLiquidity made.start (Lp.position made.start t) ∧
+      (∀ j < 3, sload manager after (hashSlot (positionPre (Lp.position made.start t)) j) =
+        sload manager c.state.world (hashSlot (positionPre (Lp.position made.start t)) j)) ∧
+      ∀ g ∈ Frame.Run.spine A.run, Lp.owner (nodeWorldN g) t = Lp.owner made.start t := by
+  obtain ⟨A', scopeA', -, -, i', c', -, -, -, liq', -, iso⟩ :=
+    request_isolated_own forks placed rounds settles low entry short member hm posm request kept nonzero
+      apartT
+  have same := liq.symm.trans liq'
+  simp only [List.cons.injEq, and_true, CallMade.mk.injEq] at same
+  obtain ⟨hmade, hdid, hstate⟩ := same
+  obtain ⟨own, ownerAfter⟩ := owners hist freshAt posmFreshAt readAt forks placed entry pay a settles low
+    short blk member made inside after hm posm request kept nonzero A i c scopeA frameA finA toManager selC
+    keptC liq t
+  have posmEntry : ∀ k, sload Posm.addr (nodeWorldN c.node) k = sload Posm.addr c.made.start k := fun k =>
+    ((callRan_entry_words (n := c.node) rfl (scopeA.posmCoded c.node_mem)).1 k).symm
+  have mgrEntry : ∀ k, sload manager (nodeWorldN c.node) k = sload manager c.made.start k := fun k =>
+    ((callRan_entry_words (n := c.node) rfl (scopeA.managerCoded c.node_mem)).1 k).symm
+  have mgrEntry' : ∀ k, sload manager (nodeWorldN c'.node) k = sload manager c'.made.start k := fun k =>
+    ((callRan_entry_words (n := c'.node) rfl (scopeA'.managerCoded c'.node_mem)).1 k).symm
+  have startEq : c.made.start = c'.made.start := by rw [hmade]
+  have hpos : Lp.position made.start t = Lp.position after t := Lp.position_eq_of_recordKept iso.2.2.1
+  refine ⟨(Lp.position_of_posm posmEntry t).trans (by
+      rw [startEq]; exact (Lp.position_eq_of_recordKept iso.1).trans hpos.symm), by
+      rw [hmade, hdid]; exact (Lp.position_eq_of_recordKept iso.2.1).trans hpos.symm, hpos.symm,
+    ownerAfter, ?_, fun j lt => by rw [hpos, hstate]; exact iso.2.2.2.2 j lt, own⟩
+  rw [hpos]
+  unfold positionLiquidity
+  rw [mgrEntry, startEq, ← mgrEntry', iso.2.2.2.1 0 (by decide)]
+
 end Blanc.V4.Proof
