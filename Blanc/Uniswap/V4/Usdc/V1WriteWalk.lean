@@ -1,3 +1,4 @@
+import Blanc.Lift.PrefixExponent
 import Blanc.Chain.MappingWords
 import Blanc.Lift.StorePrefix
 import Blanc.Uniswap.V4.Usdc.StoreKinds
@@ -98,18 +99,8 @@ theorem exponent {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (k : ∀ nx, SFunc.RunPrefix cert nx f endN → nx.start.context = ctx →
       nx.start.state.stack = U256.exp x y :: rest → nx.start.state.memory.ByteEq mem →
       nx.start.state.world = w → Returns F Q nx endN) :
-    Returns F Q nd endN := by
-  cases hs with
-  | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
-  | next hop run next _ tail =>
-    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
-    obtain ⟨_, ⟨base, exponent⟩, rest', stack, memory, world, out⟩ := step_word_ok rfl run
-    change nd.start.state.stack = base :: exponent :: rest' at stack
-    rw [hst] at stack
-    obtain ⟨rfl, fields⟩ := List.cons.inj stack
-    obtain ⟨rfl, rfl⟩ := List.cons.inj fields
-    exact k _ tail ((parentNext_context next).1.trans hc) out (memory ▸ hm)
-      (world.trans hw)
+    Returns F Q nd endN :=
+  cpsPre_exp hs hc hst hm hw k
 
 theorem hashPair {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext} {pre : Bytes}
