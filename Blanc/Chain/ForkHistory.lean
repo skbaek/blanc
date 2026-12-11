@@ -76,7 +76,9 @@ not an assumption.
 `isHistory_code_from_start`, `history_code_from_start`: an account holding nonempty
 non-designator code where a history starts keeps exactly that code at the start and end of every
 block, and is on no operation's deletion set, if no visit running as it (in its storage context)
-is at `SELFDESTRUCT`. `Blanc.Chain.DelegateClosed` discharges that premise from code.
+is at `SELFDESTRUCT`. `DelegateClosed.history_member_codes` proves the same conclusion for a
+delegation-closed set of accounts (a proxy, its implementations, their libraries), from a premise
+read code by code at the visits that execute the members' codes.
 -/
 
 namespace Blanc.Chain
