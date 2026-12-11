@@ -31,17 +31,11 @@ theorem V1TransferEffect.preserves {F : Frame.Run.Node} {before after : World}
 
 private def TransferReturns (F : Frame.Run.Node) (Q : Frame.Run.Node → Prop)
     (nd : Frame.Run.Node) (endN : Option Frame.Run.Node) : Prop :=
-  ∀ mid, endN = some mid → Frame.Run.spine nd.run <:+ Frame.Run.spine F.run → Q mid
-
-private theorem transfer_suffix {F nd nx : Frame.Run.Node} (next : nd.parentNext = some nx)
-    (loc : Frame.Run.spine nd.run <:+ Frame.Run.spine F.run) :
-    Frame.Run.spine nx.run <:+ Frame.Run.spine F.run := by
-  rw [spine_of_parentNext_some next] at loc
-  exact (List.suffix_cons _ _).trans loc
+  ∀ mid, endN = some mid → (⟨some F⟩ : SpineOrigin).At nd → Q mid
 
 private instance {F : Frame.Run.Node} {Q : Frame.Run.Node → Prop} :
     SpineStep (TransferReturns F Q) where
-  step _ _ _ next k mid ended loc := k mid ended (transfer_suffix next loc)
+  step _ _ _ next k mid ended loc := k mid ended (loc.next next)
 
 private instance {F : Frame.Run.Node} {Q : Frame.Run.Node → Prop} :
     SpineCut (TransferReturns F Q) where
@@ -74,14 +68,10 @@ private theorem transfer_call {F nd : Frame.Run.Node} {endN : Option Frame.Run.N
     have input := burn.stack_eq
     rw [hst, List.singleton_append] at input
     have innerCtx := (parentNext_context next).1.trans hc
-    have origin : (⟨some F⟩ : SpineOrigin).At nd := by
-      intro root same
-      cases Option.some.inj same
-      exact loc
     exact k _ _ subrun.toSpine innerCtx (List.cons.inj input).2.symm
       (fun j => (congrArg (fun m => m.byteAt j) burn.memory_eq).trans (hm j))
       (burn.world_eq.trans hw) (subrun.end_context.1.trans innerCtx) cont mid rfl
-      (subrun.toSpine.returnAt (origin.next next) F rfl)
+      (subrun.toSpine.returnAt (loc.next next))
 
 private theorem transfer_store {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext} {holder : Address}
@@ -102,7 +92,7 @@ private theorem transfer_store {F nd : Frame.Run.Node} {endN : Option Frame.Run.
     obtain ⟨stack, memEq, _, _, _, _, _⟩ := step_sstore_world hst run
     have store := V1BalanceStore.of_sstore ((congrArg CallContext.recipient hc).trans asUsdc) slot hst run
     exact k _ tail ((parentNext_context next).1.trans hc) stack (memEq ▸ hm) (hw ▸ store)
-      mid rfl (transfer_suffix next loc)
+      mid rfl (loc.next next)
 
 private theorem transfer_log {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext}
@@ -120,7 +110,7 @@ private theorem transfer_log {F nd : Frame.Run.Node} {endN : Option Frame.Run.No
     have st : nd.start.state.stack = off :: sz :: [t0, t1, t2] ++ rest := hst
     obtain ⟨hs', hm', hw'⟩ := step_log st rfl run
     exact k _ tail ((parentNext_context next).1.trans hc) hs'
-      (fun j => (hm' j).trans (hm j)) (hw'.trans hw) mid rfl (transfer_suffix next loc)
+      (fun j => (hm' j).trans (hm j)) (hw'.trans hw) mid rfl (loc.next next)
 
 private theorem transfer_exp {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext}
@@ -142,7 +132,7 @@ private theorem transfer_exp {F nd : Frame.Run.Node} {endN : Option Frame.Run.No
     obtain ⟨rfl, fields⟩ := List.cons.inj stack
     obtain ⟨rfl, rfl⟩ := List.cons.inj fields
     exact k _ tail ((parentNext_context next).1.trans hc) out (memory ▸ hm)
-      (world.trans hw) mid rfl (transfer_suffix next loc)
+      (world.trans hw) mid rfl (loc.next next)
 
 private def v1BalanceKey (a : Address) : U256 := keccakTwoWords a.toU256 9
 
@@ -177,7 +167,7 @@ private theorem transfer_hash {F nd : Frame.Run.Node} {endN : Option Frame.Run.N
   subst endN
   cases hs with
   | next hop run next _ tail =>
-    have inSpine := loc.subset (spine_self_mem nd)
+    have inSpine := (loc F rfl).subset (spine_self_mem nd)
     have stepSeen := mem_everywhere (spine_step_mem_did F.run nd inSpine)
     have asHere : RunsAs usdc nd.start.context = true := by
       rw [hc]
@@ -201,7 +191,7 @@ private theorem transfer_hash {F nd : Frame.Run.Node} {endN : Option Frame.Run.N
     change _ = (nd.start.state.memory.read 0 64).1.keccak :: rest at hs'
     rw [readEq] at hs'
     exact k _ tail ((parentNext_context next).1.trans hc) hs'
-      (fun j => (hm' j).trans (hm j)) (hw'.trans hw) refs mid rfl (transfer_suffix next loc)
+      (fun j => (hm' j).trans (hm j)) (hw'.trans hw) refs mid rfl (loc.next next)
 
 private def encodedMask : U256 := Nat.toU256 (2 ^ 160 - 1)
 
@@ -226,20 +216,21 @@ private theorem transfer_after_credit {F nd : Frame.Run.Node} {endN : Option Fra
   change Memory.ByteEq _ ((mem.write 0 (encodedMask &&& (encodedMask &&& target.toU256)).toBytes).write 32
     (9 : U256).toBytes) at hm
   rw [twice_mask] at hm
-  apply transfer_hash hs hc asUsdc hst hm hw (v1MappingInput mem target)
+  refine transfer_hash hs hc asUsdc hst hm hw (v1MappingInput mem target) ?_
   intro nx hs hc hst hm hw hash
   step_spine_all
-  apply transfer_store hs hc asUsdc (v1BalanceKey_toNat target) hst hm hw
+  refine transfer_store hs hc asUsdc (v1BalanceKey_toNat target) hst hm hw ?_
   intro nx hs hc hst hm store
-  have hw : nx.start.state.world = nx.start.state.world := rfl
+  obtain ⟨post, hw⟩ : ∃ post, nx.start.state.world = post := ⟨_, rfl⟩
+  rw [hw] at store
   step_spine_all
-  apply transfer_log hs hc hst hm hw
+  refine transfer_log hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   step_spine_all
-  apply cpsPre_ret hs hc hst hm hw
+  refine cpsPre_ret hs hc hst hm hw ?_
   intro resumed ended _ _ _ hw mid same _
   cases Option.some.inj (ended.symm.trans same)
-  exact ⟨hw ▸ store, hash⟩
+  exact ⟨hw.symm ▸ store, hash⟩
 
 private theorem transfer_after_debit {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {target : Address} {amount debit ret : U256} {rest : List U256}
@@ -257,23 +248,22 @@ private theorem transfer_after_debit {F nd : Frame.Run.Node} {endN : Option Fram
   change Memory.ByteEq _ ((mem.write 0 (encodedMask &&& (encodedMask &&& ctx.caller.toU256)).toBytes).write 32
     (9 : U256).toBytes) at hm
   rw [twice_mask] at hm
-  apply transfer_hash hs hc asUsdc hst hm hw (v1MappingInput mem ctx.caller)
+  refine transfer_hash hs hc asUsdc hst hm hw (v1MappingInput mem ctx.caller) ?_
   intro nx hs hc hst hm hw sourceHash
   step_spine_all
-  apply transfer_store hs hc asUsdc (v1BalanceKey_toNat ctx.caller) hst hm hw
+  refine transfer_store hs hc asUsdc (v1BalanceKey_toNat ctx.caller) hst hm hw ?_
   intro nx hs hc hst hm store
-  let m := (mem.write 0 ctx.caller.toU256.toBytes).write 32 (9 : U256).toBytes
-  have hm : nx.start.state.memory.ByteEq m := hm
-  let mid := nx.start.state.world
-  have hw : nx.start.state.world = mid := rfl
+  obtain ⟨mid, hw⟩ : ∃ mid, nx.start.state.world = mid := ⟨_, rfl⟩
+  rw [hw] at store
   iterate 20 step_spine
+  let m := (mem.write 0 ctx.caller.toU256.toBytes).write 32 (9 : U256).toBytes
   change Memory.ByteEq _ ((m.write 0 (encodedMask &&& (encodedMask &&& target.toU256)).toBytes).write 32
     (9 : U256).toBytes) at hm
   rw [twice_mask] at hm
-  apply transfer_hash hs hc asUsdc hst hm hw (v1MappingInput m target)
+  refine transfer_hash hs hc asUsdc hst hm hw (v1MappingInput m target) ?_
   intro nx hs hc hst hm hw _
   step_spine_all
-  apply transfer_call (show cert.prog[45]? = some t_2e2b_c45 from rfl) hs hc hst hm hw
+  refine transfer_call (show cert.prog[45]? = some t_2e2b_c45 from rfl) hs hc hst hm hw ?_
   intro inner resumed run innerCtx inStack inMem inWorld resumedCtx cont
   rw [asUsdc] at inStack
   obtain ⟨more, outStack, outMem, outWorld⟩ :=
@@ -299,10 +289,10 @@ private theorem transfer_before_debit {F nd : Frame.Run.Node} {endN : Option Fra
   change Memory.ByteEq _ ((mem.write 0 (encodedMask &&& (encodedMask &&& ctx.caller.toU256)).toBytes).write 32
     (9 : U256).toBytes) at hm
   rw [twice_mask] at hm
-  apply transfer_hash hs hc asUsdc hst hm hw (v1MappingInput mem ctx.caller)
+  refine transfer_hash hs hc asUsdc hst hm hw (v1MappingInput mem ctx.caller) ?_
   intro nx hs hc hst hm hw _
   step_spine_all
-  apply transfer_call (show cert.prog[44]? = some t_2e12_c44 from rfl) hs hc hst hm hw
+  refine transfer_call (show cert.prog[44]? = some t_2e12_c44 from rfl) hs hc hst hm hw ?_
   intro inner resumed run innerCtx inStack inMem inWorld resumedCtx cont
   rw [asUsdc] at inStack
   obtain ⟨less, outStack, outMem, outWorld⟩ :=
@@ -314,7 +304,7 @@ private theorem transfer_before_debit {F nd : Frame.Run.Node} {endN : Option Fra
 theorem v1Transfer_body {F nd mid : Frame.Run.Node} {ctx : CallContext} {target : Address}
     {amount ret : U256} {rest : List U256} {mem : Memory} {w : World}
     (hs : SFunc.RunSpine cert nd t_24ab_c31 (some mid))
-    (loc : Frame.Run.spine nd.run <:+ Frame.Run.spine F.run)
+    (loc : (⟨some F⟩ : SpineOrigin).At nd)
     (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
     (hst : nd.start.state.stack = amount :: target.toU256 :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = w) :
@@ -325,10 +315,10 @@ theorem v1Transfer_body {F nd mid : Frame.Run.Node} {ctx : CallContext} {target 
   have hs := hs.toPrefix
   dsimp only [t_24ab_c31] at hs
   step_spine_all
-  apply transfer_exp hs hc hst hm hw
+  refine transfer_exp hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   step_spine_all
-  apply cpsPre_branch hs hc hst hm hw
+  refine cpsPre_branch hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     dsimp only [t_24c5_c31] at hs
     step_spine_all
@@ -336,10 +326,10 @@ theorem v1Transfer_body {F nd mid : Frame.Run.Node} {ctx : CallContext} {target 
   · intro nx _ hs hc hst hm hw
     dsimp only [t_24c9_c31] at hs
     step_spine_all
-    apply transfer_exp hs hc hst hm hw
+    refine transfer_exp hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     step_spine_all
-    apply cpsPre_branch hs hc hst hm hw
+    refine cpsPre_branch hs hc hst hm hw ?_ ?_
     · intro nx _ hs hc hst hm hw
       dsimp only [t_2525_c31] at hs
       step_spine_all
@@ -347,10 +337,10 @@ theorem v1Transfer_body {F nd mid : Frame.Run.Node} {ctx : CallContext} {target 
     · intro nx _ hs hc hst hm hw
       dsimp only [t_2529_c31] at hs
       step_spine_all
-      apply transfer_exp hs hc hst hm hw
+      refine transfer_exp hs hc hst hm hw ?_
       intro nx hs hc hst hm hw
       step_spine_all
-      apply cpsPre_branch hs hc hst hm hw
+      refine cpsPre_branch hs hc hst hm hw ?_ ?_
       · intro nx _ hs hc hst hm hw
         dsimp only [t_2585_c31] at hs
         step_spine_all
@@ -358,7 +348,7 @@ theorem v1Transfer_body {F nd mid : Frame.Run.Node} {ctx : CallContext} {target 
       · intro nx _ hs hc hst hm hw
         dsimp only [t_2589_c31] at hs
         step_spine_all
-        apply cpsPre_branch hs hc hst hm hw
+        refine cpsPre_branch hs hc hst hm hw ?_ ?_
         · intro nx _ hs hc hst hm hw
           dsimp only [t_25c1_c31] at hs
           step_spine_all
@@ -366,7 +356,7 @@ theorem v1Transfer_body {F nd mid : Frame.Run.Node} {ctx : CallContext} {target 
         · intro nx _ hs hc hst hm hw
           dsimp only [t_25c5_c31] at hs
           step_spine_all
-          apply cpsPre_branch hs hc hst hm hw
+          refine cpsPre_branch hs hc hst hm hw ?_ ?_
           · intro nx _ hs hc hst hm hw
             dsimp only [t_260f_c31] at hs
             step_spine_all

@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Usdc.V1TransferBody
+import Blanc.Uniswap.V4.Usdc.V1BalancePreservation
 import Blanc.Lift.SpineFinish
 import Blanc.Chain.SegmentBridgeEnd
 import Blanc.Chain.SpawnFinished
@@ -12,21 +13,15 @@ open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.Usdc.ImplV1 Blanc.V4.Headline
 
 private def FinishesTransfer (F : Frame.Run.Node) (before : World) (source : Address)
     (nd : Frame.Run.Node) (_ : Option Frame.Run.Node) : Prop :=
-  Frame.Run.spine nd.run <:+ Frame.Run.spine F.run →
+  (⟨some F⟩ : SpineOrigin).At nd →
     FinishAhead (fun fin => ∀ w, exitWorld? fin.exit = some w →
       ∃ target amount, V1TransferEffect F before w source target amount)
       (fun _ _ => False) nd none
 
-private theorem next_suffix {F nd nx : Frame.Run.Node} (next : nd.parentNext = some nx)
-    (loc : Frame.Run.spine nd.run <:+ Frame.Run.spine F.run) :
-    Frame.Run.spine nx.run <:+ Frame.Run.spine F.run := by
-  rw [spine_of_parentNext_some next] at loc
-  exact (List.suffix_cons _ _).trans loc
-
 private instance {F : Frame.Run.Node} {before : World} {source : Address} :
     SpineStep (FinishesTransfer F before source) where
   step op quiet notStore next k loc :=
-    SpineStep.step op quiet notStore next (k (next_suffix next loc))
+    SpineStep.step op quiet notStore next (k (loc.next next))
 
 private instance {F : Frame.Run.Node} {before : World} {source : Address} :
     SpineCut (FinishesTransfer F before source) where
@@ -66,6 +61,7 @@ private theorem transfer_terminal {F nd : Frame.Run.Node} {before post : World}
     unfold step
     rw [show r.getOp = some (.halt .return_) from hop]
   have stepOut := (prefix_of_halt t stepEq).2
+  change exitWorld? outcome = some w at out
   rw [show outcome = .ok (.finished bytes st) from finished] at stepOut out
   change some st.world = some w at out
   have world := (Blanc.Lift.UniswapV4.PoolManager.HaltOp.run_return_finished hst stepOut.symm).2
@@ -99,22 +95,21 @@ private theorem transfer_wrapper_call {F nd : Frame.Run.Node} {before : World}
     have innerCtx := (parentNext_context next).1.trans hc
     have beforeInner := burn.world_eq.trans hw
     have innerMem := fun j => (congrArg (fun m => m.byteAt j) burn.memory_eq).trans (hm j)
-    have innerLoc := next_suffix next loc
+    have innerLoc := loc.next next
     have effect := v1Transfer_body inner.toSpine innerLoc innerCtx asUsdc input innerMem beforeInner
     obtain ⟨values, len, outStack⟩ := returned
     obtain ⟨result, rfl⟩ := List.length_eq_one_iff.mp len
     rw [input] at outStack
     have outCtx := inner.end_context.1.trans innerCtx
-    have origin : (⟨some F⟩ : SpineOrigin).At nd := by
-      intro root same
-      cases Option.some.inj same
-      exact loc
-    have resumedLoc := inner.toSpine.returnAt (origin.next next) F rfl
+    have resumedLoc := inner.toSpine.returnAt (loc.next next)
     have after := transfer_terminal cont outCtx outStack (fun _ => rfl) rfl effect resumedLoc
-    exact SpineStep.step hop rfl (by intro h; cases h) next
-      (inner.finishAhead_of_tree internalChecked (fun h => by cases h) quiet (fun _ eq => by
+    have through := inner.finishAhead_of_tree
+      (Q := fun fin => ∀ w, exitWorld? fin.exit = some w →
+        ∃ target amount, V1TransferEffect F before w ctx.caller target amount)
+      (C := fun _ _ => False) internalChecked (fun h => by cases h) quiet (fun _ eq => by
         cases Option.some.inj eq
-        exact after))
+        exact after)
+    exact SpineStep.step hop rfl (by intro h; cases h) next through
 
 private theorem transfer_wrapper {F nd : Frame.Run.Node} {before : World} {ctx : CallContext}
     {selectorWord : U256} {rest : List U256} {mem : Memory}
@@ -180,6 +175,8 @@ private theorem transfer_dispatch {F nd : Frame.Run.Node} {before : World} {ctx 
   · intro nx _ hs hc hst hm hw
     dsimp only [t_000d_c0] at hs
     iterate 7 step_spine_input
+    change _ = (Nat.toU256 (2 ^ 32 - 1) &&& (Bytes.toU256 (ctx.calldata.sliceD 0 32 0) / Nat.toU256 (2 ^ 224))) :: rest at hst
+    rw [WordBits.U256.and_comm] at hst
     change _ = v1SelectorWord ctx.calldata :: rest at hst
     rw [selectorIs] at hst
     iterate 21
@@ -199,6 +196,27 @@ private theorem transfer_dispatch {F nd : Frame.Run.Node} {before : World} {ctx 
     step_spine_all
     exact transfer_revert_endpoint hs
 
+/-- A committed V1 transfer makes the two balance writes of its internal transfer body. -/
+theorem v1Transfer_effect {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {fork : Fork}
+    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+    (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb)
+    (exit : exitWorld? F.exit = some w) :
+    ∃ target amount, V1TransferEffect F F.start.state.world w F.start.context.caller target amount := by
+  have bytes : F.start.context.code = Blanc.Lift.Usdc.ImplV1.code := frame.code.trans runtime
+  obtain ⟨f, entry, run⟩ := lift_prefix_node cert_check bytes frame.entered.pc
+  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at entry
+  cases Option.some.inj entry
+  have asUsdc : F.start.context.recipient = usdc := beq_iff_eq.mp frame.runsAs
+  have route := transfer_dispatch (F := F) run rfl asUsdc selectorIs rfl (fun _ => rfl) rfl
+  obtain ⟨last, listed, finished⟩ := spine_last_finish F.run frame.committed
+  have member := List.mem_of_getLast? listed
+  have lastExit := Blanc.Chain.CallView.spine_exit_eq (F := F) member
+  have initial : (⟨some F⟩ : SpineOrigin).At F := by
+    intro root eq
+    cases Option.some.inj eq
+    exact List.suffix_rfl
+  exact (route initial last member).1 finished w (lastExit ▸ exit)
+
 /-- A committed frame of the certified V1 bytes selecting `transfer(address,uint256)` preserves
 coverage of the raw balance mapping by slot 11. The selector premise is the value computed by
 the actual dispatcher. -/
@@ -210,16 +228,36 @@ theorem v1Transfer_frame {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {f
       (sload usdc F.start.state.world 11))
     (exit : exitWorld? F.exit = some w) :
     BalancesWithin (usdcTokenOf .v1) w (sload usdc w 11) := by
-  have bytes : F.start.context.code = Blanc.Lift.Usdc.ImplV1.code := frame.code.trans runtime
-  obtain ⟨f, entry, run⟩ := lift_prefix_node cert_check bytes frame.entered.pc
-  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at entry
-  cases Option.some.inj entry
-  have asUsdc : F.start.context.recipient = usdc := beq_iff_eq.mp frame.runsAs
-  have route := transfer_dispatch (F := F) run rfl asUsdc selectorIs rfl (fun _ => rfl) rfl
-  obtain ⟨last, listed, finished⟩ := spine_last_finish F.run frame.committed
-  have member := List.mem_of_getLast? listed
-  have lastExit := Blanc.Chain.CallView.spine_exit_eq (F := F) member
-  obtain ⟨_, _, effect⟩ := (route List.suffix_rfl last member).1 finished w (lastExit ▸ exit)
+  obtain ⟨_, _, effect⟩ := v1Transfer_effect frame runtime selectorIs exit
   exact effect.preserves apart covered
+
+/-- A direct V1 transfer leaves every watched allowance unchanged, including a zero allowance. -/
+theorem v1Transfer_allowance {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {fork : Fork}
+    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+    (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb)
+    {owner spender : Address}
+    (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)])
+    (exit : exitWorld? F.exit = some w) :
+    usdcBook.allowance w owner spender = usdcBook.allowance F.start.state.world owner spender := by
+  obtain ⟨_, _, effect⟩ := v1Transfer_effect frame runtime selectorIs exit
+  obtain ⟨_, _, _, debit, credit, _, _⟩ := effect.writes
+  exact (credit.keeps_allowance effect.targetHash apart).trans
+    (debit.keeps_allowance effect.sourceHash apart)
+
+/-- The transfer branch of the implementation's proxy and well-formedness invariant. -/
+theorem v1Transfer_wiring {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {fork : Fork}
+    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+    (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb)
+    (formed : UsdcFrameWellFormed F.start.state.world)
+    (apart : UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)])
+    (exit : exitWorld? F.exit = some w) :
+    UsdcFrameWellFormed w ∧
+      sload usdc w usdcImplSlot = sload usdc F.start.state.world usdcImplSlot ∧
+      sload usdc w usdcAdminSlot = sload usdc F.start.state.world usdcAdminSlot := by
+  obtain ⟨_, _, effect⟩ := v1Transfer_effect frame runtime selectorIs exit
+  obtain ⟨_, _, _, debit, credit, _, _⟩ := effect.writes
+  obtain ⟨mid, impl, admin⟩ := debit.keeps_wiring effect.sourceHash apart formed
+  obtain ⟨post, impl', admin'⟩ := credit.keeps_wiring effect.targetHash apart mid
+  exact ⟨post, impl'.trans impl, admin'.trans admin⟩
 
 end Blanc.V4.Usdc
