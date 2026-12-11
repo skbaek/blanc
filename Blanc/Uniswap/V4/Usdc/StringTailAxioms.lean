@@ -1,0 +1,4 @@
+import Blanc.Uniswap.V4.Usdc.StringTail
+import AxiomAudit
+
+#expect_axioms Blanc.V4.Usdc.stringTail_store_preserves [propext, Classical.choice, Quot.sound]
