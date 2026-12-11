@@ -1905,6 +1905,11 @@ tree, including the resumed world of a failed call with an empty interior.
 `CallView.FrameCarry.run`, `carryBlock` and `carryHistoryFromEnd` lift preservation rules
 through a frame, a recorded block body and the subsequent blocks.
 
+To carry a world property from a frame's entry along its spine only up to a node `y` (each node
+before `y` passing it on to the next), use
+[`Blanc/Chain/SpinePrefixEdges.lean`](../Blanc/Chain/SpinePrefixEdges.lean)
+(`spine_prefix_of_edges`, the prefix form of `SpineInvariant.spine_all_of_edges`).
+
 To move a fact about the items `everywhereBy` lists (or a spine node contributes) to the items
 `everywhere` lists of what a frame did, use
 [`Blanc/Chain/EverywhereByMem.lean`](../Blanc/Chain/EverywhereByMem.lean).
