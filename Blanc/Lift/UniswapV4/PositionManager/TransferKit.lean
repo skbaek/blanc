@@ -758,6 +758,14 @@ theorem halts {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.N
     (halt : f.haltsVia haltMask = true) : Goal F g x nd endN :=
   AtNode.halts calm_checked halt_checked run calm halt
 
+/-- `halts` for any obligations: a calm subtree of this certificate that does not return stores
+nothing and sends nothing, so it owes nothing whatever `S` and `C` ask. -/
+theorem haltsAt {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop} {f : SFunc} {endN : Option Frame.Run.Node}
+    (run : SFunc.RunPrefix cert nd f endN) (calm : f.calm calmMask = true)
+    (halt : f.haltsVia haltMask = true) : AtNode F g x S C nd endN :=
+  AtNode.halts calm_checked halt_checked run calm halt
+
 /-- Close a calm subtree whose return owes nothing more. -/
 theorem calmly {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     (run : SFunc.RunPrefix cert nd f endN) (calm : f.calm calmMask = true)
@@ -818,6 +826,33 @@ theorem dispatch (e : TransferEntry) {F g x nd : Frame.Run.Node} {ctx : CallCont
   apply cpsPre_branch hs hc hst hm hw
   · intro nx _ short _ _ _ _
     exact calmly short (by decide +kernel) (fun _ h => by cases h)
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_0022_c0] at hs
+    repeat step_spine_input
+    rw [show (Bytes.toU256 []).toNat = 0 from rfl, selector] at hst
+    apply cpsPre_branch hs hc hst hm hw
+    · intro nx _ hs hc stack hm hw
+      exact route.enterPrefix (wrapperChecked e) hs hc stack hm hw body
+    · intro _ nonzero _ _ _ _ _
+      exact (ne_first e (U256.eqCheck_ne_zero_iff.mp nonzero).symm).elim
+
+/-- `dispatch`, for any obligations. -/
+theorem dispatchAt (e : TransferEntry) {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop} {F g x nd : Frame.Run.Node} {ctx : CallContext}
+    {mem : Memory} {W : World} (selector : Bytes.toU256 (ctx.calldata.sliceD 0 32 0) >>>
+      (Bytes.toU256 [0xe0]).toNat = e.selector)
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
+    (body : ∀ nx, SFunc.RunPrefix cert nx (wrapperTree e) none → nx.start.context = ctx →
+      nx.start.state.stack = [e.selector] →
+      nx.start.state.memory.ByteEq (mem.write 64 (Bytes.toU256 [0x80]).toBytes) →
+      nx.start.state.world = W → AtNode F g x S C nx none) : AtNode F g x S C nd none := by
+  obtain ⟨route⟩ := routeExists e
+  dsimp only [t_0000_c0] at hs
+  repeat step_spine_input
+  apply cpsPre_branch hs hc hst hm hw
+  · intro nx _ short _ _ _ _
+    exact AtNode.calm calm_checked short (by decide +kernel) (fun _ h => by cases h)
   · intro nx _ hs hc hst hm hw
     dsimp only [t_0022_c0] at hs
     repeat step_spine_input
