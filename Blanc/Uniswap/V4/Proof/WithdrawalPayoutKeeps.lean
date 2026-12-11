@@ -161,7 +161,8 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)
@@ -226,7 +227,7 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
     Lp.withdrawalUntil_negative_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
       (B0 := books.forCurrency0)
       held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-      hlocked hmgr hposm hside hx hpart quiet minima hfresh hG hgas related positionListed owedFits facts
+      hlocked hmgr hposm hside hx hpart quiet minima hfresh hG within hgas related positionListed owedFits facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
       (by rw [pool]; exact token) seedsApart
       (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
@@ -269,7 +270,8 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     (holds : 0 < Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (feesFit : ∀ i : Fin 2, Lp.feesOwed W held.t i < 2 ^ 127)
@@ -337,7 +339,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     Lp.withdrawalUntil_zero_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
       (B0 := books.forCurrency0)
       held.t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-      hlocked hmgr hposm hside holds quiet hfresh hG hgas related positionListed feesFit facts
+      hlocked hmgr hposm hside holds quiet hfresh hG within hgas related positionListed feesFit facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
       (by rw [pool]; exact token) seedsApart
       (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
@@ -382,7 +384,8 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)
@@ -443,14 +446,14 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
   · obtain ⟨rfl, rfl⟩ := Lp.minima_zero hzero minima
     refine withdrawal_payout_keeps_zero deadline message back hcode hfork hcd
       hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hzero holds unsubscribed quiet
-      hfresh hG hgas related positionListed (fun i => ?_) facts preApart tracked0 tracked1
+      hfresh hG within hgas related positionListed (fun i => ?_) facts preApart tracked0 tracked1
       lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool paid
       apart firstPays pays rules payments posted ofState kept
     rw [← Lp.owed_zero, ← hzero]
     exact owedFits i
   · exact withdrawal_payout_keeps deadline message back hcode hfork hcd hlive
       hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart unsubscribed quiet minima hfresh hG
-      hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
+      within hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
       seedsApart layout covered zero code firstAt token pool paid apart firstPays pays
       rules payments posted ofState kept
 

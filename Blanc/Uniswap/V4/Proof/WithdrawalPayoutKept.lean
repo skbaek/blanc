@@ -205,7 +205,8 @@ theorem withdrawal_payout_samePosition_any {min0 min1 : Nat} {f : Frame} {root :
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)
@@ -265,7 +266,7 @@ theorem withdrawal_payout_samePosition_any {min0 min1 : Nat} {f : Frame} {root :
   intro removal w' only returned
   refine withdrawal_payout_keeps_any (carry := SamePosition held.t removal.after) deadline message
     back hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart
-    unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0
+    unsubscribed quiet minima hfresh hG within hgas related positionListed owedFits facts preApart tracked0
     tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool paid apart
     firstPays pays rules payments
     (fun w _ kept => Lp.samePosition_of_state

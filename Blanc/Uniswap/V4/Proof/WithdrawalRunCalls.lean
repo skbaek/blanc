@@ -50,7 +50,8 @@ theorem Lp.withdrawalUntil_zero_runCalls {ctx : CallContext} {s : Frame.State}
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info = 0)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -79,10 +80,10 @@ theorem Lp.withdrawalUntil_zero_runCalls {ctx : CallContext} {s : Frame.State}
       Lp.WithdrawalCalls W ctx t 0 0 0 recipient (CallView.calls (CallView.tried run)) := by
   obtain ⟨out, run, size, cleared, locked, unique, opens⟩ :=
     Lp.withdrawalUntil_zero_runReturns t recipient deadline hcode hfork hcd hlive hdl
-      hstatic hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG hgas accounting
+      hstatic hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG within hgas accounting
   obtain ⟨_, keeps, _⟩ :=
     Lp.withdrawalUntil_zero_finishesCountedKeeps t recipient deadline hcode hfork hcd hlive hdl
-      hstatic hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG hgas accounting
+      hstatic hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG within hgas accounting
   exact ⟨out, run, size, cleared, locked, unique, opens, (keeps.calls run).2⟩
 
 /-- The negative-delta request returns, relocks, and makes exactly the listed calls. -/
@@ -100,7 +101,8 @@ theorem Lp.withdrawalUntil_negative_runCalls {ctx : CallContext} {s : Frame.Stat
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -129,10 +131,10 @@ theorem Lp.withdrawalUntil_negative_runCalls {ctx : CallContext} {s : Frame.Stat
       Lp.WithdrawalCalls W ctx t x 0 0 recipient (CallView.calls (CallView.tried run)) := by
   obtain ⟨out, run, size, cleared, locked, unique, opens⟩ :=
     Lp.withdrawalUntil_negative_runReturns t x recipient deadline hcode hfork hcd hlive hdl
-      hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG hgas accounting
+      hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG within hgas accounting
   obtain ⟨_, keeps, _⟩ :=
     Lp.withdrawalUntil_negative_finishesCountedKeeps t x recipient deadline hcode hfork hcd hlive hdl
-      hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG hgas accounting
+      hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG within hgas accounting
   exact ⟨out, run, size, cleared, locked, unique, opens, (keeps.calls run).2⟩
 
 end Blanc.V4

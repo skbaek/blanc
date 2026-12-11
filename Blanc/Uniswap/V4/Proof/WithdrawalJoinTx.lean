@@ -297,7 +297,8 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     (hpart : ask.amount ≤ Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minimaMet : MinimaMet held ask (attempt execution))
-    (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owed : books.forCurrency1.token.balance W manager < 2 ^ 127 →
@@ -368,9 +369,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     dsimp only at this
     omega
   have hg : 32744 ≤ st.machine.gasLeft := by
-    have floor := hgas
-    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
-      ↓reduceIte] at floor
+    have floor := (within.floor_bounds hgas).1
     omega
   -- The removal the request opens in what the call tried.
   have opens := (Lp.withdrawalUntil_tried_opensThen (min0 := ask.min0.val) (min1 := ask.min1.val)
@@ -385,13 +384,13 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     fun token0 => Lp.balance_lt_of_belowLimit ours opens (below0 token0)
   refine withdrawnIn_executionDid (withdrawal_join_of_frame_books_any deadline rfl
     (Lp.returnsBack_of_execution kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked
-    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed
+    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG within hgas related positionListed
     owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code
     firstAt token pool paid apart firstPays pays rules payments ?_)
   intro removal w' only startAt removed kept relatedAfter returns
   have payout := fun outside => withdrawal_payout_samePosition_any deadline rfl
     (Lp.returnsBack_of_execution kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked
-    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed
+    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG within hgas related positionListed
     owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code
     firstAt token pool paid apart firstPays pays rules payments outside removal w' only returns
   have success : succeeded (TopLevel.Execution.settled ⟨frame, ⟨0, frame.message.context, st⟩, ent⟩) =
@@ -590,7 +589,7 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
     (gas := ask.gas.forSide .token1) (depth := payDepth) ask.deadline entered context rfl rfl rfl kind
     hcode (by rw [block]; exact landing.fork_mem) (hcd.trans request) (by rw [block]; exact live) hdl
     hstatic (by rw [depth]; decide) hrec hlock hlocked hmgr hposm (by rw [callerOwner]; exact hside)
-    holds hpart notSubscribed quiet minimaMet hgas related positionListed owed below1 below0 facts
+    holds hpart notSubscribed quiet minimaMet (Lp.modifyWithin_max _ _ _ _) hgas related positionListed owed below1 below0 facts
     preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart (by rw [callerOwner]; exact layout)
     (by rw [callerOwner]; exact covered) (by rw [callerOwner]; exact zero)
     (by rw [callerOwner]; exact code) (by rw [callerOwner]; exact firstAt) token pool

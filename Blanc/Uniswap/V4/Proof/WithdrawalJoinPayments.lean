@@ -607,7 +607,7 @@ takes them), where the removal returns as its receipt says: the removal child ma
 every account's code and the position manager's account are as at `W`, the two TAKE_PAIR keys
 are not the delta count's, the position is removed exactly, each take's credit reads signed as
 what the token is owed on its side, and the manager's lock flag is still raised. -/
-theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Address}
+theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Address} {M : Nat}
     {t : U256} {x min0 min1 : Nat} {rword : Address} {site : Frame.Running} {access : Nat}
     {after : World}
     (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
@@ -629,7 +629,8 @@ theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a 
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    363165 ≤ child.message.gas →
+    144367 ≤ M → M ≤ 363165 → M ≤ child.message.gas →
+    PoolManager.GasModify.negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
     (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
     ChildKeeps child (CallView.CallsAre · []) ∧
       (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
@@ -641,7 +642,7 @@ theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a 
       (takePairCredit site.context after (cw site.context 0x244)).toInt = Lp.owed W t x 1 ∧
       (after.transientStorage.getD managerWord.toAddress .empty).get
         PoolManager.GasUnlock.unlockKey ≠ 0 := by
-  intro child childCaller childRec childPacket childWorld spawned enough ⟨_, _, _, given⟩
+  intro child childCaller childRec childPacket childWorld spawned prefixGas within enough budget ⟨_, _, _, given⟩
   have core := Lp.negativeModifyCore_of_books (a := a) (access := access) hx hpart related
     positionListed owedFits facts hlocked preApart tracked0 tracked1 apart sitePacket
     childCaller childRec childPacket childWorld
@@ -652,12 +653,13 @@ theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a 
   have u1 : currencyDeltaKey site.context (cw site.context 0x244) ≠ PoolManager.GasUnlock.unlockKey := by
     rw [key1Eq]
     exact (deltaWord_ne_constants preApart tracked1).2
-  have core3 := Lp.callback_negativeModify_settleKeepFeesQuiet hx hmgr quiet siteStatic sitePacket
-    request childCaller childRec childPacket childWorld spawned enough
+  have core3 := Lp.callback_negativeModify_settleKeepFeesQuietAt hx hmgr quiet siteStatic sitePacket
+    request childCaller childRec childPacket childWorld spawned prefixGas enough budget
     (Lp.NegativeModifyCore.exact hx apart sitePacket childCaller childRec childPacket childWorld
       (Lp.NegativeModifyCore.unlockKept sitePacket childPacket u0 u1 core))
   obtain ⟨A, _, _, delta, _, _, _, receipt, keeps, _, _, _, _, _, k0c, k1c, codes, posm,
     ⟨exactly, tie, _⟩, _, unl⟩ := core3.tail_exists
+  replace receipt := receipt.receipt within
   have same : after = A := Lp.receipt_world_unique given receipt
   subst same
   have read0 := receipt.2.1
@@ -726,7 +728,8 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
     (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
     (apart : Lp.WordsApart W t) (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W a t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
     (siteStatic : site.context.isStatic = false)
     (siteRec : site.context.recipient = Posm.addr)
@@ -762,7 +765,8 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
     rw [key1Eq]
     exact (deltaWord_ne_constants preApart tracked1).2
   have enough : 75573 ≤ child.message.gas := by
-    have := (Lp.removalGrant hgas callbackFloor).trans childFloor
+    have := (Lp.removalGrant within hgas callbackFloor).trans childFloor
+    have := within.1
     omega
   obtain ⟨zr, keeps, -, -⟩ := Lp.callback_zeroModify_settleQuiet (access := access) hmgr quiet
     siteStatic sitePacket request childCaller childRec childPacket childWorld spawned enough books
@@ -771,7 +775,7 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
   obtain ⟨_, read0, read1, _, running, out, _, _, _, _, entered, ⟨c⟩, settled, _⟩ := given
   obtain ⟨delta', fees', _, _, after', _, _, res, exactly, tie, _⟩ :=
     Lp.ZeroModifyBooks.exact apart sitePacket childCaller childRec childPacket childWorld books
-      (Lp.zeroModifyBooks_returns hmgr quiet hgas callbackFloor siteStatic sitePacket request
+      (Lp.zeroModifyBooks_returns hmgr quiet within hgas callbackFloor siteStatic sitePacket request
         childFloor childCaller childRec childPacket childWorld books entered c)
   have res' : settle child (.finished (delta.toBytes ++ fees.toBytes) out) = _ := res
   rw [settled] at res'
@@ -998,7 +1002,8 @@ theorem Lp.removalPaymentSite_of_books {root : CallMade} {W : World} {ctx : Call
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t)) (holds : 0 < Lp.liquidity W t)
     (hpart : x ≤ Lp.liquidity W t)
     (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (related : Proof.RelOn S W Gh) (positionListed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W t x i < 2 ^ 127)
     (lockFacts : Headline.LockFactsOn S W) (hlocked : Locked W)
@@ -1067,12 +1072,13 @@ theorem Lp.removalPaymentSite_of_books {root : CallMade} {W : World} {ctx : Call
       obtain ⟨rfl, rfl⟩ := Lp.minima_zero rfl minima
       exact Lp.zeroSiteFacts holds related positionListed
         (fun i => by rw [← Lp.owed_zero]; exact owedFits i) lockFacts hlocked preApart tracked0
-        tracked1 apart hmgr quiet hgas callbackFloor siteStatic siteRec sitePacket request childFloor
+        tracked1 apart hmgr quiet within hgas callbackFloor siteStatic siteRec sitePacket request childFloor
         childCaller childRec childPacket childWorld spawned ⟨delta, fees, charge, given⟩
     · obtain ⟨keeps, -, -, k0, k1, exactly, owed0, owed1, unl⟩ := Lp.negativeSiteFacts hx hpart related
         positionListed owedFits lockFacts hlocked preApart tracked0 tracked1 apart hmgr quiet siteStatic
-        siteRec sitePacket request childCaller childRec childPacket childWorld spawned
-        ((Lp.removalGrant hgas callbackFloor).trans childFloor) ⟨delta, fees, charge, given⟩
+        siteRec sitePacket request childCaller childRec childPacket childWorld spawned within.1 within.2.1
+        ((Lp.removalGrant within hgas callbackFloor).trans childFloor)
+        (within.budget childCaller childRec childPacket childWorld) ⟨delta, fees, charge, given⟩
       exact ⟨keeps, k0, k1, exactly, owed0, owed1, unl⟩
   obtain ⟨keeps, k0, k1, exactly, owed0, owed1, unl⟩ := common
   -- Codes where the removal returns.
@@ -1347,7 +1353,7 @@ theorem Lp.removalPaymentSite_of_execution {hist : History}
   rw [← callerOwner]
   intro callback state site access after atSite actual receipt
   exact Lp.removalPaymentSite_of_books facts (fun _ member => member) (Lp.landingSeeds_hashed landing _ _ _)
-    hfork hmgr hposm quiet holds hpart minima hgas related positionListed owedFits lockFacts hlocked
+    hfork hmgr hposm quiet holds hpart minima (Lp.modifyWithin_max _ _ _ _) hgas related positionListed owedFits lockFacts hlocked
     preApart tracked0 tracked1 apart (paid.mono fun sender => sender.trans callerOwner.symm) currency0
     currency1 (fun token0 => (side0 token0).1) seedsApart token1At.1 token1At.2 (fun token0 => (token0At token0).1)
     (fun token0 => (token0At token0).2) (etherAt _) atSite actual receipt

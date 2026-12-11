@@ -102,6 +102,32 @@ frames, and both complete request traces (`WithdrawalRunCalls.lean`).
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeeps
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.negativeModifyBudget_le
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.NegativeModifyCallbackReceiptAt.receipt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeepsAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloorAt_bounds
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.takePairBodyGas_ge
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.modifyWithin_max
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.ModifyWithin.floor_bounds
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.ModifyWithin.budget
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesQuietAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloor_false_eq
+  []
 #expect_axioms Blanc.Chain.CallView.callItem_at_site
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.TakeItem.callAt
