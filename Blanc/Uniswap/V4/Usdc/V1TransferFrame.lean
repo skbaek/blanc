@@ -16,21 +16,23 @@ private def FinishesTransfer (F : Frame.Run.Node) (before : World) (source : Add
   (⟨some F⟩ : SpineOrigin).At nd →
     FinishAhead (fun fin => ∀ w, exitWorld? fin.exit = some w →
       ∃ target amount, V1TransferEffect F before w source target amount)
-      (fun _ _ => False) nd none
+      (fun _ _ => False) nd none ∧ StoresToReturn (UsdcStoreKind F) nd none
 
 private instance {F : Frame.Run.Node} {before : World} {source : Address} :
     SpineStep (FinishesTransfer F before source) where
   step op quiet notStore next k loc :=
-    SpineStep.step op quiet notStore next (k (loc.next next))
+    let pair := k (loc.next next)
+    ⟨SpineStep.step op quiet notStore next pair.1, SpineStep.step op quiet notStore next pair.2⟩
 
 private instance {F : Frame.Run.Node} {before : World} {source : Address} :
     SpineCut (FinishesTransfer F before source) where
-  cut op quiet notStore last _ := SpineCut.cut op quiet notStore last
+  cut op quiet notStore last _ :=
+    ⟨SpineCut.cut op quiet notStore last, SpineCut.cut op quiet notStore last⟩
 
 private theorem transfer_revert_endpoint {F nd : Frame.Run.Node} {before : World}
     {source : Address} (hs : SFunc.RunPrefix cert nd (.last .revert) none) :
     FinishesTransfer F before source nd none :=
-  fun _ => FinishAhead.revert hs
+  fun _ => ⟨FinishAhead.revert hs, StoresToReturn.halt hs⟩
 
 private def internalMask : List Bool :=
   (List.range cert.prog.length).map fun i => i == 31 || i == 44 || i == 45
@@ -49,6 +51,7 @@ private theorem transfer_terminal {F nd : Frame.Run.Node} {before post : World}
   dsimp only [t_09ab_c74] at hs
   step_spine_all
   intro _
+  refine ⟨?_, StoresToReturn.halt hs⟩
   apply FinishAhead.last hs
   intro fin w out
   have hop : nx.start.getOp = some (.halt .return_) := by
@@ -80,11 +83,18 @@ private theorem transfer_wrapper_call {F nd : Frame.Run.Node} {before : World}
   have found : cert.prog[31]? = some t_24ab_c31 := rfl
   have quiet := entry_noFinish internalChecked (show internalMask.getD 31 false = true from rfl) found
   cases hs with
-  | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
-  | callHalt _ got hop next _ inner =>
+  | cut hop last =>
+    exact ⟨SpineCut.cut hop rfl (by intro h; cases h) last, SpineCut.cut hop rfl (by intro h; cases h) last⟩
+  | callHalt _ got hop next burn inner =>
     cases Option.some.inj (got.symm.trans found)
-    exact SpineStep.step hop rfl (by intro h; cases h) next
-      (inner.finishAhead_of_tree internalChecked (fun h => by cases h) quiet (fun _ eq => by cases eq))
+    have stack := burn.stack_eq
+    rw [hst, List.singleton_append] at stack
+    have walk := v1Transfer_prefix inner (loc.next next) ((parentNext_context next).1.trans hc)
+      asUsdc (List.cons.inj stack).2.symm
+      (fun j => (congrArg (fun m => m.byteAt j) burn.memory_eq).trans (hm j)) (burn.world_eq.trans hw)
+    exact ⟨SpineStep.step hop rfl (by intro h; cases h) next
+      (inner.finishAhead_of_tree internalChecked (fun h => by cases h) quiet (fun _ eq => by cases eq)),
+      SpineStep.step hop rfl (by intro h; cases h) next walk.1⟩
   | callRet _ ent got hop next burn inner returned cont =>
     cases Option.some.inj (got.symm.trans found)
     have entEq : cert.entries[31]? = some ⟨0x24ab, [.unk, .unk, .ret], 1⟩ := rfl
@@ -96,7 +106,8 @@ private theorem transfer_wrapper_call {F nd : Frame.Run.Node} {before : World}
     have beforeInner := burn.world_eq.trans hw
     have innerMem := fun j => (congrArg (fun m => m.byteAt j) burn.memory_eq).trans (hm j)
     have innerLoc := loc.next next
-    have effect := v1Transfer_body inner.toSpine innerLoc innerCtx asUsdc input innerMem beforeInner
+    obtain ⟨stores, effectAt⟩ := v1Transfer_prefix inner innerLoc innerCtx asUsdc input innerMem beforeInner
+    have effect := effectAt _ rfl
     obtain ⟨values, len, outStack⟩ := returned
     obtain ⟨result, rfl⟩ := List.length_eq_one_iff.mp len
     rw [input] at outStack
@@ -108,8 +119,14 @@ private theorem transfer_wrapper_call {F nd : Frame.Run.Node} {before : World}
         ∃ target amount, V1TransferEffect F before w ctx.caller target amount)
       (C := fun _ _ => False) internalChecked (fun h => by cases h) quiet (fun _ eq => by
         cases Option.some.inj eq
-        exact after)
-    exact SpineStep.step hop rfl (by intro h; cases h) next through
+        exact after.1)
+    refine ⟨SpineStep.step hop rfl (by intro h; cases h) next through,
+      SpineStep.step hop rfl (by intro h; cases h) next ?_⟩
+    intro _
+    apply stores
+    intro mid same
+    cases Option.some.inj same
+    exact after.2.done
 
 private theorem transfer_wrapper {F nd : Frame.Run.Node} {before : World} {ctx : CallContext}
     {selectorWord : U256} {rest : List U256} {mem : Memory}
@@ -196,26 +213,42 @@ private theorem transfer_dispatch {F nd : Frame.Run.Node} {before : World} {ctx 
     step_spine_all
     exact transfer_revert_endpoint hs
 
-/-- A committed V1 transfer makes the two balance writes of its internal transfer body. -/
-theorem v1Transfer_effect {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {fork : Fork}
-    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
-    (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb)
-    (exit : exitWorld? F.exit = some w) :
-    ∃ target amount, V1TransferEffect F F.start.state.world w F.start.context.caller target amount := by
+/-- Selector dispatch for every entered V1 transfer, including exits that throw or revert. -/
+private theorem transfer_route {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fork}
+    (frame : UsdcRuns codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+    (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb) :
+    FinishesTransfer F F.start.state.world F.start.context.caller F none := by
   have bytes : F.start.context.code = Blanc.Lift.Usdc.ImplV1.code := frame.code.trans runtime
   obtain ⟨f, entry, run⟩ := lift_prefix_node cert_check bytes frame.entered.pc
   rw [show cert.prog[0]? = some t_0000_c0 from rfl] at entry
   cases Option.some.inj entry
   have asUsdc : F.start.context.recipient = usdc := beq_iff_eq.mp frame.runsAs
   have route := transfer_dispatch (F := F) run rfl asUsdc selectorIs rfl (fun _ => rfl) rfl
+  exact route
+
+private theorem initialAt (F : Frame.Run.Node) : (⟨some F⟩ : SpineOrigin).At F := by
+  intro root eq
+  cases Option.some.inj eq
+  exact List.suffix_rfl
+
+/-- The two balance writes are classified individually, even on a later revert. -/
+theorem v1Transfer_stores {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fork}
+    (frame : UsdcRuns codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+    (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb) :
+    SpineSStoreP F (UsdcStoreKind F) :=
+  (transfer_route frame runtime selectorIs (initialAt F)).2.done
+
+/-- A committed V1 transfer makes the two balance writes of its internal transfer body. -/
+theorem v1Transfer_effect {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {fork : Fork}
+    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+    (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb)
+    (exit : exitWorld? F.exit = some w) :
+    ∃ target amount, V1TransferEffect F F.start.state.world w F.start.context.caller target amount := by
+  have route := (transfer_route frame.toUsdcRuns runtime selectorIs (initialAt F)).1
   obtain ⟨last, listed, finished⟩ := spine_last_finish F.run frame.committed
   have member := List.mem_of_getLast? listed
   have lastExit := Blanc.Chain.CallView.spine_exit_eq (F := F) member
-  have initial : (⟨some F⟩ : SpineOrigin).At F := by
-    intro root eq
-    cases Option.some.inj eq
-    exact List.suffix_rfl
-  exact (route initial last member).1 finished w (lastExit ▸ exit)
+  exact (route last member).1 finished w (lastExit ▸ exit)
 
 /-- A committed frame of the certified V1 bytes selecting `transfer(address,uint256)` preserves
 coverage of the raw balance mapping by slot 11. The selector premise is the value computed by

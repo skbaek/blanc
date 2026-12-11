@@ -11,3 +11,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.v1Transfer_frame [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.v1Transfer_allowance [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.v1Transfer_wiring [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.v1Transfer_prefix [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.v1Transfer_stores [propext, Classical.choice, Quot.sound]
