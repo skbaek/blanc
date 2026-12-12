@@ -5993,7 +5993,9 @@ every shared module with its own summary and the branches that cite it.
   [`CallDataTrack.lean`](../Blanc/Lift/CallDataTrack.lean) defines symbolic operands. The packet
   transfer in [`CallDataTrackStep.lean`](../Blanc/Lift/CallDataTrackStep.lean) describes the four header bytes, the first argument and the call operands relative to the
   free pointer. `CallDataTrack.sound` checks an admitted report on each original CALL,
-  including a call at a cut, given the free-pointer spine theorem and state-gas absence.
+  including a call at a cut, given the free-pointer spine theorem and `NodeOk` at each
+  node. Entry annotations are checked at every jump, including back edges. A consumer can
+  supply exact storage readings where the packet calls for them.
   `Observes.of_mem` connects the report to a recorded call. The description in
   [`CallDataTrackReport.lean`](../Blanc/Lift/CallDataTrackReport.lean) accounts for short input
   and identifies masked storage words when the argument and recipient are known. For the statement-level selector/dispatcher bridge, use

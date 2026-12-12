@@ -2,8 +2,9 @@ import Blanc.Lift.CallDataTrackReport
 
 /-! # Call reports on every prefix of a lifted frame
 
-The checker carries the packet description through each tree. A function entry and the
-continuation after an internal call start from the empty description. A verdict covers spawned
+The checker carries the packet description through each tree. Every incoming edge must
+establish the destination's annotation. The continuation after an internal call starts
+from the empty description. A verdict covers spawned
 `CALL`s, including a last `CALL` whose parent continuation failed.
 -/
 
@@ -21,25 +22,38 @@ def checkHead (ok : Option Report → Bool) (p : Packet) : Option Op → Bool
   | some (.next (.message .call)) => ok p.report
   | _ => true
 
-/-- The finite check of a tree. Entries are checked independently from `Packet.init`. -/
-def checkTree (ok : Option Report → Bool) (p : Packet) : SFunc → Bool
-  | .next n f => checkHead ok p (some (.next n)) && checkTree ok (p.step n) f
-  | .pcAt _ f => checkTree ok (p.step (.plain .pc)) f
-  | .dest f => checkTree ok p f
-  | .branch f g => checkTree ok (p.pop 2) f && checkTree ok (p.pop 2) g
-  | .branchTo f _ => checkTree ok (p.pop 2) f
-  | .callNext _ f => checkTree ok Packet.init f
-  | .jump _ | .ret | .last _ | .undefined => true
+/-- Optional facts at joins and about storage. The functions supply plain data; the checker
+tests the join annotations, and the consumer proves the storage readings for its own run. -/
+structure Config where
+  entry : Nat → Packet := fun _ => .init
+  storage : StorageSpec := fun _ => none
 
-def check (ok : Option Report → Bool) (c : Cert) : Bool :=
-  c.prog.all (checkTree ok Packet.init)
+/-- Check one tree under its entry description. -/
+def checkTree (ok : Option Report → Bool) (cfg : Config) (p : Packet) : SFunc → Bool
+  | .next n f => checkHead ok p (some (.next n)) && checkTree ok cfg (p.step cfg.storage n) f
+  | .pcAt _ f => checkTree ok cfg (p.step cfg.storage (.plain .pc)) f
+  | .dest f => checkTree ok cfg p f
+  | .branch f g => checkTree ok cfg (p.pop 2) f && checkTree ok cfg (p.pop 2) g
+  | .branchTo f k => checkTree ok cfg (p.pop 2) f && (p.pop 2).le (cfg.entry k)
+  | .callNext k f => (p.pop 1).le (cfg.entry k) && checkTree ok cfg Packet.init f
+  | .jump k => (p.pop 1).le (cfg.entry k)
+  | .ret | .last _ | .undefined => true
 
-private theorem check_entry {ok : Option Report → Bool} {c : Cert} {i : Nat} {f : SFunc}
-    (hc : check ok c = true) (hg : c.prog[i]? = some f) : checkTree ok Packet.init f = true :=
-  List.all_eq_true.mp hc f (List.mem_of_getElem? hg)
+def check (ok : Option Report → Bool) (c : Cert) (cfg : Config := {}) : Bool :=
+  Packet.init.le (cfg.entry 0) &&
+    (List.range c.prog.length).all fun i =>
+      c.prog[i]?.elim false (checkTree ok cfg (cfg.entry i))
+
+private theorem check_entry {ok : Option Report → Bool} {c : Cert} {cfg : Config} {i : Nat}
+    {f : SFunc} (hc : check ok c cfg = true) (hg : c.prog[i]? = some f) :
+    checkTree ok cfg (cfg.entry i) f = true := by
+  have hi := List.getElem?_eq_some_iff.mp hg |>.1
+  have ht := (Bool.and_eq_true_iff.mp hc).2
+  have pass := List.all_eq_true.mp ht i (List.mem_range.mpr hi)
+  simpa only [hg, Option.elim_some] using pass
 
 private theorem check_head {ok : Option Report → Bool} {p : Packet} {f : SFunc}
-    (h : checkTree ok p f = true) : checkHead ok p f.headOp = true := by
+    {cfg : Config} (h : checkTree ok cfg p f = true) : checkHead ok p f.headOp = true := by
   cases f with
   | next n g => exact (Bool.and_eq_true_iff.mp h).1
   | _ => rfl
@@ -56,16 +70,15 @@ private theorem ofHead {ok : Option Report → Bool} {p : Packet} {nd : Frame.Ru
   rw [← hop, hcall] at h
   exact ⟨p.report, h, fun r hr => Packet.report_sound hm hr hn hs⟩
 
-/-- The two facts needed at a node, taken from the free-pointer spine theorem and the frame's
-fixed fork. -/
-private def Ready (x : Frame.Run.Node) : Prop :=
-  FpNodeObs x ∧ x.start.context.block.rules.stateGas = none
+/-- The semantically checked facts needed at a node. -/
+private def Ready (cfg : Config) (x : Frame.Run.Node) : Prop :=
+  FpNodeObs x ∧ NodeOk x ∧ cfg.storage.Holds (storageAt x.start.context.recipient x.start.state)
 
-private theorem tree_sound {ok : Option Report → Bool} {c : Cert}
-    (hc : check ok c = true) {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-    (hs : SFunc.RunPrefix c nd f endN) {p : Packet} (ht : checkTree ok p f = true)
-    (hm : p.Matches nd.start.context.recipient nd.start.state) (hfp : SpineAll Ready nd)
-    (hend : ∀ mid, endN = some mid → SpineAll Ready mid → SpineAll (Observes ok) mid) :
+private theorem tree_sound {ok : Option Report → Bool} {c : Cert} {cfg : Config}
+    (hc : check ok c cfg = true) {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+    (hs : SFunc.RunPrefix c nd f endN) {p : Packet} (ht : checkTree ok cfg p f = true)
+    (hm : p.Matches nd.start.context.recipient nd.start.state) (hfp : SpineAll (Ready cfg) nd)
+    (hend : ∀ mid, endN = some mid → SpineAll (Ready cfg) mid → SpineAll (Observes ok) mid) :
     SpineAll (Observes ok) nd := by
   induction hs generalizing p with
   | zero _ hop hpn pb _ ih =>
@@ -79,12 +92,15 @@ private theorem tree_sound {ok : Option Report → Bool} {c : Cert}
     rw [(parentNext_context hpn).1]
     exact hm.popBurn pb
   | toZero _ hop hpn pb _ ih =>
-    refine SpineAll.cons hpn (noCall hop (by intro he; cases he)) (ih ht ?_ (hfp.tail hpn) hend)
+    refine SpineAll.cons hpn (noCall hop (by intro he; cases he))
+      (ih (Bool.and_eq_true_iff.mp ht).1 ?_ (hfp.tail hpn) hend)
     rw [(parentNext_context hpn).1]
     exact hm.popBurn pb
-  | toSucc _ _ _ hg hop hpn _ _ ih =>
-    exact SpineAll.cons hpn (noCall hop (by intro he; cases he))
-      (ih (check_entry hc hg) (Packet.Matches.init _ _) (hfp.tail hpn) hend)
+  | toSucc _ _ _ hg hop hpn pb _ ih =>
+    refine SpineAll.cons hpn (noCall hop (by intro he; cases he))
+      (ih (check_entry hc hg) ?_ (hfp.tail hpn) hend)
+    rw [(parentNext_context hpn).1]
+    exact (hm.popBurn pb).weaken (Bool.and_eq_true_iff.mp ht).2
   | last hop _ hpn _ => exact SpineAll.last hpn (noCall hop (by intro he; cases he))
   | @next nd nx n f endN hop hr hpn _ _ ih =>
     obtain ⟨hh, ht'⟩ := Bool.and_eq_true_iff.mp ht
@@ -93,43 +109,52 @@ private theorem tree_sound {ok : Option Report → Bool} {c : Cert}
       intro heq
       rw [heq] at hop
       exact hfp.head.1 hop
-    refine SpineAll.cons hpn (ofHead hop hh hm hfp.head.2)
+    refine SpineAll.cons hpn (ofHead hop hh hm hfp.head.2.1.1)
       (ih ht' ?_ (hfp.tail hpn) hend)
     rw [(parentNext_context hpn).1]
-    exact hm.step hgood hr
+    exact hm.step hgood (hfp.tail hpn).head.2.1.2 hfp.head.2.2 hr
   | dest hop hpn hb _ ih =>
     refine SpineAll.cons hpn (noCall hop (by intro he; cases he)) (ih ht ?_ (hfp.tail hpn) hend)
     rw [(parentNext_context hpn).1]
     exact hm.burn hb
-  | jump _ hg hop hpn _ _ ih =>
-    exact SpineAll.cons hpn (noCall hop (by intro he; cases he))
-      (ih (check_entry hc hg) (Packet.Matches.init _ _) (hfp.tail hpn) hend)
+  | jump _ hg hop hpn pb _ ih =>
+    refine SpineAll.cons hpn (noCall hop (by intro he; cases he))
+      (ih (check_entry hc hg) ?_ (hfp.tail hpn) hend)
+    rw [(parentNext_context hpn).1]
+    exact (hm.popBurn pb).weaken ht
   | ret _ hop hpn _ =>
     exact SpineAll.cons hpn (noCall hop (by intro he; cases he)) (hend _ rfl (hfp.tail hpn))
-  | callHalt _ hg hop hpn _ _ ih =>
-    exact SpineAll.cons hpn (noCall hop (by intro he; cases he))
-      (ih (check_entry hc hg) (Packet.Matches.init _ _) (hfp.tail hpn) (fun _ h => by cases h))
-  | callRet _ _ hg hop hpn _ _ _ _ ih hh =>
+  | callHalt _ hg hop hpn pb _ ih =>
     refine SpineAll.cons hpn (noCall hop (by intro he; cases he))
-      (ih (check_entry hc hg) (Packet.Matches.init _ _) (hfp.tail hpn) ?_)
-    intro mid he hmid
-    cases he
-    exact hh ht (Packet.Matches.init _ _) hmid hend
+      (ih (check_entry hc hg) ?_ (hfp.tail hpn) (fun _ h => by cases h))
+    rw [(parentNext_context hpn).1]
+    exact (hm.popBurn pb).weaken (Bool.and_eq_true_iff.mp ht).1
+  | callRet _ _ hg hop hpn pb _ _ _ ih hh =>
+    obtain ⟨hentry, hrest⟩ := Bool.and_eq_true_iff.mp ht
+    refine SpineAll.cons hpn (noCall hop (by intro he; cases he))
+      (ih (check_entry hc hg) ?_ (hfp.tail hpn) ?_)
+    · rw [(parentNext_context hpn).1]
+      exact (hm.popBurn pb).weaken hentry
+    · intro mid he hmid
+      cases he
+      exact hh hrest (Packet.Matches.init _ _) hmid hend
   | pcAt hop hr hpn _ _ _ ih =>
     refine SpineAll.cons hpn (noCall hop (by intro he; cases he)) (ih ht ?_ (hfp.tail hpn) hend)
     rw [(parentNext_context hpn).1]
-    exact hm.step (by intro he; cases he) hr
-  | cut hop hpn => exact SpineAll.last hpn (ofHead hop (check_head ht) hm hfp.head.2)
+    exact hm.step (by intro he; cases he) (hfp.tail hpn).head.2.1.2 hfp.head.2.2 hr
+  | cut hop hpn => exact SpineAll.last hpn (ofHead hop (check_head ht) hm hfp.head.2.1.1)
 
 /-- Every spawned `CALL` in the original frame has a report accepted by the finite checker. -/
-theorem sound {ok : Option Report → Bool} {c : Cert} {F : Frame.Run.Node}
-    (hc : check ok c = true) (run : SProg.RunPrefix c F)
-    (hfp : SpineAll FpNodeObs F) (hn : F.start.context.block.rules.stateGas = none) :
+theorem sound {ok : Option Report → Bool} {c : Cert} {cfg : Config} {F : Frame.Run.Node}
+    (hc : check ok c cfg = true) (run : SProg.RunPrefix c F)
+    (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
+    (hwords : SpineAll (fun x => cfg.storage.Holds (storageAt x.start.context.recipient x.start.state)) F) :
     SpineAll (Observes ok) F := by
   obtain ⟨_, hf, hs⟩ := run
-  have ready : SpineAll Ready F := fun x hx =>
-    ⟨hfp x hx, by rw [spine_context_of_mem hx]; exact hn⟩
-  exact tree_sound hc hs (check_entry hc hf) (Packet.Matches.init _ _) ready (fun _ h => by cases h)
+  have ready : SpineAll (Ready cfg) F := fun x hx => ⟨hfp x hx, hok x hx, hwords x hx⟩
+  have hstart := (Packet.Matches.init F.start.context.recipient F.start.state).weaken
+    (Bool.and_eq_true_iff.mp hc).1
+  exact tree_sound hc hs (check_entry hc hf) hstart ready (fun _ h => by cases h)
 
 /-- View a recorded call as the spawning operation consumed by `Observes`. -/
 theorem Observes.of_mem {ok : Option Report → Bool} {F : Frame.Run.Node} {c : Frame.Run.Call}

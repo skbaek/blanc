@@ -12,6 +12,9 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.WindowAssembly.usdcImplTrack_of_seeded_windows
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Usdc.WindowAssembly.usdcImplTrack_of_local_carries
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Usdc.WindowAssembly.usdcImplTrack_of_inputs
   [propext, Classical.choice, Quot.sound]
 
