@@ -6394,8 +6394,9 @@ every shared module with its own summary and the branches that cite it.
   helper on its original frame spine. Use `step_to_hash` followed by
   `LocatedReturn.hashPair` to retain the observed preimage. Use
   `readMappingKeyLast` when the base word is already at offset 32.
-  `LocatedReturn.call`, `.store` and `.logThree` carry the continuation
-  through a returning call, a persistent write and a three-topic event.
+  `LocatedReturn.call`, `.store` and `.logTopics` carry the continuation
+  through a returning call, a persistent write and an event with a checked
+  topic count. Use `.logThree` for the three-topic case.
 - [LocatedFinish](../Blanc/Lift/LocatedFinish.lean) tracks the original
   frame while stepping from a prefix to its committed exit. Use
   `LocatedFinish.call` with a checked no-finish mask to obtain the actual
