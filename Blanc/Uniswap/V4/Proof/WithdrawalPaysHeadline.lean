@@ -42,11 +42,9 @@ the removal (`undisturbed_before_removal`, from the same conduct premise), and t
 are in order (`Lp.joinPremises_of_headline'`), so apart. A subscriber's notification returns at
 every address (`spawnedChildReturns`). -/
 theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
-  intro hist freshAt posmFreshAt readAt held ask landing choice sig forks reading
-  dsimp only [ReadForPayment.state]
-  intro sendsWith
+  intro hist freshAt posmFreshAt readAt held ask landing choice sig read atEnd forks reading sendsWith
+  obtain ⟨inHist, rfl⟩ := atEnd
   obtain ⟨readEnds, subscriberSet⟩ := reading
-  obtain ⟨inHist, _⟩ := readEnds.2.1
   have atRead : AtBlockEnd hist readAt (stateWorld hist.runs[readAt].post.state) := ⟨inHist, rfl⟩
   obtain ⟨admitted, admits, -, -⟩ :=
     Lp.withdrawalTx_admitted landing held ask choice sig sendsWith.2.2.2.1 sendsWith.2.2.2.2.1

@@ -103,13 +103,15 @@ theorem withdrawalPays_of_call_trace {hist : History} {freshAt posmFreshAt readA
       (PlainRecipient hist readAt landing ask.recipient))
     (minima : MinimaMet held ask (attempt execution)) :
     Withdrawn books held ask landing (Lp.withdrawalTx landing held ask choice sig) execution ∧
-      PaidFromReading held ask reading.state (momentsThrough hist held.pool freshAt landing execution)
+      PaidFromReading held ask (hist.runs[readAt]'(by omega)).post.state
+        (momentsThrough hist held.pool freshAt landing execution)
         (blockEndPlace hist held.pool freshAt readAt) (executionDid execution) := by
+  have inHist : readAt < hist.runs.length := by omega
   obtain ⟨actual, run, paid⟩ := v4_withdrawal_pays hist freshAt posmFreshAt readAt held ask
-    landing choice sig forks reading sent
+    landing choice sig hist.runs[readAt].post.state ⟨inHist, rfl⟩ forks reading sent
   cases observed.unique run
   obtain ⟨conduct, certain⟩ := withdrawalPaysConduct_of_call_trace landing execution held
-    last quiet earlier outside senders owner reading.state apart
+    last quiet earlier outside senders owner hist.runs[readAt].post.state apart
   exact paid books conduct tokens minima certain
 
 end Blanc.V4.Headline
