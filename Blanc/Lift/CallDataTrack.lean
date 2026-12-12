@@ -1,0 +1,204 @@
+import Blanc.Lift.FreePtr.Run
+
+/-! # Symbolic operands for call-data preparation
+
+A word is unknown, constant, relative to the current free pointer, or read from the executing
+account's storage. The domain retains just the operations needed to connect an EVM call's input
+offset and size to its preceding memory writes. Stack descriptions cover the indexed words they
+can name and make no claim about stack length.
+-/
+
+namespace Blanc.Lift.CallDataTrack
+
+open Jaune Blanc.Lift.FreePtr Blanc.Lift.WordBits
+
+/-- The mask used when a storage word is read as an address. -/
+def addressMask : U256 := (2 ^ 160 - 1 : Nat).toU256
+
+/-- Operands used to recognize writes to the selector and address argument of a call. -/
+inductive Value where
+  | unknown
+  | constant (word : U256)
+  | relative (offset : U256)
+  | slot (key : U256)
+  | addressSlot (key : U256)
+deriving DecidableEq
+
+def Value.Matches (fp : U256) (storage : Storage) : Value → U256 → Prop
+  | .unknown, _ => True
+  | .constant w, x => x = w
+  | .relative k, x => FpGood fp ∧ x = fp + k
+  | .slot k, x => x = storage.get k
+  | .addressSlot k, x => x = storage.get k &&& addressMask
+
+def Value.add : Value → Value → Value
+  | .constant a, .constant b => .constant (a + b)
+  | .relative a, .constant b => .relative (a + b)
+  | .constant a, .relative b => .relative (a + b)
+  | _, _ => .unknown
+
+def Value.sub : Value → Value → Value
+  | .constant a, .constant b => .constant (a - b)
+  | .relative a, .constant b => .relative (a - b)
+  | .relative a, .relative b => .constant (a - b)
+  | _, _ => .unknown
+
+def Value.and : Value → Value → Value
+  | .constant a, .constant b => .constant (a &&& b)
+  | .constant a, .slot k | .slot k, .constant a =>
+    if a = addressMask then .addressSlot k else .unknown
+  | _, _ => .unknown
+
+def Value.constants (f : U256 → U256 → U256) : Value → Value → Value
+  | .constant a, .constant b => .constant (f a b)
+  | _, _ => .unknown
+
+theorem Value.add_sound {fp a b : U256} {s : Storage} {x y : Value}
+    (hx : x.Matches fp s a) (hy : y.Matches fp s b) :
+    (x.add y).Matches fp s (a + b) := by
+  unfold Value.add
+  split <;> simp only [Value.Matches] at hx hy ⊢
+  · rw [hx, hy]
+  · exact ⟨hx.1, by rw [hx.2, hy, U256.add_assoc]⟩
+  · rename_i c d
+    exact ⟨hy.1, by rw [hx, hy.2, ← U256.add_assoc, U256.add_comm (xs := c) (ys := fp), U256.add_assoc]⟩
+
+private theorem relative_sub (p a b : U256) : p + a - (p + b) = a - b := by
+  apply U256.eq_of_encode
+  simp only [WordRepresentation.encode_sub, WordRepresentation.encode_add]
+  generalize WordRepresentation.encode p = P
+  generalize WordRepresentation.encode a = A
+  generalize WordRepresentation.encode b = B
+  rw [BitVec.sub_eq_add_neg (P + A), BitVec.neg_add, BitVec.sub_eq_add_neg (-P),
+    BitVec.add_comm P A, ← BitVec.add_assoc (A + P), ← BitVec.sub_eq_add_neg (A + P),
+    BitVec.add_sub_cancel, BitVec.sub_eq_add_neg A]
+
+private theorem relative_sub_constant (p a b : U256) : p + a - b = p + (a - b) := by
+  apply U256.eq_of_encode
+  simp only [WordRepresentation.encode_sub, WordRepresentation.encode_add]
+  rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg (WordRepresentation.encode a),
+    BitVec.add_assoc]
+
+theorem Value.sub_sound {fp a b : U256} {s : Storage} {x y : Value}
+    (hx : x.Matches fp s a) (hy : y.Matches fp s b) :
+    (x.sub y).Matches fp s (a - b) := by
+  unfold Value.sub
+  split <;> simp only [Value.Matches] at hx hy ⊢
+  · rw [hx, hy]
+  · exact ⟨hx.1, by rw [hx.2, hy, relative_sub_constant]⟩
+  · rw [hx.2, hy.2, relative_sub]
+
+theorem Value.and_sound {fp a b : U256} {s : Storage} {x y : Value}
+    (hx : x.Matches fp s a) (hy : y.Matches fp s b) :
+    (x.and y).Matches fp s (a &&& b) := by
+  unfold Value.and
+  split
+  · simp only [Value.Matches] at hx hy ⊢
+    rw [hx, hy]
+  · split
+    · rename_i hmask
+      simp only [Value.Matches] at hx hy ⊢
+      rw [hx, hy, hmask, U256.and_comm]
+    · trivial
+  · split
+    · rename_i hmask
+      simp only [Value.Matches] at hx hy ⊢
+      rw [hx, hy, hmask]
+    · trivial
+  · trivial
+
+theorem Value.constants_sound (f : U256 → U256 → U256)
+    {fp a b : U256} {s : Storage} {x y : Value}
+    (hx : x.Matches fp s a) (hy : y.Matches fp s b) :
+    (Value.constants f x y).Matches fp s (f a b) := by
+  unfold Value.constants
+  split
+  · simp only [Value.Matches] at hx hy ⊢
+    rw [hx, hy]
+  · trivial
+
+theorem Value.relative_toNat {fp k x : U256} {s : Storage} (h : (Value.relative k).Matches fp s x)
+    (hk : k.toNat < 2 ^ 32) : x.toNat = fp.toNat + k.toNat := by
+  obtain ⟨⟨_, hfp⟩, rfl⟩ := h
+  rw [toNat_add_lt]
+  apply Nat.mod_eq_of_lt
+  unfold fpCap at hfp
+  omega
+
+/-- Read a symbolic stack word, supplying the unconstrained word below its described prefix. -/
+def atWord (xs : List Value) (i : Nat) : Value := xs[i]?.getD .unknown
+
+/-- Set a symbolic stack word, extending the prefix with unknowns as necessary. -/
+def setWord : List Value → Nat → Value → List Value
+  | [], 0, v => [v]
+  | _ :: xs, 0, v => v :: xs
+  | [], i + 1, v => .unknown :: setWord [] i v
+  | x :: xs, i + 1, v => x :: setWord xs i v
+
+def StackMatches (fp : U256) (s : Storage) (abstract : List Value) (actual : List U256) : Prop :=
+  ∀ i w, actual[i]? = some w → (atWord abstract i).Matches fp s w
+
+theorem StackMatches.empty (fp : U256) (s : Storage) (actual : List U256) :
+    StackMatches fp s [] actual := fun _ _ _ => trivial
+
+theorem StackMatches.cons {fp w : U256} {s : Storage} {x : Value} {xs : List Value}
+    {ws : List U256} (hx : x.Matches fp s w) (hm : StackMatches fp s xs ws) :
+    StackMatches fp s (x :: xs) (w :: ws) := by
+  intro i v hv
+  cases i with
+  | zero =>
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hv
+    subst v
+    exact hx
+  | succ i => exact hm i v hv
+
+theorem StackMatches.drop {fp : U256} {s : Storage} {xs : List Value} {ws : List U256}
+    (hm : StackMatches fp s xs ws) (n : Nat) :
+    StackMatches fp s (xs.drop n) (ws.drop n) := by
+  intro i v hv
+  simp only [atWord, List.getElem?_drop] at hv ⊢
+  exact hm (n + i) v hv
+
+private theorem atWord_setWord_self (xs : List Value) (i : Nat) (x : Value) :
+    atWord (setWord xs i x) i = x := by
+  induction i generalizing xs with
+  | zero => cases xs <;> rfl
+  | succ i ih =>
+    cases xs with
+    | nil => exact ih []
+    | cons y ys => exact ih ys
+
+private theorem atWord_setWord_ne (xs : List Value) (i j : Nat) (x : Value) (h : j ≠ i) :
+    atWord (setWord xs i x) j = atWord xs j := by
+  induction i generalizing xs j with
+  | zero => cases j with
+    | zero => exact (h rfl).elim
+    | succ j => cases xs <;> rfl
+  | succ i ih =>
+    cases j with
+    | zero => cases xs <;> rfl
+    | succ j =>
+      have hj : j ≠ i := fun he => h (congrArg Nat.succ he)
+      cases xs with
+      | nil => exact ih [] j hj
+      | cons y ys => exact ih ys j hj
+
+theorem StackMatches.set {fp w : U256} {s : Storage} {xs : List Value} {ws : List U256}
+    {x : Value} (hm : StackMatches fp s xs ws) (hx : x.Matches fp s w) (i : Nat) :
+    StackMatches fp s (setWord xs i x) (ws.set i w) := by
+  intro j v hv
+  by_cases hj : j = i
+  · subst j
+    rw [atWord_setWord_self]
+    rw [List.getElem?_set_self'] at hv
+    cases hget : ws[i]? with
+    | none => rw [hget] at hv; cases hv
+    | some _ =>
+      rw [hget] at hv
+      cases hv
+      exact hx
+  · rw [atWord_setWord_ne _ _ _ _ hj]
+    rw [List.getElem?_set_ne (Ne.symm hj)] at hv
+    exact hm j v hv
+
+end Blanc.Lift.CallDataTrack

@@ -5960,6 +5960,17 @@ every shared module with its own summary and the branches that cite it.
   [`Blanc/Lift/WriteSiteChain.lean`](../Blanc/Lift/WriteSiteChain.lean), emitted by the registered
   `scripts/lift/ws_annot.py` (registry key `ws`).
 
+- For the first bytes of an outgoing CALL in a checked prefix run, use
+  [`Blanc/Lift/CallDataTrackRun.lean`](../Blanc/Lift/CallDataTrackRun.lean).
+  [`CallDataTrack.lean`](../Blanc/Lift/CallDataTrack.lean) defines symbolic operands. The packet
+  transfer in [`CallDataTrackStep.lean`](../Blanc/Lift/CallDataTrackStep.lean) describes the four header bytes, the first argument and the call operands relative to the
+  free pointer. `CallDataTrack.sound` checks an admitted report on each original CALL,
+  including a call at a cut, given the free-pointer spine theorem and state-gas absence.
+  `Observes.of_mem` connects the report to a recorded call. The description in
+  [`CallDataTrackReport.lean`](../Blanc/Lift/CallDataTrackReport.lean) accounts for short input
+  and identifies masked storage words when the argument and recipient are known. For the statement-level selector/dispatcher bridge, use
+  `calldataSelectorWord_shr` in [`CalldataSelectorWord.lean`](../Blanc/Lift/CalldataSelectorWord.lean).
+
 #### C9.3. I need the free-pointer or write-site checker's soundness
 
 - For the free-pointer checker's memory effect, use
