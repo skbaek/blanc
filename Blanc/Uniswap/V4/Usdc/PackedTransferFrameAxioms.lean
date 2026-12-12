@@ -19,6 +19,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.Packed.transfer [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.directHandler [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.delegatedHandler [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.Packed.directResult [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.direct [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.delegated [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.Delegated.ledger [propext, Classical.choice, Quot.sound]

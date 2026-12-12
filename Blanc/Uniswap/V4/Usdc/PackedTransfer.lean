@@ -40,7 +40,7 @@ private theorem logged
   exact ⟨out, world.trans hw⟩
 
 private theorem credit {before : World} {debit : Nat}
-    (first : Store F source.toAddress debit before w)
+    (first : TaggedStore F source.toAddress debit before w 0x40e8)
     (less : debit + amount.toNat = usdcToken.balance before source.toAddress)
     (hs : SFunc.RunSpine cert x t_40e8_c93 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)

@@ -16,6 +16,11 @@ open Blanc.Lift.Usdc.ImplV2 (t_14b8_c59)
 variable {c : Cert} {F x y : Frame.Run.Node} {source target : Address}
   {u v z p amount d : U256} {rest : List U256} {w : World}
 
+/-- Retain the exact store after both balance changes. -/
+structure Debit (F : Frame.Run.Node) (owner spender : Address) (left : Nat)
+    (before after : World) : Prop extends AllowanceStore F owner spender left before after where
+  site : ∃ n, StoreSite F (hashSlot (usdcAllowancePre owner spender) 0) left before after n
+
 private theorem writeAllowance {value : U256}
     (hs : SFunc.RunSpine c x t_14b8_c59 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
@@ -23,7 +28,7 @@ private theorem writeAllowance {value : U256}
       source.toU256 :: d :: rest)
     (hw : x.start.state.world = w) :
     LocatedReturn F (fun r => (∃ b, r.start.state.stack = b :: rest) ∧
-      AllowanceStore F source F.start.context.caller value.toNat w r.start.state.world) x (some y) := by
+      Debit F source F.start.context.caller value.toNat w r.start.state.world) x (some y) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_14b8_c59 at hs
   step_to_hash
@@ -37,17 +42,17 @@ private theorem writeAllowance {value : U256}
   let m := (x.start.state.memory.write 0 source.toU256.toBytes).write 32 (10 : U256).toBytes
   refine LocatedReturn.hashPair hs hc hst hm hw (allowanceInput m source F.start.context.caller) ?_
   intro nx hs hc hst hm hw slotSeen
-  refine LocatedReturn.store hs hc hst hm hw
+  refine LocatedReturn.storeAt hs hc hst hm hw
     (hashSlot_zero (usdcAllowancePre source F.start.context.caller)).symm ?_
-  intro nx post hs hc hst hm hw written
+  intro nx post hs hc hst hm hw written site
   rw [asUsdc] at written
   step_spine_all
   refine cpsStep_ret hs hc hst hm hw ?_
   intro r ended _ out _ world _ last same
   cases Option.some.inj (ended.symm.trans same)
   rw [world]
-  exact ⟨⟨_, out⟩, frameHashSeen (beq_iff_eq.mpr asUsdc) ownerSeen,
-    frameHashSeen (beq_iff_eq.mpr asUsdc) slotSeen, written⟩
+  exact ⟨⟨_, out⟩, ⟨frameHashSeen (beq_iff_eq.mpr asUsdc) ownerSeen,
+    frameHashSeen (beq_iff_eq.mpr asUsdc) slotSeen, written⟩, _, site⟩
 
 structure Tags where
   unpaused : UInt8 × UInt8
@@ -107,7 +112,7 @@ theorem afterPayment (storeTag subTag : UInt8 × UInt8) {addIndex subIndex : Nat
       source.toU256 :: d :: rest)
     (hw : x.start.state.world = w) :
     LocatedReturn F (fun r => (∃ b, r.start.state.stack = b :: rest) ∧
-      ∃ left, AllowanceStore F source F.start.context.caller left w r.start.state.world ∧
+      ∃ left, Debit F source F.start.context.caller left w r.start.state.world ∧
         left + amount.toNat = usdcBook.allowance w source F.start.context.caller)
       x (some y) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
@@ -176,7 +181,7 @@ theorem run {addIndex : Nat}
   intro loc last eq
   obtain ⟨out, left, store, less⟩ :=
     afterPayment t.store t.sub arith cont back asUsdc returned rfl loc last eq
-  exact ⟨out, _, left, effect, store, less⟩
+  exact ⟨out, _, left, effect, store.toAllowanceStore, less⟩
 
 def Effect (c : Cert) (i : Nat) : Prop :=
   ∀ {F x y : Frame.Run.Node} {source target : Address} {amount d : U256}
