@@ -19,20 +19,19 @@ variable {hist : History} {landing : BlockInProgress hist} {root : TopLevel.Exec
     {admitted : Transaction.Admitted} {c : CallTried}
 
 theorem Live.before (live : Live landing root freshAt readAt r)
-    (entry : FrameEntryFacts (rootNode root))
     (tried : TriedOutside usdc landing tx admitted root c)
     (available : Available r (wordsOf usdc root.running.state.world))
     (roles : UsdcRolesSendNothing r c.before) :
-    RulesOver usdcBook landing.world c.before c.made.call.start ∧
+    (FrameEntryFacts (rootNode root) → RulesOver usdcBook landing.world c.before c.made.call.start) ∧
       Stored hist (observed landing root) freshAt r (wordsOf usdc c.made.call.start) ∧
       KeepsUsdcUsable r c.before ∧ UsdcUsable c.made.call.start r := by
   have recent := triedNextRoot_managerFork tried.1
   have prior {site : Frame.Run.Node} (walk : ReachedOutside usdc (rootNode root) c.before site)
       (same : c.made.call.start = site.start.state.world) :
-      RulesOver usdcBook landing.world c.before c.made.call.start ∧
+      (FrameEntryFacts (rootNode root) → RulesOver usdcBook landing.world c.before c.made.call.start) ∧
         Stored hist (observed landing root) freshAt r (wordsOf usdc c.made.call.start) ∧
         KeepsUsdcUsable r c.before ∧ UsdcUsable c.made.call.start r := by
-    obtain ⟨⟨rules, stored, _⟩, items, usable⟩ := live.prefix entry recent walk
+    obtain ⟨⟨rules, stored, _⟩, items, usable⟩ := live.prefix recent walk
       (known := c.before) (fun _ mem => mem) roles available
     rw [same]
     exact ⟨rules, stored, fun _ _ _ mem => items _ mem, available_iff.mp usable⟩
@@ -45,14 +44,14 @@ theorem Live.before (live : Live landing root freshAt readAt r)
     intro x mem
     rw [eq]
     exact mem_everywhere_append.mpr (.inl mem)
-  obtain ⟨⟨rules, stored, W, _, route, mem⟩, items, usable⟩ := live.prefix entry recent walk seen roles available
+  obtain ⟨⟨rules, stored, W, _, route, mem⟩, items, usable⟩ := live.prefix recent walk seen roles available
   obtain ⟨f, _, _, step, _, _, start, _⟩ := done.spawn
   have kept := spawn_enteredWorld_kept step done.other (protected_of_code (route.coded mem))
   have same : wordsOf usdc c.made.call.start = wordsOf usdc site.start.state.world := by
     rw [start]
     exact words_eq_of_storage kept.storage
   rw [eq]
-  refine ⟨rules.append_site (site := site.start) reads_proxy same,
+  refine ⟨fun entry => (rules entry).append_site (site := site.start) reads_proxy same,
     by rw [same]; exact stored, ?_, usable _ same⟩
   intro made body after member
   rcases mem_everywhere_append.mp member with mem | mem
@@ -69,9 +68,9 @@ theorem Live.toCall (live : Live landing root freshAt readAt r)
     (roles : UsdcRolesSilent hist readAt landing c r) :
     KeepsRulesToCall usdcBook hist freshAt landing c ∧
       Covered hist (observed landing root) r c.made.call.start ∧ KeepsUsdcUsable r c.before ∧ UsdcUsable c.made.call.start r := by
-  obtain ⟨rules, stored, kept, usable⟩ := live.before entry tried (live.available roles)
+  obtain ⟨rules, stored, kept, usable⟩ := live.before tried (live.available roles)
     (fun _ _ _ member => roles.2.2 _ _ _ (mem_everywhere_append.mpr (.inl member)))
   exact ⟨⟨⟨created.1, fun _ hi later _ => live.reading.rulesInBlock fresh hi later⟩,
-    live.rulesEarlier entered, rules⟩, stored.covered created, kept, usable⟩
+    live.rulesEarlier entered, rules entry⟩, stored.covered created, kept, usable⟩
 
 end Blanc.V4.Usdc.Trace

@@ -28,7 +28,7 @@ theorem Live.pays (live : Live landing root freshAt readAt r)
   have apart := balance_ne live.reading.apart (.inr (.inl rfl)) (.inr (.inr rfl)) (Ne.symm chosen.1)
   refine Payment.payout site tried.1.2.2 chosen apart ?_
   intro hit member amount transfer
-  obtain ⟨stored, usable⟩ := live.atMember entry tried roles member
+  obtain ⟨stored, usable⟩ := live.atMember tried roles member
   obtain ⟨child, actual, outside, _, msg, _⟩ :=
     call_of_attempt outside_managers tried.1 tried.2 member
   refine ⟨(ready_iff.mp stored.ready).1, ?_, usable.1, (stored.covered created).bounds usable⟩

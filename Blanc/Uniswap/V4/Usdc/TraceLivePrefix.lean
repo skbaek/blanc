@@ -33,10 +33,9 @@ theorem Routed.doneRules (frm : Routed F) (c : DoneAt F i) (other : c.r.context.
     exact nomatch member
 
 theorem Live.prefixRules (live : Live landing root freshAt readAt r)
-    (entry : FrameEntryFacts (rootNode root))
     (recent : root.running.context.block.fork ∈ managerForks) :
     PrefixMoveRules usdcBook (OpenSite (rootNode root))
-      (Stored hist (observed landing root) freshAt r) := by
+      (Stored hist (observed landing root) freshAt r) (FrameEntryFacts (rootNode root)) := by
   refine ⟨fun h => h.next, fun h => h.enter, ?_, ?_⟩
   · rintro site c atSite ⟨F, _, frm, mem⟩ other _ _
     rw [← atSite] at mem other
@@ -50,28 +49,27 @@ theorem Live.prefixRules (live : Live landing root freshAt readAt r)
     have child := live.returned recent frm parent d other stored.ready
     have start := (child_start_words ProxyCarry.code_size_ne d.stepped d.entered
       (frm.codes.spine d.node_mem).proxy).1
-    exact ⟨child.rules entry live.silent live.reading.apart recent,
+    exact ⟨fun entry => child.rules entry live.silent live.reading.apart recent,
       child.restore live.silent live.reading.apart (by rw [start]; exact stored)⟩
 
 /-- On reaching a site, the prior items obey the token rules and the recorded
 balances still cover the holders. Usability along these items is conditional
 only on the conduct of the privileged roles in the known call trace. -/
 theorem Live.prefix (live : Live landing root freshAt readAt r)
-    (entry : FrameEntryFacts (rootNode root))
     (recent : root.running.context.block.fork ∈ managerForks)
     {site : Frame.Run.Node} {before known : List Item}
     (reached : ReachedOutside usdc (rootNode root) before site)
     (seen : ∀ x ∈ everywhere before, x ∈ everywhere known)
     (roles : UsdcRolesSendNothing r known)
     (available : Available r (wordsOf usdc root.running.state.world)) :
-    (RulesOver usdcBook landing.world before site.start.state.world ∧
+    ((FrameEntryFacts (rootNode root) → RulesOver usdcBook landing.world before site.start.state.world) ∧
       Stored hist (observed landing root) freshAt r (wordsOf usdc site.start.state.world) ∧
       OpenSite (rootNode root) site) ∧
     (∀ x ∈ everywhere before, Keeps r x) ∧
     Available r (wordsOf usdc site.start.state.world) := by
   have coded : ((rootNode root).start.state.world.state.get usdc).code.size ≠ 0 :=
     live.current.routed.coded (spine_self_mem _)
-  refine (live.prefixRules entry recent).withItems reads_proxy reached live.same coded live.stored
+  refine (live.prefixRules recent).withItems reads_proxy reached live.same coded live.stored
     (OpenSite.root live.current) (Keeps r)
     known (Available r) available seen (fun _ => trivial) ?_ ?_
   · rintro node c atNode ⟨F, _, frm, mem⟩ _ _ _ _ x member

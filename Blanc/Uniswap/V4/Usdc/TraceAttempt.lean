@@ -33,7 +33,6 @@ theorem Live.inside (live : Live landing root freshAt readAt r)
   exact live.effects entry (c := child) (tx := tx) (admitted := admitted) ⟨actual, outside⟩
 
 theorem Live.atMember (live : Live landing root freshAt readAt r)
-    (entry : FrameEntryFacts (rootNode root))
     (tried : TriedOutside usdc landing tx admitted root c)
     (roles : UsdcRolesSilent hist readAt landing c r) {hit : CallMade}
     (member : hit ∈ callsAmong (ownCalls [c.made.attempt])) :
@@ -46,18 +45,18 @@ theorem Live.atMember (live : Live landing root freshAt readAt r)
     obtain ⟨_, seen⟩ := prior made inside after mem
     exact roles.2.2 _ _ _ seen
   obtain ⟨_, stored, _, usable⟩ :=
-    live.before entry (c := child) (tx := tx) (admitted := admitted) ⟨actual, outside⟩
+    live.before (c := child) (tx := tx) (admitted := admitted) ⟨actual, outside⟩
       (live.available roles) earlier
   rw [msg]
   exact ⟨stored, usable⟩
 
 theorem Live.below (live : Live landing root freshAt readAt r)
-    (entry : FrameEntryFacts (rootNode root)) (created : UsdcFromCreation hist freshAt)
+    (created : UsdcFromCreation hist freshAt)
     (tried : TriedOutside usdc landing tx admitted root c)
     (roles : UsdcRolesSilent hist readAt landing c r) :
     BelowLimit usdcBook c.made.attempt := by
   intro hit member
-  obtain ⟨stored, usable⟩ := live.atMember entry tried roles (List.mem_filter.mp member).1
+  obtain ⟨stored, usable⟩ := live.atMember tried roles (List.mem_filter.mp member).1
   exact lt_of_le_of_lt ((stored.covered created).balance_le (.inr (.inl rfl))) usable.2
 
 theorem Live.readsApart (live : Live landing root freshAt readAt r) : BookReadsApart usdcBook hist := by
