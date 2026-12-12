@@ -36,7 +36,7 @@ private theorem payInvariant :
     obtain ⟨_, _, _, _, stack⟩ := hs.three_inputs
     exact transfer apart t (Packed.transferWords entry hs hc asUsdc stack rfl loc).2 h
 
-variable (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+variable (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (init : UsdcInitialized F.start.state.world) (exit : exitWorld? F.exit = some w)
 include scope frame exit
 

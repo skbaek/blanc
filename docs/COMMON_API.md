@@ -1977,7 +1977,8 @@ exact child state by `history_child_entry_at`.
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
 [CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient (`spawn_call_code_at_recipient` includes empty code for a known call) and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
-[SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`), and
+[SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`)
+and the transfer flag on CALL, even at zero value (`call_spawn_transfersValue`), and
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
@@ -6571,6 +6572,9 @@ every shared module with its own summary and the branches that cite it.
   a regular account. It recovers the executed code and exact return data.
 - [DelegateReply](../Blanc/Lift/DelegateReply.lean) describes a
   DELEGATECALL's success flag, child, calldata and output copy.
+  `delegateInputs` recovers the inherited caller, input bytes, post-pop
+  stack, memory expansion and return destination as soon as a child is
+  spawned. Use `delegateReply` for the resumed caller's view.
 - [SpineCallRecord](../Blanc/Chain/SpineCallRecord.lean) gives
   `spine_call_record` to recover the exact site, child and result in
   `Frame.Run.calls` from a spine member and its `nodeSpawn`.

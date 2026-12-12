@@ -1,3 +1,4 @@
+import Blanc.Chain.PlaceCarry
 import Blanc.Uniswap.V4.Usdc.TraceConduct
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridgeSlices
 import Blanc.Lift.UniswapV4.PositionManager.DelegateSite
@@ -21,12 +22,11 @@ theorem Allowed.of_call {F : Frame.Run.Node} {r : Address} {items inside : List 
     (entered : entersToken usdc made = true)
     (caller : F.start.context.caller = sentBy made)
     (cd : F.start.context.calldata = made.message.context.calldata)
-    (storage : (F.start.state.world.state.get usdc).storage = (made.start.state.get usdc).storage) :
+    (storage : PlaceCarry.wordsOf usdc F.start.state.world = PlaceCarry.wordsOf usdc made.start) :
     Allowed F r := by
   obtain ⟨pause, deny, mint⟩ := conduct made inside after atCall entered
   have same (k : Nat) : sload usdc F.start.state.world k = sload usdc made.start k := by
-    unfold sload
-    rw [storage]
+    exact congrArg U256.toNat (congrFun storage k.toU256)
   constructor
   · intro sel
     rw [caller, same]

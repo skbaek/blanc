@@ -26,6 +26,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.Authorization.v21Payment [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.v22Payment [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.Marked.ledger [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.Authorization.replayMarkStack [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.replayMark [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.paymentWith [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.v22PaymentWith [propext, Classical.choice, Quot.sound]

@@ -17,7 +17,7 @@ def SpawnCallerRoute (ctx : CallContext) (op : Jaune.MessageOp) (f : Frame) : Pr
 
 private def OutcomeCallerRoute (ctx : CallContext) (op : Jaune.MessageOp) : MessageOp.Outcome → Prop
   | .done _ => True
-  | .spawn f _ => SpawnCallerRoute ctx op f
+  | .spawn f _ => SpawnCallerRoute ctx op f ∧ (op = .call → f.message.transfersValue = true)
 
 private theorem callerRoute_outcome {ctx : CallContext} {op : Jaune.MessageOp}
     {x : Except (ExceptionalHalt × Frame.State) MessageOp.Outcome}
@@ -30,17 +30,18 @@ private theorem callerRoute_outcome {ctx : CallContext} {op : Jaune.MessageOp}
 private theorem prepareCall_callerRoute {ctx : CallContext} {op : Jaune.MessageOp} {s : Frame.State}
     {gas : Nat} {v : U256} {caller target addr : Address} {t stat : Bool}
     {i l j n : Nat} {code : ByteArray} {disabled : Bool}
-    (hc : caller = ctx.recipient ∨ (op = .delegatecall ∧ caller = ctx.caller ∧ target = ctx.recipient)) :
+    (hc : caller = ctx.recipient ∨ (op = .delegatecall ∧ caller = ctx.caller ∧ target = ctx.recipient))
+    (ht : op = .call → t = true) :
     OutcomeCallerRoute ctx op
       (prepareCall.step ctx s gas v caller target addr t stat i l j n code disabled) := by
   unfold prepareCall.step
   split
   · apply callerRoute_outcome
     exact walkAny' fun _ => trivial
-  · exact hc
+  · exact ⟨hc, ht⟩
 
 private theorem prepareCreate_callerRoute {ctx : CallContext} {op : Jaune.MessageOp} {s : Frame.State}
-    {v : U256} {target : Address} {i n : Nat} :
+    {v : U256} {target : Address} {i n : Nat} (other : op ≠ .call) :
     OutcomeCallerRoute ctx op (prepareCreate.step ctx s v target i n) := by
   unfold prepareCreate.step
   apply callerRoute_outcome
@@ -48,14 +49,15 @@ private theorem prepareCreate_callerRoute {ctx : CallContext} {op : Jaune.Messag
   repeat' split
   all_goals first
     | trivial
-    | exact Or.inl rfl
+    | exact ⟨Or.inl rfl, fun eq => (other eq).elim⟩
 
 local macro "caller_route_walk" : tactic => `(tactic| repeat' first
   | (with_reducible apply walkAny'; intro x; try (guard_hyp x : _ × _; rcases x with ⟨_, _⟩); try dsimp only)
-  | (apply prepareCall_callerRoute; first
+  | (apply prepareCall_callerRoute <;> first
       | exact Or.inl rfl
-      | exact Or.inr ⟨rfl, rfl, rfl⟩)
-  | exact prepareCreate_callerRoute
+      | exact Or.inr ⟨rfl, rfl, rfl⟩
+      | decide)
+  | exact prepareCreate_callerRoute (by decide)
   | simp only [pure, Except.pure, Walk.ok_iff, Walk.error_iff]
   | simp only [bind_ok'']
   | split
@@ -77,6 +79,14 @@ theorem step_spawn_callerRoute {r : Frame.Running} {f : Frame} {p : Pending} {pc
   obtain ⟨op, hop, hspawn⟩ := spawn_opcode hs
   have hr := messageOp_callerRoute r.context r.state op hn
   rw [hspawn] at hr
-  exact ⟨op, hop, hr⟩
+  exact ⟨op, hop, hr.1⟩
+
+/-- CALL sets the transfer flag even when the amount is zero. -/
+theorem call_spawn_transfersValue {ctx : CallContext} {s : Frame.State} {f : Frame} {p : Pending}
+    (hn : ctx.block.rules.stateGas = none) (spawn : MessageOp.step ctx s .call = .spawn f p) :
+    f.message.transfersValue = true := by
+  have hr := messageOp_callerRoute ctx s .call hn
+  rw [spawn] at hr
+  exact hr.2 rfl
 
 end Blanc.Chain

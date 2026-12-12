@@ -57,7 +57,7 @@ theorem localFrame (frame : UsdcFrame mainnetCodes .v22 fork F) (ops : LocalOps 
 variable (apart : UsdcSlotsApart hist run r) (t : Tracks hist run F)
 include apart t
 
-theorem signedCall (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+theorem signedCall (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (exit : exitWorld? F.exit = some w) (checked : Guard F .v22 act) (noPay : act ≠ .pay)
     (h : UsdcUsable F.start.state.world r) : UsdcUsable w r := by
   have eq (k : Nat) (hk : LedgerKey hist run r k) :=

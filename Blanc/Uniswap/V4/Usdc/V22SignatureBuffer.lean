@@ -111,7 +111,7 @@ theorem decodeAt {codeCert : Cert} {target : UInt8 × UInt8} {i : Nat} {f : SFun
   rw [size]
   omega
 
-theorem decode (scope : UsdcForkScope F.start.context.block.fork)
+theorem decode
     (legacy : F.start.context.block.rules.stateGas = none) (asUsdc : RunsAs usdc F.start.context = true)
     (positive : Positive F) (hs : SFunc.RunPrefix cert x t_00c1_c13 e)
     (hc : x.start.context = F.start.context)
@@ -120,6 +120,6 @@ theorem decode (scope : UsdcForkScope F.start.context.block.fork)
     LocatedClaim F (Accepted F raw.toAddress) x e := by
   refine decodeAt (target := (1, 0x16)) (i := 6) (f := t_0102_c13) hs hc hst hm bound ?_
   intro y d top m run context stack memory base low high size
-  exact invoke scope legacy asUsdc positive run context stack memory base (by omega) high size
+  exact invoke legacy asUsdc positive run context stack memory base (by omega) high size
 
 end Blanc.V4.Usdc.Authorization.Signature

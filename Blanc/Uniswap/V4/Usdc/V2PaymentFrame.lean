@@ -57,7 +57,7 @@ private theorem finish {c : Cert} {pay : Nat} (inv : PaymentInvariant P F c pay)
     cases next
 
 theorem paymentWith {c : Cert} {code : ByteArray} {pay mark : Nat}
-    (routes : Routes v c) (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes v fork F)
+    (routes : Routes v c) (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes v fork F)
     (runtime : mainnetCodes.code v = code) (certified : Cert.check code c = true)
     (which : word F.start.context.calldata ∈ selectors v .pay) (checked : Guard F v .pay)
     (inv : PaymentInvariant P F c pay) (marker : c.prog[mark]? = some t_4e5e_c85)
@@ -102,7 +102,7 @@ theorem payment {c : Cert} {code : ByteArray} {pay mark : Nat}
     (helpers : [pay, mark].all (fun i => quiet.getD i false) = true)
     (apart : Separated F) (prior : Ledger v F.start.state.world)
     (exit : exitWorld? F.exit = some w) : Ledger v w :=
-  paymentWith routes scope frame runtime certified which checked (ledgerInvariant apart transfer)
+  paymentWith routes (usdcScope_noStateGas scope) frame runtime certified which checked (ledgerInvariant apart transfer)
     marker mask quiet closed targets noEnd helpers prior exit
 
 open Blanc.Lift.Usdc.ImplV2 in
@@ -134,7 +134,7 @@ theorem v21Payment (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes 
     apart prior exit
 
 open Blanc.Lift.Usdc.Impl in
-theorem v22PaymentWith (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+theorem v22PaymentWith (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (which : word F.start.context.calldata ∈ selectors .v22 .pay)
     (inv : PaymentInvariant P F cert 93) (prior : P F.start.state.world)
     (exit : exitWorld? F.exit = some w) : P w :=
@@ -152,6 +152,6 @@ theorem v22Payment (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes 
     (which : word F.start.context.calldata ∈ selectors .v22 .pay)
     (apart : Separated F) (prior : Ledger .v22 F.start.state.world)
     (exit : exitWorld? F.exit = some w) : Ledger .v22 w :=
-  v22PaymentWith scope frame which (ledgerInvariant apart v22Pays) prior exit
+  v22PaymentWith (usdcScope_noStateGas scope) frame which (ledgerInvariant apart v22Pays) prior exit
 
 end Blanc.V4.Usdc.Authorization

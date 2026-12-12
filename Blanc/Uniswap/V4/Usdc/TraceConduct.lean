@@ -44,7 +44,7 @@ theorem single (which : word F.start.context.calldata ∈ singleSelectors .v22)
     obtain ⟨other, other'⟩ := allowed.blacklist disable result.1
     exact flag apart t result.2 (fun eq => (eq.elim other other').elim) h
 
-theorem classify (scope : UsdcForkScope fork) (h : UsdcUsable F.start.state.world r) :
+theorem classify (scope : fork.ruleSet.stateGas = none) (h : UsdcUsable F.start.state.world r) :
     (word F.start.context.calldata = 0xb2118a8d ∧ SpineSStoreP F (fun _ => False)) ∨
       UsdcUsable w r := by
   by_cases book : word F.start.context.calldata ∈ v2BookSelectors .v22

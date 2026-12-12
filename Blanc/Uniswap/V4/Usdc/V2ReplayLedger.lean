@@ -47,16 +47,18 @@ theorem Marked.ledger {w post : World} (written : Marked F w post)
   obtain ⟨_, _, _, inner, outer, effect⟩ := written
   exact marker inner outer effect apart prior
 
-theorem replayMark (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
+theorem replayMarkStack {nonce signer : U256} {rest : List U256}
+    (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
+    (hst : x.start.state.stack = nonce :: signer :: rest)
     (loc : (⟨some F⟩ : SpineOrigin).At x) :
-    Marked F x.start.state.world y.start.state.world := by
-  let Q := fun r : Frame.Run.Node => Marked F x.start.state.world r.start.state.world
+    y.start.state.stack = rest.tail ∧ Marked F x.start.state.world y.start.state.world := by
+  let Q := fun r : Frame.Run.Node => r.start.state.stack = rest.tail ∧
+    Marked F x.start.state.world r.start.state.world
   suffices h : LocatedReturn F Q x (some y) from h loc y rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
   unfold t_4e5e_c85 at hs
-  obtain ⟨nonce, signer, rest, hst⟩ := hs.two_inputs
   step_to_hash
   change Memory.ByteEq _ ((x.start.state.memory.write 0 (signer &&& encodedMask).toBytes).write 32
     (16 : U256).toBytes) at hm
@@ -85,10 +87,20 @@ theorem replayMark (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
   intro _ last same
   cases Option.some.inj same
   unfold Q
+  refine ⟨hs.ret_tail.1.trans (congrArg List.tail hst), ?_⟩
   rw [hs.ret_tail.2, hw]
   exact ⟨owner, nonce, _,
     (frameHashSeen (beq_iff_eq.mpr asUsdc) ownerSeen),
     (frameHashSeen (beq_iff_eq.mpr asUsdc) slotSeen), written⟩
+
+theorem replayMark (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
+    (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
+    (loc : (⟨some F⟩ : SpineOrigin).At x) :
+    Marked F x.start.state.world y.start.state.world := by
+  have entry := hs
+  unfold t_4e5e_c85 at entry
+  obtain ⟨_, _, _, stack⟩ := entry.two_inputs
+  exact (replayMarkStack hs hc asUsdc stack loc).2
 
 theorem replay (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
