@@ -7,7 +7,7 @@ namespace Blanc.V4.Usdc
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.Usdc.ImplV1 Blanc.V4.Headline V1Walk
 
-private theorem allowanceInput (mem : Memory) (owner spender : Address) :
+theorem allowanceInput (mem : Memory) (owner spender : Address) :
     (((mem.write 0 spender.toU256.toBytes).write 32 (mapPre (addrWord owner) 10).keccak.toBytes).read
       0 64).1 = usdcAllowancePre owner spender := by
   rw [readMapping, usdcAllowancePre, hashSlot_zero]

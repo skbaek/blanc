@@ -35,7 +35,7 @@ theorem revertAt {F nd : Frame.Run.Node} {Q : World → Prop}
   fun _ => ⟨FinishAhead.revert hs, StoresToReturn.halt hs⟩
 
 def internalMask : List Bool :=
-  (List.range cert.prog.length).map fun i => i == 10 || i == 31 || i == 44 || i == 45
+  (List.range cert.prog.length).map fun i => i == 10 || i == 13 || i == 19 || i == 20 || i == 31 || i == 44 || i == 45
 
 private theorem internalChecked : entriesNoFinish false cert.prog internalMask = true := by
   decide +kernel
@@ -71,23 +71,26 @@ private theorem transfer_terminal {F nd : Frame.Run.Node} {post : World}
   have eq : post = w := (world.trans hw).symm.trans (Option.some.inj out)
   exact eq ▸ effect
 
-/-- A V1 internal call with two arguments and a single boolean result. -/
-theorem boolCall {F nd : Frame.Run.Node} {before : World}
-    {ctx : CallContext} {amount ret selectorWord jump : U256} {target : Address}
-    {rest : List U256} {mem : Memory}
+/-- A handler with a checked stack frame, followed by its external return wrapper. -/
+theorem callStack {F nd : Frame.Run.Node} {before : World}
+    {ctx : CallContext} {jump : U256} {count : Nat} {tail : SFunc} {args : List U256} {shape : List AVal}
+    {mem : Memory}
     {Q : World → Prop} {idx pc : Nat} {body : SFunc}
     (found : cert.prog[idx]? = some body)
-    (entEq : cert.entries[idx]? = some ⟨pc, [.unk, .unk, .ret], 1⟩)
+    (entEq : cert.entries[idx]? = some ⟨pc, shape, count⟩)
     (internal : internalMask.getD idx false = true)
-    (hs : SFunc.RunPrefix cert nd (.callNext idx t_09ab_c74) none)
+    (hs : SFunc.RunPrefix cert nd (.callNext idx tail) none)
     (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
-    (hst : nd.start.state.stack = jump :: amount :: target.toU256 :: ret :: selectorWord :: rest)
+    (hst : nd.start.state.stack = jump :: args)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = before)
     (walkBody : ∀ {x e}, SFunc.RunPrefix cert x body e → (⟨some F⟩ : SpineOrigin).At x →
       x.start.context = ctx → ctx.recipient = usdc →
-      x.start.state.stack = amount :: target.toU256 :: ret :: selectorWord :: rest →
+      x.start.state.stack = args →
       x.start.state.memory.ByteEq mem → x.start.state.world = before →
-      StoresToReturn (UsdcStoreKind F) x e ∧ ∀ mid, e = some mid → Q mid.start.state.world) :
+      StoresToReturn (UsdcStoreKind F) x e ∧ ∀ mid, e = some mid → Q mid.start.state.world)
+    (finish : ∀ (mid : Frame.Run.Node) (values : List U256), values.length = count →
+      mid.start.state.stack = values ++ args.drop shape.length → mid.start.context = ctx →
+      SFunc.RunPrefix cert mid tail none → Q mid.start.state.world → Finishes F Q mid none) :
     Finishes F Q nd none := by
   intro loc
   have quiet := entry_noFinish internalChecked internal found
@@ -117,11 +120,11 @@ theorem boolCall {F nd : Frame.Run.Node} {before : World}
     obtain ⟨stores, effectAt⟩ := walkBody inner innerLoc innerCtx asUsdc input innerMem beforeInner
     have effect := effectAt _ rfl
     obtain ⟨values, len, outStack⟩ := returned
-    obtain ⟨result, rfl⟩ := List.length_eq_one_iff.mp len
+    change _ = values ++ List.drop shape.length _ at outStack
     rw [input] at outStack
     have outCtx := inner.end_context.1.trans innerCtx
     have resumedLoc := inner.toSpine.returnAt (loc.next next)
-    have after := transfer_terminal cont outCtx outStack (fun _ => rfl) rfl effect resumedLoc
+    have after := finish _ values len outStack outCtx cont effect resumedLoc
     have through := inner.finishAhead_of_tree
       (Q := fun fin => ∀ w, exitWorld? fin.exit = some w →
         Q w)
@@ -135,6 +138,77 @@ theorem boolCall {F nd : Frame.Run.Node} {before : World}
     intro mid same
     cases Option.some.inj same
     exact after.2.done
+
+/-- A V1 internal call with a certified stack frame and a single boolean result. -/
+theorem boolCallStack {F nd : Frame.Run.Node} {before : World}
+    {ctx : CallContext} {selectorWord jump : U256} {args : List U256} {shape : List AVal}
+    {rest : List U256} {mem : Memory}
+    {Q : World → Prop} {idx pc : Nat} {body : SFunc}
+    (found : cert.prog[idx]? = some body)
+    (entEq : cert.entries[idx]? = some ⟨pc, shape, 1⟩)
+    (internal : internalMask.getD idx false = true)
+    (hs : SFunc.RunPrefix cert nd (.callNext idx t_09ab_c74) none)
+    (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
+    (hst : nd.start.state.stack = jump :: args)
+    (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = before)
+    (drop : args.drop shape.length = selectorWord :: rest)
+    (walkBody : ∀ {x e}, SFunc.RunPrefix cert x body e → (⟨some F⟩ : SpineOrigin).At x →
+      x.start.context = ctx → ctx.recipient = usdc →
+      x.start.state.stack = args →
+      x.start.state.memory.ByteEq mem → x.start.state.world = before →
+      StoresToReturn (UsdcStoreKind F) x e ∧ ∀ mid, e = some mid → Q mid.start.state.world) :
+    Finishes F Q nd none := by
+  refine callStack found entEq internal hs hc asUsdc hst hm hw walkBody ?_
+  intro mid values len outStack outCtx cont effect
+  obtain ⟨result, rfl⟩ := List.length_eq_one_iff.mp len
+  rw [drop] at outStack
+  exact transfer_terminal cont outCtx outStack (fun _ => rfl) rfl effect
+
+/-- The burn handler returns no values. Its public wrapper immediately stops. -/
+theorem stopAfter {F nd : Frame.Run.Node} {Q : World → Prop}
+    (run : SFunc.RunPrefix cert nd t_0684_c64 none) (effect : Q nd.start.state.world) :
+    Finishes F Q nd none := by
+  have hs := run
+  dsimp only [t_0684_c64] at hs
+  have hc : nd.start.context = nd.start.context := rfl
+  have hst : nd.start.state.stack = nd.start.state.stack := rfl
+  have hm : nd.start.state.memory.ByteEq nd.start.state.memory := fun _ => rfl
+  have hw : nd.start.state.world = nd.start.state.world := rfl
+  step_spine_all
+  intro _
+  refine ⟨?_, StoresToReturn.halt hs⟩
+  apply FinishAhead.last hs
+  intro _ w out
+  have hop : nx.start.getOp = some (.halt .stop) := hs.headOp_eq
+  rcases nx with ⟨r, outcome, t⟩
+  have stepEq : step r = (HaltOp.step r.context r.state .stop).map Step.exit := by
+    unfold step
+    rw [show r.getOp = some (.halt .stop) from hop]
+  have endEq : outcome = .ok (.finished [] r.state) := (prefix_of_halt t stepEq).2
+  change exitWorld? outcome = some w at out
+  rw [endEq] at out
+  change some r.state.world = some w at out
+  exact (hw.symm.trans (Option.some.inj out)) ▸ effect
+
+/-- A V1 internal call with two arguments and a single boolean result. -/
+theorem boolCall {F nd : Frame.Run.Node} {before : World}
+    {ctx : CallContext} {amount ret selectorWord jump : U256} {target : Address}
+    {rest : List U256} {mem : Memory}
+    {Q : World → Prop} {idx pc : Nat} {body : SFunc}
+    (found : cert.prog[idx]? = some body)
+    (entEq : cert.entries[idx]? = some ⟨pc, [.unk, .unk, .ret], 1⟩)
+    (internal : internalMask.getD idx false = true)
+    (hs : SFunc.RunPrefix cert nd (.callNext idx t_09ab_c74) none)
+    (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
+    (hst : nd.start.state.stack = jump :: amount :: target.toU256 :: ret :: selectorWord :: rest)
+    (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = before)
+    (walkBody : ∀ {x e}, SFunc.RunPrefix cert x body e → (⟨some F⟩ : SpineOrigin).At x →
+      x.start.context = ctx → ctx.recipient = usdc →
+      x.start.state.stack = amount :: target.toU256 :: ret :: selectorWord :: rest →
+      x.start.state.memory.ByteEq mem → x.start.state.world = before →
+      StoresToReturn (UsdcStoreKind F) x e ∧ ∀ mid, e = some mid → Q mid.start.state.world) :
+    Finishes F Q nd none :=
+  boolCallStack found entEq internal hs hc asUsdc hst hm hw rfl walkBody
 
 theorem initialAt (F : Frame.Run.Node) : (⟨some F⟩ : SpineOrigin).At F := by
   intro root eq

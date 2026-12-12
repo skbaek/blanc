@@ -84,9 +84,7 @@ theorem v1Transfer_allowance {F : Frame.Run.Node} {w : World} {codes : UsdcCodes
     (exit : exitWorld? F.exit = some w) :
     usdcBook.allowance w owner spender = usdcBook.allowance F.start.state.world owner spender := by
   obtain ⟨_, _, effect⟩ := v1Transfer_effect frame runtime selectorIs exit
-  obtain ⟨_, _, _, debit, credit, _, _⟩ := effect.writes
-  exact (credit.keeps_allowance effect.targetHash apart).trans
-    (debit.keeps_allowance effect.sourceHash apart)
+  exact effect.keeps_allowance apart
 
 /-- The transfer branch of the implementation's proxy and well-formedness invariant. -/
 theorem v1Transfer_wiring {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {fork : Fork}

@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Usdc.V1WriteWalk
-import Blanc.Uniswap.V4.Usdc.V1TransferLedger
+import Blanc.Uniswap.V4.Usdc.V1BalancePreservation
 
 /-! Actual balance effects on a return from the certified V1 transfer body. -/
 
@@ -28,7 +28,16 @@ theorem V1TransferEffect.preserves {F : Frame.Run.Node} {before after : World}
   exact v1Transfer_preserves_balances covered first second less more
     apartSource apartTarget supplySource supplyTarget
 
-private theorem transfer_call {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem V1TransferEffect.keeps_allowance {F : Frame.Run.Node} {before after : World}
+    {source target owner spender : Address} {amount : Nat}
+    (effect : V1TransferEffect F before after source target amount)
+    (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)]) :
+    usdcBook.allowance after owner spender = usdcBook.allowance before owner spender := by
+  obtain ⟨_, _, _, debit, credit, _, _⟩ := effect.writes
+  exact (credit.keeps_allowance effect.targetHash apart).trans
+    (debit.keeps_allowance effect.sourceHash apart)
+
+theorem transfer_call {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {idx : Nat} {g f : SFunc} {ctx : CallContext}
     {dest : U256} {rest : List U256} {mem : Memory} {w : World}
     (found : cert.prog[idx]? = some g) (free : g.noSStore noEntries = true)
@@ -63,16 +72,16 @@ private theorem transfer_call {F nd : Frame.Run.Node} {endN : Option Frame.Run.N
     cases Option.some.inj eq
     exact stores after
 
-private theorem v1BalanceKey_toNat (a : Address) : ((mapPre (addrWord a) 9).keccak).toNat = v1BalanceSlot a := by
+theorem v1BalanceKey_toNat (a : Address) : ((mapPre (addrWord a) 9).keccak).toNat = v1BalanceSlot a := by
   exact (hashSlot_zero (mapPre (addrWord a) 9)).symm
 
-private theorem sload_balance (w : World) (a : Address) :
+theorem sload_balance (w : World) (a : Address) :
     ((w.state.get usdc).storage.get ((mapPre (addrWord a) 9).keccak)).toNat = usdcWord w a := by
   change ((w.state.get usdc).storage.get ((mapPre (addrWord a) 9).keccak)).toNat =
     ((w.state.get usdc).storage.get (v1BalanceSlot a).toU256).toNat
   rw [← v1BalanceKey_toNat, toU256_toNat]
 
-private theorem v1MappingInput (mem : Memory) (a : Address) :
+theorem v1MappingInput (mem : Memory) (a : Address) :
     (((mem.write 0 a.toU256.toBytes).write 32 (9 : U256).toBytes).read 0 64).1 =
       mapPre (addrWord a) 9 := readMapping mem a.toU256 9
 
