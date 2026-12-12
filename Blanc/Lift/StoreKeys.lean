@@ -1,4 +1,5 @@
 import Blanc.Lift.Store
+import Blanc.Lift.SpinePrefixRun
 import Blanc.Lift.WordBits
 
 /-!
@@ -14,10 +15,10 @@ of two 32-byte words plus a constant (`hash`, Solidity's mapping slot). The abst
 `checkK` runs one tree from an abstract state; `entriesK` checks every annotated entry from its
 annotation, which is the loop invariant of every jump target (a back edge to a loop header
 included) and the precondition of every callee. Both are decided by kernel evaluation over a
-certificate. `SFunc.RunSpine.keys_of_tree` says that along the spine of any run of a checked
+certificate. `SFunc.RunPrefix.keys_of_tree` says that along the spine of any run of a checked
 tree, every in-frame `SSTORE` and `TSTORE` pops a key that matches a symbolic word the checker
-accepted (`okS`, `okT`). The run is any `SFunc.RunSpine` (`lift_sound_spine`), so the statement
-covers every store a kept frame executes, whether or not it changes the word (J10). Which words
+accepted (`okS`, `okT`). The run may end at a cut, so the statement
+covers every attempted store, whether or not it changes the word (J10). Which words
 are accepted is the caller's statement: the producer of the annotation is untrusted.
 
 Contract-neutral; written for the Uniswap v4 `swap` slice (goal `blanc-uniswap-line-v1`).
@@ -769,16 +770,68 @@ private theorem jumps_succ {B w : U256} {H : List Bytes} {c : SVal} (hw : w ≠ 
     | true => rfl
   | _ => rfl
 
+private theorem keyOk_next {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd : Frame.Run.Node} {n : NextOp} {a : KState}
+    (hAt' : nd.start.context.code.getOp nd.start.pc = some (.next n))
+    (hok : storeOk okS okT n a.stk = true) (hm : a.Matches B H nd.start.state) :
+    KeyOk B H okS okT nd := by
+  obtain ⟨⟨S, base, hs, hfa⟩, -, -⟩ := hm
+  rw [KeyOk, hAt']
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · obtain rfl := Op.next.inj (Option.some.inj h)
+    cases hstk : a.stk with
+    | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
+    | cons v r =>
+      rw [hstk] at hfa hok
+      cases hfa with
+      | cons hv _ =>
+        simp only [storeOk] at hok
+        exact ⟨_, hok, by rw [hs]; exact hv⟩
+  · obtain rfl := Op.next.inj (Option.some.inj h)
+    cases hstk : a.stk with
+    | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
+    | cons v r =>
+      rw [hstk] at hfa hok
+      cases hfa with
+      | cons hv _ =>
+        simp only [storeOk] at hok
+        exact ⟨_, hok, by rw [hs]; exact hv⟩
+
+private theorem storeKeysOk_last {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd : Frame.Run.Node} (hpn : nd.parentNext = none) (here : KeyOk B H okS okT nd) :
+    StoreKeysOk B H okS okT nd := by
+  intro P w L hsp
+  rw [spine_of_parentNext_none hpn] at hsp
+  cases P with
+  | nil =>
+    simp only [List.nil_append, List.cons.injEq] at hsp
+    obtain ⟨rfl, -⟩ := hsp
+    simpa only [List.flatMap_nil, List.append_nil] using here
+  | cons _ P =>
+    simp only [List.cons_append, List.cons.injEq] at hsp
+    cases P <;> simp only [List.nil_append, List.cons_append, reduceCtorEq, and_false] at hsp
+
+private theorem keyOk_cut {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd : Frame.Run.Node} {f : SFunc} {a : KState} {es : List Entry} {ann : List (Option KState)}
+    (hop : nd.start.context.code.getOp nd.start.pc = f.headOp)
+    (hf : checkK es ann okS okT a f = true) (hm : a.Matches B H nd.start.state) :
+    KeyOk B H okS okT nd := by
+  cases f with
+  | next n f =>
+    simp only [checkK, Bool.and_eq_true] at hf
+    exact keyOk_next hop hf.1 hm
+  | _ => rw [KeyOk, hop]; constructor <;> intro h <;> cases h
+
 /-- **Soundness of the store-key checker.** Along the spine of any run of a checked tree, from a
 state its abstract state describes under the byte strings `H` hashed so far, every `SSTORE` and
 `TSTORE` pops an accepted key, matched under `H` and what the spine hashed before it; the spine
 after the tree returns is the caller's (`hend`), under `H` and what the spine hashed up to it. -/
-theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
+theorem SFunc.RunPrefix.keys_of_tree {c : Cert} {ann : List (Option KState)}
     {okS okT : SVal → Bool} {B : U256}
     (hent : entriesK c.prog c.entries ann okS okT = true) :
     ∀ {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} {a : KState}
       {H : List Bytes},
-    SFunc.RunSpine c nd f endN → checkK c.entries ann okS okT a f = true →
+    SFunc.RunPrefix c nd f endN → checkK c.entries ann okS okT a f = true →
     a.Matches B H nd.start.state →
     (∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
       StoreKeysOk B (H ++ P.flatMap nodePre) okS okT mid) →
@@ -831,16 +884,11 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
         (ih hck ((hmr.of_le hle).app _) (endOk_shift hpn hend))
     · cases hf
   | last hop _ hpn _ =>
-    intro _ _ _ P w L hsp
-    rw [spine_of_parentNext_none hpn] at hsp
-    cases P with
-    | nil =>
-      simp only [List.nil_append, List.cons.injEq] at hsp
-      obtain ⟨rfl, -⟩ := hsp
-      exact keyOk_of_getOp hop (by intro h'; cases h') (by intro h'; cases h')
-    | cons _ P =>
-      simp only [List.cons_append, List.cons.injEq] at hsp
-      cases P <;> simp only [List.nil_append, List.cons_append, reduceCtorEq, and_false] at hsp
+    intro _ _ _
+    exact storeKeysOk_last hpn (keyOk_of_getOp hop (by intro h; cases h) (by intro h; cases h))
+  | cut hop hpn =>
+    intro hf hm _
+    exact storeKeysOk_last hpn (keyOk_cut hop hf hm)
   | @next nd nx n f endN hAt hrun hpn _ _ ih =>
     intro hf hm hend
     simp only [checkK, Bool.and_eq_true] at hf
@@ -850,28 +898,7 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       have hAt' : nd.start.context.code.getOp nd.start.pc = some (.next n) := hAt
       have hnx := ih hf (by rw [nodePre_of_getOp hAt']; exact kNext_sound hk hm hrun)
         (endOk_shift hpn hend)
-      refine StoreKeysOk.cons hpn ?_ hnx
-      obtain ⟨⟨S, base, hs, hfa⟩, -, -⟩ := hm
-      rw [KeyOk, hAt']
-      refine ⟨fun h => ?_, fun h => ?_⟩
-      · obtain rfl := Op.next.inj (Option.some.inj h)
-        cases hstk : a.stk with
-        | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
-        | cons v r =>
-          rw [hstk] at hfa hok
-          cases hfa with
-          | cons hv _ =>
-            simp only [storeOk] at hok
-            exact ⟨_, hok, by rw [hs]; exact hv⟩
-      · obtain rfl := Op.next.inj (Option.some.inj h)
-        cases hstk : a.stk with
-        | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
-        | cons v r =>
-          rw [hstk] at hfa hok
-          cases hfa with
-          | cons hv _ =>
-            simp only [storeOk] at hok
-            exact ⟨_, hok, by rw [hs]; exact hv⟩
+      exact StoreKeysOk.cons hpn (keyOk_next hAt' hok hm) hnx
     · cases hf
   | dest hop hpn hb _ ih =>
     intro hf hm hend
@@ -954,6 +981,20 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
     have hAt' : nd.start.context.code.getOp nd.start.pc = some (Op.next (NextOp.plain .pc)) := hAt
     exact storeKeysOk_cons hAt' (by intro h; cases h) (by intro h; cases h) hpn
       (ih hf (hm'.app _) (endOk_shift hpn hend))
+
+/-- The stopping-run specialization retains the same preimage history. -/
+theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
+    {okS okT : SVal → Bool} {B : U256}
+    (hent : entriesK c.prog c.entries ann okS okT = true) :
+    ∀ {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} {a : KState}
+      {H : List Bytes},
+    SFunc.RunSpine c nd f endN → checkK c.entries ann okS okT a f = true →
+    a.Matches B H nd.start.state →
+    (∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      StoreKeysOk B (H ++ P.flatMap nodePre) okS okT mid) →
+    StoreKeysOk B H okS okT nd := by
+  intro nd f endN a H hs
+  exact SFunc.RunPrefix.keys_of_tree hent hs.toPrefix
 
 /-! ### Peeling a hand-walked prefix -/
 

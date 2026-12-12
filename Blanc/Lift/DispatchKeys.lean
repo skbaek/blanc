@@ -1,0 +1,106 @@
+import Blanc.Lift.BinaryDispatch
+import Blanc.Lift.LocalFrameStorage
+import Blanc.Lift.StoreKeys
+import Blanc.Lift.StorePrefix
+
+/-! # Store-key analysis after a checked selector search -/
+
+namespace Blanc.Lift.BinaryDispatch
+
+open Jaune Blanc.Chain Blanc.Lift.Keys
+
+/-- Only the frame size is known at these internal entry points. -/
+def unknownEntries (c : Cert) (ids : List Nat) : List (Option KState) :=
+  c.entries.zipIdx.map fun (e, i) =>
+    if ids.contains i then some ⟨List.replicate e.frame.length .top, .top, .top⟩ else none
+
+/-- The dispatcher passes one selector word to each handler. -/
+def handlerState : KState := ⟨[.top], .top, .top⟩
+
+/-- Accepted keys, witnessed by words hashed on the spine of this frame. -/
+def Accepted (F : Frame.Run.Node) (ok : SVal → Bool) (x : Frame.Run.Node) : Prop :=
+  ∃ v, ok v = true ∧ v.Matches 0 ((Frame.Run.spine F.run).flatMap nodePre) (SStoreKey x)
+
+variable {c : Cert} {F : Frame.Run.Node} {code : ByteArray}
+
+/-- Apply the checked store-key analysis only to the selected handlers and their
+internal callees. The hash witnesses are taken from the original frame. -/
+theorem Search.keys (d : Search c) {ann : List (Option KState)} {ok : SVal → Bool}
+    {sels : List U256} (certified : Cert.check code c = true)
+    (bytes : F.start.context.code = code) (entered : F.start.Entered)
+    (checked : entriesK c.prog c.entries ann ok (fun _ => true) = true)
+    (targets : sels.all (fun s => targetOk ann (d.index s) handlerState) = true)
+    (which : word F.start.context.calldata ∈ sels) : SpineSStoreP F (Accepted F ok) := by
+  let origin : SpineOrigin := ⟨some F⟩
+  suffices h : LocatedStores origin (Accepted F ok) F none from
+    (h fun _ eq => by cases Option.some.inj eq; exact List.suffix_rfl).done
+  refine d.run certified bytes entered rfl (fun _ h _ => StoresToReturn.halt h) ?_
+  intro f x found run _ stack _ _ loc _ y mem st
+  obtain ⟨t, _, le, valid⟩ := entriesK_entry checked (List.all_eq_true.mp targets _ which) found
+  have start : handlerState.Matches 0 [] x.start.state :=
+    ⟨⟨[_], [], stack, .cons trivial .nil⟩, trivial, trivial⟩
+  have keys := SFunc.RunPrefix.keys_of_tree checked run valid (start.of_le le)
+    (fun _ eq => by cases eq)
+  obtain ⟨P, L, split, atY⟩ := keys.keyOk_of_mem mem
+  refine (atY.mono ?_).1 st.1
+  intro p hp
+  rw [List.nil_append, List.mem_flatMap] at hp
+  obtain ⟨z, member, hashed⟩ := hp
+  apply List.mem_flatMap.mpr
+  refine ⟨z, (loc F rfl).subset ?_, hashed⟩
+  rw [split]
+  exact List.mem_append_left _ member
+
+/-- No persistent writes by this frame, even when it can call other frames.
+The statement deliberately concerns only its own spine. -/
+theorem Search.noStores (d : Search c) {mask : List Bool} {sel : U256} {target : SFunc}
+    (certified : Cert.check code c = true) (bytes : F.start.context.code = code)
+    (entered : F.start.Entered) (selector : word F.start.context.calldata = sel)
+    (found : c.prog[d.index sel]? = some target)
+    (checked : entriesNoSStore c.prog mask = true) (free : target.noSStore mask = true) :
+    SpineSStoreP F (fun _ => False) := by
+  apply StoresToReturn.done
+  exact d.toHandler certified bytes entered selector found (fun _ h => StoresToReturn.halt h)
+    fun _ h _ _ _ _ => StoresToReturn.quiet checked h free
+
+/-- No external messages or self-destruction in the remaining frame. -/
+def LocalOps (x : Frame.Run.Node) (_ : Option Frame.Run.Node) : Prop :=
+  SpineAll (fun y => localStorageOp y.start.getOp = true) x
+
+private theorem local_op {op : Op} (quiet : OpQuiet (some op) = true) :
+    localStorageOp (some op) = true := by
+  unfold localStorageOp
+  split
+  · rename_i h
+    rw [h] at quiet
+    cases quiet
+  · rename_i h
+    rw [h] at quiet
+    cases quiet
+  · rfl
+
+instance : SpineStep LocalOps where
+  step hop quiet _ next k := SpineAll.cons next (by rw [hop]; exact local_op quiet) k
+
+instance : SpineCut LocalOps where
+  cut hop quiet _ last := SpineAll.last last (by rw [hop]; exact local_op quiet)
+
+/-- A separate check of the absence of messages allows an account's unwritten
+slots to be compared at entry and exit. -/
+theorem Search.localOps (d : Search c) {mask : List Bool} {sels : List U256}
+    (certified : Cert.check code c = true) (bytes : F.start.context.code = code)
+    (entered : F.start.Entered) (checked : entriesOpsOk localStorageOp c.prog mask = true)
+    (targets : sels.all (fun s => mask.getD (d.index s) false) = true)
+    (which : word F.start.context.calldata ∈ sels) : LocalOps F none := by
+  refine d.run certified bytes entered rfl ?_ ?_
+  · intro x h
+    refine SpineAll.halt (Φ := fun y => localStorageOp y.start.getOp = true) h ?_
+    change localStorageOp (x.start.context.code.getOp x.start.pc) = true
+    rw [h.headOp_eq]
+    rfl
+  · intro f x found run _ _ _ _
+    have free := entry_opsOk checked (List.all_eq_true.mp targets _ which) found
+    exact run.spineAll_of_tree (inv := fun _ => True) checked (fun _ _ ok => ok)
+      (fun _ _ _ _ _ => trivial) free trivial fun _ eq => by cases eq
+
+end Blanc.Lift.BinaryDispatch
