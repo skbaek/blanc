@@ -177,10 +177,15 @@ request walk (`requestPositionHashed`) are proved (WSL, `HistoricalBurnMoves`,
 `IntegrityRequestPosition`) and used directly. -/
 structure MintCarryWalks : Prop where
   /-- Every action frame, for any action list, orders its stores to a token's owner and record
-  words as `BurnStoreOrder` says (named, master decision (b); the burn walk's prover gives it). -/
+  words as `BurnStoreOrder` says (named, master decision (b); the burn walk's prover gives it,
+  `Proof/MintCarryBurnOrder.lean`, with the premises `callRecord` takes for the burn's liquidity
+  read: the position manager's code, the manager's code on the spine, the manager no precompile). -/
   burnStoreOrder : ∀ {F : Frame.Run.Node},
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
-    PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, BurnStoreOrder F t
+    PosmFrame F → AllStaticProtectedKept F → FrameSized F →
+    (F.start.state.world.state.get Posm.addr).code.size ≠ 0 →
+    (∀ g ∈ Frame.Run.spine F.run, g.start.state.world.state.getCode manager = managerCode) →
+    ¬ F.start.context.block.rules.isPrecompile manager → ∀ t : U256, BurnStoreOrder F t
   /-- Every action frame files a pool key as one unit (`FilingOrder`; named, master decision G3;
   WSL proves it). -/
   filingOrder : ∀ {F : Frame.Run.Node},

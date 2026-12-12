@@ -198,6 +198,12 @@ def RecordClearNode (F : Frame.Run.Node) (tok : U256) (x : Frame.Run.Node) : Pro
   IsSStoreNode x ∧ tok.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 9 ∧
     SStoreVal x = 0
 
+/-- **A store of `_burn` other than the owner clear**: a balance word, or `tok`'s approval word,
+whose key the frame hashed. -/
+def SideStore (F : Frame.Run.Node) (tok : U256) (x : Frame.Run.Node) : Prop :=
+  (∃ k : U256, k.toBytes ++ (3 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords k 3) ∨
+    (tok.toBytes ++ (4 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 4)
+
 variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
   {nd : Frame.Run.Node}
 
@@ -206,7 +212,7 @@ gets the path from `x₁` to it. -/
 theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     {ek : Option Frame.Run.Node} (guard : GuardAt F g tok) {x₁ : Frame.Run.Node}
     (hS : ∀ x, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
-      ReachesBoundary F Q x → BurnStoreOf F tok x → S x)
+      ReachesBoundary F Q x → BurnStoreOf F tok x → SideStore F tok x → S x)
     (hOwn : ∀ x, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       ReachesBoundary F Q x → BurnStoreOf F tok x → tok.toBytes ++ (2 : U256).toBytes ∈ hashed F →
       SStoreKey x = keccakTwoWords tok 2 → BalPath F x₁ x → S x)
@@ -255,7 +261,7 @@ theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok r
     intro p
     have pStep : ∀ {y}, nx.parentNext = some y → BalPath F x₁ y := fun h =>
       BalPath.storeStep p hs ⟨_, seen3, key3⟩ h
-    refine ToBoundary.store hs (fun loc pre reached _ => hS _ loc pre reached (Or.inl ⟨_, seen3, key3⟩)) ?_
+    refine ToBoundary.store hs (fun loc pre reached _ => hS _ loc pre reached (Or.inl ⟨_, seen3, key3⟩) (Or.inl ⟨_, seen3, key3⟩)) ?_
     intro nx hpn run hs
     have p' := pStep hpn
     clear pStep
@@ -307,10 +313,11 @@ theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok r
     dsimp only [t_503d_c328] at hs
     step_spine_all
     simp only [List.set] at hst
-    refine ToBoundary.store hs (fun loc pre reached _ => hS _ loc pre reached (Or.inr ⟨g, guard, loc, pre,
-      Or.inr ⟨4, Or.inr rfl, seen4, ?_, ?_⟩⟩)) ?_
-    · simp only [SStoreKey, hst, List.headD_cons]
+    have key4 : SStoreKey nx = keccakTwoWords tok 4 := by
+      simp only [SStoreKey, hst, List.headD_cons]
       rfl
+    refine ToBoundary.store hs (fun loc pre reached _ => hS _ loc pre reached (Or.inr ⟨g, guard, loc, pre,
+      Or.inr ⟨4, Or.inr rfl, seen4, key4, ?_⟩⟩) (Or.inr ⟨seen4, key4⟩)) ?_
     · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
       exact clearedWord_toAddress _
     intro nx hpn run hs
@@ -344,7 +351,7 @@ theorem burnFrontFree {R : World → U256 → U256 → Prop} (read : BurnRead F 
     (hRec : ∀ g x, GuardAt F g x0 → (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       ReachesBoundary F (BurnBoundary F g x0 x4 R) x → StoreFree g x → RecordClearNode F x0 x → S x)
-    (hS : ∀ x, BurnStoreOf F x0 x → BurnOrderOf F x0 x4 R x → S x)
+    (hS : ∀ x, BurnStoreOf F x0 x → BurnOrderOf F x0 x4 R x → SideStore F x0 x → S x)
     (hOwn : ∀ g x₁ x, GuardAt F g x0 → (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       ReachesBoundary F (BurnBoundary F g x0 x4 R) x → BurnStoreOf F x0 x → x0.toBytes ++ (2 : U256).toBytes ∈ hashed F →
@@ -536,7 +543,8 @@ theorem burnFrontFree {R : World → U256 → U256 → Prop} (read : BurnRead F 
     refine cpsPre_enterCall (R := Pathed F x₁ (ToBoundary F gN S C (BurnBoundary F gN x0 x4 R)))
       (fun _ _ _ h => h) (show cert.prog[320]? = some t_4faa_c320 from rfl) hs hc hst hm hw ?_
     intro nx ek' hs hc hst hm hw cont
-    refine burnTokenP guard (fun x loc pre reached store => hS x store ⟨gN, guard, ownerNZ, loc, pre, reached⟩)
+    refine burnTokenP guard (fun x loc pre reached store side =>
+        hS x store ⟨gN, guard, ownerNZ, loc, pre, reached⟩ side)
       (fun x loc pre reached store seen key path => hOwn gN x₁ x guard ownerNZ loc pre reached store seen key sfx
         ⟨st₁, seen9, key9, val0⟩ path) hs hc hst hm hw ?_
     intro mid M5 same hc hst hm f5 kept

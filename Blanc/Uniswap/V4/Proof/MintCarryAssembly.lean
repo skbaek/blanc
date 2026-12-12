@@ -60,7 +60,9 @@ theorem actionRule_of (walks : MintCarryWalks) {hist : History} {freshAt posmFre
   have h : ActHyps hist read t p A :=
     { act := ⟨frame, scope.posmCodedStart, mgrCoded⟩
       finished := finished
-      order := walks.burnStoreOrder entry frame (allStaticProtectedKept A) sized t
+      order := walks.burnStoreOrder entry frame (allStaticProtectedKept A) sized scope.posmCodedStart
+        (fun g hg => scope.facts.spineCode hg)
+        (managerWord_toAddress ▸ manager_not_precompile A.start.context.block) t
       filing := filingOrder entry frame (allStaticProtectedKept A) sized t
       apart := ctx.apart.2
       ownIn := ownIn
