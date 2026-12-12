@@ -35,7 +35,7 @@ private theorem postApart (post : Post F x) (field : p ∈ usdcStringSlots)
     (apart : UsdcFrameApart F refs) : SStoreKey x ≠ p.toU256 := by
   intro same
   have eq := fieldEq field same
-  rcases post with first | second | ⟨_, _, _, _, seen, key⟩
+  rcases post with first | second | ⟨_, _, _, _, seen, key, _⟩
   · simp only [usdcStringSlots, List.mem_cons, List.not_mem_nil, or_false] at field
     omega
   · simp only [usdcStringSlots, List.mem_cons, List.not_mem_nil, or_false] at field
@@ -82,15 +82,16 @@ inductive Effect (F x : Frame.Run.Node) : Prop where
       (owner : U256) (base : Nat) (kind : base = 3 ∨ base = 9)
       (seen : (mapPre owner.toBytes base, 0) ∈ usdcFrameRefs F)
       (key : (SStoreKey x).toNat = hashSlot (mapPre owner.toBytes base) 0)
+      (safe : Packed.MoveFlags.Safe x)
 
 theorem effect (scope : StringFrame F) (frame : UsdcFrame codes v fork F)
     (apart : UsdcFrameApart F refs) (out : exitWorld? F.exit = some w)
     (mem : x ∈ Frame.Run.spine F.run) (store : IsSStoreNode x) : Effect F x := by
   rcases (scope.writes x mem store).2 with post | ⟨p, old, len, field, fits, write, header⟩
-  · rcases post with first | second | ⟨sym, owner, base, kind, seen, key⟩
+  · rcases post with first | second | ⟨sym, owner, base, kind, seen, key, safe⟩
     · exact .plain (by rw [first]; decide) (by rw [first]; decide)
     · exact .plain (by rw [second]; decide) (by rw [second]; decide)
-    · exact .migration sym owner base kind seen key
+    · exact .migration sym owner base kind seen key safe
   cases write with
   | short _ key | long _ key =>
     have eq := fieldEq field key

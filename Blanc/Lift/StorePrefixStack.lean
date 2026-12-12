@@ -39,6 +39,22 @@ theorem callStack {j : Nat} {g : SFunc} {dest : U256}
     cases Option.some.inj eq
     exact tail _ cont after
 
+/-- Keep the successor edge available for proofs by induction on the spine. -/
+theorem storeStackNext {key value : U256}
+    (hs : SFunc.RunPrefix c x (.next (.plain .sstore) f) e)
+    (hst : x.start.state.stack = key :: value :: rest)
+    (here : IsSStoreNode x → SStoreKey x = key → SStoreVal x = value → P x)
+    (tail : IsSStoreNode x → SStoreKey x = key → SStoreVal x = value →
+      ∀ y, x.parentNext = some y → SFunc.RunPrefix c y f e → y.start.state.stack = rest → StoresToReturn P y e) :
+    StoresToReturn P x e := by
+  have hk : SStoreKey x = key := by rw [SStoreKey, hst]; rfl
+  have hv : SStoreVal x = value := by rw [SStoreVal, hst]; rfl
+  cases hs with
+  | cut _ last => exact .last last (fun st => here st hk hv)
+  | next op run next step sub =>
+    have st := (isSStore_of_runSpine_sstore op run next step).1
+    exact .next next (fun _ => here st hk hv) (tail st hk hv _ next sub (step_sstore_world hst run).1)
+
 /-- Pass the executed store and both of its operands into the following proof. -/
 theorem storeStackAfter {key value : U256}
     (hs : SFunc.RunPrefix c x (.next (.plain .sstore) f) e)
@@ -47,13 +63,7 @@ theorem storeStackAfter {key value : U256}
     (tail : IsSStoreNode x → SStoreKey x = key → SStoreVal x = value →
       ∀ y, SFunc.RunPrefix c y f e → y.start.state.stack = rest → StoresToReturn P y e) :
     StoresToReturn P x e := by
-  have hk : SStoreKey x = key := by rw [SStoreKey, hst]; rfl
-  have hv : SStoreVal x = value := by rw [SStoreVal, hst]; rfl
-  cases hs with
-  | cut _ last => exact .last last (fun st => here st hk hv)
-  | next op run next step sub =>
-    have st := (isSStore_of_runSpine_sstore op run next step).1
-    exact .next next (fun _ => here st hk hv) (tail st hk hv _ sub (step_sstore_world hst run).1)
+  exact storeStackNext hs hst here (fun st k v y _ => tail st k v y)
 
 /-- Classify a store even on a cut, then continue with the remaining stack. -/
 theorem storeStack {key value : U256}

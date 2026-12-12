@@ -1,6 +1,7 @@
 import Blanc.Chain.DidCallSites
 import Blanc.Lift.DispatchSuffix
 import Blanc.Lift.SolcStringDecode
+import Blanc.Uniswap.V4.Usdc.PackedMigrationLoop
 import Blanc.Uniswap.V4.Usdc.StringWrite
 import Blanc.Uniswap.V4.Usdc.V2RoleFrame
 import Blanc.Uniswap.V4.Usdc.V2StringTags
@@ -29,11 +30,14 @@ def Post (F x : Frame.Run.Node) : Prop :=
     word F.start.context.calldata = 0x430239b4 ∧
     ∃ (key : U256) (base : Nat), (base = 3 ∨ base = 9) ∧
       (mapPre key.toBytes base, 0) ∈ usdcFrameRefs F ∧
-      (SStoreKey x).toNat = hashSlot (mapPre key.toBytes base) 0
+      (SStoreKey x).toNat = hashSlot (mapPre key.toBytes base) 0 ∧ Packed.MoveFlags.Safe x
+
+private def AfterWrite (F : Frame.Run.Node) (n : Nat) (x : Frame.Run.Node) : Prop :=
+  Accepted F (postKey n) x ∧ (n = 3 → Packed.MoveFlags.Safe x)
 
 private theorem postKind (symbol : n = 3 → word F.start.context.calldata = 0x430239b4) (asUsdc : RunsAs usdc F.start.context = true)
-    (accepted : Accepted F (postKey n) x) : UsdcStoreKind F x ∧ Post F x := by
-  obtain ⟨v, ok, hit⟩ := accepted
+    (accepted : AfterWrite F n x) : UsdcStoreKind F x ∧ Post F x := by
+  obtain ⟨⟨v, ok, hit⟩, safe⟩ := accepted
   unfold postKey at ok
   split at ok
   · rename_i k
@@ -61,7 +65,7 @@ private theorem postKind (symbol : n = 3 → word F.start.context.calldata = 0x4
     subst base
     rw [U256.add_zero] at store
     obtain ⟨kind, used, eq⟩ := frameMapping asUsdc seen store
-    exact ⟨kind, .inr (.inr ⟨symbol three, key, b.toNat, baseOk, used, eq⟩)⟩
+    exact ⟨kind, .inr (.inr ⟨symbol three, key, b.toNat, baseOk, used, eq, safe three⟩)⟩
   · cases ok
 
 /-- Once a long header has been written, every store through the end of
@@ -87,14 +91,14 @@ private theorem writerDetails {mask : List Bool} {p : Nat} {len ptr : U256} {res
     (run : SFunc.RunPrefix c x (helper t) e)
     (stack : x.start.state.stack = len :: ptr :: p.toU256 :: rest)
     (loc : (⟨some F⟩ : SpineOrigin).At x)
-    (after : ∀ mid, e = some mid → SpineSStoreP mid (Accepted F (postKey n))) :
+    (after : ∀ mid, e = some mid → SpineSStoreP mid (AfterWrite F n)) :
     SpineSStoreP x (Classified F) := by
   have room : p.toU256.toBytes.keccak.toNat + (len.toNat + 31) / 32 < 2 ^ 256 := by
     have bound : p.toU256.toBytes.keccak.toNat + 2 ^ 250 ≤ 2 ^ 256 := stringTail_room slot
     omega
   let old := (x.start.state.world.state.get x.start.context.recipient).storage.get p.toU256
   let R := fun z => (Write p.toU256 old len z ∧ (32 ≤ len.toNat → LongHeader x p.toU256 len)) ∨
-    Accepted F (postKey n) z
+    AfterWrite F n z
   have all : SpineSStoreP x R := by
     refine storesWithHeader (P := R) entries quiet run stack room (by omega)
       (fun _ write seen => .inl ⟨write, seen⟩) ?_
@@ -121,6 +125,9 @@ structure Checked (c : Cert) (t : Tags) (j n : Nat) (f : SFunc) (ids : List Nat)
   quiet : entriesNoSStore c.prog (List.replicate c.prog.length false) = true
   entries : entriesK c.prog c.entries (unknownEntries c ids) (postKey n) (fun _ => true) = true
   suffix : checkK c.entries (unknownEntries c ids) (postKey n) (fun _ => true) (unknownStack (n + 3)) f = true
+  migration : n = 3 → ∀ {y endN}, SFunc.RunPrefix c y f endN → n + 3 ≤ y.start.state.stack.length →
+    (∀ mid, endN = some mid → SFunc.RunPrefix c mid (.dest (.last .stop)) none) →
+    SpineSStoreP y Packed.MoveFlags.Safe
 
 def assign (ret dest : Label) (field : UInt8) (j : Nat) (f : SFunc) : SFunc :=
   .dest (.next (tag ret) (.next (byte field) (.next (.plain (.dup 3))
@@ -143,7 +150,7 @@ theorem Checked.assignStores {ids : List Nat} {p : Nat} {field : UInt8} {ret des
   have hw : x.start.state.world = x.start.state.world := rfl
   unfold assign at hs
   step_spine_all
-  refine callSuffixWith (R := Accepted F (postKey n)) (n := n + 3) checked.writer.1 ?_ hs hst ?_ ?_
+  refine callSuffixWith (R := AfterWrite F n) (n := n + 3) checked.writer.1 ?_ hs hst ?_ ?_
   · intro entry found
     have shape := checked.shape
     rw [found, Option.map_some, Option.some.injEq, Prod.mk.injEq] at shape
@@ -153,23 +160,28 @@ theorem Checked.assignStores {ids : List Nat} {p : Nat} {field : UInt8} {ret des
   · intro y endN run stack
     rw [word] at stack
     exact writerDetails checked.writer.2 checked.quiet slot small safe symbol asUsdc run stack
-  · intro y run depth loc
-    exact suffixKeys checked.entries checked.suffix run depth returned loc
+  · intro y run depth loc z mem st
+    exact ⟨suffixKeys checked.entries checked.suffix run depth returned loc z mem st,
+      fun three => checked.migration three run depth returned z mem st⟩
 
 open Blanc.Lift.Usdc.ImplV2 in
 theorem nameV2 : Checked cert v2StringTags 68 1 t_365e_c18 [69] :=
-  ⟨v2StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  ⟨v2StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel,
+    fun h => by cases h⟩
 
 open Blanc.Lift.Usdc.ImplV2_1 in
 theorem nameV21 : Checked cert v21StringTags 64 1 t_327a_c5 [65] :=
-  ⟨v21StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  ⟨v21StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel,
+    fun h => by cases h⟩
 
 open Blanc.Lift.Usdc.Impl in
 theorem nameV22 : Checked cert v22StringTags 74 1 t_3786_c5 [75, 77] :=
-  ⟨v22StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  ⟨v22StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel,
+    fun h => by cases h⟩
 
 open Blanc.Lift.Usdc.Impl in
 theorem symbolV22 : Checked cert v22StringTags 74 3 t_2556_c55 [10, 86, 96, 101, 109] :=
-  ⟨v22StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  ⟨v22StringWriter, rfl, by decide +kernel, by decide +kernel, by decide +kernel,
+    fun _ => Packed.MoveFlags.suffix⟩
 
 end Blanc.V4.Usdc.Upgrade
