@@ -21,9 +21,9 @@ theorem IsRun.unique {hist : History} {landing : BlockInProgress hist} {tx : Jau
 
 open Classical in
 /-- Each retained removal was attempted at the same starting world. -/
-theorem MinimaMet.kept {held : Holding} {ask : Ask} {root : CallMade}
-    (met : MinimaMet held ask root.attempt) : MinimaMet held ask root.kept := by
-  intro c member
+theorem attempted_removal_of_kept {root c : CallMade}
+    (member : c ∈ liquidityCallsIn root.kept) :
+    ∃ d ∈ liquidityCallsIn root.attempt, d.call = c.call := by
   obtain ⟨listed, selected⟩ := List.mem_filter.mp member
   have triedCall : ∃ d ∈ callsAmong (ownCalls [root.attempt]), d.call = c.call := by
     unfold CallMade.kept at listed
@@ -45,6 +45,13 @@ theorem MinimaMet.kept {held : Holding} {ask : Ask} {root : CallMade}
   have chosen : d ∈ liquidityCallsIn root.attempt := by
     unfold liquidityCallsIn
     exact List.mem_filter.mpr ⟨seen, by rw [same]; exact selected⟩
+  exact ⟨d, chosen, same⟩
+
+/-- Signed minima checked on the attempted calls still hold after rollback. -/
+theorem MinimaMet.kept {held : Holding} {ask : Ask} {root : CallMade}
+    (met : MinimaMet held ask root.attempt) : MinimaMet held ask root.kept := by
+  intro c member
+  obtain ⟨d, chosen, same⟩ := attempted_removal_of_kept member
   have result := met d chosen
   rw [same] at result
   exact result
