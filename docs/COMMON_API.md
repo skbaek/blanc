@@ -6486,6 +6486,14 @@ every shared module with its own summary and the branches that cite it.
 - [CalldataKeys](../Blanc/Lift/CalldataKeys.lean) gives `calldataStep`
   and `calldataStep_sound` for a distinguished calldata word loaded at
   a known byte offset. Use with `Search.keysWith`.
+- [NestedCallRecord](../Blanc/Chain/NestedCallRecord.lean) gives
+  `CallView.RanAt.recorded` for lifting the site node, child and result
+  of an inner call into the enclosing frame.
+- [DelegateRun](../Blanc/Chain/DelegateRun.lean) gives
+  `CallView.delegateRun` for a successful direct DELEGATECALL to
+  a regular account. It recovers the executed code and exact return data.
+- [DelegateReply](../Blanc/Lift/DelegateReply.lean) describes a
+  DELEGATECALL's success flag, child, calldata and output copy.
 - [SpineCallRecord](../Blanc/Chain/SpineCallRecord.lean) gives
   `spine_call_record` to recover the exact site, child and result in
   `Frame.Run.calls` from a spine member and its `nodeSpawn`.

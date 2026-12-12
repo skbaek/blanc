@@ -110,13 +110,16 @@ theorem Ledger.of_kept {before after : World} (prior : Ledger v before)
   intro a _
   cases v <;> first | exact balance a | exact congrArg (fun n : Nat => n % 2 ^ 255) (balance a)
 
+/-- Code persistence is independent of storage separation. At each edge
+choose a word different from the store key and retain only the code fact. -/
 theorem Guard.linked (checked : Guard F v act) (scope : UsdcForkScope fork)
-    (frame : UsdcRuns mainnetCodes v fork F) (apart : UsdcFrameApart F [(mapPre (addrWord usdc) 9, 0)]) :
+    (frame : UsdcRuns mainnetCodes v fork F) :
     ∀ x ∈ Frame.Run.spine F.run, Linked v x.start.state.world := by
   refine spine_all_of_edges (F := F) (P := Linked v) frame.library ?_
   intro x mem y next prior
-  exact (checked.edge scope frame mem next prior (key := 11) (by decide)
-    (fun store => (checked.paths frame x mem store).supply apart)).1
+  let k := if (SStoreKey x).toNat = 0 then 1 else 0
+  exact (checked.edge scope frame mem next prior (key := k)
+    (by unfold k; split <;> decide) (by intro _; unfold k; split <;> omega)).1
 
 theorem Guard.ledger (checked : Guard F v act) (noPay : act ≠ .pay)
     (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes v fork F)
