@@ -1,4 +1,5 @@
 import Blanc.Lift.CallDataTrack
+import Blanc.Lift.MemoryWindows
 import Blanc.Lift.Store
 
 /-! # Tracking the first bytes of an outgoing call
@@ -245,7 +246,7 @@ private theorem Packet.Matches.store {p : Packet} {ctx : CallContext}
         have hsize := memory_size_lt_memCap hpot
         change s'.memory.size < memCap at hsize
         rw [hmem] at hsize
-        have hend := memory_size_write_ge' s.memory i.toNat (bs := v.toBytes) (by
+        have hend := memory_size_write_ge s.memory i.toNat (bs := v.toBytes) (by
           intro he
           have h := congrArg List.length he
           rw [U256.length_toBytes] at h
