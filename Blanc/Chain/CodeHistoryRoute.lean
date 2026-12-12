@@ -105,6 +105,24 @@ local macro "inherited_routing" name:ident " for " op:term : command =>
 inherited_routing message_callcode_recipient for .callcode
 inherited_routing message_delegatecall_recipient for .delegatecall
 
+/-- A delegate call enters without a value move and keeps the parent block. -/
+theorem delegatecall_spawn_fields {ctx : CallContext} {s : Frame.State} {f : Frame}
+    {pending : Pending} (hn : ctx.block.rules.stateGas = none)
+    (spawn : MessageOp.step ctx s .delegatecall = .spawn f pending) :
+    f.message.kind = .call ∧ f.message.transfersValue = false ∧ f.message.context.block = ctx.block := by
+  have post : SpawnProperty (fun child => child.message.kind = .call ∧
+      child.message.transfersValue = false ∧ child.message.context.block = ctx.block)
+      (MessageOp.step ctx s .delegatecall) := by
+    have hw : WK (fun _ _ => True) s := trivial
+    simp only [MessageOp.step, hn]
+    apply spawnProperty_ofExcept (H := WK (fun _ _ => True))
+    route_walk
+    all_goals
+      apply prepareCall_property
+      exact ⟨rfl, rfl, rfl⟩
+  rw [spawn] at post
+  exact post
+
 /-- The code a call-family child runs is the code stored at the address delegation resolution
 selects, whether or not that resolution followed a designator. -/
 private theorem accessDelegation_code_resolved (rules : ForkRules) (s : Frame.State) (adr : Address) :
@@ -180,21 +198,17 @@ theorem spawn_opcode {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
   · rename_i op _
     cases he : HaltOp.step r.context r.state op <;> rw [he] at hs <;> cases hs
 
-/-- A spawned child's code agrees with the code of its recipient when the recipient holds
-nonempty nondelegating code and its caller does not delegate that account's context. -/
-theorem spawn_code_at_recipient {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
+/-- A call can use the ordinary recipient route even when the stored code is empty.
+The call kind rules out creation independently of the recipient's initial code. -/
+theorem spawn_call_code_at_recipient {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
     {a : Address} {code : ByteArray} (hs : step r = .ok (.spawn f p pc))
     (hn : r.context.block.rules.stateGas = none) (ha : f.message.context.recipient = a)
-    (hsize : code.size ≠ 0) (hc : r.state.world.state.getCode a = code)
+    (hkind : f.message.kind = .call) (hc : r.state.world.state.getCode a = code)
     (hnd : ¬ isValidDelegation code)
     (hcall : r.context.recipient = a → r.getOp ≠ some (.next (.message .callcode)))
     (hdelegate : r.context.recipient = a → r.getOp ≠ some (.next (.message .delegatecall))) :
     f.message.context.code = code := by
   obtain ⟨op, hop, ho⟩ := spawn_opcode hs
-  have hnz : (r.state.world.state.get a).code.size ≠ 0 := by
-    change (r.state.world.state.getCode a).size ≠ 0
-    rwa [hc]
-  have hkind : f.message.kind = .call := (create_recipient_ne hs hnz).resolve_right (fun h => h ha)
   cases op with
   | call =>
     have h := @message_call_direct_code r.context r.state r.state.world.state a code rfl hc hnd hn
@@ -220,6 +234,22 @@ theorem spawn_code_at_recipient {r : Frame.Running} {f : Frame} {p : Pending} {p
     have h := message_create2_kind r.context r.state
     rw [ho] at h
     cases h.symm.trans hkind
+
+/-- A spawned child's code agrees with the code of its recipient when the recipient holds
+nonempty nondelegating code and its caller does not delegate that account's context. -/
+theorem spawn_code_at_recipient {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
+    {a : Address} {code : ByteArray} (hs : step r = .ok (.spawn f p pc))
+    (hn : r.context.block.rules.stateGas = none) (ha : f.message.context.recipient = a)
+    (hsize : code.size ≠ 0) (hc : r.state.world.state.getCode a = code)
+    (hnd : ¬ isValidDelegation code)
+    (hcall : r.context.recipient = a → r.getOp ≠ some (.next (.message .callcode)))
+    (hdelegate : r.context.recipient = a → r.getOp ≠ some (.next (.message .delegatecall))) :
+    f.message.context.code = code := by
+  have hnz : (r.state.world.state.get a).code.size ≠ 0 := by
+    change (r.state.world.state.getCode a).size ≠ 0
+    rwa [hc]
+  have hkind : f.message.kind = .call := (create_recipient_ne hs hnz).resolve_right (fun h => h ha)
+  exact spawn_call_code_at_recipient hs hn ha hkind hc hnd hcall hdelegate
 
 /-- **A delegating spawn**: a `DELEGATECALL` or `CALLCODE` child keeps its caller's storage
 recipient and runs the code stored, where it is spawned, at its code address. -/

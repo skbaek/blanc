@@ -1960,7 +1960,7 @@ exact child state by `history_child_entry_at`.
 
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
-[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
+[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient (`spawn_call_code_at_recipient` includes empty code for a known call) and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
 [SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`), and
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
@@ -6444,6 +6444,21 @@ every shared module with its own summary and the branches that cite it.
   `localStorageOp` holds along the spine. It excludes messages and self-destruction.
   Use `storage_of_local_next` for one edge and `invariant_of_local_frame` to
   carry a predicate determined by the persistent state through a finishing halt.
+  `invariant_of_frame_edges` permits messages when the edge proof handles them.
+- [StaticCallStorage](../Blanc/Lift/StaticCallStorage.lean) gives
+  `storage_of_staticcall_next` for any account and key across a STATICCALL
+  without state gas. The caller need not be protected. `staticcall_resume`
+  also covers the transient storage and protected accounts.
+- [StaticReadFrame](../Blanc/Lift/StaticReadFrame.lean) gives
+  `reads_of_static_frame` for a finishing frame without stores or
+  self-destruction whose only messages are static calls. `ReadsKept`
+  records all storage words and every existing nonempty code.
+- [StaticReadDelegate](../Blanc/Lift/StaticReadDelegate.lean) lifts a
+  `StaticReadCode` proof to the caller with `reads_of_delegate_next`.
+  Supply the current target code, the operand and a proof that the
+  target has no delegation designator. `delegatecall_spawn_fields` in
+  [CodeHistoryRoute](../Blanc/Chain/CodeHistoryRoute.lean) gives the
+  child's call kind, absence of value transfer and unchanged block.
 - [PrefixExponent](../Blanc/Lift/PrefixExponent.lean) provides `cpsPre_exp`
   for an EXP step in a prefix walk with `SpineStep` and `SpineCut`.
 - [`Blanc/Lift/SpineStoreWalk.lean`](../Blanc/Lift/SpineStoreWalk.lean):
