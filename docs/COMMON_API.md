@@ -6396,6 +6396,11 @@ every shared module with its own summary and the branches that cite it.
   `readMappingKeyLast` when the base word is already at offset 32.
   `LocatedReturn.call`, `.store` and `.logThree` carry the continuation
   through a returning call, a persistent write and a three-topic event.
+- [LocatedFinish](../Blanc/Lift/LocatedFinish.lean) tracks the original
+  frame while stepping from a prefix to its committed exit. Use
+  `LocatedFinish.call` with a checked no-finish mask to obtain the actual
+  returned subrun, `FinishAhead.returnWorld` at the final return and
+  `FinishAhead.committed` to read off the resulting world property.
 - [SolcPush](../Blanc/Lift/SolcPush.lean) provides `tag`, `byte` and
   `addressMask` for fixed pushes shared by Solidity instruction trees.
 - [SolcCheckedMath](../Blanc/Lift/SolcCheckedMath.lean) proves exact natural
