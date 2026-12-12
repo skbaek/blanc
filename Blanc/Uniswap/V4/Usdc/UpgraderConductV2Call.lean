@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Usdc.UpgraderConductCall
+import Blanc.Uniswap.V4.Usdc.UpgraderConductOrder
 import Blanc.Lift.Usdc.UpgraderV2.Check
 
 /-! # The V2 upgrader's checked CALL packets
@@ -33,5 +33,19 @@ theorem upgraderV2_callConduct {F : Frame.Run.Node} (hcode : F.start.context.cod
     CallConductAt event.site.node.start event.child.message.context :=
   callConduct_of_check cert_check v2_packets hcode hpc hfp hok
     (fun _ _ _ _ h => by cases h) he hsite hop
+
+private def v2AfterHandback (entry : Nat) : Bool :=
+  ([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+    25, 39, 40, 41, 42, 43, 44, 45, 49, 50] : List Nat).contains entry
+
+private theorem v2_order : orderCheck v2PacketConfig wantedHandback v2AfterHandback cert = true := by
+  decide +kernel
+
+/-- Every SELFDESTRUCT in this upgrader follows a successful handback. -/
+theorem upgraderV2_handback {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
+    {x : Frame.Run.Node} (hx : x ∈ Frame.Run.spine F.run)
+    (hop : x.start.getOp = some (.halt .selfdestruct)) : HandbackBefore F x :=
+  handback_of_check cert_check v2_packets v2_order hcode hpc hfp hok (fun _ _ _ _ h => by cases h) hx hop
 
 end Blanc.V4.Usdc.UpgraderConduct
