@@ -1,3 +1,4 @@
+import Blanc.Chain.SpineItems
 import Blanc.Uniswap.V4.Usdc.TraceAvailable
 
 /-! # Availability for each call in the committed trace
@@ -58,17 +59,8 @@ theorem Routed.done (h : Routed F) (c : DoneAt F i) : Keeps r c.item := by
 theorem Following.each (h : Following hist run items T F) (silent : NoAdmin T)
     (apart : UsdcSlotsApart hist run r) (conduct : UsdcRolesSendNothing r items) :
     ∀ x ∈ everywhere (did F.run), Keeps r x := by
-  have rules : SpineCarry (Following hist run items T) (fun _ => False) (fun _ => True) (Keeps r) :=
-    { instruction := fun _ _ _ => trivial
-      next := fun _ _ _ => trivial
-      halt := fun _ _ _ _ _ _ => trivial
-      callDone := fun c node _ => ⟨trivial, node.done c⟩
-      enter := fun _ _ _ => trivial
-      rollback := fun _ _ _ _ => trivial
-      jumped := fun _ _ impossible => impossible.elim
-      descend := fun c node _ _ ok _ => node.childAt silent apart c ok
-      returned := fun _ _ _ _ _ _ => trivial
-      callSeen := fun c node _ _ _ => node.call silent apart conduct c }
-  exact (rules.frame F h trivial).2.2
+  exact SpineCarry.each (H := Following hist run items T) (P := Keeps r) (fun _ => trivial)
+    (fun c node => node.done c) (fun c node => node.call silent apart conduct c)
+    (fun c node ok => node.childAt silent apart c ok) h
 
 end Blanc.V4.Usdc.Trace

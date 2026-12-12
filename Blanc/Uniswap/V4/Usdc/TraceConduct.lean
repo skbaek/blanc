@@ -24,6 +24,18 @@ structure Allowed (F : Frame.Run.Node) (r : Address) : Prop where
   mint : word F.start.context.calldata = 0x40c10f19 → Packed.IsMinter F →
     sload usdc F.start.state.world 11 + (BoolFrame.quantity F).toNat < 2 ^ 127
 
+theorem book_cases {k : U256} (book : k ∈ v2BookSelectors .v22) :
+    ((k ∈ directApprovalSelectors ∨ k ∈ singleSelectors .v22) ∨ k ∈ stringSelectors .v22) ∨
+    (k = 0x23b872dd ∨ ((k ∈ selectors .v22 .cancel ∨ k ∈ selectors .v22 .pay) ∨
+      k ∈ selectors .v22 .grant)) := by
+  have cover : (v2BookSelectors .v22).all (fun k =>
+      (directApprovalSelectors ++ singleSelectors .v22 ++ stringSelectors .v22 ++
+        (0x23b872dd :: (selectors .v22 .cancel ++ selectors .v22 .pay ++
+          selectors .v22 .grant))).contains k) = true := by decide +kernel
+  have cases := List.contains_iff_mem.mp (List.all_eq_true.mp cover _ book)
+  simp only [List.mem_cons, List.mem_append] at cases
+  exact cases
+
 variable (apart : UsdcSlotsApart hist run r) (t : Tracks hist run F)
     (frame : UsdcFrame mainnetCodes .v22 fork F) (init : UsdcInitialized F.start.state.world)
     (exit : exitWorld? F.exit = some w) (allowed : Allowed F r)
@@ -49,13 +61,7 @@ theorem classify (scope : fork.ruleSet.stateGas = none) (h : UsdcUsable F.start.
       UsdcUsable w r := by
   by_cases book : word F.start.context.calldata ∈ v2BookSelectors .v22
   · right
-    have cover : (v2BookSelectors .v22).all (fun k =>
-        (directApprovalSelectors ++ singleSelectors .v22 ++ stringSelectors .v22 ++
-          (0x23b872dd :: (selectors .v22 .cancel ++ selectors .v22 .pay ++
-            selectors .v22 .grant))).contains k) = true := by decide +kernel
-    have cases := List.contains_iff_mem.mp (List.all_eq_true.mp cover _ book)
-    simp only [List.mem_cons, List.mem_append] at cases
-    rcases cases with ((approve | ordinary) | texts) | (spend | ((cancel | pay) | grant))
+    rcases book_cases book with ((approve | ordinary) | texts) | (spend | ((cancel | pay) | grant))
     · have writes := v22DirectApproval frame.toUsdcRuns rfl approve
       have ok := approvalSpared apart t writes frame
       exact localFrame frame writes.internal exit (fun x mem st => (ok x mem st).1)

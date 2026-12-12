@@ -2918,9 +2918,16 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   of the first visit with any enclosing path (`head_visit_mem`) and an event witness for
   each frame spine node (`spine_event_exists`).
 - [`Blanc/Chain/DelegateRouted.lean`](../Blanc/Chain/DelegateRouted.lean) gives `frame_visit_member_code_routed` for every visit in one frame, including rolled-back visits. [`DelegateClosed.lean`](../Blanc/Chain/DelegateClosed.lean) adds exclusion of self-destruction for code persistence across transactions.
+- [`Blanc/Chain/SpineItems.lean`](../Blanc/Chain/SpineItems.lean) provides
+  `SpineCarry.each` for observations of all steps and calls of a committed trace.
+  A property of the frame descends into successful children and suffices at each call site.
 - [`Blanc/Chain/PlaceCarry.lean`](../Blanc/Chain/PlaceCarry.lean) relates storage across
   halts and successful returns (`HaltAt.storage_kept`, `RanAt.returned_kept`) and gives
   the changed word and untouched words at a successful store (`sstore_post_world`).
+- [`Blanc/Uniswap/V4/Proof/RulesSpineMoves.lean`](../Blanc/Uniswap/V4/Proof/RulesSpineMoves.lean)
+  gives `MoveOK.of_words` for a rule book that reads only the token's own storage.
+  `SpineMoveRules.movesFrom` lifts the rules at each token store to the moves of a
+  committed frame and relates the last move world to the frame's successful exit.
 - [`Blanc/Chain/MappingWords.lean`](../Blanc/Chain/MappingWords.lean) gives the digest of a mapping entry at offset zero (`hashSlot_zero`) and the 64-byte length of an address mapping preimage (`mapPre_length`).
 - [`Blanc/Lift/WordStore.lean`](../Blanc/Lift/WordStore.lean) reads the changed slot and all other words from one persistent store via `WordStore.of_sstore`. The lemma `mapPre_addr_eq` recovers an address from equality of mapping preimages.
 - [`Blanc/Lift/BinaryDispatch.lean`](../Blanc/Lift/BinaryDispatch.lean) checks binary Solidity selector trees, including nonpayable entry, short calldata, and cuts. `BinaryDispatch.Search.toHandler` carries the entry world, selector stack and initialized memory to the selected body. `Search.quiet` verifies the complementary selectors against a closed storage-preserving mask. `verify` checks both arms of every ordering test.
@@ -6328,11 +6335,13 @@ every shared module with its own summary and the branches that cite it.
   `SpineSegAt` carries the optional `SpineOrigin` through those steppers.
   `SFunc.RunSpine.returnAt` transports the same spine-suffix evidence across an internal return.
 - [`Blanc/Lift/SpineStoreCount.lean`](../Blanc/Lift/SpineStoreCount.lean) bounds occurrences of
-  selected stores on a certified spine. `isSStore` counts successful in-frame stores
+  selected next instructions on a certified spine. `isSStore` counts successful in-frame stores
   (`isSStore_iff` identifies `IsSStoreNode`). `checkStoreCountBounds` checks the entry bounds
-  against the certificate, and `SFunc.RunSpine.count_stores_le_of_stop` transfers them to
-  recorded nodes when each counted node's executed instruction and tree continuation satisfy the
-  marker. `SFunc.RunPrefix.toSpine_of_stops` converts a certified prefix on a frame that stops,
+  against the certificate. `SFunc.RunSpine.count_next_le` bounds the count up to an internal return
+  when each counted node decodes to a `NextOp` other than `PC` and its executed instruction and
+  tree continuation satisfy the marker. `count_next_le_of_stop` bounds the full spine of a stopping
+  frame. `count_stores_le` and `count_stores_le_of_stop` specialize these bounds to `SSTORE`.
+  `SFunc.RunPrefix.toSpine_of_stops` converts a certified prefix on a frame that stops,
   with a `toSpine_of_rawFinished` specialization for successful frames.
 - [`Blanc/Lift/StoreCoverage.lean`](../Blanc/Lift/StoreCoverage.lean) characterizes a frame's stores.
   `spine_sstores_perm` derives an exact permutation of the successful in-frame stores
@@ -6565,6 +6574,11 @@ every shared module with its own summary and the branches that cite it.
   Use `storage_of_local_next` for one edge and `invariant_of_local_frame` to
   carry a predicate determined by the persistent state through a finishing halt.
   `invariant_of_frame_edges` permits messages when the edge proof handles them.
+- [SolvencyLocalWithin](../Blanc/Uniswap/V4/Proof/SolvencyLocalWithin.lean)
+  proves `within_of_local_spine` for a persistent-state observation on a
+  finishing local frame. Bound each edge's fall by its allotted charge.
+  The sum of the spine's charges suffices for the call view, and the last
+  observation agrees with the committed exit.
 - [LocalWord](../Blanc/Lift/LocalWord.lean) proves `local_word` for a predicate
   carried by writes to a single slot, and `local_word_after_store` when
   the first store establishes that predicate.
