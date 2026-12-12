@@ -78,7 +78,7 @@ def BurnRemovesIn (hist : History) (A : Frame.Run.Node) : Prop :=
     c.f.message.context.recipient = manager → c.f.message.context.caller = Posm.addr →
     calldataSelector c.f.message.context.calldata = selModifyLiquidity →
     NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
-    (∀ inside after, (PoolOp.mk c.made inside after).liquidityAsked =
+    (∀ inside after, (⟨c.made, inside, after⟩ : PoolOp).liquidityAsked =
       -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
     positionLiquidity c.state.world (positionNamed c.made) = 0
 

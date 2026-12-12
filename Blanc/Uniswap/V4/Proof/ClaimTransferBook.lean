@@ -1,3 +1,4 @@
+import Blanc.Chain.AddrWords
 import Blanc.Uniswap.V4.Proof.ClaimPermissionSeparation
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 
@@ -14,7 +15,7 @@ def claimWordPre (holder : Address) (id : U256) : Bytes :=
 theorem claimWordPre_currency (holder currency : Address) :
     claimWordPre holder currency.toU256 = claimOuterPre holder currency := by
   unfold claimWordPre claimOuterPre currencyId wordOf
-  rw [toU256_toNat]
+  rw [← addressWord_toNat, toU256_toNat]
 
 /-- The actual hash inputs and checked balance effect of a successful claim transfer. -/
 structure ClaimTransferWorldEffect (T : List Bytes) (sender recipient : Address) (id : U256)

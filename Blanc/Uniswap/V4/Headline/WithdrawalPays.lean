@@ -72,13 +72,6 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
 /-! ## 1. The pool's moments, through the block in progress -/
 
-/-- **The operations on a pool among what code did**, in the order they took effect. `opsIn` is
-this for what a block did. -/
-def opsAmong (items : List Item) (key : PoolKey) : List PoolOp :=
-  (inEffectOrder items).filterMap fun
-    | .call made inside after => if isOpOn key made then some ⟨made, inside, after⟩ else none
-    | .step _ => none
-
 theorem opsIn_eq_opsAmong {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) :
     opsIn block key = opsAmong (blockDid block) key :=
   rfl
@@ -113,7 +106,7 @@ def PaidFromReading (held : Holding) (ask : Ask) (read : World) (moments : List 
   let x := Lp.position read held.t
   ∃ (count : Nat) (removal : PoolOp),
     (moments[place + count]? = some (.op removal) ∧
-      liquidityCallsIn kept = [⟨removal.call, removal.inside, removal.after⟩]) ∧
+      liquidityCallsIn kept = [removal]) ∧
     Undisturbed moments x place count ∧
     Lp.liquidity removal.call.start held.t = held.liquidity ∧
     ∀ side : Side, ∃ credited, creditedFrom moments x side place count = .ok credited ∧

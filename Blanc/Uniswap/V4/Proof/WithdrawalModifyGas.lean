@@ -1,3 +1,4 @@
+import Blanc.Chain.AddrWords
 import Blanc.Uniswap.V4.Proof.WithdrawalCallList
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackContinue
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
@@ -176,6 +177,7 @@ theorem and_flag9_of_not_hookHas {h : Address} (hh : hookHas h 9 = false) :
   have hb : h.toU256.toNat.testBit 9 = false := by
     rw [Nat.testBit_eq_decide_div_mod_eq]
     unfold hookHas bits at hh
+    rw [addressWord_toNat]
     exact hh
   apply Nat.eq_of_testBit_eq
   intro i
@@ -899,6 +901,7 @@ private theorem zeroCallback_afterHookDisabled (h : Address) (off : hookHas h 8 
   have bitOff : h.toU256.toNat.testBit 8 = false := by
     rw [Nat.testBit_eq_decide_div_mod_eq]
     unfold hookHas bits at off
+    rw [addressWord_toNat]
     exact off
   apply Nat.eq_of_testBit_eq
   intro i

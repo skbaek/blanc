@@ -32,7 +32,7 @@ theorem nextPositionNumber_eq {F : Frame.Run.Node} (frame : PosmFrame F) (W : Wo
     nextPositionNumber W =
       (W.state.get F.start.context.recipient).storage.get (Bytes.toU256 [8]) := by
   have recip : F.start.context.recipient = Posm.addr := beq_iff_eq.mp frame.runsAs
-  rw [recip, nextPositionNumber, sload, toU256_toNat]
+  rw [recip]
   rfl
 
 /-- **A mint at its liquidity call: the call's bytes and the unminted token.** For a frame of the

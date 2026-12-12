@@ -152,18 +152,6 @@ The seven rules, each as its own definition, and their form over any stretch of 
 
 /-! ## 2. The withdrawal's call, and the calls the two contracts made in it -/
 
-/-- A call, with what its callee's code did and the world its caller resumed in. -/
-structure CallMade where
-  call : Call
-  inside : List Item
-  after : World
-
-/-- The calls among a list of items (its own, not those inside them), in order. -/
-def callsAmong (items : List Item) : List CallMade :=
-  items.filterMap fun
-    | .call made inside after => some ⟨made, inside, after⟩
-    | .step _ => none
-
 open Classical in
 /-- **The calls the two contracts made**, in the order they were made: every call in the list,
 and, inside a call whose callee is the manager or the position manager (running its own code),

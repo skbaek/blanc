@@ -1,3 +1,4 @@
+import Blanc.Chain.AddrWords
 import Blanc.Uniswap.V4.Proof.F7HookPosting
 
 /-!
@@ -50,7 +51,7 @@ theorem hookHas_toAddress_iff (raw : U256) {k : Nat} (hk : k < 160) :
   have word : (raw.and (Nat.toU256 (2 ^ k))).toNat = raw.toNat &&& 2 ^ k := by
     rw [U256.toNat_and, U256.toNat_toU256_of_lt lt]
   unfold hookHas bits
-  rw [decide_eq_true_iff, masked, Nat.pow_one]
+  rw [decide_eq_true_iff, ← addressWord_toNat, masked, Nat.pow_one]
   have tb : raw.toNat % 2 ^ 160 / 2 ^ k % 2 = 1 ↔ (raw.toNat % 2 ^ 160).testBit k = true := by
     rw [Nat.testBit_eq_decide_div_mod_eq, decide_eq_true_iff]
   rw [tb, Nat.testBit_mod_two_pow, decide_eq_true hk, Bool.true_and, ← and_two_pow_ne_zero_iff, ← word]

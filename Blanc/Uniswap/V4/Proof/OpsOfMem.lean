@@ -19,7 +19,7 @@ operation on the pool, and each such call is one.** -/
 theorem mem_opsOf {key : PoolKey} {items : List Item} {op : PoolOp} :
     op ∈ opsOf key items ↔
       Item.call op.call op.inside op.after ∈ everywhere items ∧ isOpOn key op.call = true := by
-  unfold opsOf inEffectOrder
+  unfold opsOf opsAmong inEffectOrder
   rw [List.mem_filterMap]
   constructor
   · rintro ⟨x, member, picked⟩

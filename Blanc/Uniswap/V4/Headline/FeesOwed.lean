@@ -143,10 +143,7 @@ def positionNamed (made : Call) : Pos :=
 
 /-- **An operation on a pool**: a swap, a donation or a liquidity call to the manager, with what
 its code did and the world its caller resumed in. -/
-structure PoolOp where
-  call : Call
-  inside : List Item
-  after : World
+abbrev PoolOp := CallMade
 
 /-- **A call is an operation on the pool with key `key`**: a call to the manager that ran its
 code and succeeded, selecting `swap`, `donate` or `modifyLiquidity`, on a key with the pool's id. -/
@@ -163,11 +160,16 @@ returned, if its code made that callback first, and otherwise the world it start
 (`readsPoolIn`). -/
 def PoolOp.reads (op : PoolOp) : World := readsPoolIn op.call op.inside
 
-/-- **The operations on a pool in one block**, in the order they took effect. -/
-def opsIn {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) : List PoolOp :=
-  (inEffectOrder (blockDid block)).filterMap fun
+/-- **The operations on a pool among what code did**, in the order they took effect. `opsIn` is
+this for what a block did. -/
+def opsAmong (items : List Item) (key : PoolKey) : List PoolOp :=
+  (inEffectOrder items).filterMap fun
     | .call made inside after => if isOpOn key made then some ⟨made, inside, after⟩ else none
     | .step _ => none
+
+/-- **The operations on a pool in one block**, in the order they took effect. -/
+def opsIn {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) : List PoolOp :=
+  opsAmong (blockDid block) key
 
 /-- **A moment at which the pool is looked at**: an operation on it, at the moment it reads the
 pool; or the end of a block. -/

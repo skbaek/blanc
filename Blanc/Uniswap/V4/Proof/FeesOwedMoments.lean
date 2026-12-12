@@ -25,9 +25,7 @@ open Blanc.Lift.UniswapV4.PoolManager
 
 /-- The operations on pool `key` from a list of call-view items, in effect order. -/
 def opsOf (key : PoolKey) (items : List Item) : List PoolOp :=
-  (inEffectOrder items).filterMap fun
-    | .call made inside after => if isOpOn key made then some ⟨made, inside, after⟩ else none
-    | .step _ => none
+  opsAmong items key
 
 theorem opsIn_eq_opsOf {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) :
     opsIn block key = opsOf key (blockDid block) := rfl
@@ -59,16 +57,16 @@ theorem everywhereBy_append (late : Call → List Item → Bool) (a b : List Ite
 
 theorem opsOf_append (key : PoolKey) (a b : List Item) :
     opsOf key (a ++ b) = opsOf key a ++ opsOf key b := by
-  unfold opsOf inEffectOrder
+  unfold opsOf opsAmong inEffectOrder
   rw [everywhereBy_append, List.filterMap_append]
 
 theorem opsOf_nil (key : PoolKey) : opsOf key [] = [] := by
-  unfold opsOf inEffectOrder
+  unfold opsOf opsAmong inEffectOrder
   rw [everywhereBy, List.filterMap_nil]
 
 theorem opsOf_step (key : PoolKey) (r : Frame.Running) (rest : List Item) :
     opsOf key (.step r :: rest) = opsOf key rest := by
-  unfold opsOf inEffectOrder
+  unfold opsOf opsAmong inEffectOrder
   rw [everywhereBy, List.filterMap_cons]
 
 theorem opsOf_flatMap {α : Type*} (key : PoolKey) (xs : List α) (f : α → List Item) :
@@ -81,7 +79,7 @@ theorem opsOf_flatMap {α : Type*} (key : PoolKey) (xs : List α) (f : α → Li
 theorem opsOf_nonOp_call (key : PoolKey) {made : Call} {inside : List Item} {after : World}
     (h : isOpOn key made = false) :
     opsOf key [.call made inside after] = opsOf key inside := by
-  unfold opsOf inEffectOrder
+  unfold opsOf opsAmong inEffectOrder
   rw [everywhereBy]
   by_cases hl : takesEffectLate made inside = true
   · rw [ite_eq_left hl, everywhereBy, List.append_nil, List.filterMap_append, List.filterMap_cons]
@@ -95,7 +93,7 @@ theorem opsOf_nonOp_call (key : PoolKey) {made : Call} {inside : List Item} {aft
 theorem opsOf_op_call_early (key : PoolKey) {made : Call} {inside : List Item} {after : World}
     (hop : isOpOn key made = true) (hlate : takesEffectLate made inside = false) :
     opsOf key [.call made inside after] = ⟨made, inside, after⟩ :: opsOf key inside := by
-  unfold opsOf inEffectOrder
+  unfold opsOf opsAmong inEffectOrder
   rw [everywhereBy, ite_eq_right (by rw [hlate]; decide), everywhereBy, List.append_nil,
     List.filterMap_cons]
   dsimp only
@@ -106,7 +104,7 @@ theorem opsOf_op_call_late (key : PoolKey) {made : Call} {inside : List Item} {a
     (hop : isOpOn key made = true) (hlate : takesEffectLate made inside = true) :
     opsOf key [.call made inside after] =
       opsOf key (splitAfterFirstCall inside).1 ++ ⟨made, inside, after⟩ :: opsOf key (splitAfterFirstCall inside).2 := by
-  unfold opsOf inEffectOrder
+  unfold opsOf opsAmong inEffectOrder
   rw [everywhereBy, ite_eq_left hlate, everywhereBy, List.append_nil, List.filterMap_append,
     List.filterMap_cons]
   dsimp only
@@ -971,12 +969,12 @@ private theorem updateSegment_opStep {S₀ listed : List Bytes}
       KeepsPoolPrices (S₀ ++ listed) (nodeWorldN F) (nodeWorldN n)) :
     OpStep (S₀ ++ listed) key ⟨made, did F.run, resumed⟩ (nodeWorldN m) ∧
       (calldataSelector F.start.context.calldata = selModifyLiquidity → SpineSStoreP m (fun _ => False)) := by
-  have hreads : (PoolOp.mk made (did F.run) resumed).reads = nodeWorldN u := by
+  have hreads : (⟨made, did F.run, resumed⟩ : PoolOp).reads = nodeWorldN u := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start updNode).2
   have hEqUN : ∀ k, sload manager (nodeWorldN u) k = sload manager (nodeWorldN n) k :=
     Owed.update_prefix_of_recipientOK view.frame facts.recipient updStart updNode
-  have hRelReads : RelOn (S₀ ++ listed) (PoolOp.mk made (did F.run) resumed).reads Gstart := by
+  have hRelReads : RelOn (S₀ ++ listed) (⟨made, did F.run, resumed⟩ : PoolOp).reads Gstart := by
     rw [hreads]; exact relOn_sload hEqUN booksStart
   have hpoolId : (frameKey F).id = key.id := by
     have hop := of_decide_eq_true isOp; rw [view.calldata] at hop; exact hop.2.2.2.2
@@ -1173,10 +1171,10 @@ private theorem opChain_fromUpdateSegment {S₀ listed : List Bytes}
     OpChain (S₀ ++ listed) key (nodeWorldN nStart) (nodeWorldN last)
       (⟨made, did F.run, resumed⟩ :: opsOf key (did nStart.run)) := by
   let S := S₀ ++ listed
-  have hreads : (PoolOp.mk made (did F.run) resumed).reads = nodeWorldN uUpd := by
+  have hreads : (⟨made, did F.run, resumed⟩ : PoolOp).reads = nodeWorldN uUpd := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start hUpdNode).2
-  have hStartToReads : QuietOnPool S key (nodeWorldN nStart) (PoolOp.mk made (did F.run) resumed).reads := by
+  have hStartToReads : QuietOnPool S key (nodeWorldN nStart) (⟨made, did F.run, resumed⟩ : PoolOp).reads := by
     rw [hreads]
     exact .of_sload (Owed.update_prefix_of_recipientOK view.frame facts.recipient hUpdStart hUpdNode)
   have tailQuiet : ∀ {prevM nM : Frame.Run.Node}

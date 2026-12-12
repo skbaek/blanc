@@ -152,7 +152,7 @@ def feesPre (c : Address) : Bytes := mapPre (addrWord c) 1
 def protocolFeesAccrued (w : World) (c : Address) : Nat := sload manager w (hashSlot (feesPre c) 0)
 
 /-- The ERC-6909 id of a currency: `uint256(uint160(c))`. -/
-def currencyId (c : Address) : Nat := c.toU256.toNat
+def currencyId (c : Address) : Nat := c.toNat
 
 /-- Preimages of `balanceOf[h][id]`: the inner `keccak(h ‖ 4)` and the outer `keccak(id ‖ inner)`. -/
 def claimInnerPre (h : Address) : Bytes := mapPre (addrWord h) 4
@@ -345,7 +345,7 @@ def balanceDeltaPart (x : Nat) (i : Fin 2) : Int :=
   if i = 0 then Blanc.CL.wrapI 128 (bits x 128 128) else Blanc.CL.wrapI 128 (bits x 0 128)
 
 /-- A hook's permission bit (`Hooks.hasPermission`: the address's low bits). -/
-def hookHas (hooks : Address) (bit : Nat) : Bool := (bits (hooks.toU256.toNat) bit 1) = 1
+def hookHas (hooks : Address) (bit : Nat) : Bool := (bits hooks.toNat bit 1) = 1
 
 /-- `BEFORE_SWAP_RETURNS_DELTA_FLAG = 1 << 3`. -/
 def beforeSwapReturnsDeltaBit : Nat := 3

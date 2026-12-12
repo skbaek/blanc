@@ -195,7 +195,8 @@ def CarriesAddition (entry : Entry) (move : Addition) (ask : AddAsk) (pay : Paym
 /-! ## 3. The position an addition is about -/
 
 /-- **The number the position manager gives its next position** (`nextTokenId`). -/
-def nextPositionNumber (w : World) : U256 := (sload Posm.addr w Posm.nextTokenIdSlot).toU256
+def nextPositionNumber (w : World) : U256 :=
+  (w.state.getStorage Posm.addr).get Posm.nextTokenIdSlot.toU256
 
 /-- **The number of the position an addition is about**, where its call starts: for a minting, the
 next number; for an increase, the one named. -/

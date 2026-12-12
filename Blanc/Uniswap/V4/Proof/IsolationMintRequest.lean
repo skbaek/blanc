@@ -424,8 +424,7 @@ theorem mintRequest_frame_owner {hist : History} {freshAt posmFreshAt readAt : N
   have toNumber : ∀ {w w' : World}, sload Posm.addr w Posm.nextTokenIdSlot =
       sload Posm.addr w' Posm.nextTokenIdSlot → nextPositionNumber w = nextPositionNumber w' := by
     intro w w' h
-    unfold nextPositionNumber
-    rw [h]
+    exact U256.toNat_inj _ _ h
   cases entry with
   | withoutUnlock =>
     obtain ⟨G, reached⟩ := reach made inside after hm (.inr posm.1) kept
