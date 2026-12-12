@@ -128,5 +128,44 @@ theorem RanAt.next_onSpine {F : Frame.Run.Node} {i : Nat} (rc : RanAt F i) :
   rw [hd, List.getElem?_drop] at h1
   exact h1
 
+/-- Without a spawning step on a frame's spine, all its visits lie on that spine. -/
+theorem visit_mem_spine_of_noSpawn {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out))
+    (noSpawn : ∀ x ∈ Frame.Run.spine t, ∀ f p pc, step x.start ≠ .ok (.spawn f p pc))
+    {v : Frame.Run.Visit} (hv : v ∈ Frame.Run.visits t) : v.node ∈ Frame.Run.spine t := by
+  obtain ⟨ev, he, hx⟩ := List.mem_filterMap.mp hv
+  cases ev with
+  | exit => cases hx
+  | visit u =>
+    simp only [Frame.Run.Event.visit?, Option.some.injEq] at hx
+    subst u
+    exact go t noSpawn v he
+where
+  go {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
+      (noSpawn : ∀ x ∈ Frame.Run.spine t, ∀ f p pc, step x.start ≠ .ok (.spawn f p pc))
+      {path : List Nat} {kept start : Bool} {enc : List CallContext} {counter : Nat}
+      (v : Frame.Run.Visit) (hv : Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept start enc counter) :
+      v.node ∈ Frame.Run.spine t := by
+    cases t with
+    | halt hs =>
+      rw [Frame.Run.eventsFrom, List.mem_singleton] at hv
+      cases hv
+      exact List.mem_of_getElem? (spine_zero _)
+    | next hs rest =>
+      rw [Frame.Run.eventsFrom] at hv
+      rcases List.mem_cons.mp hv with he | he
+      · cases he
+        exact List.mem_of_getElem? (spine_zero _)
+      · rw [Frame.Run.spine] at noSpawn ⊢
+        exact List.mem_cons_of_mem _ (go rest (fun x hx => noSpawn x (List.mem_cons_of_mem _ hx)) v he)
+    | callDone hs he hres rest =>
+      exact (noSpawn ⟨_, _, .callDone hs he hres rest⟩ (List.mem_of_getElem? (spine_zero _)) _ _ _ hs).elim
+    | callRan hs he child hres rest =>
+      exact (noSpawn ⟨_, _, .callRan hs he child hres rest⟩ (List.mem_of_getElem? (spine_zero _)) _ _ _ hs).elim
+    | callDoneEnd hs he hres =>
+      exact (noSpawn ⟨_, _, .callDoneEnd hs he hres⟩ (List.mem_of_getElem? (spine_zero _)) _ _ _ hs).elim
+    | callRanEnd hs he child hres =>
+      exact (noSpawn ⟨_, _, .callRanEnd hs he child hres⟩ (List.mem_of_getElem? (spine_zero _)) _ _ _ hs).elim
+  termination_by sizeOf t
 
 end Blanc.Chain.CallView
