@@ -6472,6 +6472,10 @@ every shared module with its own summary and the branches that cite it.
 - [SpineCallRecord](../Blanc/Chain/SpineCallRecord.lean) gives
   `spine_call_record` to recover the exact site, child and result in
   `Frame.Run.calls` from a spine member and its `nodeSpawn`.
+- [SolcRecovery](../Blanc/Lift/SolcRecovery.lean) gives `ready` for
+  Solidity's ECRECOVER setup, including the cleared result slot and
+  `Room` for all four input words. `returnBase` preserves the pointer
+  at byte 64 across a successful call.
 - [StaticCallRoute](../Blanc/Lift/StaticCallRoute.lean) proves
   `staticcall_direct` and `staticcall_precompile` when code delegation
   and state gas are off. [EcrecoverResult](../Blanc/Chain/EcrecoverResult.lean)
