@@ -41,7 +41,9 @@ structure ReachedCall (a : Address) (P : Frame.Run.Node → Prop) (F : Frame.Run
     (made.after = made.call.start ∧ ∃ (prior : List Item) (site : Frame.Run.Node)
         (f : Frame) (p : Pending) (pc : Nat), ReachedOutside a F prior site ∧
       step site.start = .ok (.spawn f p pc) ∧
-      resumeCaller site.start.context.block.rules f p made.call.result = .error site.exit)
+      resumeCaller site.start.context.block.rules f p made.call.result = .error site.exit ∧
+      site.start.context.recipient ≠ a ∧ enteredNode? site = some G ∧
+      enter f = .run G.start ∧ made.call.message = f.message)
 
 /-- A call whose entry finished immediately, reached at the spawning instruction. Its recorded
 post-world is the resumed caller's world, or the call's entry world if the caller failed to take
@@ -189,7 +191,7 @@ private theorem callsTried_reached_or_done_aux {a : Address} {P : Frame.Run.Node
     · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨[Item.step r], rfl, .inl ⟨⟨cr, raw, childRun⟩, ?_⟩⟩
       exact ⟨ReachedOutside.enter other rfl (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl,
-        .inr ⟨rfl, [], _, f, pending, pc, .here _, hs, hres⟩⟩
+        .inr ⟨rfl, [], _, f, pending, pc, .here _, hs, hres, other, rfl, hen, rfl⟩⟩
     rcases List.mem_append.mp member with member | member
     · obtain ⟨extra, before, reached⟩ :=
         callsTried_reached_or_done_aux child _ childP childRun (Blanc.Lift.spine_self_mem _) _ member outside

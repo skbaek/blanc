@@ -93,7 +93,7 @@ theorem Live.retained (live : Live landing root freshAt readAt r)
       rw [kept, made, after]
       exact ⟨fun entry => back.rules entry live.silent live.reading.apart recent,
         fun roles _ _ _ mem => back.keeps live.silent live.reading.apart roles (fun _ m => m) _ mem⟩
-    · obtain ⟨_, _, _, _, _, _, walk, spawn, lost⟩ := same
+    · obtain ⟨_, _, _, _, _, _, walk, spawn, lost, _⟩ := same
       exact ((OpenSite.root live.current).reached walk |>.noLostSuccess spawn lost ok).elim
   · obtain ⟨_, _, walk⟩ := done.reached
     obtain ⟨f, _, _, spawn, _, message, start, resumed | ended⟩ := done.spawn
