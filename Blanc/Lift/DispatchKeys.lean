@@ -67,6 +67,20 @@ theorem Search.noStores (d : Search c) {mask : List Bool} {sel : U256} {target :
 def LocalOps (x : Frame.Run.Node) (_ : Option Frame.Run.Node) : Prop :=
   SpineAll (fun y => localStorageOp y.start.getOp = true) x
 
+/-- A storage-quiet handler in particular makes no external calls. -/
+theorem LocalOps.of_quiet {x : Frame.Run.Node} (quiet : StorageQuiet x none) : LocalOps x none := by
+  intro n mem
+  have ok : storageQuietOp n.start.getOp = true := quiet n mem
+  unfold localStorageOp
+  split
+  · rename_i eq
+    rw [eq] at ok
+    cases ok
+  · rename_i eq
+    rw [eq] at ok
+    cases ok
+  · rfl
+
 private theorem local_op {op : Op} (quiet : OpQuiet (some op) = true) :
     localStorageOp (some op) = true := by
   unfold localStorageOp

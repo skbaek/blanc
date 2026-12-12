@@ -1,6 +1,6 @@
 import Blanc.Lift.PackedAddress
 import Blanc.Lift.ShuffleInputs
-import Blanc.Uniswap.V4.Usdc.V1Admin
+import Blanc.Uniswap.V4.Usdc.SlotEight
 import Blanc.Uniswap.V4.Usdc.V1WriteWalk
 
 /-! V1 role changes and the initialization byte above the master minter. -/
@@ -10,20 +10,6 @@ namespace Blanc.V4.Usdc
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.Usdc.ImplV1 Blanc.V4.Headline V1Walk
 
 private abbrev roleStore (x : Frame.Run.Node) := (SStoreKey x).toNat < 3
-
-private def minterStore (x : Frame.Run.Node) : Prop :=
-  (SStoreKey x).toNat = 8 ∧
-    (SStoreVal x).toNat / 2 ^ 160 =
-      sload x.start.context.recipient x.start.state.world 8 / 2 ^ 160
-
-private theorem roleLast {P : Frame.Run.Node → Prop} {x : Frame.Run.Node} {endN : Option Frame.Run.Node} {f : SFunc}
-    (hs : SFunc.RunPrefix cert x (.next (.plain .sstore) f) endN)
-    (small : P x) (free : f.noSStore noEntries = true) :
-    StoresToReturn P x endN := by
-  cases hs with
-  | cut _ last => exact StoresToReturn.last last (fun _ => small)
-  | next _ _ next _ tail =>
-    exact StoresToReturn.next next (fun _ => small) (StoresToReturn.quiet noEntries_checked tail free)
 
 private theorem pauseBody {x : Frame.Run.Node} (endN : Option Frame.Run.Node) {f : SFunc}
     (hs : SFunc.RunPrefix cert x f endN) (which : f = t_1933_c18 ∨ f = t_22d1_c25) :
@@ -40,7 +26,7 @@ private theorem pauseBody {x : Frame.Run.Node} (endN : Option Frame.Run.Node) {f
     refine cpsPre_exp hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     step_spine_all
-    refine roleLast hs ?_ rfl
+    refine StoresToReturn.storeQuietTail noEntries_checked hs rfl ?_
     unfold roleStore SStoreKey
     rw [hst, List.headD_cons]
     decide
@@ -72,7 +58,7 @@ private theorem roleBody {P : Frame.Run.Node → Prop} {x : Frame.Run.Node} (e :
           refine cpsPre_exp hs hc hst hm hw ?_
           intro nx hs hc hst hm hw
           step_spine_all
-          refine roleLast hs ?_ rfl
+          refine StoresToReturn.storeQuietTail noEntries_checked hs rfl ?_
           first
           | unfold roleStore SStoreKey
             rw [hst, List.headD_cons]
@@ -161,18 +147,6 @@ theorem v1MasterMinter_stores {F : Frame.Run.Node} {codes : UsdcCodes} {fork : F
     (roleDispatch (P := minterStore) (idx := 75) (sub := 32) (n := 32) (f := t_09c5_c75)
       (g := t_27ae_c32) frame runtime sel (by decide +kernel) rfl rfl rfl rfl
       (fun _ _ run => roleUpdate run (.inr (.inr (.inr ⟨rfl, rfl⟩))))).done
-  constructor
-  · intro x mem st
-    obtain ⟨key, high⟩ := stores x mem st
-    have recipient : F.start.context.recipient = usdc := beq_iff_eq.mp frame.runsAs
-    rw [spine_context F.run x mem, recipient] at high
-    refine .plain (by rw [key]; decide) ?_ ?_
-    · intro _ formed
-      rw [high]
-      exact formed.1
-    · rw [key]
-      exact fun bad => (show 8 ∉ usdcStringSlots by decide) bad |>.elim
-  · intro x mem st
-    exact .plain (by rw [(stores x mem st).1]; decide)
+  exact minterStore_classified frame stores
 
 end Blanc.V4.Usdc

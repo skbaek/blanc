@@ -49,6 +49,16 @@ theorem StoresToReturn.quiet {c : Cert} {mask : List Bool} {f : SFunc}
     StoresToReturn P nd endN :=
   run.noSStore_of_tree checked free
 
+/-- A store followed by a checked store-free remainder. -/
+theorem StoresToReturn.storeQuietTail {c : Cert} {x : Frame.Run.Node} {mask : List Bool} {e : Option Frame.Run.Node} {t : SFunc}
+    (checked : entriesNoSStore c.prog mask = true)
+    (hs : SFunc.RunPrefix c x (.next (.plain .sstore) t) e)
+    (free : t.noSStore mask = true) (here : P x) : StoresToReturn P x e := by
+  cases hs with
+  | cut _ last => exact StoresToReturn.last last (fun _ => here)
+  | next _ _ next _ tail =>
+    exact StoresToReturn.next next (fun _ => here) (StoresToReturn.quiet checked tail free)
+
 /-- Check an internal helper and its caller's suffix separately. No return is
 required and either part may stop before reaching its final instruction. -/
 theorem StoresToReturn.callNextEdge {o : SpineOrigin} {c : Cert} {idx : Nat} {g f : SFunc}
