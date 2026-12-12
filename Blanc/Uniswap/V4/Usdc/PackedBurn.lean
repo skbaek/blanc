@@ -1,3 +1,4 @@
+import Blanc.Lift.LocatedWordStore
 import Blanc.Uniswap.V4.Usdc.PackedLedger
 import Blanc.Uniswap.V4.Usdc.V2BurnFrame
 
@@ -16,7 +17,7 @@ variable {F x y : Frame.Run.Node} {amount d u : U256} {rest : List U256} {w : Wo
 
 /-- In addition to the accounting equation, burning never raises supply. -/
 def Burn (F : Frame.Run.Node) (before after : World) : Prop :=
-  ∃ mid total balance, WordStore usdc 11 total before mid ∧
+  ∃ mid total balance, LocatedWordStore F usdc 11 total before mid ∧
     Store F F.start.context.caller balance mid after ∧ total ≤ sload usdc before 11 ∧
     (11 ≠ v1BalanceSlot F.start.context.caller →
       balance + sload usdc before 11 = usdcToken.balance before F.start.context.caller + total)
@@ -24,7 +25,7 @@ def Burn (F : Frame.Run.Node) (before after : World) : Prop :=
 theorem Burn.supply {after : World} (effect : Burn F w after) :
     Supply F F.start.context.caller w after := by
   obtain ⟨_, _, _, written, store, _, accounting⟩ := effect
-  exact ⟨_, _, _, written, store, accounting⟩
+  exact ⟨_, _, _, written.toWordStore, store, accounting⟩
 
 private theorem burnStores {total bal : U256}
     (hs : SFunc.RunSpine cert x t_24b4_c54 (some y))
@@ -37,8 +38,8 @@ private theorem burnStores {total bal : U256}
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_24b4_c54 at hs
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (show (Bytes.toU256 [11]).toNat = 11 from rfl) ?_
-  intro nx mid hs hc hst hm hw first
+  refine LocatedReturn.storeAt hs hc hst hm hw (show (Bytes.toU256 [11]).toNat = 11 from rfl) ?_
+  intro nx mid hs hc hst hm hw first site
   rw [asUsdc] at first
   step_spine_all
   refine LocatedReturn.call hs hc hst hw ?_
@@ -64,7 +65,7 @@ private theorem burnStores {total bal : U256}
   intro r ended _ out _ world _ last same
   cases Option.some.inj (ended.symm.trans same)
   rw [world]
-  refine ⟨mid, _, _, first, second, by omega, ?_⟩
+  refine ⟨mid, _, _, ⟨first, _, site⟩, second, by omega, ?_⟩
   intro _
   omega
 

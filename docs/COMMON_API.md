@@ -6334,6 +6334,10 @@ every shared module with its own summary and the branches that cite it.
   recorded nodes when each counted node's executed instruction and tree continuation satisfy the
   marker. `SFunc.RunPrefix.toSpine_of_stops` converts a certified prefix on a frame that stops,
   with a `toSpine_of_rawFinished` specialization for successful frames.
+- [`Blanc/Lift/StoreCoverage.lean`](../Blanc/Lift/StoreCoverage.lean) characterizes a frame's stores.
+  `spine_sstores_perm` derives an exact permutation of the successful in-frame stores
+  from a count bound and a matching list of distinct observed witnesses. The permutation
+  retains multiplicities. `StoreSite.ne_of_key_ne` separates two sites with different keys.
 - [`Blanc/Lift/StoresFirst.lean`](../Blanc/Lift/StoresFirst.lean): **stores before calls**.
   `StoresFirst nd` says no `SSTORE` on `nd`'s spine lies at or after a call node. The kernel check
   `SFunc.storesFirst pre post msgFree` (with `entriesStoresFirst` for jump targets) lets a tree store
@@ -6504,6 +6508,8 @@ every shared module with its own summary and the branches that cite it.
   topic count. Use `.logThree` for the three-topic case.
   Use `.storeAt` to retain a `StoreSite` with the spine node, operands
   and both worlds of the individual write, including a same-value write.
+  [LocatedWordStore](../Blanc/Lift/LocatedWordStore.lean) pairs the site
+  with the corresponding `WordStore` for use after the helper returns.
 - [ClaimReturn](../Blanc/Lift/ClaimReturn.lean) extends `BinaryDispatch.LocatedClaim`
   with `resume` for inspecting both the callee and its continuation and
   `returned` for reading the root exit at a finishing RETURN.

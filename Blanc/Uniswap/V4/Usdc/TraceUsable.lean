@@ -87,21 +87,21 @@ theorem delegated (change : Packed.Delegated F after) (h : UsdcUsable F.start.st
 theorem burn (change : Packed.Burn F before after) (h : UsdcUsable before r) :
     UsdcUsable after r := by
   obtain ⟨_, _, _, written, change, le, _⟩ := change
-  exact store apart t change (supply apart written (le.trans_lt h.2) h)
+  exact store apart t change (supply apart written.toWordStore (le.trans_lt h.2) h)
 
 theorem mint {x : U256} (change : Packed.Issued F a x after)
     (limit : Packed.IsMinter F → sload usdc F.start.state.world 11 + x.toNat < 2 ^ 127)
     (h : UsdcUsable F.start.state.world r) : UsdcUsable after r := by
   obtain ⟨role, _, _, _, first, second, ⟨seen, _, quota⟩, _⟩ := change
   exact mapping apart (addrWord_length F.start.context.caller) (by decide) (by decide)
-    (t.seen (mapPre_length _ 13) seen) quota
-    (store apart t second (supply apart first (limit role) h))
+    (t.seen (mapPre_length _ 13) seen) quota.toWordStore
+    (store apart t second (supply apart first.toWordStore (limit role) h))
 
 theorem flag {bit : U256} (change : Packed.FlagResult F a bit before after)
     (clear : a = manager ∨ a = r → bit = 0) (h : UsdcUsable before r) :
     UsdcUsable after r := by
   obtain ⟨⟨seen, _, written, _⟩, reset⟩ := change
-  refine balance apart written (t.balance seen) ?_ h
+  refine balance apart written.toV1BalanceStore (t.balance seen) ?_ h
   intro endpoint
   rw [← written.writes]
   exact reset (clear endpoint)

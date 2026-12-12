@@ -78,7 +78,8 @@ private theorem arg_of_matches {r : Report} {s : Frame.Running} {ctx : CallConte
     change (U256.and (U256.and _ mask160) mask160).toNat = (U256.and _ mask160).toNat
     simp only [U256.toNat_and, Nat.and_assoc, Nat.and_self]
 
-private theorem selector_eq {ctx : CallContext} {n : Nat}
+/-- Read the proxy's selector word from the call tracer's selector. -/
+theorem selector_eq {ctx : CallContext} {n : Nat}
     (hn : n < 2 ^ 32) (h : calldataSelector ctx.calldata = n) : selW ctx = n.toU256 := by
   have hs := calldataSelectorWord_shr h hn
   unfold selW

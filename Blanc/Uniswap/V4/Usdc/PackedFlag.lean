@@ -18,9 +18,13 @@ open V1Walk
 
 variable {a : Address} {post : World}
 
+structure FlagStore (F : Frame.Run.Node) (a : Address) (value : Nat)
+    (before after : World) : Prop extends V1BalanceStore a value before after where
+  site : ∃ n, StoreSite F (v1BalanceSlot a) value before after n
+
 def Flag (F : Frame.Run.Node) (a : Address) (before after : World) : Prop :=
   (mapPre (addrWord a) 9, 0) ∈ usdcFrameRefs F ∧
-    ∃ value, V1BalanceStore a value before after ∧ value % 2 ^ 255 = usdcToken.balance before a
+    ∃ value, FlagStore F a value before after ∧ value % 2 ^ 255 = usdcToken.balance before a
 
 theorem Flag.ledger (effect : Flag F a w post)
     (apart : ∀ b : Address, UsdcFrameApart F [(mapPre (addrWord b) 9, 0)])
@@ -69,8 +73,8 @@ private theorem flagStore {value : U256}
   refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ a) ?_
   intro nx hs hc hst hm hw seen
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (v1BalanceKey_toNat a) ?_
-  intro nx post hs hc hst hm hw written
+  refine LocatedReturn.storeAt hs hc hst hm hw (v1BalanceKey_toNat a) ?_
+  intro nx post hs hc hst hm hw written site
   rw [asUsdc] at written
   step_spine_all
   refine cpsStep_ret hs hc hst hm hw ?_
@@ -78,7 +82,7 @@ private theorem flagStore {value : U256}
   cases Option.some.inj (ended.symm.trans same)
   rw [world]
   refine ⟨out, ⟨frameHashSeen (beq_iff_eq.mpr asUsdc) seen, _,
-    ⟨written.writes, written.other⟩, unchanged⟩, ?_⟩
+    ⟨⟨written.writes, written.other⟩, _, site⟩, unchanged⟩, ?_⟩
   intro zero
   exact lt_of_eq_of_lt written.writes (reset zero)
 
