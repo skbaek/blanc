@@ -567,6 +567,12 @@ CONTRACTS = {
         "Lift.AlmProxy.Role",
     ],
     "uniswap-v4-pool-manager": [
+        "Uniswap.V4.Proof.F7AssemblyAxioms",
+        "Uniswap.V4.Proof.F3SessionReturn",
+        "Uniswap.V4.Proof.F3SessionOperation",
+        "Uniswap.V4.Proof.F3SessionFunds",
+        "Uniswap.V4.Proof.F3SessionCalls",
+        "Uniswap.V4.Proof.F3ProtocolSegment",
         "Lift.UniswapV4.PoolManager.UnlockDecoder2",
         "Lift.UniswapV4.PoolManager.UnlockDecoder1",
         "Lift.UniswapV4.PoolManager.UnlockDecoder0",
@@ -1345,6 +1351,8 @@ CONTRACTS = {
 }
 
 COMPOSITION = {
+    "Composition.Uniswap.V4.Proof.F3SessionStores": ("uniswap-v4-pool-manager", "uniswap-v4-position-manager"),
+    "Composition.Uniswap.V4.Proof.F3SessionCallsAxioms": ("uniswap-v4-pool-manager", "uniswap-v4-position-manager"),
     "Composition.Uniswap.V4.Usdc.BehavesAxioms": ("uniswap-v4-pool-manager", "uniswap-v4-position-manager", "uniswap-v4-usdc"),
     "Composition.Uniswap.V4.Usdc.Behaves": ("uniswap-v4-pool-manager", "uniswap-v4-position-manager", "uniswap-v4-usdc"),
     "Composition.Uniswap.V4.Proof.IntegrityManagerForwardData": ("uniswap-v4-pool-manager", "uniswap-v4-position-manager"),

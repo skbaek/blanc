@@ -17,14 +17,6 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.Head
 def pricedAsk : Ask :=
   { WidenedRequest.ask with gas := ⟨0, usdcTransferGasFresh⟩ }
 
-/-- The position and ticks used for pricing, in the state before the transaction. -/
-def LandingReads (w : World) : Prop :=
-  let p := Lp.position w WidenedRequest.held.t
-  p.key.currency0 = 0 ∧ p.lo.val = -200824 ∧ p.hi.val = -197312 ∧
-    tick w p.key = -201777 ∧
-    tickLiquidityGrossAt w.state p.key p.lo.val = 3259719039773903867 ∧
-    tickLiquidityGrossAt w.state p.key p.hi.val = 2150416333532927
-
 theorem figure_of_landing_reads {w : World} {fork : Fork} (reads : LandingReads w)
     (nonce : (w.state.get WidenedRequest.held.owner).nonce = 368)
     (code : (w.state.get WidenedRequest.held.owner).code.size = 0) :

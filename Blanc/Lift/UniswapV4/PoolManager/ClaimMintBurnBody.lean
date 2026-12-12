@@ -345,46 +345,6 @@ theorem c129_delta_state_run {T : Frame.Run.Node} {ctx : CallContext} {s : Frame
     intro sf hstf hmf hwf
     exact ⟨hstf, fun j _ => hmf j, (congrArg World.state hwf).trans hws⟩
 
-theorem c122_claim_decode {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
-    {sz ret : U256} {rest : List U256} {mem : Memory} {w : World} {o : Outcome}
-    (hs : SFunc.RunP (StepIn T) cert.prog ctx s t_2d85_c122 o)
-    (hst : s.stack = sz :: ret :: rest) (hm : s.memory.ByteEq mem) (hw : s.world = w) :
-    ReturnsPred (fun s' =>
-      calldataWord ctx.calldata 4 = calldataWord ctx.calldata 4 &&& mask160 ∧
-      s'.stack = calldataWord ctx.calldata 0x44 :: calldataWord ctx.calldata 0x24 ::
-        calldataWord ctx.calldata 4 :: rest ∧
-      s'.memory.ByteEq mem ∧ s'.world = w) o := by
-  dsimp only [t_2d85_c122] at hs
-  step_runp_all
-  apply runp_branch hs hst hm hw
-  · intro s _ hs hst hm hw
-    dsimp only [t_2db0_c122] at hs
-    step_runp_all
-    apply runp_branch hs hst hm hw
-    · intro s ok hs hst hm hw
-      have h4 : (Bytes.toU256 [0x04]).toNat = 4 := by decide
-      have h24 : (Bytes.toU256 [0x24]).toNat = 0x24 := by decide
-      have h44 : (Bytes.toU256 [0x44]).toNat = 0x44 := by decide
-      have hmask : Bytes.toU256 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-          0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] = mask160 := rfl
-      rw [h4, hmask] at ok
-      have clean : calldataWord ctx.calldata 4 = calldataWord ctx.calldata 4 &&& mask160 :=
-        u256_sub_eq_zero_iff_eq.mp ok
-      dsimp only [t_2dd0_c122] at hs
-      step_runp_all
-      rw [h4, h24, h44] at hst
-      apply runp_ret hs hst hm hw
-      intro next hst hm hw'
-      exact ⟨clean, hst, hm, hw'⟩
-    · intro s _ hs hst hm hw
-      dsimp only [t_0330_c122] at hs
-      step_runp_all
-      exact runp_last_revert_ret hs
-  · intro s _ hs hst hm hw
-    dsimp only [t_0330_c122] at hs
-    step_runp_all
-    exact runp_last_revert_ret hs
-
 private theorem c132_log4_stop {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {words : List U256} {m : Memory} {w : World} {o : Outcome}
     {x0 x1 x2 x3 x4 x5 x6 : U256}

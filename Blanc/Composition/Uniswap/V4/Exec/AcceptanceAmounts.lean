@@ -10,18 +10,6 @@ namespace Blanc.V4.Witness.Acceptance
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.Headline
 
-/-- The range, price and six growth readings at entry to the manager's removal. -/
-def RemovalReads (w : World) : Prop :=
-  let p := Lp.position w WidenedRequest.held.t
-  (p.lo.val = -200824 ∧ p.hi.val = -197312 ∧
-    sqrtPrice w p.key = 3292892235306196220391531 ∧ tick w p.key = -201777) ∧
-    (tickInfo w p.key (-200824)).outside 0 = 20428010232718107424821822702052514208752 ∧
-    (tickInfo w p.key (-197312)).outside 0 = 1381183702755356671245282964947963801180 ∧
-    positionLast w p 0 = 1828166686068283292014856746410710664112 ∧
-    (tickInfo w p.key (-200824)).outside 1 = 45170581250532803647125556716655 ∧
-    (tickInfo w p.key (-197312)).outside 1 = 2403475675621029602784026927904 ∧
-    positionLast w p 1 = 4249518049739031956435655422632
-
 theorem amounts_at_removal {w : World} (reads : RemovalReads w)
     (liq : Lp.liquidity w WidenedRequest.held.t = WidenedRequest.held.liquidity) :
     Lp.owed w WidenedRequest.held.t pricedAsk.amount Side.token0.idx = 1206506822981513460 ∧

@@ -126,6 +126,24 @@ theorem openedAllow_zero_of_value {ctx : CallContext} {sp : Spawn}
 
 /-! ## The update segment and the posting segment -/
 
+/-- The two hook boundaries leave the fee word alone. The update boundary
+retains the checked swap and its actual tail, even if the fee word wraps. -/
+inductive SwapFeeStep (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node)
+    (n m : Frame.Run.Node) : Prop where
+  | unchanged (same : ∀ c, protocolFeesAccrued (nodeWorldN m) c = protocolFeesAccrued (nodeWorldN n) c)
+  | updated {W Wev : World} {q : Blanc.CL.SwapParams} {res : Blanc.CL.SwapResult}
+      {cur : Address} {L : List Posting}
+      (words : WordsEq (nodeWorldN n) W)
+      (upd : SwapUpdateAt (S ++ segPreN n m) (frameKey F) W Wev q res cur)
+      (listed : frameKey F ∈ poolKeysOf (S ++ segPreN n m))
+      (distinct : (frameKey F).currency0 ≠ (frameKey F).currency1)
+      (initialized : (poolView W (frameKey F)).sqrtPrice ≠ 0)
+      (posted : Postings Wev L (nodeWorldN m)) (postings : PostingsListed (S ++ segPreN n m) L)
+      (amounts : ∀ c, postedSum L c + (pendingOf c F.start.context (nodeSpawn m) : ℚ) +
+          (openedAllow c F.start.context (nodeSpawn m) : ℚ) ≤
+        (swapPending (frameKey F) res c : ℚ) + (pendingOf c F.start.context (startSpawnN prev) : ℚ) +
+          creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c)
+
 /-- **The update segment of a swap, from the walk's facts at the event.** The segment `n … m`
 starts on words equal to the update world `W`'s; the walk's update facts hold at the event world
 `Wev` over the preimages hashed from the frame's entry to `m`, which have the members of
@@ -153,7 +171,8 @@ theorem swap_update_rule {F n m : Frame.Run.Node} {S : List Bytes} {prev : Optio
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
+    (∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G') ∧
+      SwapFeeStep F S prev n m := by
   let key := frameKey F
   have pool : poolPre key ∈ S ++ segPreN n m := (mem_poolKeysOf_iff.mp listed).2
   have agrees := viewAgreesOn_anti upd.agrees sub'
@@ -193,7 +212,10 @@ theorem swap_update_rule {F n m : Frame.Run.Node} {S : List Bytes} {prev : Optio
   obtain ⟨G', rel, effect, -⟩ := swap_update_segment_effect words listed distinct initialized upd.lo upd.hi reads
     upd.swapped agrees upd.protocol upd.lp kept upd.input accrued transient posted postedListed countBound unlocked amounts
     persistent priceKept apart fresh parse related
-  exact ⟨G', rel, effect⟩
+  have step : SwapUpdateAt (S ++ segPreN n m) (frameKey F) W Wev q res cur :=
+    ⟨upd.swapped, upd.lo, upd.hi, reads, agrees, kept, upd.protocol, upd.lp, upd.input,
+      fun seen => upd.accrued (sub' _ seen), upd.transient⟩
+  exact ⟨⟨G', rel, effect⟩, .updated words step listed distinct initialized posted postedListed amounts⟩
 
 /-! ## The hook calls' amounts -/
 
@@ -278,10 +300,14 @@ theorem swap_posting_rule {F n m site first : Frame.Run.Node} {S : List Bytes} {
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
+    (∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G') ∧
+      SwapFeeStep F S prev n m := by
   obtain ⟨-, -, -, -, -, -, n7⟩ := hookSelectors
   have recipient : F.start.context.recipient = manager := eq_of_beq frame.runsAs
   obtain ⟨chain, listed⟩ := SwapPosted.postings (T := S) posted cur0 cur1 recipient inN bound apart
+  have same (c : Address) : protocolFeesAccrued (nodeWorldN m) c = protocolFeesAccrued (nodeWorldN n) c :=
+    (chain.sload _).trans (words.1 _)
+  refine ⟨?_, .unchanged same⟩
   refine posting_segment_effect words chain listed le_rfl unlocked (fun c => ?_) apart fresh parse related
   have pend : pendingOf c F.start.context (startSpawnN prev) = swapPending (frameKey F) res c := by
     rw [hprev]

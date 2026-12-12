@@ -477,6 +477,8 @@ import Blanc.Composition.Uniswap.V4.Proof.ConductWalkRequestsAxioms
 import Blanc.Composition.Uniswap.V4.Proof.DelegateOperandAxioms
 import Blanc.Composition.Uniswap.V4.Proof.ExecutionFork
 import Blanc.Composition.Uniswap.V4.Proof.ExecutionForkAxioms
+import Blanc.Composition.Uniswap.V4.Proof.F3SessionCallsAxioms
+import Blanc.Composition.Uniswap.V4.Proof.F3SessionStores
 import Blanc.Composition.Uniswap.V4.Proof.F8OwnerUnlock
 import Blanc.Composition.Uniswap.V4.Proof.F8OwnerUnlockAxioms
 import Blanc.Composition.Uniswap.V4.Proof.FeesOwedInProgress
@@ -1984,7 +1986,13 @@ import Blanc.Uniswap.V4.Proof.F3PostingIdentity
 import Blanc.Uniswap.V4.Proof.F3PostingIdentityAxioms
 import Blanc.Uniswap.V4.Proof.F3Protocol
 import Blanc.Uniswap.V4.Proof.F3ProtocolAxioms
+import Blanc.Uniswap.V4.Proof.F3ProtocolSegment
+import Blanc.Uniswap.V4.Proof.F3SessionCalls
+import Blanc.Uniswap.V4.Proof.F3SessionFunds
+import Blanc.Uniswap.V4.Proof.F3SessionOperation
+import Blanc.Uniswap.V4.Proof.F3SessionReturn
 import Blanc.Uniswap.V4.Proof.F7Assembly
+import Blanc.Uniswap.V4.Proof.F7AssemblyAxioms
 import Blanc.Uniswap.V4.Proof.F7BeforeHook
 import Blanc.Uniswap.V4.Proof.F7CallerPost
 import Blanc.Uniswap.V4.Proof.F7CallerPosting

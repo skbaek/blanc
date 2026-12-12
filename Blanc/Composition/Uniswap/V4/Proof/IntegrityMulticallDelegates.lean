@@ -24,13 +24,13 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Headline Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager (cert cert_check t_0000_c0)
 open Blanc.Lift.UniswapV4.PositionManager.MulticallData (elem elemPtr multicallFrame)
-open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bytes_window_skip bytes_window_all)
+open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bytes_window_skip)
 
 /-- A window of exactly the middle list's length, at its start. -/
 theorem window_mid (A W B : Bytes) : (A ++ (W ++ B)).sliceD A.length W.length 0 = W := by
   have skip := bytes_window_skip A (W ++ B) 0 W.length 0
   rw [Nat.add_zero] at skip
-  rw [skip, Blanc.Lift.bytes_window_left (Nat.le_of_eq (Nat.zero_add _)) 0, bytes_window_all]
+  rw [skip, Blanc.Lift.bytes_window_left (Nat.le_of_eq (Nat.zero_add _)) 0, Blanc.Lift.bytes_window_all]
 
 /-- A list's window after a given prefix. -/
 theorem window_after {cd : Bytes} (A W : Bytes) (h : ∃ B, cd = A ++ (W ++ B)) :

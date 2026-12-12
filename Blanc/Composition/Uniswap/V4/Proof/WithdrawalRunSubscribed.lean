@@ -41,7 +41,7 @@ open Blanc.Lift.UniswapV4.PositionManager.GasCallback (modifyChild)
 open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bundleCalldata bundleChild bundleResults
   posmWord MReq bundle_req bundle_first bundle_second bundle_toFirst bundle_dcStep bundle_dcResume
   bundle_toSecond bundle_toReturn mc7 mc10 mc7_input mc10_input mc7_size mc10_size bytes_window_skip
-  bytes_window_all bundleChild_kind bundleChild_transfersValue bundleChild_gas bundleChild_world
+  bundleChild_kind bundleChild_transfersValue bundleChild_gas bundleChild_world
   bundleChild_caller bundleChild_recipient bundleChild_value bundleChild_code bundleChild_calldata
   bundleChild_static bundleChild_depth bundleChild_block)
 open Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe (world1 world2 NotifyAfter
@@ -68,7 +68,7 @@ theorem Lp.unsubscribeCalldata_word (t : U256) :
     Bytes.toU256 ((Lp.unsubscribeCalldata t).sliceD (U256.toNat 0x4) 32 0) = t := by
   rw [show U256.toNat 0x4 = ([0xad, 0x0b, 0x27, 0xfb] : Bytes).length + 0 by decide +kernel,
     Lp.unsubscribeCalldata, bytes_window_skip,
-    show (32 : Nat) = t.toBytes.length from (U256.length_toBytes t).symm, bytes_window_all]
+    show (32 : Nat) = t.toBytes.length from (U256.length_toBytes t).symm, Blanc.Lift.bytes_window_all]
   exact U256.toU256_toBytes t
 
 /-- **`notifyUnsubscribe(t)`'s call data**: the selector `0xaf45dd14` and the token id. -/
