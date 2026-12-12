@@ -1,3 +1,4 @@
+import Blanc.Lift.AddressMask
 import Blanc.Lift.CalldataSelectorWord
 import Blanc.Lift.CallDataTrackRun
 import Blanc.Uniswap.V4.Usdc.ProxyWindows
@@ -119,6 +120,34 @@ theorem accepts_sound {note : Option Report} {s : Frame.Running} {ctx : CallCont
           have he' := congrArg U256.toNat he
           rw [U256.toNat_toU256_of_lt (by omega)] at he'
           first | exact hu he' | exact ha he' | exact hc' he'
+
+/-- The packet is a single `changeAdmin` selector, with its original proxy and admin words. -/
+def wantedHandback (r : Report) : Bool :=
+  decide (Report.selectors r = [0x8f283970]) &&
+    decide (r.argumentSlot = some 3) && decide (r.recipientSlot = some 1) &&
+    (r.size.any fun sz => decide (36 ≤ sz.toNat))
+
+/-- A call from the upgrader to its stored proxy that names the stored new administrator. -/
+def HandbackAt (x : Frame.Run.Node) (child : Frame) : Prop :=
+  let store := storageAt x.start.context.recipient x.start.state
+  child.message.context.recipient.toU256 = store.get 1 &&& mask160 ∧
+    selW child.message.context = selChangeAdmin ∧
+    argW child.message.context = store.get 3 &&& mask160
+
+theorem wantedHandback_sound (r : Report) (x : Frame.Run.Node) (child : Frame)
+    (h : wantedHandback r = true) (hm : r.Matches x.start child.message.context) :
+    HandbackAt x child := by
+  simp only [wantedHandback, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hsel, harg⟩, hrec⟩, hsz⟩ := h
+  have he := Report.sel_mem hm
+  rw [hsel, List.mem_singleton] at he
+  refine ⟨?_, selector_eq (by decide) he, arg_of_matches hm harg hsz⟩
+  have ht := hm.2.2.2 _ hrec
+  rw [ht]
+  change (((storageAt x.start.context.recipient x.start.state).get 1 &&&
+    Nat.toU256 (2 ^ 160 - 1)).toAddress).toU256 =
+      (storageAt x.start.context.recipient x.start.state).get 1 &&& Nat.toU256 (2 ^ 160 - 1)
+  rw [mask160_eq_toAddress_toU256, toAddress_toU256]
 
 /-- Connect the checked report to any recorded CALL on the upgrader's own frame. -/
 theorem callConduct_of_check {C : ByteArray} {c : Cert} {cfg : Config} (hc : Cert.check C c = true)
