@@ -35,6 +35,25 @@ theorem frameHashSeen (asUsdc : RunsAs usdc F.start.context = true) {pre : Bytes
     · cases hash
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem (f := (·, 0)) hashed))
 
+/-- A two-word hash in the storage analysis names the same mapping entry
+as the frame's storage model, including its actual preimage. -/
+theorem frameMapping (asUsdc : RunsAs usdc F.start.context = true) {key b : U256}
+    (seen : key.toBytes ++ b.toBytes ∈ (Frame.Run.spine F.run).flatMap nodePre)
+    (store : SStoreKey x = keccakTwoWords key b) :
+    UsdcStoreKind F x ∧ (mapPre key.toBytes b.toNat, 0) ∈ usdcFrameRefs F ∧
+      (SStoreKey x).toNat = hashSlot (mapPre key.toBytes b.toNat) 0 := by
+  let pre := mapPre key.toBytes b.toNat
+  have eq : pre = key.toBytes ++ b.toBytes := by
+    unfold pre mapPre wordOf
+    rw [toU256_toNat]
+  have used : (pre, 0) ∈ usdcFrameRefs F := frameHashSeen asUsdc (eq.symm ▸ seen)
+  have size : pre.length = 64 := by
+    rw [eq, List.length_append, U256.length_toBytes, U256.length_toBytes]
+  have address : (SStoreKey x).toNat = hashSlot pre 0 := by
+    rw [store, hashSlot_zero, eq]
+    rfl
+  exact ⟨.mapping pre size used address, used, address⟩
+
 private theorem roleStore (asUsdc : RunsAs usdc F.start.context = true)
     (accepted : Accepted F roleKey x) :
     UsdcStoreKind F x ∧
@@ -65,17 +84,8 @@ private theorem roleStore (asUsdc : RunsAs usdc F.start.context = true)
     change slot = b at atBase
     subst slot
     rw [U256.add_zero] at store
-    let pre := mapPre key.toBytes b.toNat
-    have eq : pre = key.toBytes ++ b.toBytes := by
-      unfold pre mapPre wordOf
-      rw [toU256_toNat]
-    have used : (pre, 0) ∈ usdcFrameRefs F := frameHashSeen asUsdc (eq.symm ▸ seen)
-    have size : pre.length = 64 := by
-      rw [eq, List.length_append, U256.length_toBytes, U256.length_toBytes]
-    have address : (SStoreKey x).toNat = hashSlot pre 0 := by
-      rw [store, hashSlot_zero, eq]
-      rfl
-    exact ⟨.mapping pre size used address, .inl (.mapping key b.toNat
+    obtain ⟨kind, used, address⟩ := frameMapping asUsdc seen store
+    exact ⟨kind, .inl (.mapping key b.toNat
       (by unfold usdcPlainSlots; omega) (by omega) used address)⟩
   · cases ok
 
