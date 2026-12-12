@@ -1,12 +1,13 @@
 import Blanc.Lift.LocatedReturn
 import Blanc.Lift.SolcRecovery
+import Blanc.Lift.Usdc.Lib.Cert
 import Blanc.Uniswap.V4.Usdc.V2Recovery
 import Blanc.Uniswap.V4.Usdc.V2Dispatch
 
-/-! # The returning path of ECRecover in V2 and V2.1
+/-! # The returning path of ECRecover in the V2 family
 
 A failure flag and a zero signer both lead to rejection. The word
-returned to the digest helper therefore names a recorded signer. -/
+returned to the caller therefore names a recorded signer. -/
 
 namespace Blanc.V4.Usdc.Authorization.Recover
 
@@ -17,6 +18,7 @@ structure Tags where
   success : UInt8 × UInt8
   nonzero : UInt8 × UInt8
   invalid : SFunc
+  directReturn : Bool
 
 def minus32 : NextOp := .push (List.replicate 31 255 ++ [224]) (by decide)
 
@@ -25,7 +27,8 @@ def read (t : Tags) : SFunc :=
     (.next minus32 (.next (.plain .add) (.next (.plain .mload)
     (.next (.plain (.swap 1)) (.next (.plain .pop) (.next (.plain .pop)
     (.next addressMask (.next (.plain (.dup 1)) (.next (.plain .and)
-    (.next (tag t.nonzero) (.branch t.invalid t_51ad_c6))))))))))))))))
+    (.next (tag t.nonzero) (.branch t.invalid
+      (if t.directReturn then Blanc.Lift.Usdc.Lib.t_061f_c5 else t_51ad_c6)))))))))))))))))
 
 def afterCall (t : Tags) : SFunc :=
   (.next (.plain .iszero) (.next (.plain (.dup 0))
@@ -66,12 +69,14 @@ private theorem readSigner (checked : entriesNoRet c.prog mask = true)
   rcases reply with zero | ⟨signer, word, witness⟩
   · rw [zero] at nz
     exact (nz rfl).elim
-  step_spine_all
-  refine cpsStep_ret hs hc hst hm hw ?_
-  intro r ended _ stack _ _ _ node eq
-  cases Option.some.inj (ended.symm.trans eq)
-  rw [word] at stack
-  exact ⟨signer, stack, witness⟩
+  split at hs
+  all_goals
+    step_spine_all
+    refine cpsStep_ret hs hc hst hm hw ?_
+    intro r ended _ stack _ _ _ node eq
+    cases Option.some.inj (ended.symm.trans eq)
+    rw [word] at stack
+    exact ⟨signer, stack, witness⟩
 
 private theorem checkStatus {flag : U256}
     (checked : entriesNoRet c.prog mask = true) (reject : noRet mask t.invalid = true)
@@ -215,7 +220,7 @@ theorem Checked.result {g : SFunc} (checked : Checked c i h mask)
 
 open Blanc.Lift.Usdc.ImplV2 in
 def v2Tags : Checks :=
-  ⟨⟨(0x51, 0x00), (0x51, 0xad), t_5147_c6⟩,
+  ⟨⟨(0x51, 0x00), (0x51, 0xad), t_5147_c6, false⟩,
     (0x50, 0x36), (0x50, 0x4e), (0x50, 0xa4), 6, t_4fe6_c91, t_5054_c6⟩
 
 open Blanc.Lift.Usdc.ImplV2 in
@@ -224,11 +229,20 @@ theorem v2 : Checked cert 91 v2Tags (List.replicate cert.prog.length false) :=
 
 open Blanc.Lift.Usdc.ImplV2_1 in
 def v21Tags : Checks :=
-  ⟨⟨(0x4a, 0x89), (0x4b, 0x36), t_4ad0_c7⟩,
+  ⟨⟨(0x4a, 0x89), (0x4b, 0x36), t_4ad0_c7, false⟩,
     (0x49, 0xbf), (0x49, 0xd7), (0x4a, 0x2d), 7, t_496f_c89, t_49dd_c7⟩
 
 open Blanc.Lift.Usdc.ImplV2_1 in
 theorem v21 : Checked cert 89 v21Tags (List.replicate cert.prog.length false) :=
+  ⟨rfl, rfl, by decide +kernel, rfl, rfl, rfl⟩
+
+open Blanc.Lift.Usdc.Lib in
+def libraryTags : Checks :=
+  ⟨⟨(0x05, 0x72), (0x06, 0x1f), t_05b9_c5, true⟩,
+    (0x04, 0xa8), (0x04, 0xc0), (0x05, 0x16), 5, t_0458_c11, t_04c6_c5⟩
+
+open Blanc.Lift.Usdc.Lib in
+theorem library : Checked cert 11 libraryTags (List.replicate cert.prog.length false) :=
   ⟨rfl, rfl, by decide +kernel, rfl, rfl, rfl⟩
 
 end Blanc.V4.Usdc.Authorization.Recover
