@@ -154,6 +154,12 @@ lines when next changed or relied on, not by a wholesale rewrite.
 
 ### E1. I need to construct a source or compiled execution term
 
+- Inspect the abstract interpreter and its soundness proof or locate a lifted program at a recorded
+  frame.
+  [`Blanc/Lift/Abs.lean`](../Blanc/Lift/Abs.lean),
+  [`Blanc/Lift/AbsSound.lean`](../Blanc/Lift/AbsSound.lean),
+  [`Blanc/Lift/FrameBridge.lean`](../Blanc/Lift/FrameBridge.lean).
+
 - Stack/gas frame composition in
   [`Blanc/CommonCore.lean`](../Blanc/CommonCore.lean):
   `Devm.popBurn_of_pop_of_burn`, `pushBurn_cons_popBurn_cons`,
@@ -404,6 +410,19 @@ lines when next changed or relied on, not by a wholesale rewrite.
 - Only the terminal RETURN/REVERT remains: go to E4.
 
 ### E2. The walk crosses a child frame
+
+- Extract call data and results and locate calls reached by a walk in the attempted or retained
+  execution.
+  [`Blanc/Lift/CallBoundary.lean`](../Blanc/Lift/CallBoundary.lean),
+  [`Blanc/Lift/CallViewTried.lean`](../Blanc/Lift/CallViewTried.lean),
+  [`Blanc/Lift/CallKeep.lean`](../Blanc/Lift/CallKeep.lean),
+  [`Blanc/Lift/CallKeepReach.lean`](../Blanc/Lift/CallKeepReach.lean).
+- Walk a delegate call forward with gas or check the control for a call-and-return certificate.
+  [`Blanc/Lift/GasDelegate.lean`](../Blanc/Lift/GasDelegate.lean),
+  [`Blanc/Lift/CallReturnControl.lean`](../Blanc/Lift/CallReturnControl.lean).
+- Exclude an address collision or relate entry, settlement and resumption at a creation.
+  [`Blanc/Lift/CreationCollision.lean`](../Blanc/Lift/CreationCollision.lean),
+  [`Blanc/Lift/CreationSettle.lean`](../Blanc/Lift/CreationSettle.lean).
 
 - Track caller and recipient warmth through a spawn, then recover the entry world and the balance
   after an immediate return.
@@ -946,6 +965,15 @@ tree's straight prefix with `SFunc.lineDrop n t` (`SFunc.lineSuffix_lineDrop`).
 `ChainMemoryBelow R bound` is the memory bound such content facts take.
 
 ### E4. I need a common terminal walk
+
+- Walk an execution prefix with the lifting theorem, single-step lemmas or a straight-line segment.
+  [`Blanc/Lift/SpinePrefixRun.lean`](../Blanc/Lift/SpinePrefixRun.lean),
+  [`Blanc/Lift/SpinePrefixStep.lean`](../Blanc/Lift/SpinePrefixStep.lean),
+  [`Blanc/Lift/SpineStraight.lean`](../Blanc/Lift/SpineStraight.lean).
+- Locate the end of the frame, check incoming edges and invert the last instruction.
+  [`Blanc/Lift/SpineFinish.lean`](../Blanc/Lift/SpineFinish.lean),
+  [`Blanc/Lift/SpineIncoming.lean`](../Blanc/Lift/SpineIncoming.lean),
+  [`Blanc/Lift/StepFacts.lean`](../Blanc/Lift/StepFacts.lean).
 
 - Locate a suffix of a finished frame and track which instructions preserve its return-data buffer.
   [`Blanc/Lift/SpineEnds.lean`](../Blanc/Lift/SpineEnds.lean),
@@ -2019,25 +2047,25 @@ a property of the selected forks.
 `parentNext_done_keeps` gives account preservation across a call that finishes at
 entry when the account was protected at its site. `spine_recipientOK` carries
 the starting frame’s recipient invariant to each node of its spine. Both are
-in [DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean).
+in [`Blanc/Chain/DoneCallFacts.lean`](../Blanc/Chain/DoneCallFacts.lean).
 `stepRun_root_with_block` in
 [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean) recovers a recorded
 root's top-level input with its original block context.
 
 The spawning checkpoint preserves every account's storage, code and balance, including the
 creator's after its nonce increment (`spawn_checkpoint_accounts` in
-[RecipientsFacts.lean](../Blanc/Chain/RecipientsFacts.lean)). The child's actual entry also
+[`Blanc/Chain/RecipientsFacts.lean`](../Blanc/Chain/RecipientsFacts.lean)). The child's actual entry also
 preserves all words and code of each account with nonempty code (`callRan_entry_words` in
 [DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean)). The next history visit has that
 exact child state by `history_child_entry_at`.
 
 For stored and executing code along a covered operation, use
-[CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
-[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient (`spawn_call_code_at_recipient` includes empty code for a known call) and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
+[`Blanc/Chain/CodeHistoryTop.lean`](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
+[`Blanc/Chain/CodeHistoryRoute.lean`](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient (`spawn_call_code_at_recipient` includes empty code for a known call) and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
 [`Blanc/Chain/SpawnCaller.lean`](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`)
 and the transfer flag on CALL, even at zero value (`call_spawn_transfersValue`), and
-[CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
-[CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
+[`Blanc/Chain/CodeHistoryFrame.lean`](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
+[`Blanc/Chain/CodeHistoryDeletion.lean`](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
 For the identity of one deployed runtime across a whole history, give `SteadyCode code` once
 ([`Blanc/Chain/CodeHistoryVisits.lean`](../Blanc/Chain/CodeHistoryVisits.lean): the runtime is
@@ -2059,15 +2087,15 @@ deletion and sweep points
 `CodePropagation` across body operations
 ([`Blanc/Chain/CodeHistoryOperationCut.lean`](../Blanc/Chain/CodeHistoryOperationCut.lean)).
 
-[FrameWindowFacts.lean](../Blanc/Chain/FrameWindowFacts.lean) identifies the frame window, its indexed
-points and its first call at an actual entry. [SegmentScan.lean](../Blanc/Chain/SegmentScan.lean)
+[`Blanc/Chain/FrameWindowFacts.lean`](../Blanc/Chain/FrameWindowFacts.lean) identifies the frame window, its indexed
+points and its first call at an actual entry. [`Blanc/Chain/SegmentScan.lean`](../Blanc/Chain/SegmentScan.lean)
 bounds a token balance decrease over consecutive honest, non-restored arrivals by the allowance
 opened at the last arrival.
 
-For native deletion and code preservation, [CodeHistorySchedule.lean](../Blanc/Chain/CodeHistorySchedule.lean)
-and [CodeHistoryNoDeletion.lean](../Blanc/Chain/CodeHistoryNoDeletion.lean) track the pending set through
-steps and nested frame settlement. [CodeHistoryEffects.lean](../Blanc/Chain/CodeHistoryEffects.lean)
-and [CodeHistoryBody.lean](../Blanc/Chain/CodeHistoryBody.lean) carry it through actual top-level and body operations.
+For native deletion and code preservation, [`Blanc/Chain/CodeHistorySchedule.lean`](../Blanc/Chain/CodeHistorySchedule.lean)
+and [`Blanc/Chain/CodeHistoryNoDeletion.lean`](../Blanc/Chain/CodeHistoryNoDeletion.lean) track the pending set through
+steps and nested frame settlement. [`Blanc/Chain/CodeHistoryEffects.lean`](../Blanc/Chain/CodeHistoryEffects.lean)
+and [`Blanc/Chain/CodeHistoryBody.lean`](../Blanc/Chain/CodeHistoryBody.lean) carry it through actual top-level and body operations.
 `PlaceCarry.stepRecorded_root_deletions` in [`Blanc/Chain/RootDeletion.lean`](../Blanc/Chain/RootDeletion.lean) identifies the
 operation's deletion set with `settledDeleting root` for its actual interpreter root under rules
 without state gas. This lets an exclusion proved for the operation discharge the corresponding
@@ -2085,11 +2113,28 @@ Use `block_storage_carry` for an accepted block and
 `body_storage_carry_joined` for two consecutive schedules, such as the
 pre-execution calls and earlier transactions of a block in progress.
 
-[CodeHistoryEventOrder.lean](../Blanc/Chain/CodeHistoryEventOrder.lean) locates an indexed cut inside
-concatenated event lists. [SegmentScanSites.lean](../Blanc/Chain/SegmentScanSites.lean) locates the
+[`Blanc/Chain/CodeHistoryEventOrder.lean`](../Blanc/Chain/CodeHistoryEventOrder.lean) locates an indexed cut inside
+concatenated event lists. [`Blanc/Chain/SegmentScanSites.lean`](../Blanc/Chain/SegmentScanSites.lean) locates the
 new scan entry at a spawning visit and the marker closed at its successor.
 
 ### E8. I need an exact ordered replay of world-state changes
+
+- Connect instructions and visits to history points, split at a quiet boundary and join the segment
+  hash inputs.
+  [`Blanc/Chain/SpineStep.lean`](../Blanc/Chain/SpineStep.lean),
+  [`Blanc/Chain/SegmentPlaces.lean`](../Blanc/Chain/SegmentPlaces.lean),
+  [`Blanc/Chain/SegmentBridgeRoot.lean`](../Blanc/Chain/SegmentBridgeRoot.lean),
+  [`Blanc/Chain/SegmentBridge.lean`](../Blanc/Chain/SegmentBridge.lean).
+- Follow a holder’s token premise through one scan step, including the allowance and open-frame
+  markers.
+  [`Blanc/Chain/TokenPremise.lean`](../Blanc/Chain/TokenPremise.lean),
+  [`Blanc/Chain/ScanStep.lean`](../Blanc/Chain/ScanStep.lean),
+  [`Blanc/Chain/ScanAllow.lean`](../Blanc/Chain/ScanAllow.lean),
+  [`Blanc/Chain/ScanMarkers.lean`](../Blanc/Chain/ScanMarkers.lean).
+- Identify the points discarded by a failed root or a reverted child.
+  [`Blanc/Chain/Rollback.lean`](../Blanc/Chain/Rollback.lean),
+  [`Blanc/Chain/ScanUndo.lean`](../Blanc/Chain/ScanUndo.lean),
+  [`Blanc/Chain/ScanUndoPlaces.lean`](../Blanc/Chain/ScanUndoPlaces.lean).
 
 - Recover memory bounds at recorded visits and the code present at points of a history.
   [`Blanc/Chain/HistoryFrameSizes.lean`](../Blanc/Chain/HistoryFrameSizes.lean),
@@ -2347,6 +2392,10 @@ supply the actual message-code facts.
 
 ### I1. One instruction/line/function preserves an observation
 
+- Track nonempty code through a step and code at a nonzero-nonce account along a frame.
+  [`Blanc/Chain/CodeKeeps.lean`](../Blanc/Chain/CodeKeeps.lean),
+  [`Blanc/Chain/RootCallerCode.lean`](../Blanc/Chain/RootCallerCode.lean).
+
 - Coarse outcome-aware instruction frames in
   [`Blanc/CommonProofs/Frames.lean`](../Blanc/CommonProofs/Frames.lean):
   `processCreateMessage.chargeCodeGas_instructionFrame` covers code-deposit
@@ -2507,6 +2556,15 @@ Both preserve `Execution.NoDel`, including live error payloads, from the input
 a protected target executing arbitrary code.
 
 ### I2. The property concerns a complete execution or child frames
+
+- Use the protected-account result at a static call site or the storage result for its whole
+  subtree.
+  [`Blanc/Chain/StaticCallFacts.lean`](../Blanc/Chain/StaticCallFacts.lean),
+  [`Blanc/Chain/StaticSubtree.lean`](../Blanc/Chain/StaticSubtree.lean).
+- Read the recipient-protection statements and the initialization and quietness conditions at a
+  chosen point.
+  [`Blanc/Chain/Recipients.lean`](../Blanc/Chain/Recipients.lean),
+  [`Blanc/Chain/Root.lean`](../Blanc/Chain/Root.lean).
 
 - Exclude nested calls from a call-free run and recognize pre-execution system calls when their code
   is quiet.
@@ -2948,6 +3006,9 @@ a bare set-membership goal does not identify this execution-specific route.
 
 ### I3. A foreign or childless frame must preserve a contract precondition
 
+- Show that a frame with no storage writes or outbound messages preserves storage.
+  [`Blanc/Lift/QuietFrameStorage.lean`](../Blanc/Lift/QuietFrameStorage.lean).
+
 - Track storage at visits. When a frame may self-destruct, use `PlaceRulesD` and `visits_placeD`
   under the indicated fork assumptions.
   [`Blanc/Chain/PlaceVisits.lean`](../Blanc/Chain/PlaceVisits.lean),
@@ -3022,14 +3083,14 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   `nodeSpawn`, `IsRanCall`, `SegStart`, `SegEnd`, `nodeWorld`, `segPre`), the spine offsets
   (`spinePos`), and the statements `SpineEventsStatement`, `PlaceInRootStatement`,
   `SpineBridgeStatement` and `SegmentBridgeStatement`.
-- [SegmentBridgeVisits.lean](../Blanc/Chain/SegmentBridgeVisits.lean) and
-  [SegmentBridgeReturn.lean](../Blanc/Chain/SegmentBridgeReturn.lean) recover the
+- [`Blanc/Chain/SegmentBridgeVisits.lean`](../Blanc/Chain/SegmentBridgeVisits.lean) and
+  [`Blanc/Chain/SegmentBridgeReturn.lean`](../Blanc/Chain/SegmentBridgeReturn.lean) recover the
   entered frame and spine index behind a history visit or return boundary.
-  [SegmentBridgeEnd.lean](../Blanc/Chain/SegmentBridgeEnd.lean) proves existence and
+  [`Blanc/Chain/SegmentBridgeEnd.lean`](../Blanc/Chain/SegmentBridgeEnd.lean) proves existence and
   uniqueness of the next segment end for a finishing run.
-  [SegmentBridgeCover.lean](../Blanc/Chain/SegmentBridgeCover.lean) locates the child's first
+  [`Blanc/Chain/SegmentBridgeCover.lean`](../Blanc/Chain/SegmentBridgeCover.lean) locates the child's first
   visit, the caller's return, and the successor of a finishing visit in the enclosing history. `History.observed_kept`
-  in [PointPairs.lean](../Blanc/Chain/PointPairs.lean) applies to both kinds of observation.
+  in [`Blanc/Chain/PointPairs.lean`](../Blanc/Chain/PointPairs.lean) applies to both kinds of observation.
 - [`Blanc/Chain/AdjacentPairs.lean`](../Blanc/Chain/AdjacentPairs.lean): a relation required at
   every two adjacent positions of any list (`∀ i p q, l[i]? = some p → l[i + 1]? = some q → R p q`)
   survives an append whose seam is related (`adjacentPairs_append`) and holds of a one-element
@@ -3116,6 +3177,81 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   `swapCredits_congr` to compare credits when fee-growth fields differ.
   [`Blanc/CL/PrincipalCases.lean`](../Blanc/CL/PrincipalCases.lean),
   [`Blanc/CL/SwapCreditsCongr.lean`](../Blanc/CL/SwapCreditsCongr.lean).
+- Check integer division, rounding and machine-width bounds before evaluating a price formula.
+  [`Blanc/CL/FullMath.lean`](../Blanc/CL/FullMath.lean),
+  [`Blanc/CL/Width.lean`](../Blanc/CL/Width.lean).
+- Compute a position’s principal and uncollected fees from its range, price and fee-growth readings.
+  [`Blanc/CL/Principal.lean`](../Blanc/CL/Principal.lean),
+  [`Blanc/CL/FeeGrowth.lean`](../Blanc/CL/FeeGrowth.lean).
+- Derive the price from an amount or recover the amounts for a price step.
+  [`Blanc/CL/SqrtPriceMath.lean`](../Blanc/CL/SqrtPriceMath.lean),
+  [`Blanc/CL/NextPrice.lean`](../Blanc/CL/NextPrice.lean),
+  [`Blanc/CL/StepAmounts.lean`](../Blanc/CL/StepAmounts.lean).
+- Start with the single-step swap calculation, its amount bounds and its fee split.
+  [`Blanc/CL/SwapMath.lean`](../Blanc/CL/SwapMath.lean),
+  [`Blanc/CL/StepLaws.lean`](../Blanc/CL/StepLaws.lean),
+  [`Blanc/CL/FeeLaws.lean`](../Blanc/CL/FeeLaws.lean).
+- Locate initialized ticks and convert between tick indices, fixed-point prices and machine words.
+  [`Blanc/CL/TickBitmap.lean`](../Blanc/CL/TickBitmap.lean),
+  [`Blanc/CL/TickMath.lean`](../Blanc/CL/TickMath.lean),
+  [`Blanc/CL/TickMathWord.lean`](../Blanc/CL/TickMathWord.lean).
+- Check the forward tick computation, its table of powers and its ordering.
+  [`Blanc/CL/TickMathForward.lean`](../Blanc/CL/TickMathForward.lean),
+  [`Blanc/CL/TickMathPowCert.lean`](../Blanc/CL/TickMathPowCert.lean),
+  [`Blanc/CL/TickMathMono.lean`](../Blanc/CL/TickMathMono.lean).
+- Bound the inverse between two ticks and relate the logarithm approximation to the chosen tick.
+  [`Blanc/CL/TickMathInverse.lean`](../Blanc/CL/TickMathInverse.lean),
+  [`Blanc/CL/TickMathBracket.lean`](../Blanc/CL/TickMathBracket.lean),
+  [`Blanc/CL/TickMathLogSandwich.lean`](../Blanc/CL/TickMathLogSandwich.lean).
+- Check rejected tick inputs or inspect the chunked tick calculation.
+  [`Blanc/CL/TickMathRevert.lean`](../Blanc/CL/TickMathRevert.lean),
+  [`Blanc/CL/TickMathChunkProbe.lean`](../Blanc/CL/TickMathChunkProbe.lean).
+- Run the swap loop and justify its iteration budget.
+  [`Blanc/CL/Swap.lean`](../Blanc/CL/Swap.lean),
+  [`Blanc/CL/SwapFuel.lean`](../Blanc/CL/SwapFuel.lean).
+- Find boundary examples, the sampled arithmetic comparison and the model’s checks of exported
+  vectors.
+  [`Blanc/CL/Checks.lean`](../Blanc/CL/Checks.lean),
+  [`Blanc/CL/Compare.lean`](../Blanc/CL/Compare.lean),
+  [`Blanc/CL/Model/VectorData.lean`](../Blanc/CL/Model/VectorData.lean),
+  [`Blanc/CL/Model/VectorCheck.lean`](../Blanc/CL/Model/VectorCheck.lean).
+- Read the pool state and potential, then identify how each operation updates the state and which
+  invariants it preserves.
+  [`Blanc/CL/Model/State.lean`](../Blanc/CL/Model/State.lean),
+  [`Blanc/CL/Model/Ops.lean`](../Blanc/CL/Model/Ops.lean),
+  [`Blanc/CL/Model/OpsWF.lean`](../Blanc/CL/Model/OpsWF.lean).
+- Connect bitmap search to tick records and distinguish crossing a tick from moving through a price
+  interval.
+  [`Blanc/CL/Model/Bitmap.lean`](../Blanc/CL/Model/Bitmap.lean),
+  [`Blanc/CL/Model/Crossing.lean`](../Blanc/CL/Model/Crossing.lean),
+  [`Blanc/CL/Model/Stretch.lean`](../Blanc/CL/Model/Stretch.lean).
+- Identify the writes of a liquidity change and show that the new state remains well formed.
+  [`Blanc/CL/Model/ModifyFrame.lean`](../Blanc/CL/Model/ModifyFrame.lean),
+  [`Blanc/CL/Model/ModifyWF.lean`](../Blanc/CL/Model/ModifyWF.lean).
+- Relate the position’s contribution to the accounting law for a liquidity change.
+  [`Blanc/CL/Model/ModifyLaw.lean`](../Blanc/CL/Model/ModifyLaw.lean),
+  [`Blanc/CL/Model/ModifyLiquidityLaw.lean`](../Blanc/CL/Model/ModifyLiquidityLaw.lean).
+- Connect the model’s swap iteration to the specification and follow the run invariant.
+  [`Blanc/CL/Model/SwapSpec.lean`](../Blanc/CL/Model/SwapSpec.lean),
+  [`Blanc/CL/Model/SwapSim.lean`](../Blanc/CL/Model/SwapSim.lean),
+  [`Blanc/CL/Model/SwapRun.lean`](../Blanc/CL/Model/SwapRun.lean).
+- Use the direction-specific step proofs and interval bounds to preserve the swap invariant.
+  [`Blanc/CL/Model/SwapStretch.lean`](../Blanc/CL/Model/SwapStretch.lean),
+  [`Blanc/CL/Model/SwapStepLeft.lean`](../Blanc/CL/Model/SwapStepLeft.lean),
+  [`Blanc/CL/Model/SwapStepRight.lean`](../Blanc/CL/Model/SwapStepRight.lean),
+  [`Blanc/CL/Model/SwapWF.lean`](../Blanc/CL/Model/SwapWF.lean).
+- Lift the accounting identity for one step to a swap and then to the operations of the pool.
+  [`Blanc/CL/Model/StepLaw.lean`](../Blanc/CL/Model/StepLaw.lean),
+  [`Blanc/CL/Model/SwapLaw.lean`](../Blanc/CL/Model/SwapLaw.lean),
+  [`Blanc/CL/Model/Laws.lean`](../Blanc/CL/Model/Laws.lean).
+- Relate model claims to computed claims, find the exported result and check that a state can
+  satisfy the refinement relation.
+  [`Blanc/CL/Model/Bridge.lean`](../Blanc/CL/Model/Bridge.lean),
+  [`Blanc/CL/Model/Export.lean`](../Blanc/CL/Model/Export.lean),
+  [`Blanc/CL/Model/RefinesWitness.lean`](../Blanc/CL/Model/RefinesWitness.lean).
+- Inspect the lemma and operation controls for the accounting laws.
+  [`Blanc/CL/Model/Controls.lean`](../Blanc/CL/Model/Controls.lean),
+  [`Blanc/CL/Model/ControlsOp.lean`](../Blanc/CL/Model/ControlsOp.lean).
 
 ## S — state and machine updates
 
@@ -3123,6 +3259,15 @@ Use `Blanc.Chain.hashSlot_add` in [`Blanc/Chain/SlotOffset.lean`](../Blanc/Chain
 offset from a hashed base without reducing a concrete Keccak preimage.
 
 ### S1. I need a projection through one update
+
+- Read an account’s words, derive storage keys and recover an address from a word.
+  [`Blanc/Chain/Account.lean`](../Blanc/Chain/Account.lean),
+  [`Blanc/Chain/Slots.lean`](../Blanc/Chain/Slots.lean),
+  [`Blanc/Chain/AddrWords.lean`](../Blanc/Chain/AddrWords.lean).
+- Track transient storage across a message instruction or recover persistent and transient storage
+  on return.
+  [`Blanc/Chain/MessageTransient.lean`](../Blanc/Chain/MessageTransient.lean),
+  [`Blanc/Chain/ReturnStorage.lean`](../Blanc/Chain/ReturnStorage.lean).
 
 Use Jaune's update-first laws named `Devm.<update>_<projection>` before
 unfolding a concrete state tower. Examples include:
@@ -3953,6 +4098,11 @@ both payloads and suffixes.
 
 ### M2. The goal is an EVM memory update or read
 
+- Normalize byte windows across concatenation and reason about EVM memory at byte and word
+  granularity.
+  [`Blanc/Lift/BytesWindow.lean`](../Blanc/Lift/BytesWindow.lean),
+  [`Blanc/Lift/MemFacts.lean`](../Blanc/Lift/MemFacts.lean).
+
 - Jaune's `Devm.memWrite_memory`, `Devm.memWrite_stack`, and
   `Devm.memWrite_gasLeft` describe the primitive update.
 - For source inversion of primitive word and byte stores, use
@@ -4065,6 +4215,9 @@ primitive update itself, stay in
 [M2](#m2-the-goal-is-an-evm-memory-update-or-read).
 
 ### M4. I need a block's trie root, its header hash, or a finite hash-separation premise
+
+- Collect the preimages encountered by a contract when formulating a hash-separation premise.
+  [`Blanc/Chain/HashPremise.lean`](../Blanc/Chain/HashPremise.lean).
 
 - For storage records at offsets −1 and 0 through 7, `hashSlotsApart_of_spacing` gives disjoint
   slots and clearance from the plain slots from bounds on the hash bases.
@@ -4743,6 +4896,19 @@ frame's update law, retaining the original incoming storage at every boundary.
 
 ### T2c. I need that ledger replay on every wrapper up to a whole configured history
 
+- Read ether balances and track their changes on quiet instructions and entry-only calls.
+  [`Blanc/Chain/Ether.lean`](../Blanc/Chain/Ether.lean),
+  [`Blanc/Chain/EtherHistoryBalance.lean`](../Blanc/Chain/EtherHistoryBalance.lean),
+  [`Blanc/Chain/SegmentScanBalance.lean`](../Blanc/Chain/SegmentScanBalance.lean).
+- Track value across entry into a frame and through its calls.
+  [`Blanc/Chain/EtherHistoryCalls.lean`](../Blanc/Chain/EtherHistoryCalls.lean),
+  [`Blanc/Chain/EtherHistoryEntry.lean`](../Blanc/Chain/EtherHistoryEntry.lean),
+  [`Blanc/Chain/EtherHistoryFrames.lean`](../Blanc/Chain/EtherHistoryFrames.lean).
+- Connect balance changes across settlement scans, exit points and the outer trace.
+  [`Blanc/Chain/EtherHistoryScans.lean`](../Blanc/Chain/EtherHistoryScans.lean),
+  [`Blanc/Chain/EtherHistoryTerminal.lean`](../Blanc/Chain/EtherHistoryTerminal.lean),
+  [`Blanc/Chain/EtherHistoryTrace.lean`](../Blanc/Chain/EtherHistoryTrace.lean).
+
 Once a contract has a `ReplayCarrier` (T2b) and the replay of one committed
 message root, the rest of the wrapper ladder is not about its ledger.  Use
 [`Blanc/ExecutionAccountingLadder.lean`](../Blanc/ExecutionAccountingLadder.lean)
@@ -5293,6 +5459,19 @@ Use
   arbitrary installed contract invariant through the wrapper.
 
 ### T5. The wrapper is a block body and the fact is about an installed contract
+
+- Recover the message input and prepared code, check a creation boundary or locate the state between
+  settlement updates.
+  [`Blanc/Chain/CodeHistoryOperationInput.lean`](../Blanc/Chain/CodeHistoryOperationInput.lean),
+  [`Blanc/Chain/CodeHistoryTopCut.lean`](../Blanc/Chain/CodeHistoryTopCut.lean),
+  [`Blanc/Chain/CodeHistoryConstructor.lean`](../Blanc/Chain/CodeHistoryConstructor.lean),
+  [`Blanc/Chain/CodeHistoryStateCut.lean`](../Blanc/Chain/CodeHistoryStateCut.lean).
+- Follow storage from message preparation through settlement, deletion and the join between
+  operation traces.
+  [`Blanc/Chain/WordsHistoryMessage.lean`](../Blanc/Chain/WordsHistoryMessage.lean),
+  [`Blanc/Chain/WordsHistorySettlement.lean`](../Blanc/Chain/WordsHistorySettlement.lean),
+  [`Blanc/Chain/WordsHistoryScans.lean`](../Blanc/Chain/WordsHistoryScans.lean),
+  [`Blanc/Chain/WordsHistoryTrace.lean`](../Blanc/Chain/WordsHistoryTrace.lean).
 
 - Track a plain account’s balance, prove that it stays plain and handle calls that return at entry.
   [`Blanc/Chain/PlainBalance.lean`](../Blanc/Chain/PlainBalance.lean),
@@ -6133,7 +6312,7 @@ every shared module with its own summary and the branches that cite it.
 - For a call listed anywhere in a frame's attempted trace,
   [`Blanc/Chain/TriedCallSites.lean`](../Blanc/Chain/TriedCallSites.lean) provides
   `CallView.tried_call_item`. It recovers the spawning frame, site, caller,
-  message and [CallKeepRun](../Blanc/Lift/CallKeepRun.lean) evidence for the
+  message and [`Blanc/Lift/CallKeepRun.lean`](../Blanc/Lift/CallKeepRun.lean) evidence for the
   actual child. The site inherits any property passed to every entered child.
   Use `CallView.tried_call_site` when just the sender and message suffice.
 - When a frame's trace lists exactly one direct call, `CallView.callItem_of_site` identifies its
@@ -6148,7 +6327,7 @@ every shared module with its own summary and the branches that cite it.
   `CallView.CallsAre.single_at` identifies the item and its predicate in a one-row list.
   `CallView.CallsAre.row_of_mem` recovers a matching predicate in a longer list.
   `calldataSelector_append_four` reads the selector from a known four-byte prefix.
-  [CallKeepSite.lean](../Blanc/Lift/CallKeepSite.lean)
+  [`Blanc/Lift/CallKeepSite.lean`](../Blanc/Lift/CallKeepSite.lean)
 - To compose original continuing prefixes and actual settled child runs, use
   [`Blanc/ConcreteRunSegments.lean`](../Blanc/ConcreteRunSegments.lean)'s
   `ConcreteRun.KeptSegment start stop`. Its `extend` accepts the actual
@@ -6598,7 +6777,7 @@ every shared module with its own summary and the branches that cite it.
   at a concrete internal call instruction.
   `SFunc.returnsOrReverts` allows a helper to call out. For a checked set of callees,
   `SFunc.RunSpine.return_of_finished` gives its actual internal return whenever the enclosing frame finishes.
-- `staticCallNode_effects` identifies the child of a successful STATICCALL at its precise parent node and recovers its returned data, copied memory and world. [SpineCall.lean](../Blanc/Lift/SpineCall.lean)
+- `staticCallNode_effects` identifies the child of a successful STATICCALL at its precise parent node and recovers its returned data, copied memory and world. [`Blanc/Lift/SpineCall.lean`](../Blanc/Lift/SpineCall.lean)
 - `callNode_success` identifies the child at a specific CALL instruction when its caller resumes
   with a nonzero status. It gives the caller, recipient, value, input, and entered world, then ties
   the returned bytes and settled world to the caller's resumed state. [SpineCall.lean](../Blanc/Lift/SpineCall.lean)
@@ -6614,7 +6793,7 @@ every shared module with its own summary and the branches that cite it.
   `SFunc.RunSpine.quietPrefix` gives it across a returning internal helper.
 - `WithQuietPrefix.readCall` carries a checked internal helper’s return specification, world, and call-free prefix into the caller. `cpsStep_branchTo` follows a conditional program jump. `step_spine_input` follows straight instructions including calldata, call-value and transient reads. [SpineStep.lean](../Blanc/Lift/SpineStep.lean)
 - [`Blanc/Lift/StaticStepStorage.lean`](../Blanc/Lift/StaticStepStorage.lean) proves that a coded account keeps its storage through static calls and stores by other recipients. Use `parentNext_static_storage` for a step, `storage_of_static_stretch_of_spared` for a spine segment, and `storage_of_static_stretch` when the segment contains no stores.
-- `sload_before_call` preserves each account storage word up to a chosen spine node when the interval has no persistent write or intervening call. [SpineStorage.lean](../Blanc/Lift/SpineStorage.lean)
+- `sload_before_call` preserves each account storage word up to a chosen spine node when the interval has no persistent write or intervening call. [`Blanc/Lift/SpineStorage.lean`](../Blanc/Lift/SpineStorage.lean)
 - `next_sload_eq` preserves an account's storage word through an ordinary step when any persistent write targets a different word. A call-family message can use this rule even for an account with empty code. [SpineStorage.lean](../Blanc/Lift/SpineStorage.lean)
 - [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
   operation at its program counter, for any frame: a node that calls out (`IsCallNode`) steps by a
@@ -6903,11 +7082,11 @@ every shared module with its own summary and the branches that cite it.
 - [`Blanc/Lift/CallRunWords.lean`](../Blanc/Lift/CallRunWords.lean) gives `call_run_words` for
   any CALL which resumed on a fork without state gas. It recovers all seven
   operands even if the caller received an immediate refusal.
-- [SpineInvariant](../Blanc/Chain/SpineInvariant.lean) supplies `spine_all_of_edges`
+- [`Blanc/Chain/SpineInvariant.lean`](../Blanc/Chain/SpineInvariant.lean) supplies `spine_all_of_edges`
   for carrying a world predicate from entry to every node of a frame.
-  [SpineTransient](../Blanc/Lift/SpineTransient.lean) gives `quiet_parentNext_transient`
+  [`Blanc/Lift/SpineTransient.lean`](../Blanc/Lift/SpineTransient.lean) gives `quiet_parentNext_transient`
   for a continuation that neither spawns a child nor executes `TSTORE`.
-- [SpinePredTable](../Blanc/Lift/SpinePredTable.lean) supplies
+- [`Blanc/Lift/SpinePredTable.lean`](../Blanc/Lift/SpinePredTable.lean) supplies
   `spine_predecessor_of_table`. Given start-closed code and a checked
   `tablePredecessorAt` table, recover the executed predecessor and its code
   at any listed nonzero position that a jump cannot reach.
