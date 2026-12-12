@@ -24,43 +24,43 @@ private inductive ManagerSteps (a : Address) : List Item → Prop
       ManagerSteps a rest → ManagerSteps a (.call made inside after :: rest)
 
 private theorem ManagerSteps.run {r : Frame.Running} {e : Frame.Run.End} (run : Frame.Run r e)
-    (other : ∀ ctx, Lp.Ours ctx → RunsAs a ctx = false) (ours : Lp.Ours r.context) :
+    (other : ∀ ctx, Lp.Ours ctx → RunsAs a ctx = false) (clear : RunsAs a r.context = false) :
     ManagerSteps a (tried run) := by
   induction run with
   | stop => rw [tried]; exact .nil
-  | halt => rw [tried]; exact .step (other _ ours) .nil
-  | next _ rest ih => rw [tried]; exact .step (other _ ours) (ih ours)
+  | halt => rw [tried]; exact .step clear .nil
+  | next _ rest ih => rw [tried]; exact .step clear (ih clear)
   | callDone _ _ _ rest ih =>
     rw [tried]
-    exact .step (other _ ours) (.call (fun _ => .nil) (ih ours))
-  | callDoneEnd => rw [tried]; exact .step (other _ ours) (.call (fun _ => .nil) .nil)
+    exact .step clear (.call (fun _ => .nil) (ih clear))
+  | callDoneEnd => rw [tried]; exact .step clear (.call (fun _ => .nil) .nil)
   | callRan _ entered child _ rest childIH ih =>
     rw [tried]
-    refine .step (other _ ours) (.call (fun owns => childIH ?_) (ih ours))
+    refine .step clear (.call (fun owns => childIH ?_) (ih clear))
     rw [Frame.enter_run_context entered]
-    exact owns
+    exact other _ owns
   | callRanEnd _ entered child _ childIH =>
     rw [tried]
-    refine .step (other _ ours) (.call (fun owns => childIH ?_) .nil)
+    refine .step clear (.call (fun owns => childIH ?_) .nil)
     rw [Frame.enter_run_context entered]
-    exact owns
+    exact other _ owns
 
 
 private theorem ManagerSteps.of_tried {hist : History} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
     (other : ∀ ctx, Lp.Ours ctx → RunsAs a ctx = false)
     (triedIn : TriedInNext landing tx admitted root c) (outside : NoFrameInProgress a c)
-    (ours : Lp.Ours c.made.call.message.context) : ManagerSteps a c.made.inside := by
+    (clear : RunsAs a c.made.call.message.context = false) : ManagerSteps a c.made.inside := by
   rcases triedInNext_reached (P := fun _ => True) (fun _ _ _ _ _ => trivial)
       trivial triedIn outside with rfl | ⟨G, child⟩ | ⟨_, done⟩
   · apply ManagerSteps.run root.run other
     rw [(Frame.enterWith_run root.entered).2.1]
-    exact ours
+    exact clear
   · obtain ⟨f, entered, message, _⟩ := child.spawn
     rw [child.inside]
     apply ManagerSteps.run _ other
     rw [Frame.enter_run_context entered, ← message]
-    exact ours
+    exact clear
   · rw [done.inside]
     exact .nil
 
@@ -155,6 +155,20 @@ private theorem ManagerSteps.child {items done : List Item} (steps : ManagerStep
             exact nomatch member
         · exact CallsWithin.refl _
 
+/-- For the body of any outer call running outside account `a`, follow
+the manager frames to a child. Its open ancestors still exclude `a`. -/
+theorem call_in_attempt_body {hist : History} {landing : BlockInProgress hist}
+    {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {hit : CallMade}
+    (other : ∀ ctx, Lp.Ours ctx → RunsAs a ctx = false)
+    (triedIn : TriedInNext landing tx admitted root c) (outside : NoFrameInProgress a c)
+    (clear : RunsAs a c.made.call.message.context = false)
+    (mem : Item.call hit.call hit.inside hit.after ∈ ownCalls (keeping Lp.Ours c.made.inside)) :
+    ∃ child, TriedInNext landing tx admitted root child ∧
+      AttemptChild a c.before c.made.inside hit child := by
+  have steps := ManagerSteps.of_tried other triedIn outside clear
+  obtain ⟨child, sub⟩ := steps.child (done := c.before) outside (hit := hit) mem
+  exact ⟨child, ⟨triedIn.1, triedIn.2.1, in_children triedIn.2.2 sub.listed⟩, sub⟩
+
 /-- A call visible along the manager path has an actual prefix in the same
 transaction. No new frame of a third account can be in progress. -/
 theorem call_of_attempt {hist : History} {landing : BlockInProgress hist}
@@ -177,9 +191,8 @@ theorem call_of_attempt {hist : History} {landing : BlockInProgress hist}
     exact (notOurs (msg.symm ▸ ours)).elim
   split at seen
   · rename_i ours
-    have steps := ManagerSteps.of_tried other triedIn outside ours
-    obtain ⟨child, sub⟩ := steps.child (done := c.before) outside (hit := hit) seen
-    refine ⟨child, ⟨triedIn.1, triedIn.2.1, in_children triedIn.2.2 sub.listed⟩,
+    obtain ⟨child, actual, sub⟩ := call_in_attempt_body (hit := hit) other triedIn outside (other _ ours) seen
+    refine ⟨child, actual,
       sub.outside, sub.before.trans ((CallsWithin.refl _).append_both ?_),
       sub.made, sub.after, fun _ => sub.inside⟩
     intro _ body _ member
