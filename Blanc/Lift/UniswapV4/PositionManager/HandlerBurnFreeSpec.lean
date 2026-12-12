@@ -18,12 +18,13 @@ open HandlerEntry
 open HandlerMint (StoreFree)
 
 /-- **The facts at the burn's record clear `x` for `tok`**: after the check's node `g`, with no
-store and only static calls between, and on a finishing path the next boundary (`0x425f`). -/
+store and only static calls between, and on a finishing path the next boundary (`0x425f`); the hook data's length bound. -/
 def RecordClearFacts (F : Frame.Run.Node) (R : World → U256 → U256 → Prop) (tok : U256)
     (x : Frame.Run.Node) : Prop :=
   ∃ g x4, GuardAt F g tok ∧ (loadedOwner F.start.context g.start.state.world tok).toU256 ≠ 0 ∧
     Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ StaticPrefix g x ∧
-    ReachesBoundary F (BurnBoundary F g tok x4 R) x ∧ StoreFree g x ∧ RecordClearNode F tok x
+    ReachesBoundary F (BurnBoundary F g tok x4 R) x ∧ StoreFree g x ∧ RecordClearNode F tok x ∧
+    x4.toNat < 2 ^ 64
 
 /-- **The facts at the burn's owner clear `x` for `tok`**: its key, and a record clear for `tok`
 before it with only balance stores and no call between. -/
@@ -96,12 +97,12 @@ theorem burnSpecFree {R : World → U256 → U256 → Prop} (read : BurnRead F S
     refine burnFrontFree (x0 := x0) (x4 := x4) read rules ?_ (fun x st _ side => hS x0 x st side) ?_
       safe hs hc hst hm rfl ?_ fmp
     · intro g x guard nz loc sp reach sf rc
-      exact hRec x0 x ⟨g, x4, guard, nz, loc, sp, reach, sf, rc⟩
+      exact hRec x0 x ⟨g, x4, guard, nz, loc, sp, reach, sf, rc, pre⟩
         (Or.inr ⟨g, guard, loc, sp, Or.inl ⟨rc.2.1, rc.2.2.1, rc.2.2.2⟩⟩)
     · intro g x₁ x guard nz loc sp reach store seen key sf rc path
       have st₁ := nodeSpawn_of_store rc.1
       exact hOwn x0 x ⟨seen, key, x₁, ⟨g, x4, guard, nz, loc, staticPrefix_mid sp sf path,
-        reaches_of_path reach path st₁, sf, rc⟩, path⟩ store
+        reaches_of_path reach path st₁, sf, rc, pre⟩, path⟩ store
     · intro g mid p1 tl o info liq tu M' guard _ pos _ hs hc hst hm f
       obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
       refine burnLiquidity rules (fun x s loc pre sp sel word _ => hLiq x0 g x s guard loc pre sp sel word)

@@ -74,6 +74,24 @@ theorem isSStore_of_prefix {c : Cert} {nd nx : Frame.Run.Node} {f : SFunc} {e : 
   | cut _ last => rw [last] at hpn; cases hpn
   | next hop run next step _ => exact (isSStore_of_runSpine_sstore hop run next step).1
 
+/-- **A store node runs in a frame that is not static**: `SSTORE` halts in a static one. -/
+theorem isStatic_of_sstore {x : Frame.Run.Node} (st : IsSStoreNode x) : x.start.context.isStatic = false := by
+  obtain ⟨hop, pc, s, hh⟩ := st
+  rcases x with ⟨r, out, run⟩
+  cases run <;> simp only [Frame.Run.Node.head, reduceCtorEq] at hh
+  rename_i hs _
+  change r.context.code.getOp r.pc = _ at hop
+  unfold step at hs
+  rw [show r.getOp = some (Op.next (NextOp.plain PlainOp.sstore)) from hop] at hs
+  simp only [NextOp.step] at hs
+  have h := (ofHalt_next (Except.ok.inj hs)).1
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h
+  split at h
+  · cases h
+  · rename_i m t hm
+    obtain ⟨_, _, _, ns, -⟩ := SstoreRow.step_ok hm
+    exact ns
+
 /-- A node whose operation sends no message spawns nothing. -/
 theorem nodeSpawn_eq_none {nd : Frame.Run.Node} {op : Op}
     (hop : nd.start.context.code.getOp nd.start.pc = some op) (nm : ∀ m, op ≠ .next (.message m)) :
