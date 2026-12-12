@@ -6,10 +6,10 @@ import Blanc.Uniswap.V4.Exec.AdditionsCheck
 
 The withdrawal statements (`v4_withdrawal_pays_headline`, `Headline/WithdrawalPays.lean`, whose
 `Withdrawn` the deleted `v4_withdraws_headline` concluded, and `v4_withdraws_in_call_headline`,
-`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `ownCalls` and
+`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `contractCalls` and
 `callsTried`, which are noncomputable (a classical `if`). This module gives computable mirrors of
 them, each proved equal to the definition (`keepingC_eq`, `callsTriedC_eq`, `takesInC_eq`,
-`paymentsInC_eq`; `ownCallsC` and `liquidityCallsC` are `Exec/AdditionsCheck.lean`'s), and Boolean
+`paymentsInC_eq`; `contractCallsC` and `liquidityCallsC` are `Exec/AdditionsCheck.lean`'s), and Boolean
 checks of the statements' parts:
 
 * decided both ways (`…_iff`), so a check that says no shows the definition false:
@@ -28,7 +28,7 @@ deployed position manager and manager in Jaune.
 namespace Blanc.V4.Witness.Withdrawal
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
-open Blanc.V4.Witness.Additions (oursB oursB_iff runsPosmB runsPosmB_iff ownCallsC ownCallsC_eq
+open Blanc.V4.Witness.Additions (oursB oursB_iff runsPosmB runsPosmB_iff contractCallsC contractCallsC_eq
   byPosmToManagerB byPosmToManagerB_iff liquidityCallsC liquidityCallsC_eq bothSides of_bothSides)
 
 /-! ### What was tried and kept, computably -/
@@ -84,11 +84,11 @@ theorem callsTriedC_eq : ∀ (l done : List Item), callsTriedC done l = callsTri
 
 /-- `takesIn`, computably. -/
 def takesInC (run : Item) : List CallMade :=
-  (callsAmong (ownCallsC [run])).filter fun c => byPosmToManagerB selTake c.call
+  (contractCallsC [run]).filter fun c => byPosmToManagerB selTake c.call
 
 theorem takesInC_eq (run : Item) : takesInC run = takesIn run := by
   unfold takesInC takesIn
-  rw [ownCallsC_eq]
+  rw [contractCallsC_eq]
   apply List.filter_congr
   intro c _
   rw [Bool.eq_iff_iff, byPosmToManagerB_iff]
@@ -469,13 +469,13 @@ theorem noCallFromZeroB_iff (items : List Item) : noCallFromZeroB items = true �
 
 /-- `LeftAloneInside`, decided. -/
 def leftAloneInsideB (t : U256) (run : Item) : Bool :=
-  (callsAmong (ownCallsC [run])).all fun c => oursB c.call.message.context || leftAloneB t c.inside
+  (contractCallsC [run]).all fun c => oursB c.call.message.context || leftAloneB t c.inside
 
 theorem leftAloneInside_of_check {t : U256} {run : Item} (h : leftAloneInsideB t run = true) :
     LeftAloneInside t run := by
   intro c hc hn
   unfold leftAloneInsideB at h
-  rw [ownCallsC_eq, List.all_eq_true] at h
+  rw [contractCallsC_eq, List.all_eq_true] at h
   have := h c hc
   simp only [Bool.or_eq_true] at this
   rcases this with h1 | h1
