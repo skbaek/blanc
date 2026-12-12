@@ -1,3 +1,4 @@
+import Blanc.Lift.LocatedWordStore
 import Blanc.Lift.SpineArguments
 import Blanc.Uniswap.V4.Usdc.V1SupplyLedger
 import Blanc.Uniswap.V4.Usdc.V2AuthorizationFrame
@@ -39,13 +40,13 @@ def Marked (F : Frame.Run.Node) (w post : World) : Prop :=
   ∃ owner nonce : U256, ∃ value : Nat,
     (mapPre owner.toBytes 16, 0) ∈ usdcFrameRefs F ∧
     (mapPre nonce.toBytes (hashSlot (mapPre owner.toBytes 16) 0), 0) ∈ usdcFrameRefs F ∧
-    WordStore usdc (hashSlot (mapPre nonce.toBytes
+    LocatedWordStore F usdc (hashSlot (mapPre nonce.toBytes
       (hashSlot (mapPre owner.toBytes 16) 0)) 0) value w post
 
 theorem Marked.ledger {w post : World} (written : Marked F w post)
     (apart : Separated F) (prior : Ledger v w) : Ledger v post := by
   obtain ⟨_, _, _, inner, outer, effect⟩ := written
-  exact marker inner outer effect apart prior
+  exact marker inner outer effect.toWordStore apart prior
 
 theorem replayMarkStack {nonce signer : U256} {rest : List U256}
     (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
@@ -77,9 +78,9 @@ theorem replayMarkStack {nonce signer : U256} {rest : List U256}
   refine LocatedReturn.hashPair hs hc hst hm hw key ?_
   intro nx hs hc hst hm hw slotSeen
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (hashSlot_zero outer).symm ?_
-  intro nx post hs hc hst hm hw written
-  rw [asUsdc] at written
+  refine LocatedReturn.storeAt hs hc hst hm hw (hashSlot_zero outer).symm ?_
+  intro nx post hs hc hst hm hw written site
+  rw [asUsdc] at written site
   step_spine_all
   refine LocatedReturn.logThree hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
@@ -91,7 +92,7 @@ theorem replayMarkStack {nonce signer : U256} {rest : List U256}
   rw [hs.ret_tail.2, hw]
   exact ⟨owner, nonce, _,
     (frameHashSeen (beq_iff_eq.mpr asUsdc) ownerSeen),
-    (frameHashSeen (beq_iff_eq.mpr asUsdc) slotSeen), written⟩
+    (frameHashSeen (beq_iff_eq.mpr asUsdc) slotSeen), ⟨written, _, site⟩⟩
 
 theorem replayMark (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)

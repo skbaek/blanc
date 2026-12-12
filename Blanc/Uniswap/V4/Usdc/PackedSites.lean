@@ -22,7 +22,8 @@ structure TransferSites (F : Frame.Run.Node) (before after : World)
     StoreSite F (v1BalanceSlot source) debit before mid x ∧
     StoreSite F (v1BalanceSlot target) credit mid after y ∧
     debit + amount = usdcToken.balance before source ∧
-    credit = usdcToken.balance mid target + amount
+    credit = usdcToken.balance mid target + amount ∧
+    Store F source debit before mid ∧ Store F target credit mid after
 
 variable {F x y z : Frame.Run.Node} {before after w : World} {source target : Address}
   {amount : Nat} {fork : Fork}
@@ -33,7 +34,8 @@ theorem Transfer.sites (effect : Transfer F before after source target amount) :
   obtain ⟨mid, debit, credit, first, second, less, more⟩ := effect
   obtain ⟨x, hx, debitTag⟩ := first.tagged
   obtain ⟨y, hy, creditTag⟩ := second.tagged
-  refine ⟨x, y, ?_, first.seen, second.seen, mid, debit, credit, hx, hy, less, more⟩
+  refine ⟨x, y, ?_, first.seen, second.seen, mid, debit, credit, hx, hy, less, more,
+    first.toStore, second.toStore⟩
   rintro rfl
   exact (by decide : (0x40e8 : U256) ≠ 0x40f9) (Option.some.inj (debitTag.symm.trans creditTag))
 
@@ -86,6 +88,7 @@ def DelegatedSites (F : Frame.Run.Node) (w : World) : Prop :=
   ∃ source target amount mid left x y z,
     TransferSites F F.start.state.world mid source target amount x y ∧
     StoreSite F (hashSlot (usdcAllowancePre source F.start.context.caller) 0) left mid w z ∧
+    AllowanceStore F source F.start.context.caller left mid w ∧
     left + amount = usdcBook.allowance mid source F.start.context.caller ∧
     [x, y, z].Nodup ∧ ((Frame.Run.spine F.run).filter isSStore).Perm [x, y, z]
 
@@ -99,7 +102,7 @@ theorem Delegated.cover (effect : Delegated F w)
   obtain ⟨source, target, amount, mid, left, moved, stored, less⟩ := effect
   obtain ⟨x, y, sites⟩ := moved.sites
   obtain ⟨z, third⟩ := stored.site
-  exact ⟨source, target, amount, mid, left, x, y, z, sites, third, less,
+  exact ⟨source, target, amount, mid, left, x, y, z, sites, third, stored.toAllowanceStore, less,
     sites.cover_with third (apart sites.sourceSeen stored.path) (apart sites.targetSeen stored.path) bound⟩
 
 theorem delegatedSites (frame : UsdcFrame mainnetCodes .v22 fork F)

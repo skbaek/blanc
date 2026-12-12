@@ -29,7 +29,7 @@ private theorem payInvariant :
     have used := t.seen (by rw [mapPre, List.length_append, U256.length_toBytes, wordOf,
       U256.length_toBytes]) outer
     exact h.mapping apart (U256.length_toBytes nonce) (Nat.mod_lt _ (by decide))
-      (nested_ne (key := owner) apart t inner) used written
+      (nested_ne (key := owner) apart t inner) used written.toWordStore
   move found hs hc asUsdc loc h := by
     have entry : Blanc.Lift.Usdc.Impl.cert.prog[93]? = some Blanc.Lift.Usdc.Impl.t_3f98_c93 := rfl
     cases Option.some.inj (found.symm.trans entry)
