@@ -53,8 +53,8 @@ def BurnRemovesAll (hist : History) (start : Nat) : Prop :=
     calldataSelector c.f.message.context.calldata = selModifyLiquidity →
     (nodeWorldN c.node).state.getCode manager = managerCode →
     NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
-    (∀ inside after, (⟨c.made, inside, after⟩ : PoolOp).liquidityAsked =
-      -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
+    Blanc.CL.wrapI 256 (calldataWord c.made.message.context.calldata 7) =
+      -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int) →
     positionLiquidity c.state.world (positionNamed c.made) = 0
 
 /-- A later start keeps the fact. -/

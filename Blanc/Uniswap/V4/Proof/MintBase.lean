@@ -71,10 +71,7 @@ theorem replayed_base_zero {hist : History} (forks : UnderManagerForks hist) {fr
       v4_fees_owed_headline_native hist forks ⟨key, Posm.addr, lo, hi, salt⟩ .token0 freshAt fresh
         (managerHashesApart_iff.mpr noCollision)
     have atBase := liquidity _ _ (momentsOnPool_blockEndPlace hist key freshAt posmFreshAt le inHist)
-    rw [← atBase]
-    change ((positionLiquidity (stateWorld hist.runs[posmFreshAt].post.state)
-      ⟨key, Posm.addr, lo, hi, salt⟩ : Nat) : Int) = 0
-    rw [zero key lo hi salt, Nat.cast_zero]
+    rw [← atBase, Moment.state, zero key lo hi salt, Nat.cast_zero]
   · have first : blockEndPlace hist key freshAt posmFreshAt = 0 := by
       unfold blockEndPlace
       rw [show posmFreshAt - freshAt = 0 by omega, List.take_zero, List.map_nil, List.sum_nil]

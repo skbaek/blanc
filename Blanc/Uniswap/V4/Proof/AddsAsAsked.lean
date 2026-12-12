@@ -365,12 +365,12 @@ theorem positionNamed_addCalldata {made : Call} {p : Pos} {ask : AddAsk}
   · exact Jaune.toU256_toNat salt
 
 /-- **The change an addition call asks for** is the figure. -/
-theorem liquidityAsked_addCalldata {op : PoolOp} {p : Pos} {ask : AddAsk}
-    (cd : op.call.message.context.calldata = addCalldata p ask) :
-    op.liquidityAsked = (ask.liquidity.val : Int) := by
+theorem liquidityAsked_addCalldata {made : Call} {p : Pos} {ask : AddAsk}
+    (cd : made.message.context.calldata = addCalldata p ask) :
+    requestedDelta made = (ask.liquidity.val : Int) := by
   have l := U256.length_toBytes
   have hs := sel_drop_length
-  unfold PoolOp.liquidityAsked
+  unfold requestedDelta
   simp only [cd, addCalldata_words, calldataWord_succ_of hs (l _), calldataWord_zero_of hs]
   have lt := ask.liquidity.isLt
   rw [U256.toNat_toU256_of_lt (lt_trans lt (by norm_num only))]
@@ -574,7 +574,7 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
       atRead.trans atAfter.symm
     have untouched := request_untouched forks placed member hm posm request kept nonzero c scope toManager sel
       keptC callerC liqEq (positionNamed c.made).key
-    have asked := liquidityAsked_addCalldata (op := ⟨c.made, did c.child, c.state.world⟩) callEq
+    have asked := liquidityAsked_addCalldata (made := c.made) callEq
     obtain ⟨exact, fees, afresh⟩ := managerSide_adds forks placed member c factsA itemIn coded toManager
       sel keptC reply apartT named record untouched ask asked
     obtain ⟨-, liqMove, -, long⟩ := managerRemovalMoves hist freshAt posmFreshAt readAt forks placed blk

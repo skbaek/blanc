@@ -452,7 +452,7 @@ theorem liqCross_of {hist : History} {freshAt posmFreshAt readAt : Nat} {read : 
         fun _ => sp0
     · intro nz
       have caller := posm_spawn_caller (scope.posmFrame recipient) c.node_mem c.nodeSpawn toMgr
-      have empty := removes c kept toMgr caller sel (by rw [q]; exact noCollision) fun _ _ => delta
+      have empty := removes c kept toMgr caller sel (by rw [q]; exact noCollision) delta
       rw [q] at empty
       exact absurd empty nz
   · have inv : MintInv hist t p c.r.state.world :=

@@ -92,7 +92,7 @@ theorem managerSide_adds {hist : History} {freshAt posmFreshAt readAt : Nat}
     (untouched : ∀ m ∈ Frame.Run.spine c.childNode.run, ∀ op ∈ opsOf (positionNamed c.made).key (nodeRawItems m),
       ¬ op.IsLiquidityCallOn (positionNamed c.made))
     (ask : AddAsk)
-    (asked : (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = (ask.liquidity.val : Int)) :
+    (asked : requestedDelta c.made = (ask.liquidity.val : Int)) :
     (HookTakesNoShare (positionNamed c.made).key ask.liquidity.val → ∀ side, netOfFees out side =
         -(Blanc.CL.principalUp side.idx ask.liquidity.val (positionNamed c.made).lo (positionNamed c.made).hi
           (sqrtPrice (readsPoolIn c.made (did c.child)) (positionNamed c.made).key)
@@ -110,9 +110,9 @@ theorem managerSide_adds {hist : History} {freshAt posmFreshAt readAt : Nat}
   have distinctT : (Lp.position after t).key.currency0 ≠ (Lp.position after t).key.currency1 := by
     rw [← named, positionNamed_eq_liquidityPos ctx]; exact distinct
   have remains : 0 < (positionLiquidity (readsPoolIn c.made (did c.child)) (positionNamed c.made) : Int) +
-        (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked ∨
-      0 < (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked ∨
-      (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = 0 := by
+        requestedDelta c.made ∨
+      0 < requestedDelta c.made ∨
+      requestedDelta c.made = 0 := by
     rw [asked]
     rcases Nat.eq_zero_or_pos ask.liquidity.val with zero | pos
     · exact Or.inr (Or.inr (by rw [zero]; rfl))
@@ -143,7 +143,7 @@ theorem managerSide_removes {hist : History} {freshAt posmFreshAt readAt : Nat}
     (untouched : ∀ m ∈ Frame.Run.spine c.childNode.run, ∀ op ∈ opsOf (positionNamed c.made).key (nodeRawItems m),
       ¬ op.IsLiquidityCallOn (positionNamed c.made))
     (ask : RemoveAsk)
-    (asked : (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = -(ask.liquidity.val : Int)) :
+    (asked : requestedDelta c.made = -(ask.liquidity.val : Int)) :
     (hookHas (positionNamed c.made).key.hooks 0 = false → ∀ side, netOfFees out side =
         (Blanc.CL.principalDown side.idx ask.liquidity.val (positionNamed c.made).lo (positionNamed c.made).hi
           (sqrtPrice (readsPoolIn c.made (did c.child)) (positionNamed c.made).key)
