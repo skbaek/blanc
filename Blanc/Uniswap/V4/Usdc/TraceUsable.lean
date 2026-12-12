@@ -75,7 +75,7 @@ theorem store (change : Packed.Store F a value before after) (h : UsdcUsable bef
 theorem transfer (change : Packed.Transfer F before after a b amount) (h : UsdcUsable before r) :
     UsdcUsable after r := by
   obtain ⟨_, _, _, debit, credit, _⟩ := change
-  exact store apart t credit (store apart t debit h)
+  exact store apart t credit.toStore (store apart t debit.toStore h)
 
 theorem delegated (change : Packed.Delegated F after) (h : UsdcUsable F.start.state.world r) :
     UsdcUsable after r := by

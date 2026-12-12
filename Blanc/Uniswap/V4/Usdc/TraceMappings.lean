@@ -57,6 +57,6 @@ theorem mint (effect : Packed.Mint F after) (h : Covered hist run r F.start.stat
 theorem delegated (effect : Packed.Delegated F after) (h : Covered hist run r F.start.state.world) :
     Covered hist run r after := by
   obtain ⟨_, _, _, _, _, move, write, _⟩ := effect
-  exact allowance apart t write (transfer apart t move h)
+  exact allowance apart t write.toAllowanceStore (transfer apart t move h)
 
 end Blanc.V4.Usdc.Trace
