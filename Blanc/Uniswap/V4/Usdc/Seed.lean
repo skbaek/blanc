@@ -155,9 +155,9 @@ listed words, each at its full slot number, rebuilt into a secure trie whose roo
 2. Every listed word holds there. -/
 def UsdcSeedAt (hist : History) (S : Nat) : Prop :=
   ∃ kIn : S < hist.runs.length,
-    (∀ slot < 2 ^ 256, sload usdc (stateWorld hist.runs[S].post.state) slot ≠ 0 →
-      (slot, sload usdc (stateWorld hist.runs[S].post.state) slot) ∈ usdcSeedWords) ∧
-    ∀ p ∈ usdcSeedWords, sload usdc (stateWorld hist.runs[S].post.state) p.1 = p.2
+    (∀ slot < 2 ^ 256, storageWord usdc hist.runs[S].post.state slot ≠ 0 →
+      (slot, storageWord usdc hist.runs[S].post.state slot) ∈ usdcSeedWords) ∧
+    ∀ p ∈ usdcSeedWords, storageWord usdc hist.runs[S].post.state p.1 = p.2
 
 /-! ## 4. Facts about the list -/
 
@@ -219,7 +219,7 @@ theorem keccakN_not_seed {q : Bytes} (hq : q ∉ usdcSeedPres)
 theorem UsdcSeedAt.word_zero {hist : History} {S : Nat} (seed : UsdcSeedAt hist S)
     (kIn : S < hist.runs.length) {q : Bytes} (hq : q ∉ usdcSeedPres)
     (apart : SlotsApart usdcPlainSlots (usdcSeedPres ++ [q])) :
-    sload usdc (stateWorld hist.runs[S].post.state) (hashSlot q 0) = 0 := by
+    storageWord usdc hist.runs[S].post.state (hashSlot q 0) = 0 := by
   obtain ⟨_, listed, _⟩ := seed
   rw [hashSlot_zero]
   by_contra hne
@@ -231,13 +231,13 @@ theorem UsdcSeedAt.word_zero {hist : History} {S : Nat} (seed : UsdcSeedAt hist 
 /-- Under the seed, a listed word holds its value. -/
 private theorem UsdcSeedAt.holds {hist : History} {S : Nat} (seed : UsdcSeedAt hist S)
     (kIn : S < hist.runs.length) {p : Nat × Nat} (hp : p ∈ usdcSeedWords) :
-    sload usdc (stateWorld hist.runs[S].post.state) p.1 = p.2 := by
+    storageWord usdc hist.runs[S].post.state p.1 = p.2 := by
   obtain ⟨_, _, holds⟩ := seed
   exact holds p hp
 
 /-- **Under the seed, the total supply (slot 11) is zero.** -/
 theorem usdc_seed_supply {hist : History} {S : Nat} (seed : UsdcSeedAt hist S)
-    (kIn : S < hist.runs.length) : sload usdc (stateWorld hist.runs[S].post.state) 11 = 0 := by
+    (kIn : S < hist.runs.length) : storageWord usdc hist.runs[S].post.state 11 = 0 := by
   obtain ⟨_, listed, _⟩ := seed
   by_contra hne
   have h11 : (11 : Nat) ∉ usdcSeedWords.map Prod.fst := by decide +kernel
@@ -260,7 +260,7 @@ with the eight listed ones, is `SlotsApart`). -/
 theorem usdc_seed_balances_within (hist : History) (S : Nat) (seed : UsdcSeedAt hist S)
     (apart : UsdcListedApart usdcSeedPres) (kIn : S < hist.runs.length) :
     BalancesWithin (usdcTokenOf .v1) (stateWorld hist.runs[S].post.state)
-      (sload usdc (stateWorld hist.runs[S].post.state) 11) := by
+      (storageWord usdc hist.runs[S].post.state 11) := by
   refine ⟨∅, fun a _ => ?_, by rw [Finset.sum_empty]; exact Nat.zero_le _⟩
   exact seed.word_zero kIn (balancePre_not_seed a) (apart.1 a)
 
@@ -273,7 +273,8 @@ theorem usdc_seed_well_formed (hist : History) (S : Nat) (seed : UsdcSeedAt hist
   have h5 := seed.holds kIn (p := usdcSeedSymbol) (by decide +kernel)
   have h7 := seed.holds kIn (p := usdcSeedCurrency) (by decide +kernel)
   simp only [usdcSeedMasterMinter, usdcSeedName, usdcSeedSymbol, usdcSeedCurrency] at h8 h4 h5 h7
-  unfold UsdcFrameWellFormed StringWordOk
+  unfold UsdcFrameWellFormed StringWordOk sload
+  simp only [storageWord, State.getStorage, stateWorld] at h8 h4 h5 h7 ⊢
   rw [h8, h4, h5, h7]
   decide
 
@@ -281,8 +282,8 @@ theorem usdc_seed_well_formed (hist : History) (S : Nat) (seed : UsdcSeedAt hist
 (`0x807a96288a1a408dbc13de2b1d087d10356395d2`), from the seed alone. -/
 theorem usdc_seed_wired (hist : History) (S : Nat) (seed : UsdcSeedAt hist S)
     (kIn : S < hist.runs.length) :
-    sload usdc (stateWorld hist.runs[S].post.state) usdcImplSlot = usdcV1Impl.toNat ∧
-      sload usdc (stateWorld hist.runs[S].post.state) usdcAdminSlot = usdcAdmin.toNat := by
+    storageWord usdc hist.runs[S].post.state usdcImplSlot = usdcV1Impl.toNat ∧
+      storageWord usdc hist.runs[S].post.state usdcAdminSlot = usdcAdmin.toNat := by
   have hi := seed.holds kIn (p := usdcSeedImpl) (by decide +kernel)
   have ha := seed.holds kIn (p := usdcSeedAdmin) (by decide +kernel)
   rw [usdcSeedImpl_eq] at hi
