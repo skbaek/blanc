@@ -33,7 +33,7 @@ theorem claimPermission_segment {F n m : Frame.Run.Node} {prev : Option Frame.Ru
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   have reads : AccountingWordsEq (S ++ segPreN n m) (nodeWorldN n) (nodeWorldN m) :=
     ⟨fun x seen kind j offset => persistent _ (hashSlot_lt _ _) (kind.not_permission apart seen offset), transient⟩
   obtain ⟨rel, book⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)

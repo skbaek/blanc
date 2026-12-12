@@ -19,7 +19,7 @@ theorem take_resumed_segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.N
     (finish : SegEndN n m) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨out, sf, raw⟩ := rawFinished_form fin
   obtain ⟨site, resumed, prefixPath, next, tail⟩ := manager_take_call_path frame raw sized entry
   obtain ⟨_, physical, member, call, _, sp, spawn, _, _, _, native, token⟩ :=
@@ -52,7 +52,7 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
       ∀ c, c ≠ cur → openedAllow c F.start.context (nodeSpawn m) = 0)
     (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
     (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F)) (related : RelOn S (nodeWorldN F) G) :
-    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S none F m G G' := by
+    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SessionEffect F S none F m G G' := by
   obtain ⟨rel, extend⟩ := extend_segment_book_of_words fresh parse related (.refl _)
   have persistent (k : Nat) : sload manager (nodeWorldN m) k = sload manager (nodeWorldN F) k := by
     unfold sload
@@ -68,7 +68,8 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
     keeps "ReservesOf" (Or.inr (Or.inr rfl))⟩, fun h => (unlocked h).elim, fun _ h => (unlocked' h).elim,
     fun _ _ => unlocked', ?_, fun k hk ha => ⟨persistent k, deltaPosting_frame member step hk ha⟩,
     fun k _ _ => persistent k,
-    fun key _ h => by unfold sqrtPrice slot0; rwa [persistent]⟩⟩
+    fun key _ h => by unfold sqrtPrice slot0; rwa [persistent]⟩,
+    .single (fun _ _ => rfl) member step (fun _ _ => rfl)⟩
   · intro c
     have diff := deltaPosting_deltaSum apart small member step c
     have changeBook : book (S ++ segPreN F m) (nodeWorldN m) (extendGhost S G) c =
@@ -94,7 +95,7 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
 
 /-- Every segment of the deployed manager's public withdrawal obeys the accounting rule. -/
 theorem segmentRulesAt_take {F : Frame.Run.Node}
-    (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) : SegmentRulesAt F := by
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) : SessionRulesAt F := by
   intro S prev n m G frame fin _ sized start finish _ _ _ _ _ code apart fresh parse related
   by_cases previous : prev = none
   case neg => exact take_resumed_segment frame fin sized entry start previous finish code fresh parse related

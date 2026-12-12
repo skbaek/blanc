@@ -135,7 +135,7 @@ at `0xfe99049a`) satisfy the completed segment accounting rule. -/
 theorem segmentRulesAt_claimTransfer {F : Frame.Run.Node}
     (selector : calldataSelector F.start.context.calldata = 0x095bcdb6 ∨
       calldataSelector F.start.context.calldata = 0xfe99049a) :
-    SegmentRulesAt F := by
+    SessionRulesAt F := by
   intro S prev n m G frame finished _ size start finish _ _ _ _ _ code apart fresh parse related
   obtain ⟨ex, hex⟩ := rawFinished_ok finished
   have rawEx := hex

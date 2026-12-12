@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.SegmentParseInput
+import Blanc.Uniswap.V4.Proof.SessionPostings
 
 /-! Accounting for manager segments that preserve the words and open no outgoing charge. -/
 
@@ -31,7 +31,7 @@ theorem quiet_segment_of_book {F n m : Frame.Run.Node} {S : List Bytes} {prev : 
     (pending : ∀ c, pendingOf c F.start.context (nodeSpawn m) = 0)
     (allowance : ∀ c, openedAllow c F.start.context (nodeSpawn m) = 0)
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n)) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   have hf : FreshIn S (S ++ segPreN n m) (nodeWorldN n) := by
     intro x hx hS hc j hj
     exact fresh x ((List.mem_append.mp hx).resolve_left hS) hS hc j hj
@@ -43,7 +43,7 @@ theorem quiet_segment_of_book {F n m : Frame.Run.Node} {S : List Bytes} {prev : 
   have countEq : deltaCount (nodeWorldN m) = deltaCount (nodeWorldN n) := transient _
   have locked : Locked (nodeWorldN m) ↔ Locked (nodeWorldN n) := by unfold Locked; rw [transient]
   refine ⟨G', hr, ?_⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, price⟩
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, price⟩, .kept fun _ _ => transient _⟩
   · intro c
     rw [hb c, pending c, allowance c]
     have hi : (0 : ℚ) ≤ (pendingOf c F.start.context (startSpawnN prev) : ℚ) := by
@@ -76,7 +76,7 @@ theorem quiet_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : O
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨hr, hb⟩ := extend_segment_book_of_words fresh parse related words
   exact quiet_segment_of_book words.2 (fun k _ _ => words.1 k) (fun k _ _ => words.1 k)
     (fun key _ h => by unfold sqrtPrice slot0; rwa [words.1]) hr hb incoming pending allowance fresh
@@ -89,7 +89,7 @@ theorem quiet_segment_no_calls {F n m : Frame.Run.Node} {S : List Bytes} {prev :
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' :=
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' :=
   quiet_segment_effect words
     (fun c => by rw [start]; exact le_refl (0 : Int))
     (fun c => by rw [finish]; rfl) (fun c => by rw [finish]; rfl) fresh parse related
@@ -99,7 +99,7 @@ theorem quiet_segment_no_hashes {F n m : Frame.Run.Node} {S : List Bytes} {prev 
     {G : Ghost} (words : WordsEq (nodeWorldN n) (nodeWorldN m))
     (start : startSpawnN prev = none) (finish : nodeSpawn m = none)
     (hashes : segPreN n m = []) (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   have fresh : FreshZero S (segPreN n m) (nodeWorldN n) := by
     rw [hashes]
     intro _ h

@@ -78,7 +78,7 @@ private theorem claimEffect {ctx : CallContext} {T : List Bytes} {owner cur : Ad
 /-- The claim supply and signed deltas change by opposite amounts in every successful mint and burn. -/
 theorem segmentRulesAt_claimMintBurn {F : Frame.Run.Node}
     (selector : calldataSelector F.start.context.calldata = 0x156e29f6 ∨
-      calldataSelector F.start.context.calldata = 0xf5298aca) : SegmentRulesAt F := by
+      calldataSelector F.start.context.calldata = 0xf5298aca) : SessionRulesAt F := by
   intro S prev n m G frame finished _ sized start finish _ _ _ _ _ _ apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hlen := And.intro (manager_frame_dispatch frame finished sized).1 sized.1

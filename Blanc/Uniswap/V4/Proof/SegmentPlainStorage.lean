@@ -122,7 +122,7 @@ theorem segment_plain_storage {F n m : Frame.Run.Node} {prev : Option Frame.Run.
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   have reads := (MaskedWordsEq.of_plain apart persistent transient).accounting
   obtain ⟨rel, book⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
   apply quiet_segment_of_book transient (fun k bound hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h))) bound)

@@ -586,7 +586,7 @@ theorem modifyLiquidityRefinesB : ModifyLiquidityRefinesB :=
 
 /-- **Every segment of a public `modifyLiquidity` frame obeys the segment rule.** -/
 theorem segmentRulesAt_modifyLiquidity {F : Frame.Run.Node}
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) : SegmentRulesAt F :=
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) : SessionRulesAt F :=
   segmentRulesAt_modifyLiquidity_ofB modifyLiquidityRefines modifyLiquidityRefinesB sel
 
 end Blanc.V4.Proof

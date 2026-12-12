@@ -26,7 +26,7 @@ open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
 /-- **The update's facts at the swap event**, over the preimage list `T`: the model's swap on the
 update world `W`, its listed reads, the event world's pool view agreeing with the result, the words
 outside the swap's records kept, the pool's two fee fields kept, the currency paid in (`cur`, the
-side the direction selects) accruing at most the protocol's share, and the manager's transient
+side the direction selects) accruing the protocol's share modulo 2^256, and the manager's transient
 storage of `W`. These are `swap_update_segment_effect`'s premises at the world the tail starts
 from. -/
 structure SwapUpdateAt (T : List Bytes) (key : PoolKey) (W Wev : World) (q : Blanc.CL.SwapParams)
@@ -40,7 +40,8 @@ structure SwapUpdateAt (T : List Bytes) (key : PoolKey) (W Wev : World) (q : Bla
   protocol : Blanc.V4.protocolFee Wev key = Blanc.V4.protocolFee W key
   lp : Blanc.V4.lpFee Wev key = Blanc.V4.lpFee W key
   input : cur = if q.zeroForOne then key.currency0 else key.currency1
-  accrued : feesPre cur ∈ T → protocolFeesAccrued Wev cur ≤ protocolFeesAccrued W cur + res.amountToProtocol
+  accrued : feesPre cur ∈ T →
+    protocolFeesAccrued Wev cur = (protocolFeesAccrued W cur + res.amountToProtocol) % 2 ^ 256
   transient : Wev.transientStorage = W.transientStorage
 
 /-- **A swap's tail from its event**, posting the halves of `delta`. Either no callback runs: a quiet
@@ -163,7 +164,7 @@ theorem swap_fromReturn {F r fin m : Frame.Run.Node} {S : List Bytes} {M : Memor
           exact (key_currency_word words).2
         · simp only [h, ne_eq, not_false_eq_true, ite_true, decide_true]
           exact (key_currency_word words).1
-      accrued := fun seen => share ▸ swapUpdate_accrued apart base core credit recipient seen (fun _ => rfl)
+      accrued := fun seen => share ▸ swapUpdate_accrued_word apart base core credit recipient seen (fun _ => rfl)
       transient := credit.frame.transient.trans core.transient }
   have big : (M.wordAt 64 + Nat.toU256 160).toNat = (M.wordAt 64).toNat + 160 :=
     U256.toNat_add_toU256_of_lt (by omega)

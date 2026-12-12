@@ -20,10 +20,6 @@ def sessionTotal (S : List Bytes) (c : Address) (w : World) (pending : Int) (mar
     ((deltaAccountsOf S c).map fun a => (delta w a c : ℚ)).sum +
     (pending : ℚ) + (margin : ℚ)
 
-/-- The stored count is exact, and the mathematical count fits the word. -/
-def SessionCount (S : List Bytes) (w : World) : Prop :=
-  deltaCount w = nonzeroDeltas S w ∧ nonzeroDeltas S w < 2 ^ 256
-
 private theorem session_count {S : List Bytes} {w : World} (lock : LockFactsOn S w) :
     SessionCount S w :=
   ⟨lock.count, by rw [← lock.count]; exact tload_lt _ _ _⟩

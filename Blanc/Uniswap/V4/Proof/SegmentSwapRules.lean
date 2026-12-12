@@ -141,6 +141,7 @@ theorem swap_update_rule {F n m : Frame.Run.Node} {S : List Bytes} {prev : Optio
     (distinct : (frameKey F).currency0 ≠ (frameKey F).currency1)
     (initialized : (poolView W (frameKey F)).sqrtPrice ≠ 0)
     (posted : Postings Wev L (nodeWorldN m)) (postedListed : PostingsListed (S ++ segPreN n m) L)
+    (countBound : L.length ≤ 4)
     (unlocked : Unlocked (nodeWorldN n))
     (amounts : ∀ c, postedSum L c + (pendingOf c F.start.context (nodeSpawn m) : ℚ) +
         (openedAllow c F.start.context (nodeSpawn m) : ℚ) ≤
@@ -152,7 +153,7 @@ theorem swap_update_rule {F n m : Frame.Run.Node} {S : List Bytes} {prev : Optio
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   let key := frameKey F
   have pool : poolPre key ∈ S ++ segPreN n m := (mem_poolKeysOf_iff.mp listed).2
   have agrees := viewAgreesOn_anti upd.agrees sub'
@@ -160,7 +161,7 @@ theorem swap_update_rule {F n m : Frame.Run.Node} {S : List Bytes} {prev : Optio
   have kept := upd.kept.mono sub
   have accrued : feesPre cur ∈ S ++ segPreN n m →
       protocolFeesAccrued Wev cur ≤ protocolFeesAccrued W cur + res.amountToProtocol :=
-    fun seen => upd.accrued (sub' _ seen)
+    fun seen => (upd.accrued (sub' _ seen)).trans_le (Nat.mod_le _ _)
   have transient (k : Nat) : tload manager Wev k = tload manager W k := by
     unfold Blanc.Chain.tload
     rw [upd.transient]
@@ -190,7 +191,7 @@ theorem swap_update_rule {F n m : Frame.Run.Node} {S : List Bytes} {prev : Optio
       rw [eq]
       exact nz
   obtain ⟨G', rel, effect, -⟩ := swap_update_segment_effect words listed distinct initialized upd.lo upd.hi reads
-    upd.swapped agrees upd.protocol upd.lp kept upd.input accrued transient posted postedListed unlocked amounts
+    upd.swapped agrees upd.protocol upd.lp kept upd.input accrued transient posted postedListed countBound unlocked amounts
     persistent priceKept apart fresh parse related
   exact ⟨G', rel, effect⟩
 
@@ -243,7 +244,7 @@ theorem swap_entry_rule {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost} {sp 
     (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
     (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F))
     (related : RelOn S (nodeWorldN F) G) :
-    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S none F m G G' := by
+    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SessionEffect F S none F m G G' := by
   obtain ⟨n1, n2, n3, n4, -, -, -⟩ := hookSelectors
   have words : WordsEq (nodeWorldN F) (nodeWorldN m) := by
     rw [world]
@@ -277,11 +278,11 @@ theorem swap_posting_rule {F n m site first : Frame.Run.Node} {S : List Bytes} {
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨-, -, -, -, -, -, n7⟩ := hookSelectors
   have recipient : F.start.context.recipient = manager := eq_of_beq frame.runsAs
   obtain ⟨chain, listed⟩ := SwapPosted.postings (T := S) posted cur0 cur1 recipient inN bound apart
-  refine posting_segment_effect words chain listed unlocked (fun c => ?_) apart fresh parse related
+  refine posting_segment_effect words chain listed le_rfl unlocked (fun c => ?_) apart fresh parse related
   have pend : pendingOf c F.start.context (startSpawnN prev) = swapPending (frameKey F) res c := by
     rw [hprev]
     unfold startSpawnN

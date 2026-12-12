@@ -32,7 +32,7 @@ theorem getterSegment_words {F n m : Frame.Run.Node} {prev : Option Frame.Run.No
 /-- Every successful segment of a checked deployed reader satisfies the accounting rule.
 The rule preserves both kinds of storage words and keeps actual hash preimages in the book prefix. -/
 theorem getterSelector_segmentRules {F : Frame.Run.Node}
-    (selector : GetterSelector (calldataSelector F.start.context.calldata)) : SegmentRulesAt F := by
+    (selector : GetterSelector (calldataSelector F.start.context.calldata)) : SessionRulesAt F := by
   by_cases interface : calldataSelector F.start.context.calldata = 0x01ffc9a7
   · exact supportsInterface_segmentRules (calldataWord_shr_of_selector interface (by decide))
   intro S prev n m G frame finished _ _ start finish _ _ _ _ _ code _ fresh parse related

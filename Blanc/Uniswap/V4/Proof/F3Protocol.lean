@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.CollectFeesSpine
 import Blanc.Uniswap.V4.Proof.PostingChain
-import Blanc.Uniswap.V4.Proof.SwapFrame
+import Blanc.Uniswap.V4.Proof.SwapFromEntry
+import Blanc.Uniswap.V4.Proof.SolvencyUndo
 
 /-! # Carrying the protocol's claim across word wrap
 
@@ -83,5 +84,75 @@ theorem Postings.protocol {T : List Bytes} (apart : PreApart (T ++ constantPres)
   unfold bookWithProtocol
   rw [change c, same]
   ring
+
+/-- At the event, and through any postings before the next call or return,
+the counter follows the full share. The full balance and all remaining
+charges fit the same inequality. An after-hook suspends the new amount
+with an empty posting list. A completed swap posts the two sides instead. -/
+theorem SwapUpdateAt.accounted {T : List Bytes} {key : PoolKey} {W Wev last : World}
+    {q : Blanc.CL.SwapParams} {res : Blanc.CL.SwapResult} {cur : Address}
+    (upd : SwapUpdateAt T key W Wev q res cur) (apart : PreApart (T ++ constantPres))
+    (pool : key ∈ poolKeysOf T) (distinct : key.currency0 ≠ key.currency1)
+    (initialized : (poolView W key).sqrtPrice ≠ 0)
+    {G : Ghost} (related : RelOn T W G)
+    {L : List Posting} (posted : Postings Wev L last) (listed : PostingsListed T L) :
+    ∃ G', RelOn T last G' ∧ ∀ (c : Address) (total : Nat) (prior due : ℚ),
+      feesPre c ∈ T → ProtocolCounter W c total →
+      postedSum L c + due ≤ (swapPending key res c : ℚ) + prior →
+      let next := total + if c = cur then res.amountToProtocol else 0
+      ProtocolCounter last c next ∧
+        bookWithProtocol T last G' c next + due ≤ bookWithProtocol T W G c total + prior := by
+  have transient (k : Nat) : tload manager Wev k = tload manager W k := by
+    unfold tload
+    rw [upd.transient]
+  obtain ⟨G', rel, _, _, bound⟩ := swapUpdate_book_unwrapped apart pool distinct related initialized
+    upd.lo upd.hi upd.reads upd.swapped upd.agrees upd.protocol upd.lp upd.kept upd.input transient
+  refine ⟨G', (posted.book apart listed rel).1, ?_⟩
+  intro c total prior due seen old charges next
+  have atEvent : ProtocolCounter Wev c next := by
+    unfold ProtocolCounter at old ⊢
+    unfold next
+    by_cases same : c = cur
+    · subst c
+      rw [ite_eq_left rfl, upd.accrued seen, old, Nat.mod_add_mod]
+    · rw [ite_eq_right same, Nat.add_zero, upd.kept.fees apart (mem_poolKeysOf_iff.mp pool).2 c same seen]
+      exact old
+  obtain ⟨counter, _, moved⟩ := Postings.protocol apart posted listed rel atEvent
+  refine ⟨counter, ?_⟩
+  have cast : (next : ℚ) = (total : ℚ) + if c = cur then (res.amountToProtocol : ℚ) else 0 := by
+    unfold next
+    rw [Nat.cast_add]
+    split
+    · rfl
+    · rw [Nat.cast_zero]
+  rw [moved, cast]
+  linarith only [bound c total, charges]
+
+/-- A failed child contributes no postings. Compare the worlds on either
+side of the call, with no accounting premise at any interior point.
+The parent resumes with its book, count, protocol claim and reserve intact. -/
+theorem session_after_rollback {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running}
+    {raw : Except Fault Frame.Exit} {pc : Nat} {st : Frame.State}
+    (ran : n.head = .callRan f cr raw pc st) (failed : Frame.settlementCommits f raw = false)
+    {S : List Bytes} {G : Ghost} {c : Address} {total : Nat}
+    (related : RelOn S (nodeWorldN n) G) (count : SessionCount S (nodeWorldN n))
+    (prior : ProtocolCounter (nodeWorldN n) c total) :
+    RelOn S st.world G ∧ SessionCount S st.world ∧
+      DeltasKept S (nodeWorldN n) st.world ∧ ProtocolCounter st.world c total ∧
+      bookWithProtocol S st.world G c total = bookWithProtocol S (nodeWorldN n) G c total ∧
+      syncedCurrency st.world = syncedCurrency (nodeWorldN n) ∧
+      syncedReserve st.world = syncedReserve (nodeWorldN n) ∧
+      (Locked st.world ↔ Locked (nodeWorldN n)) ∧
+      (st.world.state.get manager).balance = ((nodeWorldN n).state.get manager).balance := by
+  obtain ⟨transient, accounts⟩ := undo_world_all n f cr raw pc st ran failed
+  have words : WordsEq (nodeWorldN n) st.world := wordsEq_of_accounts transient (accounts manager).1
+  have same : protocolFeesAccrued st.world c = protocolFeesAccrued (nodeWorldN n) c := words.1 _
+  refine ⟨relOn_words words related, ?_, fun _ _ => words.2 _, same.trans prior, ?_,
+    syncedCurrency_words words, syncedReserve_words words, locked_words words, (accounts manager).2⟩
+  · unfold SessionCount
+    rw [deltaCount_words words, nonzeroDeltas_words words]
+    exact count
+  · unfold bookWithProtocol
+    rw [book_words words, same]
 
 end Blanc.V4.Proof

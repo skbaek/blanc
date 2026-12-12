@@ -15,16 +15,16 @@ import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 # Segment accounting for `PoolManager.initialize(PoolKey,uint160)` (`0x6276cbbe`)
 
 Connects `initialize_spineHist` (`Blanc.Lift.UniswapV4.PoolManager.InitializeSpine`) to the
-accounting rules of `Blanc.V4.Proof.SegmentRulesAt`.
+accounting rules of `Blanc.V4.Proof.SessionRulesAt`.
 
 1. **Quiet segments unconditionally**: any segment without an `SSTORE` node (including the prefix
    to `beforeInitialize` and the suffix from `afterInitialize` to `RETURN`) satisfies `RelOn` and
-   `SegmentEffectStatic` unconditionally via `initialize_quiet_segmentRules`.
-2. **All 8 `SegmentEffectStatic` clauses on `c12`**: on an `SSTORE` segment, `SSTORE` is unique and
+   `SessionEffect` unconditionally via `initialize_quiet_segmentRules`.
+2. **All 8 `SessionEffect` clauses on `c12`**: on an `SSTORE` segment, `SSTORE` is unique and
    targets `poolBase key`, no `TSTORE` executes, `G' key` receives `Model.initPool` with zero
-   potential, and all 8 `SegmentEffectStatic` clauses hold unconditionally given post-`RelOn`
+   potential, and all 8 `SessionEffect` clauses hold unconditionally given post-`RelOn`
    (`initialize_segmentEffect_of_relOn`).
-3. **`SegmentRulesAt`**: on the `SSTORE` segment the pool is uninitialised at the start, so
+3. **`SessionRulesAt`**: on the `SSTORE` segment the pool is uninitialised at the start, so
    `RelOn`'s uninitialised branch (`PoolUninit`) reads every pool word that `slot0` does not hold as
    zero, and the masked store after the `SSTORE` refines `Model.initPool`
    (`segmentRulesAt_initialize`).
@@ -761,10 +761,10 @@ private theorem viewOn_poolStoreOn_other_pool {ext : List Bytes} {w₀ w₁ : Wo
     Blanc.CL.Model.Store.mk (viewOn ext w₀ k) (poolStoreOn ext w₀ k).positions
   rw [hv, hpos_fn]
 
-/-! ### Quiet segments and `c12` `SegmentEffectStatic` / `SegmentRulesAt` -/
+/-! ### Quiet segments and `c12` `SessionEffect` / `SessionRulesAt` -/
 
 /-- Any non-`SSTORE` segment of `PoolManager.initialize` (e.g., before `beforeInitialize` or after
-`afterInitialize` to `RETURN`) satisfies `RelOn` and `SegmentEffectStatic` unconditionally. -/
+`afterInitialize` to `RETURN`) satisfies `RelOn` and `SessionEffect` unconditionally. -/
 private theorem sload_eq_all_of_lt256 {w₀ w₁ : World}
     (h : ∀ k < 2 ^ 256, sload manager w₁ k = sload manager w₀ k) :
     ∀ k : Nat, sload manager w₁ k = sload manager w₀ k := fun k => by
@@ -910,7 +910,7 @@ private theorem quiet_segment_effect_of_noSStore {F n m : Frame.Run.Node} {prev 
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G)
     (noSStore : ∀ w ∈ segNodes n m, w ≠ m → ¬ IsSStoreNode w) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   have htr : (nodeWorldN m).transientStorage = (nodeWorldN n).transientStorage :=
     seg_transient_eq hh hstart hend
   have hwords : WordsEq (nodeWorldN n) (nodeWorldN m) :=
@@ -921,7 +921,7 @@ private theorem quiet_segment_effect_of_noSStore {F n m : Frame.Run.Node} {prev 
   exact quiet_segment_effect hwords hinc hpend hallow fresh parse related
 
 /-- Any non-`SSTORE` segment of `PoolManager.initialize` (e.g., before `beforeInitialize` or after
-`afterInitialize` to `RETURN`) satisfies `RelOn` and `SegmentEffectStatic` unconditionally. -/
+`afterInitialize` to `RETURN`) satisfies `RelOn` and `SessionEffect` unconditionally. -/
 theorem initialize_quiet_segmentRules {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
     {S : List Bytes} {G : Ghost}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe)
@@ -932,7 +932,7 @@ theorem initialize_quiet_segmentRules {F n m : Frame.Run.Node} {prev : Option Fr
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G)
     (noSStore : ∀ w ∈ segNodes n m, w ≠ m → ¬ IsSStoreNode w) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
     frame.noStateGas raw trivial (calldataSelector_initialize selector)
@@ -1385,7 +1385,7 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
     (hpot_ext : ∀ i : Fin 2, (extendGhost S G key).potential i = 0)
     (hpot_pool : ∀ i : Fin 2, pool.potential i = 0)
     (hsqrt0 : sqrtPrice (nodeWorldN n) key = 0) :
-    SegmentEffectStatic F S prev n m G (Function.update (extendGhost S G) key pool) := by
+    SessionEffect F S prev n m G (Function.update (extendGhost S G) key pool) := by
   have hf : FreshIn S (S ++ segPreN n m) (nodeWorldN n) := fun x hx hS =>
     fresh x ((List.mem_append.mp hx).resolve_left hS) hS
   have hseen : nonzeroDeltas (S ++ segPreN n m) (nodeWorldN m) =
@@ -1404,7 +1404,7 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
     unfold Locked; rw [htr_eq]
   obtain ⟨hinc, hpend, hallow⟩ := init_end_call_charges hh hstart hend
   have hbook := book_update_initPool apart hkey_base hother htr fresh parse hpot_ext hpot_pool
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, .kept fun _ _ => htr_eq _⟩
   · intro c
     rw [hbook c, hpend c, hallow c]
     have hi : (0 : ℚ) ≤ (pendingOf c F.start.context (startSpawnN prev) : ℚ) := by
@@ -1492,7 +1492,7 @@ private theorem initialize_segment_writes {F n m : Frame.Run.Node} {prev : Optio
     exact Or.inr ⟨_, hkey_id_ext, hkey_base_ext, hother, htr, hsl_base_m, hsqrt0_n, hpot_ext, hslot, hord⟩
 
 /-- **Segment theorem for `PoolManager.initialize`**: every segment of `initialize` keeps `RelOn`
-and does what `SegmentEffectStatic` says. -/
+and does what `SessionEffect` says. -/
 theorem initialize_segmentRules {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe)
     (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost)
@@ -1504,7 +1504,7 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
     frame.noStateGas raw trivial (calldataSelector_initialize selector)
@@ -1521,9 +1521,9 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
         hother htr fresh parse hpot_ext hpot_pool hsqrt0_n
 
 /-- Every finished `PoolManager.initialize(PoolKey,uint160)` frame (`0x6276cbbe`) satisfies
-`SegmentRulesAt F`. -/
+`SessionRulesAt F`. -/
 theorem segmentRulesAt_initialize {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe) : SegmentRulesAt F :=
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe) : SessionRulesAt F :=
   fun S prev n m G frame finished staticKept sized start finish prior _ _ _ _ code apart fresh parse related =>
     initialize_segmentRules selector S prev n m G frame finished staticKept sized start finish
       prior code apart fresh parse related

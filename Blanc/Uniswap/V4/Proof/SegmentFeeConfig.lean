@@ -292,7 +292,7 @@ private theorem refines_with_fees {st st' : Blanc.CL.Model.Store Blanc.CL.Model.
 theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     (hsel : calldataSelector F.start.context.calldata =
       if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) :
-    SegmentRulesAt F := by
+    SessionRulesAt F := by
   intro S prev n m G frame finished _ size start finish _ _ _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
@@ -534,14 +534,14 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
 
 /-- Accounting for `setProtocolFee(PoolKey,uint24)` (`0x7e87ce7d`). -/
 theorem segmentRulesAt_setProtocolFee {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = Nat.toU256 0x7e87ce7d) : SegmentRulesAt F :=
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x7e87ce7d) : SessionRulesAt F :=
   feeConfig_segmentRulesAt .protocol (by
     rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selSetProtocolFee_eq]
     rfl)
 
 /-- Accounting for `updateDynamicLPFee(PoolKey,uint24)` (`0x52759651`). -/
 theorem segmentRulesAt_updateDynamicLPFee {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = Nat.toU256 0x52759651) : SegmentRulesAt F :=
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x52759651) : SessionRulesAt F :=
   feeConfig_segmentRulesAt .lp (by
     rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selUpdateDynamicLPFee_eq]
     rfl)

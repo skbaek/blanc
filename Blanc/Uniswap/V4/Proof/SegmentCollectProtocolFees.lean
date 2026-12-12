@@ -478,7 +478,7 @@ theorem quiet_resumed_segment {F site n m : Frame.Run.Node} {prev : Option Frame
     (related : RelOn S (nodeWorldN n) G)
     (incoming : ∀ c, 0 ≤ pendingOf c F.start.context (startSpawnN prev)) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧
-      SegmentEffectStatic F S prev n m G G' := by
+      SessionEffect F S prev n m G G' := by
   obtain ⟨nx, hpn, hm_nx, hw_n_nx⟩ :
       ∃ nx, site.parentNext = some nx ∧ m ∈ Frame.Run.spine nx.run ∧
         WordsEq (nodeWorldN n) (nodeWorldN nx) := by
@@ -547,7 +547,7 @@ private theorem postCall_quiet_segment {F n m : Frame.Run.Node} {prev : Option F
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧
-      SegmentEffectStatic F S prev n m G G' := by
+      SessionEffect F S prev n m G G' := by
   apply quiet_resumed_segment data.postQuiet hcall finish code fresh parse related
   obtain ⟨sp, hsp, _⟩ := data.spawn
   intro c
@@ -631,7 +631,7 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
     (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F))
     (related : RelOn S (nodeWorldN F) G) :
     ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧
-      SegmentEffectStatic F S none F m G G' := by
+      SessionEffect F S none F m G G' := by
   obtain ⟨hm_eq, hcur_seg, hother_sl⟩ := preCall_collectFees_words frame raw hsel data finish
   subst hm_eq
   have hrec : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
@@ -662,7 +662,7 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
   obtain ⟨sp, hsp, _⟩ := data.spawn
   have hpend := collectFees_call_pending_zero data rfl hsp
   obtain ⟨hallow_le, hallow_ne⟩ := collectFees_openedAllow_le data rfl
-  refine ⟨extendGhost S G, hrel_m, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨extendGhost S G, hrel_m, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, .kept fun _ _ => htr_eq _⟩
   · intro c
     rw [hpend c]
     have hcredit : 0 ≤ creditStatic F none F (nodeWorldN F) (nodeWorldN data.callNode) c := by
@@ -754,7 +754,7 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
 /-- Segment accounting rule for `collectProtocolFees(address,Currency,uint256)` (`0x8161b874`). -/
 theorem segmentRulesAt_collectProtocolFees {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x8161b874) :
-    SegmentRulesAt F := by
+    SessionRulesAt F := by
   intro S prev n m G frame finished _ _ start finish _ _ _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hsel := calldataSelector_collectFees selector

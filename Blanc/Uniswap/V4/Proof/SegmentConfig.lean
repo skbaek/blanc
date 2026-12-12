@@ -67,7 +67,7 @@ theorem configSegment_words (method : ConfigMethod) {F n m : Frame.Run.Node} {pr
 
 /-- A selected configuration frame has one segment and preserves all masked accounting words. -/
 theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = method.selector) : SegmentRulesAt F := by
+    (selector : managerSelectorWord F.start.context = method.selector) : SessionRulesAt F := by
   intro S prev n m G frame finished _ size start finish _ _ _ _ _ _ apart fresh parse related
   obtain ⟨rfl, noSpawn, persistent, transient⟩ :=
     configSegment_words method selector frame finished size start finish
@@ -75,12 +75,12 @@ theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
 
 /-- Accounting for the deployed `setProtocolFeeController(address)` selector. -/
 theorem segmentRulesAt_setProtocolFeeController {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = Nat.toU256 0x2d771389) : SegmentRulesAt F :=
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x2d771389) : SessionRulesAt F :=
   config_segmentRulesAt .setProtocolFeeController selector
 
 /-- Accounting for the deployed `transferOwnership(address)` selector. -/
 theorem segmentRulesAt_transferOwnership {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = Nat.toU256 0xf2fde38b) : SegmentRulesAt F :=
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0xf2fde38b) : SessionRulesAt F :=
   config_segmentRulesAt .transferOwnership selector
 
 end Blanc.V4.Proof

@@ -15,7 +15,7 @@ import Blanc.Uniswap.V4.Proof.SegmentCallPrefix
 /-!
 # Segment accounting for `donate`
 
-Proves `SegmentRulesAt F` for finished `PoolManager.donate` frames (`0x234266d7`).
+Proves `SessionRulesAt F` for finished `PoolManager.donate` frames (`0x234266d7`).
 
 The execution spine of a finished `donate` call splits into at most three segments:
 1. Pre-`beforeDonate` (quiet): world preserved (`quiet_segment_effect`).
@@ -31,7 +31,7 @@ The execution spine of a finished `donate` call splits into at most three segmen
 Notice that `donate` checks `Unlocked` at entry (`t_275c_c213`) before invoking `beforeDonate`, and
 never re-checks `Unlocked` after `beforeDonate` returns. Consequently, per-segment accounting on the
 post-`beforeDonate` body segment requires `Unlocked (nodeWorldN u)`. `segmentRulesAt_donate` takes
-it from the `PriorCallsKeepUnlocked` premise of `SegmentRulesAt`: the `beforeDonate` call lies before
+it from the `PriorCallsKeepUnlocked` premise of `SessionRulesAt`: the `beforeDonate` call lies before
 the body segment's start (or is that start, when it finished at entry), and the history proves that
 such calls keep `Unlocked` (`LocatedSegment.priorCallsKeepUnlocked`).
 -/
@@ -659,7 +659,7 @@ private theorem quiet_segment_helper {F n m : Frame.Run.Node} {prev : Option Fra
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (rel : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' :=
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' :=
   quiet_segment_effect hw hpend_prev hpend_m hopen_m fresh parse rel
 
 private theorem selBeforeDonate_ne_after :
@@ -778,7 +778,7 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
     (rel : RelOn S (nodeWorldN n) G)
     (outcome : DonateBodyAndAfterOutcome m_body F.start.context (nodeWorldN u)) :
     ∃ G', RelOn (S ++ segPreN n m_body) (nodeWorldN m_body) G' ∧
-      SegmentEffectStatic F S prev n m_body G G' := by
+      SessionEffect F S prev n m_body G G' := by
   let T := S ++ segPreN n m_body
   let ctx := F.start.context
   let key := frameKey F
@@ -931,9 +931,20 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
     have h_arith (A P1 P0 D d0 d1 : ℚ) (h : P1 ≤ P0 + d0 + d1) :
         A + P1 + (D - d0 - d1) ≤ A + P0 + D := by linarith
     exact h_arith _ _ _ _ _ _ hpot_k
+  have accounted : AccountedDeltas T (nodeWorldN n) (nodeWorldN m_body) := by
+    rw [hmWorld]
+    refine .posted (before := wGrowth) (after := wAfter157)
+      (L := [⟨ctx.caller, key.currency0, 0 - a₀⟩, ⟨ctx.caller, key.currency1, 0 - a₁⟩])
+      (fun _ _ => (ht_growth _).trans (hw_eq.2 _))
+      ⟨wMid, hstep0, wAfter157, hstep1, rfl⟩ ?_ (show 2 ≤ 4 by decide) (fun _ _ => rfl)
+    intro p mem
+    rcases List.mem_cons.mp mem with rfl | one
+    · exact hd0Mem
+    · obtain rfl := List.mem_singleton.mp one
+      exact hd1Mem
   refine ⟨G1, hrel_m, ⟨hbook_le, fun _ _ hc => Or.inl ⟨hsync_m.symm.trans hc, hres_m⟩,
     fun h => False.elim (hunlocked_n h), fun _ h => False.elim (hunlocked_m h), fun _ _ => hunlocked_m,
-    hcount_m, ?_, ?_, ?_⟩⟩
+    hcount_m, ?_, ?_, ?_⟩, accounted⟩
   · intro k hk hnot
     refine ⟨?_, ?_⟩
     · rw [hpersistent_eq]
@@ -1021,7 +1032,7 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (rel : RelOn S (nodeWorldN n) G)
     (hnot_entry : prev ≠ none) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨c, hprev, hc, kind⟩ : ∃ c, prev = some c ∧ c ∈ Frame.Run.spine m_body.run ∧
       ((IsRanCall c = true ∧ c.parentNext = some n) ∨ (IsDoneCall c = true ∧ c = n)) := by
     rcases start with ⟨hp, _⟩ | ⟨c, hprev, _, hran, hnext⟩ | ⟨hprev, _, hdone⟩
@@ -1066,12 +1077,12 @@ private theorem firstCallNode_before_calls {F cB c : Frame.Run.Node} (hfc : firs
 private theorem selDonate_eq : selDonate = 0x234266d7 := by
   decide +kernel
 
-/-- Every finished `PoolManager.donate` frame satisfies `SegmentRulesAt F`. The update segment
+/-- Every finished `PoolManager.donate` frame satisfies `SessionRulesAt F`. The update segment
 after `beforeDonate` starts unlocked: the entry is unlocked, and the hook call, which lies before
 that segment's start, keeps `Unlocked` (the `PriorCallsKeepUnlocked` premise). -/
 theorem segmentRulesAt_donate {F : Frame.Run.Node}
     (sel : calldataSelector F.start.context.calldata = 0x234266d7) :
-    SegmentRulesAt F := by
+    SessionRulesAt F := by
   intro S prev n m G frame finished static sized start finish prior keep _ _ _ code apart fresh parse rel
   have hsel_eq : calldataSelector F.start.context.calldata = selDonate := sel.trans selDonate_eq.symm
   obtain ⟨hval_F, hUnlocked_F, _, hnoCF_F, hhash_F, ⟨nxF, hnext_F, hnoCF_nxF, hw_nxF⟩, _⟩ :=

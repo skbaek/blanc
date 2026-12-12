@@ -218,7 +218,7 @@ theorem ClaimTransferWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   let T := S ++ segPreN n m
   let w := nodeWorldN n
   let w' := nodeWorldN m

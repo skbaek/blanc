@@ -1,5 +1,4 @@
-import Blanc.Uniswap.V4.Proof.DeltaPosting
-import Blanc.Uniswap.V4.Proof.SegmentParseInput
+import Blanc.Uniswap.V4.Proof.SessionPostings
 
 /-!
 # A chain of delta postings, and a segment that only posts
@@ -20,23 +19,6 @@ the resumed after-hook left unposted.
 namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
-
-/-- One posting: `target`'s delta in `cur` moves by the signed word `amount`. -/
-structure Posting where
-  target : Address
-  cur : Address
-  amount : U256
-
-/-- **A chain of postings** from `w` to `w'`, each a checked `_accountDelta` step. -/
-def Postings : World → List Posting → World → Prop
-  | w, [], w' => w' = w
-  | w, p :: rest, w' =>
-    ∃ mid, DonateTStoreStep manager (deltaSlotU256 p.target.toU256 p.cur.toU256) p.amount w mid ∧
-      Postings mid rest w'
-
-/-- Every nonzero posting's delta preimage is listed. -/
-def PostingsListed (T : List Bytes) (L : List Posting) : Prop :=
-  ∀ p ∈ L, p.amount ≠ 0 → deltaPre p.target p.cur ∈ T
 
 /-- The signed sum of the amounts a chain posts in currency `c`. -/
 def postedSum (L : List Posting) (c : Address) : ℚ :=
@@ -165,6 +147,7 @@ theorem posting_tail_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : Op
     (book1 : ∀ c, book (S ++ segPreN n m) W1 G1 c + extra c ≤ book S (nodeWorldN n) G c)
     (transient1 : ∀ k, tload manager W1 k = tload manager (nodeWorldN n) k)
     (posted : Postings W1 L (nodeWorldN m)) (listed : PostingsListed (S ++ segPreN n m) L)
+    (bound : L.length ≤ 4)
     (unlocked : Unlocked (nodeWorldN n))
     (amounts : ∀ c, postedSum L c + (pendingOf c F.start.context (nodeSpawn m) : ℚ) +
         (openedAllow c F.start.context (nodeSpawn m) : ℚ) ≤
@@ -176,7 +159,7 @@ theorem posting_tail_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : Op
       sqrtPrice (nodeWorldN m) key' ≠ 0)
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n)) :
-    RelOn (S ++ segPreN n m) (nodeWorldN m) G1 ∧ SegmentEffectStatic F S prev n m G G1 := by
+    RelOn (S ++ segPreN n m) (nodeWorldN m) G1 ∧ SessionEffect F S prev n m G G1 := by
   obtain ⟨relM, bookM⟩ := posted.book apart listed related1
   have const (s : String) (name : s = "Unlocked" ∨ s = "Currency" ∨ s = "ReservesOf") :
       tload manager (nodeWorldN m) (stringSlot s) = tload manager (nodeWorldN n) (stringSlot s) :=
@@ -188,7 +171,8 @@ theorem posting_tail_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : Op
   refine ⟨relM, ⟨fun c => ?_, fun _ _ synced => Or.inl ⟨?_, ?_⟩,
     fun locked => False.elim (unlocked locked), fun _ locked => False.elim (unlockedEnd locked),
     fun _ _ => unlockedEnd, ?_, fun k lt free => ⟨persistent k lt fun origin => free origin.attributed, ?_⟩,
-    persistent, priceKept⟩⟩
+    persistent, priceKept⟩,
+    .posted (fun _ _ => transient1 _) posted listed bound (fun _ _ => rfl)⟩
   · rw [bookM c]
     linarith [amounts c, book1 c]
   · rw [← synced]
@@ -214,7 +198,8 @@ it opens are covered by what the resumed after-hook left unposted and the credit
 theorem posting_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
     {G : Ghost} {W0 : World} {L : List Posting}
     (words : WordsEq (nodeWorldN n) W0) (posted : Postings W0 L (nodeWorldN m))
-    (listed : PostingsListed (S ++ segPreN n m) L) (unlocked : Unlocked (nodeWorldN n))
+    (listed : PostingsListed (S ++ segPreN n m) L)
+    (bound : L.length ≤ 4) (unlocked : Unlocked (nodeWorldN n))
     (amounts : ∀ c, postedSum L c + (pendingOf c F.start.context (nodeSpawn m) : ℚ) +
         (openedAllow c F.start.context (nodeSpawn m) : ℚ) ≤
       (pendingOf c F.start.context (startSpawnN prev) : ℚ) +
@@ -223,10 +208,10 @@ theorem posting_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev :
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨rel0, book0⟩ := extend_segment_book_of_words fresh parse related words
   exact ⟨extendGhost S G, posting_tail_effect (extra := fun _ => 0) rel0 (fun c => by rw [book0 c, add_zero])
-    words.2 posted listed unlocked (fun c => by rw [zero_add]; exact amounts c)
+    words.2 posted listed bound unlocked (fun c => by rw [zero_add]; exact amounts c)
     (fun k _ _ => (posted.sload k).trans (words.1 k))
     (fun key _ h => by unfold sqrtPrice slot0; rwa [(posted.sload _).trans (words.1 _)]) apart fresh⟩
 

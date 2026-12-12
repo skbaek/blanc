@@ -4,9 +4,9 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityEntry
 /-!
 # The deployed before-liquidity hook call of `modifyLiquidity`
 
-* `manager_modifyLiquidity_firstChild`: on an enabled before-liquidity path the first physical
-  call is the hook child (`LiquidityHookChild`) with the add/remove selector and the encoded packet;
-* `manager_modifyLiquidity_before_segment`: that call as a statement segment.
+On an enabled before-liquidity path the first physical call is the hook child
+(`manager_modifyLiquidity_firstChild`). The accounting consequence is in
+`Proof.SegmentModifyLiquidity`.
 -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
@@ -415,42 +415,5 @@ theorem beforeLiquidity_openedAllow_zero {sp : Spawn} {add : Bool}
       dsimp only
       rw [ite_eq_right (fun h => noTransfer h.2.2.2.2)]
       rfl
-
-open Blanc.V4.Proof in
-/-- On either enabled before-liquidity hook, the entry segment leaves the book unchanged,
-extends it for the newly observed preimages, and incurs no pending delta or transfer allowance. -/
-theorem manager_modifyLiquidity_before_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
-    (frame : ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : FrameSized F)
-    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) (edge : SegEndN F m)
-    (other : (frameKey F).hooks ≠ F.start.context.caller)
-    (enabled : (calldataWord F.start.context.calldata 132).and
-      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) ≠ 0)
-    (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
-    (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F)) (related : RelOn S (nodeWorldN F) G) :
-    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S none F m G G' := by
-  obtain ⟨_, _, _, skipped | ⟨_, _, child⟩⟩ :=
-    manager_modifyLiquidity_firstChild frame finish sized entry edge.1 edge.2.1
-  · exact (skipped.1.elim other enabled).elim
-  obtain ⟨site, sp, _, path, call, atWorld, spawn, _, _, _, value, selector⟩ := child
-  have ends : site = m := by
-    by_contra ne
-    have casesAt := edge.2.2.2 site (path.suffix.subset (spine_self_mem site))
-      (path.boundary edge.1 edge.2.1) ne
-    rcases casesAt with quiet | ⟨rfl, _⟩
-    · rw [call, Bool.true_or] at quiet
-      cases quiet
-    · rw [managerFrame_entry_not_call frame] at call
-      cases call
-  subst site
-  refine quiet_segment_effect (show WordsEq (nodeWorldN F) (nodeWorldN m) by
-    unfold nodeWorldN
-    rw [atWorld]
-    exact WordsEq.refl _) (fun _ => le_refl (0 : Int)) ?_ ?_ fresh parse related
-  · intro c
-    rw [spawn]
-    exact beforeLiquidity_pending_zero selector c _
-  · intro c
-    rw [spawn]
-    exact beforeLiquidity_openedAllow_zero selector value c _
 
 end Blanc.Lift.UniswapV4.PoolManager

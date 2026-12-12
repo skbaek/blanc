@@ -207,14 +207,14 @@ theorem segment_clear {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨rfl, rfl, noSpawn, written, effect⟩ := clearSegment_words frame finished size selector start finish apart
   exact effect.segment noSpawn apart written fresh parse rel
 
 /-- The clear selector in the deployed manager's accounting case split. -/
 theorem segmentRulesAt_clear {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x80f0b44c) :
-    SegmentRulesAt F := by
+    SessionRulesAt F := by
   intro S prev n m G frame finished _ size start finish _ _ _ _ _ _ apart fresh parse rel
   exact segment_clear frame finished size selector start finish apart fresh parse rel
 

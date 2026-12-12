@@ -87,6 +87,7 @@ theorem swap_update_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {pr
       protocolFeesAccrued Wu cur ≤ protocolFeesAccrued W cur + res.amountToProtocol)
     (transient : ∀ k, tload manager Wu k = tload manager W k)
     (posted : Postings Wu L (nodeWorldN m)) (postedListed : PostingsListed (S ++ segPreN n m) L)
+    (countBound : L.length ≤ 4)
     (unlocked : Unlocked (nodeWorldN n))
     (amounts : ∀ c, postedSum L c + (pendingOf c F.start.context (nodeSpawn m) : ℚ) +
         (openedAllow c F.start.context (nodeSpawn m) : ℚ) ≤
@@ -100,7 +101,7 @@ theorem swap_update_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {pr
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' ∧
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' ∧
       Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice (nodeWorldN m) key ∧
       sqrtPrice (nodeWorldN m) key < Blanc.CL.TickMath.maxSqrtPrice := by
   obtain ⟨rel0, book0⟩ := extend_segment_book_of_words fresh parse related words
@@ -108,7 +109,7 @@ theorem swap_update_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {pr
     agrees protocol lp kept input accrued transient
   have result := posting_tail_effect (F := F) (prev := prev) (G := G) (extra := fun c => (swapPending key res c : ℚ))
     rel1 (fun c => by rw [← book0 c]; exact bookU c) (fun k => (transient k).trans (words.2 k)) posted
-    postedListed unlocked amounts persistent priceKept apart fresh
+    postedListed countBound unlocked amounts persistent priceKept apart fresh
   have stored : sqrtPrice (nodeWorldN m) key = sqrtPrice Wu key := by
     unfold sqrtPrice slot0
     rw [posted.sload]
@@ -136,6 +137,7 @@ theorem swap_update_segment_effect_end {F n m : Frame.Run.Node} {S : List Bytes}
       protocolFeesAccrued (nodeWorldN m) cur ≤ protocolFeesAccrued W cur + res.amountToProtocol)
     (transient : ∀ k, tload manager Wu k = tload manager W k)
     (posted : Postings Wu L (nodeWorldN m)) (postedListed : PostingsListed (S ++ segPreN n m) L)
+    (countBound : L.length ≤ 4)
     (unlocked : Unlocked (nodeWorldN n))
     (amounts : ∀ c, postedSum L c + (pendingOf c F.start.context (nodeSpawn m) : ℚ) +
         (openedAllow c F.start.context (nodeSpawn m) : ℚ) ≤
@@ -149,7 +151,7 @@ theorem swap_update_segment_effect_end {F n m : Frame.Run.Node} {S : List Bytes}
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' ∧
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' ∧
       Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice (nodeWorldN m) key ∧
       sqrtPrice (nodeWorldN m) key < Blanc.CL.TickMath.maxSqrtPrice := by
   have back (k : Nat) : sload manager Wu k = sload manager (nodeWorldN m) k := (posted.sload k).symm
@@ -167,7 +169,7 @@ theorem swap_update_segment_effect_end {F n m : Frame.Run.Node} {S : List Bytes}
     rw [first]
     exact lp
   refine swap_update_segment_effect words listed distinct initialized lo hi reads swapped agreesU protocolU lpU
-    (fun k lt un => (back k).trans (kept k lt un)) input (fun seen => ?_) transient posted postedListed unlocked
+    (fun k lt un => (back k).trans (kept k lt un)) input (fun seen => ?_) transient posted postedListed countBound unlocked
     amounts persistent priceKept apart fresh parse related
   have stored : protocolFeesAccrued Wu cur = protocolFeesAccrued (nodeWorldN m) cur := back _
   rw [stored]

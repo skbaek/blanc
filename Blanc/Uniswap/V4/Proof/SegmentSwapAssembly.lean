@@ -215,7 +215,7 @@ private theorem swap_after_update {F u0 b n m : Frame.Run.Node} {S : List Bytes}
         (∀ c, pendingOf c F.start.context (startSpawnN prev) = 0) ∧
         (∀ c, 0 ≤ creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c)) ∨
       ∃ c, prev = some c ∧ c ∈ Frame.Run.spine u0.run) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨event, q, res, cur, eventU, bEvent, upd, tail⟩ := walk
   have nF := start.mem
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans nF finish.1
@@ -281,7 +281,7 @@ private theorem swap_after_update {F u0 b n m : Frame.Run.Node} {S : List Bytes}
       have firstN : first ∈ Frame.Run.spine n.run :=
         mem_spine_trans uN (mem_spine_trans eventU (q1.suffix.subset (spine_self_mem first)))
       obtain ⟨chain, listedL⟩ := SwapPosted.postings (T := S) posted cur0 cur1 recipient firstN finish.2.1 apart
-      refine swap_update_rule words sub sub' upd listedEnd distinct initialized chain listedL unlockedN
+      refine swap_update_rule words sub sub' upd listedEnd distinct initialized chain listedL le_rfl unlockedN
         (fun c => ?_) persistent apart fresh parse related
       rw [lastSpawn, postedSum_swapTail distinct upd.swapped sum c, pend0 c]
       have z1 : pendingOf c F.start.context none = 0 := rfl
@@ -296,7 +296,7 @@ private theorem swap_after_update {F u0 b n m : Frame.Run.Node} {S : List Bytes}
         qb.boundary siteU (by rw [siteCall, Bool.true_or])
       obtain rfl : site = m := spine_mem_antisymm siteM mSite
       refine swap_update_rule (L := []) words sub sub' upd listedEnd distinct initialized siteWorld
-        (fun p hp _ => nomatch hp) unlockedN (fun c => ?_) persistent apart fresh parse related
+        (fun p hp _ => nomatch hp) (by decide) unlockedN (fun c => ?_) persistent apart fresh parse related
       have z : postedSum [] c = 0 := rfl
       rw [z, spawn, pendingOf_afterSwap frame.runsAs upd.swapped selA w1 w2 w9 c,
         openedAllow_zero_of_value value (by rw [selA]; exact selAfterSwap_ne_transfer) c, pend0 c]
@@ -394,7 +394,7 @@ private theorem swap_segment_of_sane {F n m : Frame.Run.Node} {S : List Bytes} {
     (entrySane : ViewSane (poolView F.start.state.world (frameKey F)))
     (protect : ∀ c sp, c ∈ Frame.Run.spine F.run → nodeSpawn c = some sp →
       c.start.state.world.state.Protected manager) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   have nF := start.mem
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans nF finish.1
   obtain ⟨b, before, after, split, bb, quietB, mb⟩ := firstBoundary_split mF finish.2.1
@@ -569,11 +569,11 @@ private theorem call_protected {F : Frame.Run.Node} (frame : ManagerFrame F) (re
 /-- **Every segment of the deployed manager's public `swap` obeys the accounting rule**, given the
 sanity of the pool's stored view at the frame's entry wherever its stored price is nonzero. The
 recipient invariant (for a `beforeSwap` call that finishes at entry) is a premise of
-`SegmentRulesAt`. -/
+`SessionRulesAt`. -/
 theorem segmentRulesAt_swap_of {F : Frame.Run.Node}
     (entrySane : sqrtPrice F.start.state.world (frameKey F) ≠ 0 →
       ViewSane (poolView F.start.state.world (frameKey F)))
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SegmentRulesAt F := by
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SessionRulesAt F := by
   intro S prev n m G frame finished _ sized start finish prior unlockKeep keep starts recipients code apart fresh parse related
   have selS := swap_selector sel
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans start.mem finish.1
@@ -585,7 +585,7 @@ theorem segmentRulesAt_swap_of {F : Frame.Run.Node}
 segment's own ghost, the key being hashed before the segment ends; at a later segment from the
 ghost `PriorStartsRelated` relates at the entry, the key being hashed before the segment starts. -/
 theorem segmentRulesAt_swap {F : Frame.Run.Node}
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SegmentRulesAt F := by
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SessionRulesAt F := by
   intro S prev n m G frame finished static sized start finish prior unlockKeep keep starts recipients code apart
     fresh parse related
   have selS := swap_selector sel

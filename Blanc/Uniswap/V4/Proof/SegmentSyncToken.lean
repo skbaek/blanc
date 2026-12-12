@@ -81,7 +81,7 @@ theorem balance_query_entry_effect {F site resumed mid : Frame.Run.Node} {tok ba
     (query : SyncQuery site resumed mid F.start.context tok bal sp)
     (fresh : FreshZero S (segPreN F site) (nodeWorldN F))
     (parse : ParseZero S (S ++ segPreN F site) (nodeWorldN F)) (rel : RelOn S (nodeWorldN F) G) :
-    ∃ G', RelOn (S ++ segPreN F site) (nodeWorldN site) G' ∧ SegmentEffectStatic F S none F site G G' := by
+    ∃ G', RelOn (S ++ segPreN F site) (nodeWorldN site) G' ∧ SessionEffect F S none F site G G' := by
   have eq : WordsEq (nodeWorldN F) (nodeWorldN site) := by
     change WordsEq F.start.state.world site.start.state.world
     rw [world]
@@ -93,7 +93,7 @@ theorem balance_query_entry_effect {F site resumed mid : Frame.Run.Node} {tok ba
 /-- Every segment of a successfully dispatched sync, including the static balance query
 and the continuation after either an immediate or a running token call. -/
 theorem segmentRulesAt_sync {F : Frame.Run.Node}
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0xa5841194) : SegmentRulesAt F := by
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0xa5841194) : SessionRulesAt F := by
   let tok := Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0)
   intro S prev n m G frame finished static sized start finish pri keep kp ps rcp code apart fresh parse rel
   rcases manager_sync_path frame finished sized sel with ⟨stop, run, pre, store⟩ |
