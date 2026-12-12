@@ -88,6 +88,58 @@ private theorem rulesOver_cons_step {B : RuleBook} {start finish : World}
     · cases same
     · exact ⟨tail.transferMost _ _ _ inTail, tail.balanceTrue _ _ _ inTail⟩
 
+/-- The changes of world along two lists one after the other: those along the first, then those
+along the second from where the first left off. -/
+theorem movesFrom_append (tok : Address) (use : Option Call) :
+    ∀ (w : World) (A B : List Item), movesFrom tok use w (A ++ B) =
+      ((movesFrom tok use w A).1 ++ (movesFrom tok use (movesFrom tok use w A).2 B).1,
+        (movesFrom tok use (movesFrom tok use w A).2 B).2)
+  | w, [], B => by
+    simp only [List.nil_append, movesFrom_nil]
+  | w, .step b :: A, B => by
+    simp only [List.cons_append, movesFrom_step, movesFrom_append tok use _ A B]
+  | w, .call made inside after :: A, B => by
+    simp only [List.cons_append, movesFrom_call, movesFrom_append tok use after A B,
+      List.append_assoc]
+
+/-- Over nothing done, from a world to itself, a token keeps the rules. -/
+theorem RulesOver.nil_self (B : RuleBook) (w : World) : RulesOver B w [] w :=
+  rulesOver_nil (MoveOK.of_same rfl rfl)
+
+/-- **The rules over two stretches one after the other**, the second starting with an instruction
+run in the world the first ends in. -/
+theorem RulesOver.append_step {B : RuleBook} {w0 w1 w2 : World} {A rest : List Item}
+    {b : Frame.Running} (first : RulesOver B w0 A w1) (second : RulesOver B w1 (.step b :: rest) w2)
+    (at1 : b.state.world = w1) : RulesOver B w0 (A ++ .step b :: rest) w2 := by
+  have m1 := first.moveOK
+  have m2 := second.moveOK
+  rw [movesOver_eq] at m1
+  rw [movesOver_eq, movesFrom_step] at m2
+  refine RulesOver.of_moves (fun m member => ?_) (fun made inside after member => ?_)
+  · rw [movesOver_eq, movesFrom_append, movesFrom_step] at member
+    rcases List.mem_append.mp member with member | last
+    · rcases List.mem_append.mp member with inA | inB
+      · exact m1 m (List.mem_append_left _ inA)
+      · rcases List.mem_cons.mp inB with rfl | inR
+        · rw [at1]
+          exact m1 _ (List.mem_append_right _ List.mem_cons_self)
+        · exact m2 m (List.mem_append_left _ (List.mem_cons_of_mem _ inR))
+    · exact m2 m (List.mem_append_right _ last)
+  · rcases mem_everywhere_append.mp member with h | h
+    · exact ⟨first.transferMost _ _ _ h, first.balanceTrue _ _ _ h⟩
+    · exact ⟨second.transferMost _ _ _ h, second.balanceTrue _ _ _ h⟩
+
+
+/-- A call completing at entry contributes just the spawning instruction to the
+prefix. Its starting storage agrees with the storage at the instruction. -/
+theorem RulesOver.append_site {B : RuleBook} {start finish : World} {prior : List Item}
+    {site : Frame.Running} (prefixRules : RulesOver B start prior site.state.world)
+    (reads : ∀ a ∈ B.readAccounts, a = B.token.addr)
+    (same : wordsOf B.token.addr finish = wordsOf B.token.addr site.state.world) :
+    RulesOver B start (prior ++ [.step site]) finish :=
+  prefixRules.append_step (rulesOver_cons_step (MoveOK.of_words reads rfl)
+    (rulesOver_nil (MoveOK.of_words reads same))) rfl
+
 private theorem rulesOver_cons_call {B : RuleBook} {start after finish : World} {made : Call}
     {inside items : List Item} (entry : MoveOK B ⟨start, made.start, none⟩)
     (call : RulesOver B made.start [.call made inside after] after)

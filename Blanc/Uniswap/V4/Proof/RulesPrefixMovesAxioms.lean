@@ -5,3 +5,5 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Headline.PrefixMoveRules.withItems [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.PrefixMoveRules.rulesOver [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.RulesOver.append_site [propext, Classical.choice, Quot.sound]
