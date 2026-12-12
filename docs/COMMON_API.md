@@ -6376,7 +6376,8 @@ every shared module with its own summary and the branches that cite it.
 - [LocalFrameStorage](../Blanc/Lift/LocalFrameStorage.lean) proves
   `storage_of_local_frame` for any key omitted by the frame's stores when
   `localStorageOp` holds along the spine. It excludes messages and self-destruction.
-  Use `storage_of_local_next` for the corresponding single edge.
+  Use `storage_of_local_next` for one edge and `invariant_of_local_frame` to
+  carry a predicate determined by the persistent state through a finishing halt.
 - [PrefixExponent](../Blanc/Lift/PrefixExponent.lean) provides `cpsPre_exp`
   for an EXP step in a prefix walk with `SpineStep` and `SpineCut`.
 - [`Blanc/Lift/SpineStoreWalk.lean`](../Blanc/Lift/SpineStoreWalk.lean):

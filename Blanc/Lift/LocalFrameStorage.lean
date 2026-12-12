@@ -36,19 +36,16 @@ theorem storage_of_local_next {n nx : Frame.Run.Node} {a : Address} {k : U256}
     exact (noMsg m h).elim
   | halt | callDoneEnd | callRanEnd => cases next
 
-/-- A successful local frame preserves any word omitted by its store keys. The
-account need not have installed code at entry. -/
-theorem storage_of_local_frame {F : Frame.Run.Node} {a : Address} {k : U256}
+/-- Carry a world predicate through the edges of a local frame and its finishing halt. -/
+theorem invariant_of_local_frame {F : Frame.Run.Node} {P : World → Prop}
     (ops : SpineAll (fun n => localStorageOp n.start.getOp = true) F)
-    (spared : SpineSStoreP F (fun n => SStoreKey n ≠ k))
+    (transport : ∀ u v : World, v.state = u.state → P u → P v)
+    (start : P F.start.state.world)
+    (keep : ∀ n ∈ Frame.Run.spine F.run, ∀ nx, n.parentNext = some nx →
+      P n.start.state.world → P nx.start.state.world)
     {data : Bytes} {s : Frame.State} (finished : F.exit = .ok (.finished data s)) :
-    (s.world.state.get a).storage.get k = (F.start.state.world.state.get a).storage.get k := by
-  let P := fun w : World => (w.state.get a).storage.get k = (F.start.state.world.state.get a).storage.get k
-  have keeps : ∀ n ∈ Frame.Run.spine F.run, P n.start.state.world := by
-    refine spine_all_of_edges (P := P) rfl ?_
-    intro n member nx next prev
-    have op : localStorageOp n.start.getOp = true := ops n member
-    exact (storage_of_local_next (a := a) op next (spared n member)).trans prev
+    P s.world := by
+  have keeps := spine_all_of_edges (F := F) (P := P) start keep
   obtain ⟨last, atEnd, halt⟩ := spine_last_finish F.run (by rw [finished]; rfl)
   have member := List.mem_of_getLast? atEnd
   have prev := keeps last member
@@ -63,8 +60,23 @@ theorem storage_of_local_frame {F : Frame.Run.Node} {a : Address} {k : U256}
   subst e
   cases t with
   | halt hs =>
-    rw [(finished_step_state noDelete hs).1]
-    exact prev
+    exact transport _ _ (finished_step_state noDelete hs).1 prev
   | next | callRan | callDone | callRanEnd | callDoneEnd => cases halt
+
+/-- A successful local frame preserves any word omitted by its store keys. The
+account need not have installed code at entry. -/
+theorem storage_of_local_frame {F : Frame.Run.Node} {a : Address} {k : U256}
+    (ops : SpineAll (fun n => localStorageOp n.start.getOp = true) F)
+    (spared : SpineSStoreP F (fun n => SStoreKey n ≠ k))
+    {data : Bytes} {s : Frame.State} (finished : F.exit = .ok (.finished data s)) :
+    (s.world.state.get a).storage.get k = (F.start.state.world.state.get a).storage.get k := by
+  let P := fun w : World => (w.state.get a).storage.get k = (F.start.state.world.state.get a).storage.get k
+  refine invariant_of_local_frame (P := P) ops ?_ rfl ?_ finished
+  · intro u v same prior
+    unfold P at prior ⊢
+    rwa [same]
+  intro n member nx next prev
+  have op : localStorageOp n.start.getOp = true := ops n member
+  exact (storage_of_local_next (a := a) op next (spared n member)).trans prev
 
 end Blanc.Lift

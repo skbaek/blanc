@@ -46,6 +46,49 @@ theorem reverted {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
   subst endN
   cases hs
 
+theorem storeAt {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext} {index : Nat}
+    {key value : U256} {rest : List U256} {mem : Memory} {w : World}
+    (hs : SFunc.RunPrefix cert nd (.next (.plain .sstore) f) endN)
+    (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
+    (slot : key.toNat = index)
+    (classified : UsdcStoreKind F nd)
+    (hst : nd.start.state.stack = key :: value :: rest)
+    (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = w)
+    (k : ∀ nx, SFunc.RunPrefix cert nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
+      WordStore usdc index value.toNat w nx.start.state.world → Returns F Q nx endN) :
+    Returns F Q nd endN := by
+  intro loc
+  cases hs with
+  | cut _ last => exact ⟨StoresToReturn.last last (fun _ => classified), fun _ eq => by cases eq⟩
+  | next _ run next _ tail =>
+    obtain ⟨stack, memEq, _, _, _, _, _⟩ := step_sstore_world hst run
+    have store := WordStore.of_sstore ((congrArg CallContext.recipient hc).trans asUsdc) slot hst run
+    obtain ⟨stores, effect⟩ := k _ tail ((parentNext_context next).1.trans hc) stack (memEq ▸ hm)
+      (hw ▸ store) (loc.next next)
+    exact ⟨StoresToReturn.next next (fun _ => classified) stores, effect⟩
+
+theorem storeSupply {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext}
+    {key value : U256} {rest : List U256} {mem : Memory} {w : World}
+    (hs : SFunc.RunPrefix cert nd (.next (.plain .sstore) f) endN)
+    (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
+    (slot : key.toNat = 11)
+    (hst : nd.start.state.stack = key :: value :: rest)
+    (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = w)
+    (k : ∀ nx, SFunc.RunPrefix cert nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
+      WordStore usdc 11 value.toNat w nx.start.state.world → Returns F Q nx endN) :
+    Returns F Q nd endN := by
+  have keyEq : (SStoreKey nd).toNat = 11 := by
+    simpa only [SStoreKey, hst, List.headD_cons] using slot
+  have classified : UsdcStoreKind F nd := by
+    refine .plain (by rw [keyEq]; decide) (fun eq => by omega) ?_
+    rw [keyEq]
+    exact fun h => ((show 11 ∉ usdcStringSlots by decide) h).elim
+  exact storeAt hs hc asUsdc slot classified hst hm hw k
+
 theorem storeMapping {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext} {pre : Bytes}
     {key value : U256} {rest : List U256} {mem : Memory} {w : World}
@@ -62,15 +105,25 @@ theorem storeMapping {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
   have classified : UsdcStoreKind F nd := by
     refine .mapping pre size seen ?_
     simpa only [SStoreKey, hst, List.headD_cons] using slot
-  intro loc
+  exact storeAt hs hc asUsdc slot classified hst hm hw k
+
+theorem logTopics {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext}
+    {n : Fin 5} {off sz : U256} {topics : List U256} {rest : List U256} {mem : Memory} {w : World}
+    (hs : SFunc.RunPrefix cert nd (.next (.plain (.log n)) f) endN)
+    (hc : nd.start.context = ctx) (hst : nd.start.state.stack = off :: sz :: topics ++ rest)
+    (count : topics.length = n.val)
+    (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = w)
+    (k : ∀ nx, SFunc.RunPrefix cert nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
+      nx.start.state.world = w → Returns F Q nx endN) : Returns F Q nd endN := by
   cases hs with
-  | cut _ last => exact ⟨StoresToReturn.last last (fun _ => classified), fun _ eq => by cases eq⟩
-  | next _ run next _ tail =>
-    obtain ⟨stack, memEq, _, _, _, _, _⟩ := step_sstore_world hst run
-    have store := WordStore.of_sstore ((congrArg CallContext.recipient hc).trans asUsdc) slot hst run
-    obtain ⟨stores, effect⟩ := k _ tail ((parentNext_context next).1.trans hc) stack (memEq ▸ hm)
-      (hw ▸ store) (loc.next next)
-    exact ⟨StoresToReturn.next next (fun _ => classified) stores, effect⟩
+  | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
+  | next hop run next _ tail =>
+    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
+    obtain ⟨hs', hm', hw'⟩ := step_log hst count run
+    exact k _ tail ((parentNext_context next).1.trans hc) hs'
+      (fun j => (hm' j).trans (hm j)) (hw'.trans hw)
 
 theorem logThree {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext}
@@ -80,15 +133,8 @@ theorem logThree {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = w)
     (k : ∀ nx, SFunc.RunPrefix cert nx f endN → nx.start.context = ctx →
       nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = w → Returns F Q nx endN) : Returns F Q nd endN := by
-  cases hs with
-  | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
-  | next hop run next _ tail =>
-    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
-    have st : nd.start.state.stack = off :: sz :: [t0, t1, t2] ++ rest := hst
-    obtain ⟨hs', hm', hw'⟩ := step_log st rfl run
-    exact k _ tail ((parentNext_context next).1.trans hc) hs'
-      (fun j => (hm' j).trans (hm j)) (hw'.trans hw)
+      nx.start.state.world = w → Returns F Q nx endN) : Returns F Q nd endN :=
+  logTopics (topics := [t0, t1, t2]) hs hc hst rfl hm hw k
 
 theorem exponent {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext}
@@ -101,6 +147,30 @@ theorem exponent {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.world = w → Returns F Q nx endN) :
     Returns F Q nd endN :=
   cpsPre_exp hs hc hst hm hw k
+
+/- Follow a V1 require, including the packed-byte exponent when present.
+The fall-through reverts and the taken branch continues the same store walk. -/
+open Lean in
+macro "v1_require " block:ident " else " failure:ident : tactic => do
+  let hs := mkIdent `hs
+  let hc := mkIdent `hc
+  let hst := mkIdent `hst
+  let hm := mkIdent `hm
+  let hw := mkIdent `hw
+  let nx := mkIdent `nx
+  `(tactic| (
+    unfold $block:ident at $hs:ident
+    step_spine_all
+    try
+      refine exponent $hs $hc $hst $hm $hw ?_
+      intro $nx $hs $hc $hst $hm $hw
+      step_spine_all
+    refine cpsPre_branch $hs $hc $hst $hm $hw ?_ ?_
+    · intro $nx _ $hs $hc $hst $hm $hw
+      unfold $failure:ident at $hs:ident
+      step_spine_all
+      exact reverted $hs
+    intro $nx _ $hs $hc $hst $hm $hw))
 
 theorem hashPairSeen {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {f : SFunc} {ctx : CallContext} {pre : Bytes}

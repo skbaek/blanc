@@ -12,7 +12,7 @@ open Jaune Blanc.Chain Blanc.V4.Headline
 
 variable {F : Frame.Run.Node} {a : Address} {value : Nat} {before after : World}
 
-private theorem mappingKeepsHash {pre : Bytes}
+theorem mappingKeepsHash {pre : Bytes}
     (other : ∀ n : Nat, n < 2 ^ 256 → n ≠ hashSlot pre 0 → sload usdc after n = sload usdc before n)
     (seen : (pre, 0) ∈ usdcFrameRefs F)
     {refs : List (Bytes × Nat)} (apart : UsdcFrameApart F refs)
@@ -23,20 +23,30 @@ private theorem mappingKeepsHash {pre : Bytes}
   exact ne (congrArg Prod.fst
     (apart.1 _ (List.mem_append_right _ watch) _ (List.mem_append_left _ seen) eq))
 
+/-- A watched allowance's inner hash differs from every plain mapping base. -/
+theorem mappingKeepsAllowance {slot : Nat} (small : slot < usdcPlainSlots)
+    (other : ∀ n : Nat, n < 2 ^ 256 → n ≠ hashSlot (mapPre (addrWord a) slot) 0 →
+      sload usdc after n = sload usdc before n)
+    (seen : (mapPre (addrWord a) slot, 0) ∈ usdcFrameRefs F)
+    {owner spender : Address}
+    (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)]) :
+    usdcBook.allowance after owner spender = usdcBook.allowance before owner spender := by
+  refine mappingKeepsHash other seen apart (name := usdcAllowancePre owner spender)
+    (List.Mem.tail _ (List.mem_singleton_self _)) ?_
+  intro eq
+  have base : hashSlot (mapPre (addrWord owner) 10) 0 = slot :=
+    Blanc.V4.Proof.mapPre_base_eq (addrWord_length spender) (addrWord_length a)
+      (Nat.mod_lt _ (by decide)) (lt_trans small (by decide)) eq
+  exact apart.2 _ (List.mem_append_right _ List.mem_cons_self) slot small base
+
 /-- The allowance's inner hash cannot be the plain balance base slot 9. -/
 theorem V1BalanceStore.keeps_allowance
     (store : V1BalanceStore a value before after)
     (seen : (mapPre (addrWord a) 9, 0) ∈ usdcFrameRefs F)
     {owner spender : Address}
     (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)]) :
-    usdcBook.allowance after owner spender = usdcBook.allowance before owner spender := by
-  refine mappingKeepsHash store.other seen apart (name := usdcAllowancePre owner spender)
-    (List.Mem.tail _ (List.mem_singleton_self _)) ?_
-  intro eq
-  have base : hashSlot (mapPre (addrWord owner) 10) 0 = 9 :=
-    Blanc.V4.Proof.mapPre_base_eq (addrWord_length spender) (addrWord_length a)
-      (Nat.mod_lt _ (by decide)) (by decide) eq
-  exact apart.2 _ (List.mem_append_right _ List.mem_cons_self) 9 (by decide) base
+    usdcBook.allowance after owner spender = usdcBook.allowance before owner spender :=
+  mappingKeepsAllowance (slot := 9) (by decide) store.other seen apart
 
 /-- A mapping entry whose preimage is two words cannot coincide with either named proxy slot. -/
 theorem mappingKeepsWiring {pre : Bytes}
