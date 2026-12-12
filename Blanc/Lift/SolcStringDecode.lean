@@ -79,7 +79,8 @@ private theorem bounded {n : U256} (valid : (n.gtCheck (Nat.toU256 (2 ^ 32))).eq
   rw [U256.lt_iff_toNat_lt_toNat] at h
   exact Nat.le_of_not_gt h
 
-private theorem boundedLength {n other : U256}
+/-- The combined length and end check limits the decoded payload to 2^32 units. -/
+theorem boundedLength {n other : U256}
     (valid : (U256.or (n.gtCheck (Nat.toU256 (2 ^ 32))) other).eqCheck 0 ≠ 0) :
     n.toNat ≤ 2 ^ 32 := by
   have h := congrArg U256.toNat (U256.eqCheck_ne_zero_iff.mp valid)
