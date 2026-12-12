@@ -43,9 +43,9 @@ theorem v1DelegatesOnly (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code) :
     rw [eq] at op
     cases op
 
-/-- A V1 frame preserves the USDC word at every key missing from its own writes. -/
-theorem v1Keeps (frame : UsdcFrame codes .v1 fork F)
-    (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code) (exit : exitWorld? F.exit = some w)
+/-- A frame without external messages preserves every unwritten USDC word. -/
+theorem localKeeps {v : UsdcVersion} (frame : UsdcFrame codes v fork F)
+    (ops : SpineAll (fun n => localStorageOp n.start.getOp = true) F) (exit : exitWorld? F.exit = some w)
     (n : Nat) (spared : SpineSStoreP F (fun x => SStoreKey x ≠ n.toU256)) :
     sload usdc w n = sload usdc F.start.state.world n := by
   obtain ⟨out, s, finished⟩ := rawFinished_form frame.committed
@@ -53,7 +53,14 @@ theorem v1Keeps (frame : UsdcFrame codes .v1 fork F)
   change some s.world = some w at exit
   cases Option.some.inj exit
   exact congrArg U256.toNat (storage_of_local_frame (a := usdc)
-    (v1Local (frame.code.trans runtime) frame.entered) spared finished)
+    ops spared finished)
+
+/-- A V1 frame preserves the USDC word at every key missing from its own writes. -/
+theorem v1Keeps (frame : UsdcFrame codes .v1 fork F)
+    (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code) (exit : exitWorld? F.exit = some w)
+    (n : Nat) (spared : SpineSStoreP F (fun x => SStoreKey x ≠ n.toU256)) :
+    sload usdc w n = sload usdc F.start.state.world n :=
+  localKeeps frame (v1Local (frame.code.trans runtime) frame.entered) exit n spared
 
 /-- Slots 0 through 2 hold roles and the pause flag. -/
 def V1RoleWrites (F : Frame.Run.Node) : Prop :=
@@ -90,61 +97,100 @@ def V1AdminWrites (F : Frame.Run.Node) : Prop := SpineSStoreP F (V1AdminKey F)
 theorem V1RoleWrites.admin (writes : V1RoleWrites F) : V1AdminWrites F :=
   fun x mem st => .plain (lt_trans (writes x mem st) (by decide))
 
-private theorem V1AdminWrites.supply (writes : V1AdminWrites F)
-    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+/-- A write in the original administrative tables or a later plain field
+distinct from the supply. The latter includes the V2 rescuer slot. -/
+structure AdminFrame (F : Frame.Run.Node) : Prop where
+  internal : SpineAll (fun n => localStorageOp n.start.getOp = true) F
+  stores : SpineSStoreP F fun x => V1AdminKey F x ∨
+    ((SStoreKey x).toNat < usdcPlainSlots ∧ (SStoreKey x).toNat ≠ 11)
+
+private theorem V1AdminWrites.toFrame (writes : V1AdminWrites F)
+    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code) :
+    AdminFrame F :=
+  ⟨v1Local (frame.code.trans runtime) frame.entered, fun x mem st => .inl (writes x mem st)⟩
+
+variable {v : UsdcVersion}
+
+private theorem AdminFrame.supply (writes : AdminFrame F)
+    (frame : UsdcFrame codes v fork F)
     (exit : exitWorld? F.exit = some w)
     {refs : List (Bytes × Nat)} (apart : UsdcFrameApart F refs) :
     sload usdc w 11 = sload usdc F.start.state.world 11 := by
-  refine v1Keeps frame runtime exit 11 ?_
+  refine localKeeps frame writes.internal exit 11 ?_
   intro x mem st eq
   have same : (SStoreKey x).toNat = 11 := by rw [eq]; rfl
-  cases writes x mem st with
-  | plain below => omega
-  | mapping a base small outside seen key =>
-    exact apart.2 _ (List.mem_append_left _ seen) 11 (by decide) (key.symm.trans same)
+  rcases writes.stores x mem st with key | later
+  · cases key with
+    | plain below => omega
+    | mapping a base small outside seen key =>
+      exact apart.2 _ (List.mem_append_left _ seen) 11 (by decide) (key.symm.trans same)
+  · exact later.2 same
 
-private theorem V1AdminWrites.mapping (writes : V1AdminWrites F)
-    (frame : UsdcFrame codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+private theorem AdminFrame.mapping (writes : AdminFrame F)
+    (frame : UsdcFrame codes v fork F)
     (exit : exitWorld? F.exit = some w)
     {refs : List (Bytes × Nat)} (apart : UsdcFrameApart F refs)
     {holder : Address} {slot : Nat} (watch : (mapPre (addrWord holder) slot, 0) ∈ refs)
     (bound : slot < 2 ^ 256) (other : ∀ b, b < usdcPlainSlots → b ≠ 9 → slot ≠ b) :
     sload usdc w (hashSlot (mapPre (addrWord holder) slot) 0) =
       sload usdc F.start.state.world (hashSlot (mapPre (addrWord holder) slot) 0) := by
-  refine v1Keeps frame runtime exit _ ?_
+  refine localKeeps frame writes.internal exit _ ?_
   intro x mem st eq
   have same := congrArg U256.toNat eq
   have bounded : hashSlot (mapPre (addrWord holder) slot) 0 < 2 ^ 256 := Nat.mod_lt _ (by decide)
   rw [U256.toNat_toU256_of_lt bounded] at same
-  cases writes x mem st with
-  | plain below =>
-    exact apart.2 _ (List.mem_append_right _ watch) _ (lt_trans below (by decide)) same.symm
-  | mapping a base small outside seen key =>
-    have eqPre := congrArg Prod.fst (apart.1 _ (List.mem_append_right _ watch)
-      _ (List.mem_append_left _ seen) (same.symm.trans key))
-    exact other base small outside (Blanc.V4.Proof.mapPre_base_eq
-      (addrWord_length holder) (U256.length_toBytes a) bound (lt_trans small (by decide)) eqPre)
+  rcases writes.stores x mem st with key | later
+  · cases key with
+    | plain below =>
+      exact apart.2 _ (List.mem_append_right _ watch) _ (lt_trans below (by decide)) same.symm
+    | mapping a base small outside seen key =>
+      have eqPre := congrArg Prod.fst (apart.1 _ (List.mem_append_right _ watch)
+        _ (List.mem_append_left _ seen) (same.symm.trans key))
+      exact other base small outside (Blanc.V4.Proof.mapPre_base_eq
+        (addrWord_length holder) (U256.length_toBytes a) bound (lt_trans small (by decide)) eqPre)
+  · exact apart.2 _ (List.mem_append_right _ watch) _ later.1 same.symm
+
+theorem AdminFrame.ledger (writes : AdminFrame F) (frame : UsdcFrame codes v fork F)
+    (exit : exitWorld? F.exit = some w)
+    (apart : ∀ a : Address, UsdcFrameApart F [(mapPre (addrWord a) 9, 0)])
+    (covered : BalancesWithin (usdcTokenOf v) F.start.state.world
+      (sload usdc F.start.state.world 11)) :
+    BalancesWithin (usdcTokenOf v) w (sload usdc w 11) := by
+  refine covered.of_changed ∅ ?_ ?_
+  · intro a _
+    have raw : usdcWord w a = usdcWord F.start.state.world a :=
+      writes.mapping frame exit (apart a) (List.mem_singleton_self _)
+        (by decide) (fun _ _ ne => Ne.symm ne)
+    cases v
+    · exact raw
+    · exact raw
+    · exact raw
+    · exact congrArg (fun n => n % 2 ^ 255) raw
+  · rw [Finset.sum_empty, Finset.sum_empty, writes.supply frame exit (apart 0)]
+
+theorem AdminFrame.allowance (writes : AdminFrame F) (frame : UsdcFrame codes v fork F)
+    (exit : exitWorld? F.exit = some w)
+    {owner spender : Address}
+    (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)]) :
+    usdcBook.allowance w owner spender = usdcBook.allowance F.start.state.world owner spender :=
+  writes.mapping frame exit apart (List.Mem.tail _ (List.mem_singleton_self _))
+    (Nat.mod_lt _ (by decide)) (fun b small _ =>
+      apart.2 _ (List.mem_append_right _ List.mem_cons_self) b small)
 
 theorem V1AdminWrites.ledger (writes : V1AdminWrites F) (frame : UsdcFrame codes .v1 fork F)
     (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code) (exit : exitWorld? F.exit = some w)
     (apart : ∀ a : Address, UsdcFrameApart F [(mapPre (addrWord a) 9, 0)])
     (covered : BalancesWithin (usdcTokenOf .v1) F.start.state.world
       (sload usdc F.start.state.world 11)) :
-    BalancesWithin (usdcTokenOf .v1) w (sload usdc w 11) := by
-  refine covered.of_changed ∅ ?_ ?_
-  · intro a _
-    exact writes.mapping frame runtime exit (apart a) (List.mem_singleton_self _)
-      (by decide) (fun _ _ ne => Ne.symm ne)
-  · rw [Finset.sum_empty, Finset.sum_empty, writes.supply frame runtime exit (apart 0)]
+    BalancesWithin (usdcTokenOf .v1) w (sload usdc w 11) :=
+  (writes.toFrame frame runtime).ledger frame exit apart covered
 
 theorem V1AdminWrites.allowance (writes : V1AdminWrites F) (frame : UsdcFrame codes .v1 fork F)
     (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code) (exit : exitWorld? F.exit = some w)
     {owner spender : Address}
     (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)]) :
     usdcBook.allowance w owner spender = usdcBook.allowance F.start.state.world owner spender :=
-  writes.mapping frame runtime exit apart (List.Mem.tail _ (List.mem_singleton_self _))
-    (Nat.mod_lt _ (by decide)) (fun b small _ =>
-      apart.2 _ (List.mem_append_right _ List.mem_cons_self) b small)
+  (writes.toFrame frame runtime).allowance frame exit apart
 
 theorem V1RoleWrites.ledger (writes : V1RoleWrites F) (frame : UsdcFrame codes .v1 fork F)
     (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code) (exit : exitWorld? F.exit = some w)

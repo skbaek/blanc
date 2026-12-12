@@ -6231,8 +6231,10 @@ every shared module with its own summary and the branches that cite it.
   words (`SVal`: constant, ghost base plus constant, constant mask, `signextend`, mapping hash
   `keccakTwoWords x y + d`, a word known to differ from listed constants `nein`, which folds a
   selector ladder's `EQ`; `SVal.le` is structural under masks, `signextend` and hashes) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
-  check a per-entry annotation by `decide +kernel`; `SFunc.RunSpine.keys_of_tree` gives every
-  store on the spine an accepted key. An untrusted producer writes the annotation.
+  check a per-entry annotation by `decide +kernel`. `SFunc.RunPrefix.keys_of_tree` gives every
+  store on the spine an accepted key, including a final store at a cut.
+  `SFunc.RunSpine.keys_of_tree` specializes this to stopping runs. An untrusted producer
+  writes the annotation.
   Its lock-flag companion `checkL`/`entriesL` (`LState`: the same abstraction with two bits about
   the recipient's transient word at a constant slot, zero and unchanged since the function's
   entry) gives, by `SFunc.RunSpine.lock_of_tree`, the word zero at every finishing node
@@ -6344,6 +6346,11 @@ every shared module with its own summary and the branches that cite it.
   keeps the return address `ρ` of each node: `NodeInR Q R` adds `R ρ` when the frame holds `.ret`,
   for `R` closed under calls (`RetsIn Q R`: every constant below a constant top is in `R`);
   `entry_spine_scan_ret`/`frame_spine_scan_ret`.
+- [`Blanc/Lift/DispatchKeys.lean`](../Blanc/Lift/DispatchKeys.lean) connects
+  `BinaryDispatch.Search.keys` to symbolic store keys and the hashes on the original
+  frame spine. Use `Search.localOps` to exclude messages and self-destruction,
+  or `Search.noStores` for a handler that may call other frames but cannot
+  write its own storage.
 - [`Blanc/Lift/StorePrefix.lean`](../Blanc/Lift/StorePrefix.lean) provides
   `StoresToReturn P` for checking every executed store in a region, including
   paths that halt inside a helper. Use `.next` at a store, `.quiet` across
