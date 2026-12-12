@@ -207,12 +207,12 @@ theorem positionWords_apart {P : List Bytes} (apart : Proof.PreApart P) (p : Pos
 (`Proof.PreApart`) and hold the six the removal's words hash — the pool's, the two ticks', the
 position's, and the two bitmap words' at the word positions `flipTick` computes for the range's
 ticks — the removal's words are apart, when the range's two ticks differ. -/
-theorem Lp.wordsApart_of_preApart {W : World} {t : U256} {P : List Bytes}
+theorem Lp.wordsApart_of_preApart {o : Address} {W : World} {t : U256} {P : List Bytes}
     (apart : Proof.PreApart P)
     (pool : poolPre (Lp.poolKey W t) ∈ P)
     (lower : tickPre (Lp.poolKey W t) (Lp.position W t).lo.val ∈ P)
     (upper : tickPre (Lp.poolKey W t) (Lp.position W t).hi.val ∈ P)
-    (position : positionPre (Lp.position W t) ∈ P)
+    (position : positionPre (Lp.positionFor W t o) ∈ P)
     (lowerBitmap : bitmapPre (Lp.poolKey W t)
       (PoolManager.flipWordPos (intW (Lp.position W t).lo.val)
         (intW (Lp.poolKey W t).tickSpacing.val)).toInt ∈ P)
@@ -220,9 +220,9 @@ theorem Lp.wordsApart_of_preApart {W : World} {t : U256} {P : List Bytes}
       (PoolManager.flipWordPos (intW (Lp.position W t).hi.val)
         (intW (Lp.poolKey W t).tickSpacing.val)).toInt ∈ P)
     (range : (Lp.position W t).lo ≠ (Lp.position W t).hi) :
-    Lp.WordsApart W t := by
+    Lp.WordsApart W t o := by
   obtain ⟨nodup, bitmap⟩ :=
-    positionWords_apart apart (Lp.position W t) pool lower upper position range
+    positionWords_apart apart (Lp.positionFor W t o) pool lower upper position range
   exact ⟨nodup, bitmap _ lowerBitmap, bitmap _ upperBitmap⟩
 
 end Blanc.V4

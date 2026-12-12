@@ -495,7 +495,8 @@ theorem Lp.NegativeModifyCore.exact
     rw [same]
     exact ⟨toNat_mod_of_toInt_eq pHigh' pIn, toNat_mod_of_toInt_eq pLow' (inI128_signextend _)⟩
   have liqAfter : positionLiquidity w2 (Lp.position W t) = Lp.liquidity W t - x := by
-    rw [R.liquidity_eq w2, liqW, ← hnew]
+    refine (R.liquidity_eq w2).trans ?_
+    rw [liqW, ← hnew]
     exact congrArg (fun w : U256 => w.toNat % 2 ^ 128) liqWord
   have exactly : Lp.RemovedExactly W t x w2 :=
     ⟨by rw [liqW]; exact hle, liqAfter, snap,
