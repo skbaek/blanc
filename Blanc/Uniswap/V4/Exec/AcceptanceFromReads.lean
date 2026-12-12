@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Exec.AcceptanceAdmission
 import Blanc.Uniswap.V4.Exec.AcceptanceOwner
 import Blanc.Uniswap.V4.Application.SystemCode
 
@@ -17,7 +18,6 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
     (forks : UnderManagerForks hist)
     (contracts : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
     (slots : BlockEnd.HoldingSlotsAgree (stateWorld (hist.runs[readAt]'(by omega)).post.state))
-    (holding : Withdrawal.heldAsB BlockEnd.reading WidenedRequest.held = true)
     (timestamp : landing.block.timestamp.toNat = 1795775627)
     (nonceRead : ((hist.runs[readAt]'(by omega)).post.state.get WidenedRequest.held.owner).nonce = 368)
     (codeRead : ((hist.runs[readAt]'(by omega)).post.state.getCode WidenedRequest.held.owner).size = 0)
@@ -25,12 +25,10 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
       17185719055956395)
     (sendsNone : SendsNoneIn landing WidenedRequest.held.owner)
     (noDelegation : NoDelegationBy WidenedRequest.held.owner landing.earlier)
-    (chain : landing.block.chainId = 1)
     (fork : landing.block.fork = .bpo2)
     (baseFee : landing.block.baseFeePerGas = blockBaseFee)
     (limit : landing.block.gasLimit = blockGasLimit)
     (used : landing.txs.final.toBlockOutput.blockGasUsed = receiptCumulativeGasUsed - receiptGasUsed)
-    (signature : signatureInputs = true)
     (reads : LandingReads landing.world)
     (observed : IsRun landing tx execution)
     (beacon : hist.now.state.getCode beaconRootsAddress = beaconRootsCode)
@@ -59,10 +57,12 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
         (blockEndPlace hist WidenedRequest.held.pool freshAt readAt) (executionDid execution) ∧
       ∃ c ∈ paymentsIn (executionDid execution), ∃ wei,
         1190205209557287740 ≤ wei ∧ PaysEther c WidenedRequest.held.owner wei := by
+  have chain := chain_tx115 observed
+  have signature := signature_tx115 landing execution forks contracts chain observed senders
   obtain ⟨nonce, code, canPay, allocation, plain⟩ :=
     owner_tx115 landing last nonceRead codeRead balanceRead sendsNone noDelegation
       ether.2.1 chain fork baseFee limit used signature
-  refine payment_tx115 landing execution ⟨unused, usdcBook⟩ last forks contracts slots holding
+  refine payment_tx115 landing execution ⟨unused, usdcBook⟩ last forks contracts slots holding_tx115
     timestamp fork chain nonce code signature reads allocation canPay observed
     (systemCodesQuiet_of_codes beacon history) earlier outside senders apart ?_ removal
   intro side
