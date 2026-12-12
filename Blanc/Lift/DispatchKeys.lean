@@ -18,28 +18,32 @@ def unknownEntries (c : Cert) (ids : List Nat) : List (Option KState) :=
 def handlerState : KState := ⟨[.top], .top, .top⟩
 
 /-- Accepted keys, witnessed by words hashed on the spine of this frame. -/
-def Accepted (F : Frame.Run.Node) (ok : SVal → Bool) (x : Frame.Run.Node) : Prop :=
-  ∃ v, ok v = true ∧ v.Matches 0 ((Frame.Run.spine F.run).flatMap nodePre) (SStoreKey x)
+def AcceptedAt (base : U256) (F : Frame.Run.Node) (ok : SVal → Bool) (x : Frame.Run.Node) : Prop :=
+  ∃ v, ok v = true ∧ v.Matches base ((Frame.Run.spine F.run).flatMap nodePre) (SStoreKey x)
+
+abbrev Accepted := AcceptedAt 0
 
 variable {c : Cert} {F : Frame.Run.Node} {code : ByteArray}
 
 /-- Apply the checked store-key analysis only to the selected handlers and their
 internal callees. The hash witnesses are taken from the original frame. -/
-theorem Search.keys (d : Search c) {ann : List (Option KState)} {ok : SVal → Bool}
+theorem Search.keysWith (d : Search c) {transfer : KeyStep} {base : U256} {ann : List (Option KState)} {ok : SVal → Bool}
     {sels : List U256} (certified : Cert.check code c = true)
     (bytes : F.start.context.code = code) (entered : F.start.Entered)
-    (checked : entriesK c.prog c.entries ann ok (fun _ => true) = true)
+    (sound : StepSound transfer base F.start.context)
+    (checked : entriesKWith transfer c.prog c.entries ann ok (fun _ => true) = true)
     (targets : sels.all (fun s => targetOk ann (d.index s) handlerState) = true)
-    (which : word F.start.context.calldata ∈ sels) : SpineSStoreP F (Accepted F ok) := by
+    (which : word F.start.context.calldata ∈ sels) : SpineSStoreP F (AcceptedAt base F ok) := by
   let origin : SpineOrigin := ⟨some F⟩
-  suffices h : LocatedStores origin (Accepted F ok) F none from
+  suffices h : LocatedStores origin (AcceptedAt base F ok) F none from
     (h fun _ eq => by cases Option.some.inj eq; exact List.suffix_rfl).done
   refine d.run certified bytes entered rfl (fun _ h _ => StoresToReturn.halt h) ?_
-  intro f x found run _ stack _ _ loc _ y mem st
-  obtain ⟨t, _, le, valid⟩ := entriesK_entry checked (List.all_eq_true.mp targets _ which) found
-  have start : handlerState.Matches 0 [] x.start.state :=
+  intro f x found run ctx stack _ _ loc _ y mem st
+  obtain ⟨t, _, le, valid⟩ := entriesKWith_entry checked (List.all_eq_true.mp targets _ which) found
+  have start : handlerState.Matches base [] x.start.state :=
     ⟨⟨[_], [], stack, .cons trivial .nil⟩, trivial, trivial⟩
-  have keys := SFunc.RunPrefix.keys_of_tree checked run valid (start.of_le le)
+  have keys := SFunc.RunPrefix.keys_of_treeWith checked run (by rw [ctx]; exact sound)
+    valid (start.of_le le)
     (fun _ eq => by cases eq)
   obtain ⟨P, L, split, atY⟩ := keys.keyOk_of_mem mem
   refine (atY.mono ?_).1 st.1
@@ -50,6 +54,38 @@ theorem Search.keys (d : Search c) {ann : List (Option KState)} {ok : SVal → B
   refine ⟨z, (loc F rfl).subset ?_, hashed⟩
   rw [split]
   exact List.mem_append_left _ member
+
+/-- Standard storage analysis without a distinguished caller. -/
+theorem Search.keys (d : Search c) {ann : List (Option KState)} {ok : SVal → Bool}
+    {sels : List U256} (certified : Cert.check code c = true)
+    (bytes : F.start.context.code = code) (entered : F.start.Entered)
+    (checked : entriesK c.prog c.entries ann ok (fun _ => true) = true)
+    (targets : sels.all (fun s => targetOk ann (d.index s) handlerState) = true)
+    (which : word F.start.context.calldata ∈ sels) : SpineSStoreP F (Accepted F ok) :=
+  d.keysWith (transfer := kNext) certified bytes entered (fun hk hm run => kNext_sound hk hm run)
+    checked targets which
+
+/-- Use the distinguished word of the storage analysis for the frame's caller.
+All other instructions use the standard transfer. -/
+def callerStep : KeyStep
+  | .plain .caller, a => some ⟨.base 0 :: a.stk, a.m0, a.m1⟩
+  | n, a => kNext n a
+
+theorem callerStep_sound (ctx : CallContext) : StepSound callerStep ctx.caller.toU256 ctx := by
+  intro H s s' n a a' hk hm run
+  unfold callerStep at hk
+  split at hk
+  · cases Option.some.inj hk
+    obtain ⟨stack, mem, _⟩ := step_caller run
+    obtain ⟨⟨words, tail, before, vals⟩, m0, m1⟩ := hm
+    refine ⟨⟨_ :: words, tail, by rw [stack, before]; rfl, .cons ?_ ?_⟩, ?_, ?_⟩
+    · rw [SVal.Matches, U256.add_zero]
+    · exact vals.imp fun _ _ h => h.mono (fun _ p => List.mem_append_left _ p)
+    · rw [mem]
+      exact m0.mono (fun _ p => List.mem_append_left _ p)
+    · rw [mem]
+      exact m1.mono (fun _ p => List.mem_append_left _ p)
+  · exact kNext_sound hk hm run
 
 /-- No persistent writes by this frame, even when it can call other frames.
 The statement deliberately concerns only its own spine. -/
