@@ -66,10 +66,10 @@ theorem Guard.edge (checked : Guard F v act) (scope : UsdcForkScope fork)
   · cases allowed
 
 /-- Only a store in the handler itself can change a watched word. -/
-theorem Guard.keeps (checked : Guard F v act) (scope : UsdcForkScope fork)
+theorem Guard.keepsAt (checked : Guard F v act) (scope : UsdcForkScope fork)
     (frame : UsdcFrame mainnetCodes v fork F) (exit : exitWorld? F.exit = some w)
     (key : Nat) (bound : key < 2 ^ 256)
-    (spared : ∀ x, Path F x act → key ≠ (SStoreKey x).toNat) :
+    (spared : ∀ x ∈ Frame.Run.spine F.run, IsSStoreNode x → key ≠ (SStoreKey x).toNat) :
     sload usdc w key = sload usdc F.start.state.world key := by
   obtain ⟨out, s, finished⟩ := rawFinished_form frame.committed
   rw [finished] at exit
@@ -87,8 +87,16 @@ theorem Guard.keeps (checked : Guard F v act) (scope : UsdcForkScope fork)
       by unfold sload; rw [same]; exact prev.2⟩
   · intro x mem y next prior
     obtain ⟨linked, eq⟩ := checked.edge scope frame.toUsdcRuns mem next prior.1 bound
-      (fun store => spared x (checked.paths frame.toUsdcRuns x mem store))
+      (fun store => spared x mem store)
     exact ⟨linked, eq.trans prior.2⟩
+
+theorem Guard.keeps (checked : Guard F v act) (scope : UsdcForkScope fork)
+    (frame : UsdcFrame mainnetCodes v fork F) (exit : exitWorld? F.exit = some w)
+    (key : Nat) (bound : key < 2 ^ 256)
+    (spared : ∀ x, Path F x act → key ≠ (SStoreKey x).toNat) :
+    sload usdc w key = sload usdc F.start.state.world key :=
+  checked.keepsAt scope frame exit key bound fun x mem store =>
+    spared x (checked.paths frame.toUsdcRuns x mem store)
 
 def Ledger (v : UsdcVersion) (w : World) : Prop :=
   BalancesWithin (usdcTokenOf v) w (sload usdc w 11)
