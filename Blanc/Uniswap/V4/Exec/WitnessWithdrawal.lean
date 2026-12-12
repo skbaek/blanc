@@ -194,7 +194,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
     check (gotEther == Lp.owed w0 held.t ask.amount 0 && gotToken == Lp.owed w0 held.t ask.amount 1)
       s!"the recipient received ({gotEther}, {gotToken}) = Lp.owed where the removal starts"
   if controls then
-    let other := holdingAt w ((held.t.toNat + 1).toU256)
+    let other := holdingAt σ ((held.t.toNat + 1).toU256)
     for (what, held', ask') in [("the amount one higher", held, { ask with amount := ask.amount + 1 }),
         ("another recipient", held, { ask with recipient := otherR }),
         ("another position", { held with t := other.t }, ask)] do
@@ -286,31 +286,31 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let w ← swapOn w false
   let σ := w.state
   let ask (x : Nat) (r : Address := recipientR) : Ask := Ask.canonical x r ⟨0, 0⟩
-  let h1 := holdingAt (stateWorld σ) 1
+  let h1 := holdingAt σ 1
   check (h1.owner == testEOA && h1.pool == Additions.keyA && h1.liquidity == L && !h1.subscribed)
     "position 1 read: owner, pool, 10^18, no subscriber"
   let σ ← evalTx "W1: amount 0 (fee collection)" σ h1 (ask 0)
-  let h1 := holdingAt (stateWorld σ) 1
+  let h1 := holdingAt σ 1
   let σ ← evalTx "W2: partial (4 * 10^17)" σ h1 (ask (4 * 10 ^ 17)) (controls := true)
-  let h1 := holdingAt (stateWorld σ) 1
+  let h1 := holdingAt σ 1
   check (h1.liquidity == 6 * 10 ^ 17) "position 1 then holds 6 * 10^17"
   let σ ← evalTx "W3: full" σ h1 (ask h1.liquidity)
   check (Lp.liquidityAt σ 1 == 0) "position 1 then holds nothing"
-  let h2 := holdingAt (stateWorld σ) 2
+  let h2 := holdingAt σ 2
   check h2.subscribed "position 2 read with a subscriber"
   let σ ← evalTx "W4: subscribed (accepting), bundled, partial" σ h2 (ask (L / 3))
     (subscriber := some (subOk, true))
   check (!Lp.hasSubscriberAt σ 2 && Lp.subscriberAt σ 2 == 0) "position 2 then has no subscriber"
-  let h6 := holdingAt (stateWorld σ) 6
+  let h6 := holdingAt σ 6
   check h6.subscribed "position 6 read with a subscriber"
   let σ ← evalTx "W5: subscribed (burns its gas on notifyUnsubscribe), bundled, full" σ h6 (ask L)
     (subscriber := some (subBurn, false))
-  let h3 := holdingAt (stateWorld σ) 3
+  let h3 := holdingAt σ 3
   let σ ← evalTx "W6: above the price, full: ether only" σ h3 (ask L)
-  let h4 := holdingAt (stateWorld σ) 4
+  let h4 := holdingAt σ 4
   let σ ← evalTx "W7: below the price, partial: the token only" σ h4 (ask (L / 2))
   -- C1: a call made by a contract (the call statement)
-  let h5 := holdingAt (stateWorld σ) 5
+  let h5 := holdingAt σ 5
   check (h5.owner == relay) "position 5 is held by the relay"
   let ts := txBlock.timestamp.toNat
   let mut σc := σ
@@ -362,7 +362,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let domain ← match runCall w stranger Posm.addr 0 (sel4 "DOMAIN_SEPARATOR()") with
     | .success out .. => pure (wordAt out 0)
     | _ => throw (IO.userError "DOMAIN_SEPARATOR failed")
-  let h7 := holdingAt w 7
+  let h7 := holdingAt σc 7
   check (h7.owner == testEOA) "position 7 is the owner's"
   let data := bundle (permitData domain stranger 7 0 (ts + 3600)) (transferFromData testEOA stranger 7)
   let s ← IO.ofExcept ((Additions.ran? w stranger Posm.addr 0 data).mapError IO.userError)

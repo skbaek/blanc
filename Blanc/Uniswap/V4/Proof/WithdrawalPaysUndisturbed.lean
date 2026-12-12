@@ -324,7 +324,7 @@ theorem liquidityCall_in_tx_is_removal {gasFigure : Lp.GasFigure} {hist : Histor
     (quiet : OwnersSideQuietThroughout hist readAt landing execution read held.t)
     (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) {removal : PoolOp}
-    (only : liquidityCallsIn (executionDid execution) = [⟨removal.call, removal.inside, removal.after⟩])
+    (only : liquidityCallsIn (executionDid execution) = [removal])
     {key : PoolKey} {op : PoolOp} (member : op ∈ opsAmong [executionDid execution] key)
     (liquidityCall : op.IsLiquidityCallOn (Lp.position read held.t)) : op = removal := by
   obtain ⟨seen, isOp⟩ := mem_opsOf.mp (show op ∈ opsOf key [executionDid execution] from member)
@@ -350,16 +350,12 @@ theorem liquidityCall_in_tx_is_removal {gasFigure : Lp.GasFigure} {hist : Histor
           exact posmSent_runsPosm facts heldRoot _ _ _ inDid toManager fromPosm
         · rw [ite_eq_right ok, everywhere] at inDid
           cases inDid
-    have listed : (⟨op.call, op.inside, op.after⟩ : CallMade) ∈ liquidityCallsIn (executionDid execution) :=
+    have listed : op ∈ liquidityCallsIn (executionDid execution) :=
       by
         rw [liquidityCallsIn, contractCalls_eq]
         exact List.mem_filter.mpr ⟨mem_callsAmong_of_mem own, decide_eq_true role⟩
     rw [only, List.mem_singleton] at listed
-    rcases op with ⟨opCall, opInside, opAfter⟩
-    rcases removal with ⟨rCall, rInside, rAfter⟩
-    simp only [CallMade.mk.injEq] at listed
-    obtain ⟨rfl, rfl, rfl⟩ := listed
-    rfl
+    exact listed
   · obtain ⟨c', inC', out', inside', seen'⟩ := outside_executionDid_attempt execution c inC out inside
     have observed := attempt_outside_noSalt forks readEnds atRead sends isRun quiet noZero apart c' inC'
       out' _ seen'
@@ -381,7 +377,7 @@ theorem undisturbed_before_removal {gasFigure : Lp.GasFigure} {hist : History}
     (quiet : OwnersSideQuietThroughout hist readAt landing execution read held.t)
     (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) {removal : PoolOp}
-    (only : liquidityCallsIn (executionDid execution) = [⟨removal.call, removal.inside, removal.after⟩])
+    (only : liquidityCallsIn (executionDid execution) = [removal])
     {count : Nat}
     (first : ∀ k < count, (momentsThrough hist held.pool freshAt landing execution)[
       blockEndPlace hist held.pool freshAt readAt + k]? ≠ some (.op removal)) :

@@ -14,8 +14,7 @@ That alignment gave it the same determined transaction
 (`Lp.withdrawalTx`, `Lp.SendsWith`), the same reads (with the subscriber word), and the same
 virtually certain premises (with the callers' hash premise). Its premises are that statement's,
 with the conduct premise `KeptAsReadThroughout` replaced by the one conduct premise
-`OwnersSideQuietThroughout`, and with the world at the reading named, which the payment figure
-reads.
+`OwnersSideQuietThroughoutAt`. The conduct and payment clauses use the same block-end state.
 
 ## What it says
 
@@ -88,7 +87,7 @@ def momentsThrough (hist : History) (key : PoolKey) (k : Nat) (landing : BlockIn
 /-! ## 2. What is paid, from the reading -/
 
 /-- **The withdrawal pays what the reading and the moments since say**, for the position as read
-in world `read`, the pool's `moments` with the reading at `place` among them, and the
+in state `read`, the pool's `moments` with the reading at `place` among them, and the
 withdrawal's call with what it did and kept (`kept`). There are a number `count` and an operation
 `removal` such that:
 
@@ -101,9 +100,9 @@ withdrawal's call with what it did and kept (`kept`). There are a number `count`
    paid, `WithdrawnIn`) is the principal for the amount at the pool's price and tick there,
    rounded down, plus the growth read and `credited` together (the addition wraps), times the
    liquidity read, over `2^128`, rounded down. -/
-def PaidFromReading (held : Holding) (ask : Ask) (read : World) (moments : List Moment)
+def PaidFromReading (held : Holding) (ask : Ask) (read : State) (moments : List Moment)
     (place : Nat) (kept : Item) : Prop :=
-  let x := Lp.position read held.t
+  let x := Lp.positionAt read held.t
   ∃ (count : Nat) (removal : PoolOp),
     (moments[place + count]? = some (.op removal) ∧
       liquidityCallsIn kept = [removal]) ∧
@@ -113,7 +112,7 @@ def PaidFromReading (held : Holding) (ask : Ask) (read : World) (moments : List 
       Lp.owed removal.call.start held.t ask.amount side.idx =
         Blanc.CL.principalDown side.idx ask.amount x.lo x.hi
             (sqrtPrice removal.call.start x.key) (tick removal.call.start x.key) +
-          (accruedGrowth read x side + credited).toNat * held.liquidity / 2 ^ 128
+          (accruedGrowthInState read x side + credited).toNat * held.liquidity / 2 ^ 128
 
 /-- **What is virtually certain over the withdrawal's span**: the withdrawal statement's two
 premises of that kind, as it asks them.
@@ -128,19 +127,16 @@ def SpanVirtuallyCertain (hist : History) (readAt : Nat) (landing : BlockInProgr
   CertainThroughout hist readAt landing execution held ∧
     CallersApartThroughout hist readAt landing execution held
 
-/-- **What is read, and the world it is read in.** How each part is settled: read, except part 3,
-which asks nothing.
+/-- The contracts and position at the reading, including the address of any subscriber. -/
+def ReadForPayment (hist : History) (freshAt posmFreshAt readAt : Nat) (held : Holding) : Prop :=
+  ReadAtBlockEnds hist freshAt posmFreshAt readAt held ∧ SubscriberSetAtBlockEnd hist readAt held
 
-1. `ReadAtBlockEnds`: the two contracts fresh, each at a block no later than the reading, and the
-   position at the end of block `readAt`, holding liquidity, in a pool the statement covers.
-2. `SubscriberSetAtBlockEnd`: if the position has a subscriber, its subscriber's address is
-   recorded at the end of block `readAt`.
-3. `read` is the world at the end of block `readAt` (`AtBlockEnd`: it names the world, where the
-   growth accrued is read and the owner's side is fixed). -/
-def ReadAndWorld (hist : History) (freshAt posmFreshAt readAt : Nat) (held : Holding) (read : World) :
-    Prop :=
-  ReadAtBlockEnds hist freshAt posmFreshAt readAt held ∧ SubscriberSetAtBlockEnd hist readAt held ∧
-    AtBlockEnd hist readAt read
+/-- The holding proof identifies a block in the history. Its state fixes both the owner's
+side and the starting fee growth. -/
+def ReadForPayment.state {hist : History} {freshAt posmFreshAt readAt : Nat} {held : Holding}
+    (reading : ReadForPayment hist freshAt posmFreshAt readAt held) : State :=
+  have inHist : readAt < hist.runs.length := reading.1.2.1.elim fun h _ => h
+  hist.runs[readAt].post.state
 
 /-! ## 3. The statement -/
 
@@ -161,10 +157,9 @@ The statement, part by part, with how a reader standing at the end of a block se
 
 1. `UnderManagerForks`: every block of the history ran under one of the manager's forks. Read, for
    the blocks so far; for the blocks still to come it bounds when the withdrawal lands.
-2. `ReadAndWorld`: the two contracts fresh, the position at the end of block `readAt`
+2. `ReadForPayment`: the two contracts fresh, the position at the end of block `readAt`
    (`ReadAtBlockEnds`), and its subscriber's address if it has one (`SubscriberSetAtBlockEnd`).
-   Read. And `read` is the world at the end of block `readAt`, where the growth accrued is read
-   (`AtBlockEnd`; it names the world, nothing is asked).
+   The payment uses the growth accrued at the end of that block.
 3. `Lp.SendsWith`: what she picks and signs is in order for a block in progress `landing`, as in
    the withdrawal statement. Chosen, read and conduct (she signs as the owner).
 4. Then there is an `execution` of the transaction's top-level call (`IsRun`). The four parts that
@@ -196,14 +191,12 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
     -- The block the withdrawal lands in, as far as it has run when the withdrawal's turn comes.
     (landing : BlockInProgress hist)
     -- The fees and gas limit she picks for her transaction, and her signature of it.
-    (choice : Lp.TxChoice) (sig : Lp.Signature)
-    -- The world at the end of block `readAt`.
-    (read : World),
+    (choice : Lp.TxChoice) (sig : Lp.Signature),
     -- Every block so far ran under a fork the manager has run under since it was deployed.
     UnderManagerForks hist →
-    -- What she read at block ends (the contracts fresh, the position, its subscriber word), and
-    -- the world she read it in.
-    ReadAndWorld hist freshAt posmFreshAt readAt held read →
+    -- The position, its subscriber word, and the contracts as deployed.
+    ∀ reading : ReadForPayment hist freshAt posmFreshAt readAt held,
+    let read := reading.state
     -- What she picks and signs is in order for `landing`, and its gas covers `gasFigure`.
     Lp.SendsWith gasFigure landing held ask choice sig →
     -- The execution of the transaction's call: everything it did, from start to finish.
@@ -211,7 +204,7 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
       -- For any rule books for the pool's two currencies:
       ∀ books : RuleBooks,
         -- The owner's side sends nothing about the position, before the withdrawal or inside it.
-        OwnersSideQuietThroughout hist readAt landing execution read held.t →
+        OwnersSideQuietThroughoutAt hist readAt landing execution read held.t →
         -- Each of the pool's currencies behaves in the transaction's own call, by the books.
         CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
           (PlainRecipient hist readAt landing ask.recipient) →

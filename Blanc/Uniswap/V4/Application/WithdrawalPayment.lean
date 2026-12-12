@@ -79,9 +79,9 @@ theorem Withdrawn.ether_of_minimum {hist : History} {landing : BlockInProgress h
 currency, price and storage premises remain explicit. -/
 theorem withdrawalPays_of_call_trace {hist : History} {freshAt posmFreshAt readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
-    (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) (read : World) (books : RuleBooks)
+    (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) (books : RuleBooks)
     (forks : UnderManagerForks hist)
-    (reading : ReadAndWorld hist freshAt posmFreshAt readAt held read)
+    (reading : ReadForPayment hist freshAt posmFreshAt readAt held)
     (sent : Lp.SendsWith Lp.walkFigure landing held ask choice sig)
     (observed : IsRun landing (Lp.withdrawalTx landing held ask choice sig) execution)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
@@ -96,13 +96,13 @@ theorem withdrawalPays_of_call_trace {hist : History} {freshAt posmFreshAt readA
       (PlainRecipient hist readAt landing ask.recipient))
     (minima : MinimaMet held ask (attempt execution)) :
     Withdrawn books held ask landing (Lp.withdrawalTx landing held ask choice sig) execution ∧
-      PaidFromReading held ask read (momentsThrough hist held.pool freshAt landing execution)
+      PaidFromReading held ask reading.state (momentsThrough hist held.pool freshAt landing execution)
         (blockEndPlace hist held.pool freshAt readAt) (executionDid execution) := by
   obtain ⟨actual, run, paid⟩ := v4_withdrawal_pays hist freshAt posmFreshAt readAt held ask
-    landing choice sig read forks reading sent
+    landing choice sig forks reading sent
   cases observed.unique run
   obtain ⟨conduct, certain⟩ := withdrawalPaysConduct_of_call_trace landing execution held
-    last quiet earlier outside senders owner read apart
+    last quiet earlier outside senders owner reading.state apart
   exact paid books conduct tokens minima certain
 
 end Blanc.V4.Headline

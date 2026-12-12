@@ -444,7 +444,7 @@ def burnParams (t : Nat) : Bytes := wordOf t ++ wordOf 0 ++ wordOf 0 ++ wordOf 1
   let w ← step "setApprovalForAll(subscriber)" w testEOA (Countercase.operatorData sub) [3] sub [(.operator, 1)]
   let w ← step "subscribe(3, subscriber)" w testEOA (Withdrawal.subscribeData 3 sub) [3] bob subscribed
   let w ← step "approve(relay, 3)" w testEOA (Countercase.approveData relay 3) [3] bob [(.approved, 1)]
-  let h3 := Withdrawal.holdingAt w 3
+  let h3 := Withdrawal.holdingAt w.state 3
   let w ← step "countercase 1: the relay's multicall[unsubscribe, modifyLiquidities] of 3" w relay
     (requestFor h3 (Withdrawal.L / 2) Withdrawal.recipientR noDeadline) [3] sub
     [(.approved, 1), (.subscriber, 1), (.info, 1), (.unlockCalls, 1), (.delegates, 2)] (succeeds := false)

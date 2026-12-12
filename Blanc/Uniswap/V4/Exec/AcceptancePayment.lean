@@ -55,10 +55,9 @@ theorem reading_of_slots {hist : History} {readAt freshAt posmFreshAt : Nat}
     (inHist : readAt < hist.runs.length)
     (slots : BlockEnd.HoldingSlotsAgree hist.runs[readAt].post.state)
     (checked : Withdrawal.heldAsB BlockEnd.reading WidenedRequest.held = true) :
-    ReadAndWorld hist freshAt posmFreshAt readAt WidenedRequest.held
-      (stateWorld hist.runs[readAt].post.state) := by
+    ReadForPayment hist freshAt posmFreshAt readAt WidenedRequest.held := by
   refine ⟨⟨contracts, BlockEnd.heldAtBlockEnd_of_slots inHist slots checked,
-    by decide, ?_⟩, ?_, inHist, rfl⟩
+    by decide, ?_⟩, ?_⟩
   · refine ⟨?_, ?_⟩
     · unfold Lp.NoRemovalHook
       decide +kernel
@@ -131,7 +130,7 @@ theorem payment_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
       p.lo.val = -200824 ∧ p.hi.val = -197312 ∧
         sqrtPrice w p.key = 3292892235306196220391531 ∧ tick w p.key = -201777) :
     Withdrawn books WidenedRequest.held pricedAsk landing tx execution ∧
-      PaidFromReading WidenedRequest.held pricedAsk (stateWorld (hist.runs[readAt]'(by omega)).post.state)
+      PaidFromReading WidenedRequest.held pricedAsk (hist.runs[readAt]'(by omega)).post.state
         (momentsThrough hist WidenedRequest.held.pool freshAt landing execution)
         (blockEndPlace hist WidenedRequest.held.pool freshAt readAt) (executionDid execution) ∧
       ∃ c ∈ paymentsIn (executionDid execution), ∃ wei,
@@ -141,7 +140,7 @@ theorem payment_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
   have minima : MinimaMet WidenedRequest.held pricedAsk (attempt execution) :=
     minimaMet_of_removal_read removal
   obtain ⟨withdrawn, paid⟩ := withdrawalPays_of_call_trace landing execution WidenedRequest.held
-    pricedAsk txChoice txSignature _ books forks reading sent (by rw [same]; exact observed)
+    pricedAsk txChoice txSignature books forks reading sent (by rw [same]; exact observed)
     last quiet earlier outside senders (by decide) apart tokens minima
   rw [same] at withdrawn
   exact ⟨withdrawn, paid, withdrawn.ether_of_minimum minima rfl (by decide)⟩

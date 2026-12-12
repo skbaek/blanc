@@ -60,11 +60,11 @@ theorem removal_place_of_liquidityCall {hist : History} {key : PoolKey} {k readA
     (le : k ≤ readAt) (inHist : readAt < hist.runs.length)
     {landing : BlockInProgress hist} {execution : TopLevel.Execution} {kept : Item} {liq : CallMade}
     (calls : liquidityCallsIn kept = [liq])
-    (member : (⟨liq.call, liq.inside, liq.after⟩ : PoolOp) ∈ opsOf key [executionDid execution]) :
+    (member : liq ∈ opsOf key [executionDid execution]) :
     ∃ (count : Nat) (removal : PoolOp),
       (momentsThrough hist key k landing execution)[blockEndPlace hist key k readAt + count]? =
         some (.op removal) ∧
-      liquidityCallsIn kept = [⟨removal.call, removal.inside, removal.after⟩] := by
+      liquidityCallsIn kept = [removal] := by
   obtain ⟨count, atCount⟩ := removal_in_momentsThrough le inHist (landing := landing) member
   exact ⟨count, _, atCount, calls⟩
 

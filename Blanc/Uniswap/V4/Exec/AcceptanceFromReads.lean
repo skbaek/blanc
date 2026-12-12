@@ -52,7 +52,7 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
       p.lo.val = -200824 ∧ p.hi.val = -197312 ∧
         sqrtPrice w p.key = 3292892235306196220391531 ∧ tick w p.key = -201777) :
     Withdrawn ⟨unused, usdcBook⟩ WidenedRequest.held pricedAsk landing tx execution ∧
-      PaidFromReading WidenedRequest.held pricedAsk (stateWorld (hist.runs[readAt]'(by omega)).post.state)
+      PaidFromReading WidenedRequest.held pricedAsk (hist.runs[readAt]'(by omega)).post.state
         (momentsThrough hist WidenedRequest.held.pool freshAt landing execution)
         (blockEndPlace hist WidenedRequest.held.pool freshAt readAt) (executionDid execution) ∧
       ∃ c ∈ paymentsIn (executionDid execution), ∃ wei,

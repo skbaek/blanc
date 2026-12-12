@@ -186,7 +186,7 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
   let ask (x : Nat) : Ask := Ask.canonical x recipientR ⟨0, 0⟩
   -- Countercase 1
   IO.println "== countercase 1: the relay (approved, not the owner) withdraws position 1; the subscriber withdraws the approval while it is told"
-  let h1 := holdingAt (stateWorld σ) 1
+  let h1 := holdingAt σ 1
   let a1 := ask (L / 2)
   check (h1.owner == testEOA && h1.subscribed && h1.liquidity == L) "position 1 read: the owner's, subscribed, 10^18"
   let (c, ex, σ) ← relayRun σ h1 a1
@@ -205,7 +205,7 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
     "(c) at its part 3 alone: the caller is not the owner"
   -- Control 1a
   IO.println "== control 1a: the same call on position 2, whose subscriber accepts and does nothing"
-  let h2 := holdingAt (stateWorld σ) 2
+  let h2 := holdingAt σ 2
   let (c, ex, σ) ← relayRun σ h2 a1
   premisesOld c h2 a1 1018
   check (approvesBy subRevoke [allTried ex] == [] && approvesBy subOk [allTried ex] == []) "no approve is made inside"
@@ -214,7 +214,7 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
   check (!readyAtB c h2 (sentBy c.made.call)) "the repaired ReadyAt is false (the caller is only approved)"
   -- Control 1b
   IO.println "== control 1b: position 3, subscriber subRevoke, the relay approved; the owner withdraws in its own transaction"
-  let h3 := holdingAt (stateWorld σ) 3
+  let h3 := holdingAt σ 3
   let tx := withdrawalTx σ (requestFor h3 a1.amount a1.recipient noDeadline)
   let landing ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
@@ -230,7 +230,7 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
   for (name, o, t, reverts) in [("countercase 5", oRev, (4 : Nat), true), ("control 5", oKeep, 5, false)] do
     IO.println s!"== {name}: the owner's transaction sends {if reverts then "oRev" else "oKeep"} the withdrawal request for position {t}; its inner frame {if reverts then "reverts" else "stops"}"
     let wb := stateWorld σ
-    let h := holdingAt wb t.toU256
+    let h := holdingAt σ t.toU256
     check (h.owner == o && !h.subscribed && h.liquidity == L) s!"position {t} read: {if reverts then "oRev" else "oKeep"}'s, 10^18"
     let a := ask (L / 2)
     let tx := withdrawalTx σ (requestFor h a.amount a.recipient noDeadline) o

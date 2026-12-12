@@ -94,7 +94,7 @@ theorem Lp.RemovalCallIs.opOn {held : Holding} {ask : Ask} {W0 : World} {kept : 
 kept.** -/
 theorem Lp.RemovalCallIs.mem_ops {held : Holding} {ask : Ask} {W0 : World} {kept : Item} {r : CallMade}
     (is : Lp.RemovalCallIs held ask W0 kept) (only : liquidityCallsIn kept = [r]) :
-    (⟨r.call, r.inside, r.after⟩ : PoolOp) ∈ opsOf held.pool [kept] :=
+    r ∈ opsOf held.pool [kept] :=
   mem_opsOf.mpr ⟨(mem_liquidityCallsIn (by rw [only]; exact List.mem_singleton_self r)).2,
     is.opOn only⟩
 
@@ -110,7 +110,7 @@ theorem removal_place_of_removalCallIs {hist : History} {k readAt : Nat}
     ∃ (count : Nat) (removal : PoolOp),
       (momentsThrough hist held.pool k landing execution)[blockEndPlace hist held.pool k readAt +
         count]? = some (.op removal) ∧
-      liquidityCallsIn (executionDid execution) = [⟨removal.call, removal.inside, removal.after⟩] := by
+      liquidityCallsIn (executionDid execution) = [removal] := by
   obtain ⟨-, r, -, only, -⟩ := withdrawn
   exact removal_place_of_liquidityCall le inHist only (is.mem_ops only)
 

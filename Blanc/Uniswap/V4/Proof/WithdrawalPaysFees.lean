@@ -51,7 +51,8 @@ theorem Lp.RemovalCallIs.paid_fees {hist : History} {freshAt posmFreshAt readAt 
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {read W0 : World}
     (forks : UnderManagerForks hist)
-    (readWorld : ReadAndWorld hist freshAt posmFreshAt readAt held read)
+    (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
+    (atRead : AtBlockEnd hist readAt read)
     (certain : CertainThroughout hist readAt landing execution held)
     (admits : AdmittedNext landing tx admitted) (run : IsRunAs landing tx admitted execution)
     (same : ∀ inHist : readAt < hist.runs.length,
@@ -62,7 +63,7 @@ theorem Lp.RemovalCallIs.paid_fees {hist : History} {freshAt posmFreshAt readAt 
     (atRemoval : (momentsThrough hist held.pool freshAt landing execution)[
       blockEndPlace hist held.pool freshAt readAt + count]? = some (.op removal))
     (only : liquidityCallsIn (executionDid execution) =
-      [⟨removal.call, removal.inside, removal.after⟩])
+      [removal])
     (undisturbed : Undisturbed (momentsThrough hist held.pool freshAt landing execution)
       (Lp.position read held.t) (blockEndPlace hist held.pool freshAt readAt) count) :
     ∀ side : Side, ∃ credited,
@@ -76,7 +77,6 @@ theorem Lp.RemovalCallIs.paid_fees {hist : History} {freshAt posmFreshAt readAt 
             (tick removal.call.start (Lp.position read held.t).key) +
           (accruedGrowth read (Lp.position read held.t) side + credited).toNat * held.liquidity /
             2 ^ 128 := by
-  obtain ⟨readEnds, -, atRead⟩ := readWorld
   obtain ⟨inRead, readIs⟩ := atRead
   subst readIs
   obtain ⟨⟨⟨fresh, -⟩, le, -⟩, ⟨inHist, -, -, pool, liquidity, -⟩, holds, -⟩ := readEnds
@@ -132,7 +132,8 @@ theorem paidFromReading_of_undisturbed {hist : History} {freshAt posmFreshAt rea
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     {read W0 : World}
     (forks : UnderManagerForks hist)
-    (readWorld : ReadAndWorld hist freshAt posmFreshAt readAt held read)
+    (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
+    (atRead : AtBlockEnd hist readAt read)
     (certain : CertainThroughout hist readAt landing execution held)
     (admits : AdmittedNext landing tx admitted) (run : IsRunAs landing tx admitted execution)
     (same : ∀ inHist : readAt < hist.runs.length,
@@ -145,12 +146,12 @@ theorem paidFromReading_of_undisturbed {hist : History} {freshAt posmFreshAt rea
         blockEndPlace hist held.pool freshAt readAt + count]? = some (.op removal) →
       (∀ k < count, (momentsThrough hist held.pool freshAt landing execution)[
         blockEndPlace hist held.pool freshAt readAt + k]? ≠ some (.op removal)) →
-      liquidityCallsIn (executionDid execution) = [⟨removal.call, removal.inside, removal.after⟩] →
+      liquidityCallsIn (executionDid execution) = [removal] →
       Undisturbed (momentsThrough hist held.pool freshAt landing execution)
         (Lp.position read held.t) (blockEndPlace hist held.pool freshAt readAt) count) :
-    PaidFromReading held ask read (momentsThrough hist held.pool freshAt landing execution)
+    PaidFromReading held ask read.state (momentsThrough hist held.pool freshAt landing execution)
       (blockEndPlace hist held.pool freshAt readAt) (executionDid execution) := by
-  obtain ⟨⟨⟨-, le, -⟩, ⟨inHist, -⟩, -⟩, -⟩ := id readWorld
+  obtain ⟨⟨-, le, -⟩, ⟨inHist, -⟩, -⟩ := id readEnds
   obtain ⟨count0, removal, atRemoval0, only⟩ :=
     removal_place_of_removalCallIs (landing := landing) le inHist withdrawn is
   classical
@@ -160,8 +161,8 @@ theorem paidFromReading_of_undisturbed {hist : History} {freshAt posmFreshAt rea
   have quiet := undisturbed (Nat.find placed) removal atRemoval
     (fun k lt => Nat.find_min placed lt) only
   refine ⟨Nat.find placed, removal, ⟨atRemoval, only⟩, quiet, ?_, ?_⟩
-  · exact is.liquidity_read (r := ⟨removal.call, removal.inside, removal.after⟩) only
-      readWorld.1 same
-  · exact is.paid_fees forks readWorld certain admits run same distinct atRemoval only quiet
+  · exact is.liquidity_read (r := removal) only
+      readEnds same
+  · exact is.paid_fees forks readEnds atRead certain admits run same distinct atRemoval only quiet
 
 end Blanc.V4.Headline

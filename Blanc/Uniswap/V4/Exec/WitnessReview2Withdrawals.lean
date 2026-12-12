@@ -16,15 +16,15 @@ open Blanc.V4.Witness.Withdrawal
 
 private theorem pays_from_fixture {σ : State} (held : Holding) (ask : Ask)
     (landing : BlockInProgress (histOf σ)) (ex : TopLevel.Execution)
-    (h : paidAtFirstB held ask (stateWorld σ) (didSoFar landing) (executionDid ex) = true) :
-    PaidFromReading held ask (stateWorld σ) (momentsThrough (histOf σ) held.pool 0 landing ex)
+    (h : paidAtFirstB held ask σ (didSoFar landing) (executionDid ex) = true) :
+    PaidFromReading held ask σ (momentsThrough (histOf σ) held.pool 0 landing ex)
       (blockEndPlace (histOf σ) held.pool 0 0) (executionDid ex) :=
   paidAtFirst_of_check h
 
 private def verifyRun (label : String) (σ : State) (amount : Word128) (min0 min1 : Word128)
-    (previousRead : Option World := none) (t : U256 := 1) : IO State := do
+    (previousRead : Option State := none) (t : U256 := 1) : IO State := do
   let read := stateWorld σ
-  let held := holdingAt read t
+  let held := holdingAt σ t
   let ask : Ask := Ask.canonical amount.val recipientR ⟨0, 0⟩
   let req : RemoveAsk := ⟨amount, min0, min1, [], by decide⟩
   let pay : Payment := ⟨[], [⟨0x11, Lp.takePairParams 0 token recipientR⟩]⟩
@@ -67,12 +67,12 @@ private def verifyRun (label : String) (σ : State) (amount : Word128) (min0 min
         ⟨r.ran, (withdrawnInB_iff ..).mp hw⟩
       IO.println "  ok: Withdrawn on the signed transaction"
     else throw (IO.userError "WithdrawnIn failed")
-    if hp : paidAtFirstB held ask read (didSoFar landing) kept = true then
+    if hp : paidAtFirstB held ask σ (didSoFar landing) kept = true then
       have _paid := pays_from_fixture held ask landing r.execution hp
       IO.println "  ok: PaidFromReading on momentsThrough and blockEndPlace"
     else throw (IO.userError "payment from the reading failed")
     let wrong := { held with liquidity := held.liquidity + 1 }
-    check (!paidAtFirstB wrong ask read (didSoFar landing) kept)
+    check (!paidAtFirstB wrong ask σ (didSoFar landing) kept)
       "one unit added to the reported liquidity is rejected"
     if let some older := previousRead then
       check (!paidAtFirstB held ask older (didSoFar landing) kept)
@@ -96,12 +96,12 @@ private def verifyRun (label : String) (σ : State) (amount : Word128) (min0 min
     minted ← mintTo minted lo hi testEOA
   let w ← swapOn minted true
   let w ← swapOn w false
-  let σ ← verifyRun "W1 fee collection" w.state 0 0 0 (some minted)
+  let σ ← verifyRun "W1 fee collection" w.state 0 0 0 (some minted.state)
   let σ ← verifyRun "W2 partial removal" σ (4 * 10 ^ 17) 0 0
   let σ ← verifyRun "W3 full removal" σ (6 * 10 ^ 17) 0 0
   check (Lp.liquidityAt σ 1 == 0) "the full removal exhausted the position"
   let σ ← verifyRun "W6 above-price removal" σ (10 ^ 18) 0 0 (t := 3)
   let _ ← verifyRun "W7 below-price removal" σ (5 * 10 ^ 17) 0 0 (t := 4)
-  let _ ← verifyRun "positive minima and accrued fees" w.state (4 * 10 ^ 17) 1 2 (some minted)
+  let _ ← verifyRun "positive minima and accrued fees" w.state (4 * 10 ^ 17) 1 2 (some minted.state)
 
 end Blanc.V4.Witness.Review2

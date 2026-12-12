@@ -32,8 +32,7 @@ private def appendBlock (hist : History) (offset : Nat) (txs : List Jaune.Transa
       (delta := true)]).mapError IO.userError)
   let hist ← appendBlock minted 24 [withdrawalTx minted.now.state data router]
   if hb : 1 < hist.runs.length then
-    let read := stateWorld hist.runs[1].post.state
-    have _atEnd : AtBlockEnd hist 1 read := ⟨hb, rfl⟩
+    let read := hist.runs[1].post.state
     let held := holdingAt read 1
     check (held.liquidity == L && held.owner == testEOA) "block-end position minted to the signer"
     let ask : Ask := Ask.canonical 0 recipientR ⟨0, 0⟩
@@ -47,10 +46,10 @@ private def appendBlock (hist : History) (offset : Nat) (txs : List Jaune.Transa
     let place := blockEndPlace hist held.pool 0 1
     let moments := momentsThrough hist held.pool 0 landing r.execution
     let count := before.length - place
-    let x := Lp.position read held.t
+    let x := Lp.positionAt read held.t
     let .ok credited := creditedFrom moments x .token0 place count
       | throw (IO.userError "fee computation failed")
-    check (0 < credited.toNat && accruedGrowth read x .token0 == 0)
+    check (0 < credited.toNat && accruedGrowthInState read x .token0 == 0)
       "the fee was earned after the reading"
     if hp : paidAfterHistoryB before place held ask read (didSoFar landing) kept = true then
       have _paid : PaidFromReading held ask read moments place kept := paidAfterHistory_of_check hp

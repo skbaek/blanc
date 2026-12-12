@@ -104,9 +104,9 @@ def withdrawalTx (σ : State) (data : Bytes) (dst : Address := Posm.addr) : Jaun
 
 def check := Additions.check
 
-/-- What the owner reads of position `t` at `w`. -/
-def holdingAt (w : World) (t : U256) : Holding :=
-  ⟨t, Lp.owner w t, Lp.poolKey w t, Lp.liquidity w t, Lp.hasSubscriber w t⟩
+/-- What the owner reads of position `t` in state `s`. -/
+def holdingAt (s : State) (t : U256) : Holding :=
+  ⟨t, Lp.ownerAt s t, Lp.poolKeyAt s t, Lp.liquidityAt s t, Lp.hasSubscriberAt s t⟩
 
 def L : Nat := 10 ^ 18
 def askL (m : Nat) : AddAsk := Additions.askOf L m m []
