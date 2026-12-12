@@ -1,4 +1,5 @@
 import Blanc.Lift.LocatedReturn
+import Blanc.Lift.SpineArguments
 import Blanc.Lift.SolcPush
 import Blanc.Uniswap.V4.Usdc.V1TransferBody
 import Blanc.Uniswap.V4.Usdc.V2Arithmetic
@@ -73,67 +74,75 @@ def body : SFunc :=
   (.dest (.next addressMask (.next (.plain (.dup 3))
     (.next (.plain .and) (.next (tag t.target) (.branch t.failSource (checkTarget t)))))))
 
-variable {c : Cert} {F x mid : Frame.Run.Node} {source target : Address}
-    {amount ret : U256} {rest : List U256} {w : World}
+variable {c : Cert} {F x mid : Frame.Run.Node}
+    {amount : U256} {rest : List U256} {w : World}
+
+section Words
+
+variable {source target : U256}
 
 private theorem afterCredit {credit : U256}
     (hs : SFunc.RunSpine c x t_40ba_c74 (some mid))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
     (hst : x.start.state.stack =
-      credit :: amount :: target.toU256 :: source.toU256 :: ret :: rest)
+      credit :: amount :: target :: source :: rest)
     (hw : x.start.state.world = w) :
-    LocatedReturn F (fun y => y.start.state.stack = rest ∧
-      V1BalanceStore target credit.toNat w y.start.state.world ∧
-      (mapPre (addrWord target) 9, 0) ∈ usdcFrameRefs F) x (some mid) := by
+    LocatedReturn F (fun y => y.start.state.stack = rest.tail ∧
+      V1BalanceStore target.toAddress credit.toNat w y.start.state.world ∧
+      (mapPre (addrWord target.toAddress) 9, 0) ∈ usdcFrameRefs F) x (some mid) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_40ba_c74 at hs
   step_to_hash
-  change Memory.ByteEq _ ((x.start.state.memory.write 0 (target.toU256 &&& encodedMask).toBytes).write 32
+  change Memory.ByteEq _ ((x.start.state.memory.write 0 (target &&& encodedMask).toBytes).write 32
     (9 : U256).toBytes) at hm
-  rw [show target.toU256 &&& encodedMask = target.toU256 from Address.toU256_and_mask160 target] at hm
-  refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ target) ?_
+  rw [show target &&& encodedMask = target.toAddress.toU256 from
+    Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256 target] at hm
+  refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ target.toAddress) ?_
   intro nx hs hc hst hm hw seen
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (v1BalanceKey_toNat target) ?_
+  refine LocatedReturn.store hs hc hst hm hw (v1BalanceKey_toNat target.toAddress) ?_
   intro nx post hs hc hst hm hw first
   rw [asUsdc] at first
   step_spine_all
   refine LocatedReturn.logThree hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   step_spine_all
-  refine cpsStep_ret hs hc hst hm hw ?_
-  intro y ended _ stack _ world _ z same
-  cases Option.some.inj (ended.symm.trans same)
-  rw [world]
+  intro _ z same
+  cases Option.some.inj same
+  obtain ⟨stack, world⟩ := hs.ret_tail
+  rw [hst] at stack
+  rw [world, hw]
   exact ⟨stack, ⟨first.writes, first.other⟩, frameHashSeen (beq_iff_eq.mpr asUsdc) seen⟩
 
 private theorem afterDebit {debit : U256} (arith : Arithmetic c t.addIdx t.subIdx)
     (hs : SFunc.RunSpine c x (writeDebit t) (some mid))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
     (hst : x.start.state.stack =
-      debit :: amount :: target.toU256 :: source.toU256 :: ret :: rest)
-    (hw : x.start.state.world = w) (less : debit.toNat + amount.toNat = usdcWord w source) :
-    LocatedReturn F (fun y => y.start.state.stack = rest ∧
-      V1TransferEffect F w y.start.state.world source target amount.toNat) x (some mid) := by
+      debit :: amount :: target :: source :: rest)
+    (hw : x.start.state.world = w) (less : debit.toNat + amount.toNat = usdcWord w source.toAddress) :
+    LocatedReturn F (fun y => y.start.state.stack = rest.tail ∧
+      V1TransferEffect F w y.start.state.world source.toAddress target.toAddress amount.toNat) x (some mid) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold writeDebit at hs
   step_to_hash
-  change Memory.ByteEq _ ((x.start.state.memory.write 0 (source.toU256 &&& encodedMask).toBytes).write 32
+  change Memory.ByteEq _ ((x.start.state.memory.write 0 (source &&& encodedMask).toBytes).write 32
     (9 : U256).toBytes) at hm
-  rw [show source.toU256 &&& encodedMask = source.toU256 from Address.toU256_and_mask160 source] at hm
-  refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ source) ?_
+  rw [show source &&& encodedMask = source.toAddress.toU256 from
+    Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256 source] at hm
+  refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ source.toAddress) ?_
   intro nx hs hc hst hm hw seen
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (v1BalanceKey_toNat source) ?_
+  refine LocatedReturn.store hs hc hst hm hw (v1BalanceKey_toNat source.toAddress) ?_
   intro nx post hs hc hst hm hw first
   rw [asUsdc] at first
   step_to_hash
-  let m := x.start.state.memory.write 0 source.toU256.toBytes
+  let m := x.start.state.memory.write 0 source.toAddress.toU256.toBytes
   change Memory.ByteEq _ (((m.write 32 (9 : U256).toBytes).write 0
-    (target.toU256 &&& encodedMask).toBytes)) at hm
-  rw [show target.toU256 &&& encodedMask = target.toU256 from Address.toU256_and_mask160 target] at hm
-  have rekey : (((m.write 32 (9 : U256).toBytes).write 0 target.toU256.toBytes).read 0 64).1 =
-      mapPre (addrWord target) 9 := readMappingKeyLast m target.toU256 9
+    (target &&& encodedMask).toBytes)) at hm
+  rw [show target &&& encodedMask = target.toAddress.toU256 from
+    Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256 target] at hm
+  have rekey : (((m.write 32 (9 : U256).toBytes).write 0 target.toAddress.toU256.toBytes).read 0 64).1 =
+      mapPre (addrWord target.toAddress) 9 := readMappingKeyLast m target.toAddress.toU256 9
   refine LocatedReturn.hashPair hs hc hst hm hw rekey ?_
   intro nx hs hc hst hm hw _
   step_spine_all
@@ -150,17 +159,18 @@ private theorem afterDebit {debit : U256} (arith : Arithmetic c t.addIdx t.subId
 private theorem debitCredit (arith : Arithmetic c t.addIdx t.subIdx)
     (hs : SFunc.RunSpine c x (readDebit t) (some mid))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
-    (hst : x.start.state.stack = amount :: target.toU256 :: source.toU256 :: ret :: rest)
+    (hst : x.start.state.stack = amount :: target :: source :: rest)
     (hw : x.start.state.world = w) :
-    LocatedReturn F (fun y => y.start.state.stack = rest ∧
-      V1TransferEffect F w y.start.state.world source target amount.toNat) x (some mid) := by
+    LocatedReturn F (fun y => y.start.state.stack = rest.tail ∧
+      V1TransferEffect F w y.start.state.world source.toAddress target.toAddress amount.toNat) x (some mid) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold readDebit at hs
   step_to_hash
-  change Memory.ByteEq _ ((x.start.state.memory.write 0 (source.toU256 &&& encodedMask).toBytes).write 32
+  change Memory.ByteEq _ ((x.start.state.memory.write 0 (source &&& encodedMask).toBytes).write 32
     (9 : U256).toBytes) at hm
-  rw [show source.toU256 &&& encodedMask = source.toU256 from Address.toU256_and_mask160 source] at hm
-  refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ source) ?_
+  rw [show source &&& encodedMask = source.toAddress.toU256 from
+    Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256 source] at hm
+  refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ source.toAddress) ?_
   intro nx hs hc hst hm hw _
   step_spine_all
   refine LocatedReturn.call hs hc hst hw ?_
@@ -170,15 +180,15 @@ private theorem debitCredit (arith : Arithmetic c t.addIdx t.subIdx)
   rw [sload_balance] at less
   exact afterDebit t arith cont back asUsdc returned preserved less
 
-theorem run (arith : Arithmetic c t.addIdx t.subIdx)
+theorem runWords (arith : Arithmetic c t.addIdx t.subIdx)
     (noSource : t.failSource.alwaysHalts = true) (noTarget : t.failTarget.alwaysHalts = true)
     (noBalance : t.failBalance.alwaysHalts = true)
     (hs : SFunc.RunSpine c x (body t) (some mid))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
-    (hst : x.start.state.stack = amount :: target.toU256 :: source.toU256 :: ret :: rest)
+    (hst : x.start.state.stack = amount :: target :: source :: rest)
     (hw : x.start.state.world = w) :
-    LocatedReturn F (fun y => y.start.state.stack = rest ∧
-      V1TransferEffect F w y.start.state.world source target amount.toNat) x (some mid) := by
+    LocatedReturn F (fun y => y.start.state.stack = rest.tail ∧
+      V1TransferEffect F w y.start.state.world source.toAddress target.toAddress amount.toNat) x (some mid) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold body at hs
   step_spine_all
@@ -196,6 +206,25 @@ theorem run (arith : Arithmetic c t.addIdx t.subIdx)
     (fun _ _ run _ _ _ _ => (run.false_of_alwaysHalts noBalance).elim) ?_
   intro nx _ hs hc hst hm hw
   exact debitCredit t arith hs hc asUsdc hst hw
+
+end Words
+
+variable {source target : Address} {ret : U256}
+
+theorem run (arith : Arithmetic c t.addIdx t.subIdx)
+    (noSource : t.failSource.alwaysHalts = true) (noTarget : t.failTarget.alwaysHalts = true)
+    (noBalance : t.failBalance.alwaysHalts = true)
+    (hs : SFunc.RunSpine c x (body t) (some mid))
+    (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
+    (hst : x.start.state.stack = amount :: target.toU256 :: source.toU256 :: ret :: rest)
+    (hw : x.start.state.world = w) :
+    LocatedReturn F (fun y => y.start.state.stack = rest ∧
+      V1TransferEffect F w y.start.state.world source target amount.toNat) x (some mid) := by
+  exact fun loc z eq => by
+    have h := runWords t arith noSource noTarget noBalance hs hc asUsdc
+      (source := source.toU256) (target := target.toU256) (rest := ret :: rest) hst hw loc z eq
+    rw [toAddress_toU256, toAddress_toU256] at h
+    exact h
 
 def v2 : Tags :=
   ⟨(0x3f, 0x64), (0x3f, 0xd0), (0x40, 0x4e), (0x40, 0x7e), (0x41, 0x23),

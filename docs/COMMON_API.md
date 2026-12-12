@@ -6329,6 +6329,15 @@ every shared module with its own summary and the branches that cite it.
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
 - [`Blanc/Lift/ShuffleInputs.lean`](../Blanc/Lift/ShuffleInputs.lean) recovers
   the required stack words of successful DUP and SWAP instructions.
+- [`Blanc/Lift/SpineArguments.lean`](../Blanc/Lift/SpineArguments.lean)
+  uses `SFunc.RunSpine.pushed_dup` to recover `two_inputs` or `three_inputs`
+  after JUMPDEST, PUSH and DUP3 or DUP4. At an internal return, `ret_tail` gives the remaining
+  stack and the unchanged world.
+- [`Blanc/Lift/SpineStoreEffects.lean`](../Blanc/Lift/SpineStoreEffects.lean)
+  uses `entriesWithEffects` and `Through.of_entry` to carry an invariant
+  through an internal call graph. Prove each named helper's effect,
+  including its terminating paths, and prove preservation on non-store
+  steps. The check excludes other stores.
 - [`Blanc/Lift/NextTrace.lean`](../Blanc/Lift/NextTrace.lean) recovers the
   continuing instruction runs on a certified straight-line predecessor path.
   `nextTrace_back` returns the actual intermediate states for a word or
@@ -6356,6 +6365,10 @@ every shared module with its own summary and the branches that cite it.
   keeps the return address `ρ` of each node: `NodeInR Q R` adds `R ρ` when the frame holds `.ret`,
   for `R` closed under calls (`RetsIn Q R`: every constant below a constant top is in `R`);
   `entry_spine_scan_ret`/`frame_spine_scan_ret`.
+- [`Blanc/Lift/DispatchEffects.lean`](../Blanc/Lift/DispatchEffects.lean)
+  gives `BinaryDispatch.Search.effects` for a committed selector run.
+  `return_of_noFinish` supplies a returning spine for each named helper
+  whose certified tree has no successful frame exit.
 - [`Blanc/Lift/DispatchKeys.lean`](../Blanc/Lift/DispatchKeys.lean) connects
   `BinaryDispatch.Search.keys` to symbolic store keys and the hashes on the original
   frame spine. `Search.keysWith` accepts a proved instruction transfer. To recognize

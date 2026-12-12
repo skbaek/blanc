@@ -90,18 +90,37 @@ theorem Guard.keeps (checked : Guard F v act) (scope : UsdcForkScope fork)
       (fun store => spared x (checked.paths frame.toUsdcRuns x mem store))
     exact ⟨linked, eq.trans prior.2⟩
 
+def Ledger (v : UsdcVersion) (w : World) : Prop :=
+  BalancesWithin (usdcTokenOf v) w (sload usdc w 11)
+
+theorem Ledger.of_kept {before after : World} (prior : Ledger v before)
+    (supply : sload usdc after 11 = sload usdc before 11)
+    (balance : ∀ a, usdcWord after a = usdcWord before a) : Ledger v after := by
+  unfold Ledger
+  rw [supply]
+  refine prior.of_changed ∅ ?_ (by rw [Finset.sum_empty, Finset.sum_empty])
+  intro a _
+  cases v <;> first | exact balance a | exact congrArg (fun n : Nat => n % 2 ^ 255) (balance a)
+
+theorem Guard.linked (checked : Guard F v act) (scope : UsdcForkScope fork)
+    (frame : UsdcRuns mainnetCodes v fork F) (apart : UsdcFrameApart F [(mapPre (addrWord usdc) 9, 0)]) :
+    ∀ x ∈ Frame.Run.spine F.run, Linked v x.start.state.world := by
+  refine spine_all_of_edges (F := F) (P := Linked v) frame.library ?_
+  intro x mem y next prior
+  exact (checked.edge scope frame mem next prior (key := 11) (by decide)
+    (fun store => (checked.paths frame x mem store).supply apart)).1
+
 theorem Guard.ledger (checked : Guard F v act) (noPay : act ≠ .pay)
     (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes v fork F)
     (exit : exitWorld? F.exit = some w)
     (apart : ∀ a : Address, UsdcFrameApart F [(mapPre (addrWord a) 9, 0)])
     (covered : BalancesWithin (usdcTokenOf v) F.start.state.world (sload usdc F.start.state.world 11)) :
     BalancesWithin (usdcTokenOf v) w (sload usdc w 11) := by
-  rw [checked.keeps scope frame exit 11 (by decide) (fun _ path => path.supply (apart usdc))]
-  refine covered.of_changed ∅ ?_ (by rw [Finset.sum_empty, Finset.sum_empty])
-  intro a _
-  have same : usdcWord w a = usdcWord F.start.state.world a :=
-    checked.keeps scope frame exit _ (Nat.mod_lt _ (by decide)) (fun _ path => path.balance noPay (apart a))
-  cases v <;> first | exact same | exact congrArg (fun n : Nat => n % 2 ^ 255) same
+  refine Ledger.of_kept covered
+    (checked.keeps scope frame exit 11 (by decide) (fun _ path => path.supply (apart usdc))) ?_
+  intro a
+  exact checked.keeps scope frame exit _ (Nat.mod_lt _ (by decide))
+    (fun _ path => path.balance noPay (apart a))
 
 theorem Guard.allowance {a b : Address} (checked : Guard F v act) (noGrant : act ≠ .grant)
     (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes v fork F)
