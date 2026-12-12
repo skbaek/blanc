@@ -4,7 +4,7 @@ import Blanc.Chain.PlaceRange
 
 namespace Blanc.Chain.PlaceCarry
 
-open Jaune
+open Jaune Blanc.Chain.CallView
 
 private def nodes (events : List Frame.Run.Event) : List Frame.Run.Node :=
   (events.filterMap Frame.Run.Event.visit?).map Frame.Run.Visit.node
@@ -55,5 +55,68 @@ theorem VisitIn.rawNodes {T F : Frame.Run.Node} (inside : VisitIn T F) :
     rcases List.mem_cons.mp hn with rfl | h
     · exact List.mem_cons_self
     exact List.mem_cons_of_mem _ (List.mem_append_left _ h)
+
+private theorem everywhere_tried_of_event {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) (path : List Nat) (kept frameStart : Bool)
+    (enclosing : List CallContext) (counter : Nat) {v : Frame.Run.Visit}
+    (visited : Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept frameStart enclosing counter) :
+    everywhere (tried v.node.run) ⊆ everywhere (tried t) := by
+  intro item listed
+  cases t with
+  | halt | callDoneEnd =>
+    rw [Frame.Run.eventsFrom, List.mem_singleton] at visited
+    cases visited
+    exact listed
+  | next _ rest =>
+    rw [Frame.Run.eventsFrom] at visited
+    rcases List.mem_cons.mp visited with here | inRest
+    · cases here
+      exact listed
+    · rw [tried, everywhere]
+      exact List.mem_cons_of_mem _ (everywhere_tried_of_event rest _ _ _ _ _ inRest listed)
+  | callDone _ _ _ rest =>
+    rw [Frame.Run.eventsFrom] at visited
+    rcases List.mem_cons.mp visited with here | inRest
+    · cases here
+      exact listed
+    · rw [tried, everywhere, everywhere, everywhere, List.nil_append]
+      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+        (everywhere_tried_of_event rest _ _ _ _ _ inRest listed))
+  | callRan _ _ child _ rest =>
+    rw [Frame.Run.eventsFrom] at visited
+    rcases List.mem_cons.mp visited with here | nested
+    · cases here
+      exact listed
+    · rw [tried, everywhere, everywhere]
+      refine List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ?_)
+      rcases List.mem_append.mp nested with inChild | afterChild
+      · exact List.mem_append_left _ (everywhere_tried_of_event child _ _ _ _ _ inChild listed)
+      · rcases List.mem_cons.mp afterChild with ended | inRest
+        · cases ended
+        · exact List.mem_append_right _ (everywhere_tried_of_event rest _ _ _ _ _ inRest listed)
+  | callRanEnd _ _ child _ =>
+    rw [Frame.Run.eventsFrom] at visited
+    rcases List.mem_cons.mp visited with here | nested
+    · cases here
+      exact listed
+    · rcases List.mem_append.mp nested with inChild | ended
+      · rw [tried, everywhere, everywhere, everywhere, List.append_nil]
+        exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+          (everywhere_tried_of_event child _ _ _ _ _ inChild listed))
+      · rw [List.mem_singleton] at ended
+        cases ended
+termination_by sizeOf t
+
+/-- Every attempted item of a visited frame is among the enclosing run's attempts,
+including items reached before a rollback. -/
+theorem VisitIn.everywhere_tried {T F : Frame.Run.Node} (inside : VisitIn T F) :
+    everywhere (tried F.run) ⊆ everywhere (tried T.run) := by
+  obtain ⟨v, hv, _, rfl⟩ := inside
+  obtain ⟨ev, hev, evt⟩ := List.mem_filterMap.mp hv
+  cases ev with
+  | exit => cases evt
+  | visit u =>
+    cases evt
+    exact everywhere_tried_of_event T.run [] true true [] 0 hev
 
 end Blanc.Chain.PlaceCarry
