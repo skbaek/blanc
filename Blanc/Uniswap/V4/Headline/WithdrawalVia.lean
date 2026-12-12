@@ -762,11 +762,11 @@ It is a statement for a call, and an enabling one: the accounts that hold the ro
 so its premises about the world where the call starts (parts 3 and 4) are for a theorem about the
 controller's code, which is not read.
 
-It reads two worlds: the position where the proxy's call starts (`ProxyReadyAt`, part 4), and the
-conduct and the hash premises where each of the proxy's calls to the position manager starts
-(parts 5 and 8); between the two only the proxy's own code runs, its role check and the forward.
-That follows from the statement at the proxy's runtime: part 2 of `AsksAlmProxy` fixes the code address
-to `almProxy` and the bytes to `code`, which the headline fixes to `almProxyCode`.
+The statement reads the position at the proxy's entry and asks about conduct and hash
+separation at each matching request. At the deployed runtime, `almProxy_forward` proves
+that the direct request starts in the same world as the proxy call. The proxy checks
+the role and forwards the request. Other matching requests can be nested deeper in
+the call tree. The proof uses the state equality only for the direct request.
 
 The statement, part by part, with how each is settled:
 

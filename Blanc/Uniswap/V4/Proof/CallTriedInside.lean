@@ -1,3 +1,4 @@
+import Blanc.Chain.CallsWithin
 import Blanc.Uniswap.V4.Headline.WithdrawalCall
 
 /-! # A nested request belongs to the same transaction
@@ -53,39 +54,64 @@ theorem tried_step_context {r : Frame.Running} {e : Frame.Run.End}
     simp only [tried, List.mem_cons, Item.step.injEq, reduceCtorEq, false_or] at h
     exact h.elim (fun eq => congrArg Frame.Running.context eq) ih
 
-/-- A direct child is tried with no active frame of `a` if the caller and its
-ancestors run outside `a`. Earlier, completed siblings add no active steps. -/
-theorem tried_direct {a : Address} {before items : List Item} {c : CallMade}
-    (member : Item.call c.call c.inside c.after ∈ items)
-    (prior : ∀ b, Item.step b ∈ before → RunsAs a b.context = false)
-    (outside : ∀ b, Item.step b ∈ items → RunsAs a b.context = false) :
-    ∃ priorItems, (⟨priorItems, c⟩ : CallTried) ∈ callsTried before items ∧
-      NoFrameInProgress a ⟨priorItems, c⟩ := by
+/-- The prefix and the attempted body are covered by the prefix and the whole call. -/
+theorem CallTried.withinAttempt (c : CallTried) :
+    CallsWithin (c.before ++ keeping Lp.Ours c.made.inside) (c.before ++ [c.made.attempt]) := by
+  refine (CallsWithin.refl _).append_both ?_
+  intro _ body _ member
+  exact ⟨body, by rw [CallMade.attempt, everywhere]; exact List.mem_cons_of_mem _ (List.mem_append_left _ member)⟩
+
+/-- An earlier sibling's retained calls and the rest of the attempt stay
+within the attempt, even when the sibling itself ran a manager. -/
+theorem siblingWithinAttempt (made : Call) (inside : List Item) (after : World) (rest : List Item) :
+    CallsWithin (.call made (if succeeded made.result then keeping (fun _ => False) inside else [])
+      after :: keeping Lp.Ours rest) (keeping Lp.Ours (.call made inside after :: rest)) := by
+  have h := callsWithin_kept Lp.Ours [.call made inside after]
+  simp only [keeping, ↓reduceIte] at h
+  rw [keeping]
+  exact h.append_both (CallsWithin.refl _)
+
+/-- Pick the prefix of a direct child once. Its active steps are inherited from
+the caller's prefix or belong to the caller itself. Completed siblings add none.
+The prefix and the manager attempt are both covered by the outer attempt. -/
+theorem tried_direct {before items : List Item} {c : CallMade}
+    (member : Item.call c.call c.inside c.after ∈ items) (ours : Lp.Ours c.call.message.context) :
+    ∃ prior, (⟨prior, c⟩ : CallTried) ∈ callsTried before items ∧
+      CallsWithin (prior ++ [c.attempt]) (before ++ keeping Lp.Ours items) ∧
+      ∀ b, Item.step b ∈ prior → Item.step b ∈ before ∨ Item.step b ∈ items := by
   induction items generalizing before with
   | nil => cases member
   | cons i rest ih =>
-    have later := fun b h => outside b (List.mem_cons_of_mem _ h)
     cases i with
     | step r =>
       rw [callsTried]
-      rcases List.mem_cons.mp member with bad | h
-      · cases bad
-      refine ih h (fun b hb => ?_) later
-      rcases List.mem_append.mp hb with old | now
-      · exact prior b old
-      · exact outside b (List.mem_cons.mpr (.inl (List.mem_singleton.mp now)))
+      obtain ⟨prior, seen, covered, steps⟩ := ih (before := before ++ [.step r])
+        ((List.mem_cons.mp member).resolve_left (by intro h; cases h))
+      rw [List.append_assoc, List.singleton_append] at covered
+      refine ⟨prior, seen, by rw [keeping]; exact covered, fun b hb => ?_⟩
+      rcases steps b hb with earlier | later
+      · rcases List.mem_append.mp earlier with old | now
+        · exact .inl old
+        · exact .inr (List.mem_cons.mpr (.inl (List.mem_singleton.mp now)))
+      · exact .inr (List.mem_cons_of_mem _ later)
     | call made inside after =>
       rw [callsTried]
       rcases List.mem_cons.mp member with eq | h
       · obtain ⟨rfl, rfl, rfl⟩ := Item.call.inj eq
-        exact ⟨_, List.mem_cons_self, prior⟩
-      obtain ⟨priorItems, seen, safe⟩ := ih h (before := before ++ [Item.call made
+        refine ⟨_, List.mem_cons_self, (CallsWithin.refl _).append_both ?_, fun _ hb => .inl hb⟩
+        rw [keeping, ite_eq_left ours]
+        exact callsWithin_of_mem_everywhere (mem_everywhere List.mem_cons_self)
+      obtain ⟨prior, seen, covered, steps⟩ := ih h (before := before ++ [Item.call made
         (if succeeded made.result then keeping (fun _ => False) inside else []) after])
-        (fun b hb => prior b (by
-          rcases List.mem_append.mp hb with old | now
-          · exact old
-          · cases List.mem_singleton.mp now)) later
-      exact ⟨priorItems, List.mem_cons_of_mem _ (List.mem_append_right _ seen), safe⟩
+      rw [List.append_assoc] at covered
+      refine ⟨prior, List.mem_cons_of_mem _ (List.mem_append_right _ seen),
+        covered.trans ((CallsWithin.refl _).append_both ?_), fun b hb => ?_⟩
+      · exact siblingWithinAttempt made inside after rest
+      rcases steps b hb with earlier | later
+      · rcases List.mem_append.mp earlier with old | now
+        · exact .inl old
+        · cases List.mem_singleton.mp now
+      · exact .inr (List.mem_cons_of_mem _ later)
 
 /-- A successful direct child appears in the parent's kept items with its own kept subtree. -/
 theorem CallMade.kept_child {outer child : CallMade}

@@ -30,6 +30,8 @@ private theorem proxy_enters {m : Message} (kind : m.kind = .call)
   cases bad
 
 /-- The direct child actually attempted by `doCall`. No success is assumed.
+The child starts in the same world. Every account other than the proxy that had
+no active frame still has none, so a token's exclusion applies to this same child.
 At that child the owner's sends suffice for the conduct premise under the call's
 certainty conditions. The reply implication accounts for the proxy's own return. -/
 theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
@@ -46,6 +48,9 @@ theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
       TriedInNext landing tx admitted execution inner ∧
       Asks Lp.walkFigure held ask depth inner.made.call ∧
       ReadyAt inner held (sentBy inner.made.call) ∧
+      inner.made.call.start = c.made.call.start ∧
+      (∀ a, almProxy ≠ a → NoFrameInProgress a c → NoFrameInProgress a inner) ∧
+      CallsWithin (inner.before ++ [inner.made.attempt]) (c.before ++ [c.made.attempt]) ∧
       (InsideOutsideCode inner.made.attempt (OwnersSideSendsNothing inner.made.call.start held.t) →
         CertainInside hist landing held inner →
         KeptAsReadInside hist inner.made.call.start held.t (callHashed landing inner) inner.made.attempt) ∧
@@ -107,20 +112,24 @@ theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
   have member : Item.call made.call made.inside made.after ∈ c.made.inside := by
     rw [trace, listed]
     exact List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  obtain ⟨prior, triedHere, safe⟩ := tried_direct (c := made) (before := c.before) member outside
-    (fun b hb => by
-      rw [trace] at hb
-      rw [tried_step_context run hb]
-      change (f.message.context.recipient == manager) = false
-      rw [recip]
-      decide +kernel)
+  have posm : Lp.RunsPosm made.call.message.context := ⟨target, childCode⟩
+  obtain ⟨prior, triedHere, covered, steps⟩ :=
+    tried_direct (c := made) (before := c.before) member (.inr posm)
   let inner : CallTried := ⟨prior, made⟩
+  have clear : ∀ a, almProxy ≠ a → NoFrameInProgress a c → NoFrameInProgress a inner := by
+    intro a different priorClear b hb
+    rcases steps b hb with inherited | here
+    · exact priorClear b inherited
+    rw [trace] at here
+    rw [tried_step_context run here]
+    change (f.message.context.recipient == a) = false
+    rw [recip]
+    exact Bool.eq_false_iff.mpr (fun eq => different (beq_iff_eq.mp eq))
   have plain : IsPlainCallTo made.call Posm.addr := by
     refine ⟨⟨congrArg some target, target⟩, rfl, rfl, ?_, rfl⟩
     change (false || f.message.context.isStatic) = false
     rw [live]
     rfl
-  have posm : Lp.RunsPosm made.call.message.context := ⟨target, childCode⟩
   have req : RequestBy c almProxy held ask inner := ⟨triedHere, recip, plain, posm, childData⟩
   have funded : Asks Lp.walkFigure held ask depth made.call := by
     refine ⟨plain, posm, childData, ⟨deadline, limit⟩, ?_, ?_, fits⟩
@@ -129,14 +138,15 @@ theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
       exact grant
     · change depth + 5 ≤ f.message.context.depthLeft - 1
       omega
+  have sameStart : inner.made.call.start = c.made.call.start := same.trans world.symm
   have innerReady : ReadyAt inner held (sentBy inner.made.call) := by
     rw [req.2.1]
     unfold ReadyAt
-    rw [show inner.made.call.start = c.made.call.start from same.trans world.symm]
-    exact ⟨pos, sub, owner, locked, quiet, safe⟩
+    rw [sameStart]
+    exact ⟨pos, sub, owner, locked, quiet, clear manager (by decide +kernel) outside⟩
   have triedInner := triedIn.inside req.1
-  refine ⟨inner, member, req, triedInner, funded, innerReady,
-    keptAsReadInside_of_conduct readFor triedInner funded innerReady, ?_⟩
+  refine ⟨inner, member, req, triedInner, funded, innerReady, sameStart, clear,
+    covered.trans c.withinAttempt, keptAsReadInside_of_conduct readFor triedInner funded innerReady, ?_⟩
   rintro ⟨g, meter, w, sub, trail, returned, finalCode⟩
   change (raw >>= settle child) = _ at returned
   cases raw with
@@ -155,7 +165,7 @@ theorem v4_withdraws_through_alm_proxy_proved :
     v4_withdraws_through_alm_proxy Lp.proxyWalkFigure := by
   intro hist freshAt posmFreshAt held ask depth landing tx admitted execution c readFor triedIn
     asks ready books kept behave minima certain
-  obtain ⟨inner, member, req, tried, funded, innerReady, _, finish⟩ :=
+  obtain ⟨inner, member, req, tried, funded, innerReady, _, _, _, _, finish⟩ :=
     almProxy_forward readFor triedIn asks ready
   have withdrawal : WithdrawnIn books held ask inner.made.call.result inner.made.kept ∧
       Lp.WithdrawalReply inner.made.call.result (if held.subscribed then bundleResults else []) := by
