@@ -39,6 +39,22 @@ theorem callStack {j : Nat} {g : SFunc} {dest : U256}
     cases Option.some.inj eq
     exact tail _ cont after
 
+/-- Pass the executed store and both of its operands into the following proof. -/
+theorem storeStackAfter {key value : U256}
+    (hs : SFunc.RunPrefix c x (.next (.plain .sstore) f) e)
+    (hst : x.start.state.stack = key :: value :: rest)
+    (here : IsSStoreNode x → SStoreKey x = key → SStoreVal x = value → P x)
+    (tail : IsSStoreNode x → SStoreKey x = key → SStoreVal x = value →
+      ∀ y, SFunc.RunPrefix c y f e → y.start.state.stack = rest → StoresToReturn P y e) :
+    StoresToReturn P x e := by
+  have hk : SStoreKey x = key := by rw [SStoreKey, hst]; rfl
+  have hv : SStoreVal x = value := by rw [SStoreVal, hst]; rfl
+  cases hs with
+  | cut _ last => exact .last last (fun st => here st hk hv)
+  | next op run next step sub =>
+    have st := (isSStore_of_runSpine_sstore op run next step).1
+    exact .next next (fun _ => here st hk hv) (tail st hk hv _ sub (step_sstore_world hst run).1)
+
 /-- Classify a store even on a cut, then continue with the remaining stack. -/
 theorem storeStack {key value : U256}
     (hs : SFunc.RunPrefix c x (.next (.plain .sstore) f) e)
@@ -46,10 +62,6 @@ theorem storeStack {key value : U256}
     (here : SStoreKey x = key → SStoreVal x = value → P x)
     (tail : ∀ y, SFunc.RunPrefix c y f e → y.start.state.stack = rest → StoresToReturn P y e) :
     StoresToReturn P x e := by
-  have ok := here (by rw [SStoreKey, hst]; rfl) (by rw [SStoreVal, hst]; rfl)
-  cases hs with
-  | cut _ last => exact .last last (fun _ => ok)
-  | next _ run next _ sub =>
-    exact .next next (fun _ => ok) (tail _ sub (step_sstore_world hst run).1)
+  exact storeStackAfter hs hst (fun _ => here) (fun _ _ _ => tail)
 
 end Blanc.Lift.StoresToReturn

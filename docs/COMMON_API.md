@@ -3368,6 +3368,9 @@ to bound every finite sum of balances by a supplied total.
 `BalancesWithin.of_changed` reduces preservation to a finite set of changed
 accounts. `BalancesWithin.transfer` composes an ordered debit and credit,
 including the case where both accounts coincide.
+[`BalancesWithin.of_nonincrease`](../Blanc/Uniswap/V4/Proof/TokenBalanceBound.lean)
+reuses the same finite support and bound when a second balance reader
+at another world is pointwise no larger.
 
 A token contract that keeps balances at address-shaped keys and a total
 supply at one reserved non-address key satisfies one invariant: the word at
@@ -6433,13 +6436,15 @@ every shared module with its own summary and the branches that cite it.
 - [StorePrefixStack](../Blanc/Lift/StorePrefixStack.lean) adds
   `StoresToReturn.callStack` and `.storeStack` for proofs using the actual
   callee input and the stack remaining after a persistent write.
+  `.storeStackAfter` also passes the executed store and its operands to the continuation.
 - [SolcStringStore](../Blanc/Lift/SolcStringStore.lean) defines the Solidity
   0.6 calldata assignment tree, its table entries and the four forms of
   `SolcStringStore.Write`. [SolcStringWalk](../Blanc/Lift/SolcStringWalk.lean)
   proves `SolcStringStore.stores` for every prefix, using
   [SolcStringCopy](../Blanc/Lift/SolcStringCopy.lean) for the rounded copy
   count and [SolcStringClear](../Blanc/Lift/SolcStringClear.lean) for the old
-  endpoint. [SolcStringWords](../Blanc/Lift/SolcStringWords.lean) gives
+  endpoint. `storesWithHeader` additionally locates the actual long-string
+  header store on the helper spine. [SolcStringWords](../Blanc/Lift/SolcStringWords.lean) gives
   `shortValue_low`, `longValue_eq` and `oldCount_eq`. The latter accounts for
   clearing the word at offset zero even when the old header was short.
 - [SolcStringDecode](../Blanc/Lift/SolcStringDecode.lean) supplies
@@ -6449,6 +6454,8 @@ every shared module with its own summary and the branches that cite it.
 - [DispatchSuffix](../Blanc/Lift/DispatchSuffix.lean) resumes symbolic
   storage analysis with `BinaryDispatch.callSuffix` and `.suffixKeys`.
   The return count and frame size come from the checked internal entry.
+  `callSuffixWith` passes the caller's own store predicate and the helper's
+  location into the proof of the combined suffix.
   `BinaryDispatch.acceptedIn` transports hash evidence to the original frame.
 - [PrefixShuffle](../Blanc/Lift/PrefixShuffle.lean) gives `cpsPre_dupInput`
   when a DUP source word becomes known only on success.
@@ -6458,6 +6465,9 @@ every shared module with its own summary and the branches that cite it.
   Use `storage_of_local_next` for one edge and `invariant_of_local_frame` to
   carry a predicate determined by the persistent state through a finishing halt.
   `invariant_of_frame_edges` permits messages when the edge proof handles them.
+- [LocalWord](../Blanc/Lift/LocalWord.lean) proves `local_word` for a predicate
+  carried by writes to a single slot, and `local_word_after_store` when
+  the first store establishes that predicate.
 - [StaticCallStorage](../Blanc/Lift/StaticCallStorage.lean) gives
   `storage_of_staticcall_next` for any account and key across a STATICCALL
   without state gas. The caller need not be protected. `staticcall_resume`
