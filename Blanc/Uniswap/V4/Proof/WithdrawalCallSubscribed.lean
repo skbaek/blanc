@@ -155,7 +155,8 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     (minimaMet : MinimaMet held ask c.made.attempt)
     (certain : CertainInside hist landing held c)
     (subscribed : held.subscribed = true) :
-    WithdrawnIn books held ask c.made.call.result c.made.kept := by
+    WithdrawnIn books held ask c.made.call.result c.made.kept ∧
+      Lp.WithdrawalReply c.made.call.result bundleResults := by
   have outsideKept := outsideCall_samePosition_inCall readFor triedIn asks ready kept certain
   obtain ⟨f, s, G, startG, message, startW, -, result, insideG, gasG,
     ⟨triedG, warm, heldG, blockG, codesG⟩, reached⟩ := withdrawalCall_frame readFor triedIn asks ready
@@ -337,9 +338,12 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     entered bundled hwarm fun a => spawnedChildReturns a
   obtain ⟨meter, sub, trail, settles⟩ :=
     settle_finished_call (f := f) (output := bundleResults) (out := out) kindCall
-  refine (done _ ⟨out.machine.gasLeft, meter, sub, trail, ?_⟩).1
-  rw [result, outcome]
-  exact settles
+  have returned : c.made.call.result =
+      .ok (.success bundleResults out.machine.gasLeft meter out.world sub trail) := by
+    rw [result, outcome]
+    exact settles
+  have coded := (spine_keep_code grun Posm.code_size_ne hposm).2 _ outcome
+  exact ⟨(done _ ⟨out.machine.gasLeft, meter, sub, trail, returned⟩).1, _, _, _, _, _, returned, coded⟩
 
 /-! ### The statement -/
 
@@ -349,9 +353,9 @@ theorem v4_withdraws_in_call : v4_withdraws_in_call_headline Lp.walkFigure := by
   intro hist freshAt posmFreshAt held ask depth landing tx admitted execution c readFor triedIn asks
     ready books kept behave minimaMet certain
   cases subscribed : held.subscribed
-  · exact withdrawnIn_call_unsubscribed readFor triedIn asks ready kept behave minimaMet certain
-      subscribed
-  · exact withdrawnIn_call_subscribed readFor triedIn asks ready kept behave minimaMet certain
-      subscribed
+  · exact (withdrawnIn_call_unsubscribed readFor triedIn asks ready kept behave minimaMet certain
+      subscribed).1
+  · exact (withdrawnIn_call_subscribed readFor triedIn asks ready kept behave minimaMet certain
+      subscribed).1
 
 end Blanc.V4.Headline
