@@ -1,8 +1,5 @@
 import Blanc.Uniswap.V4.Proof.RulesSpineMoves
-import Blanc.Chain.CodePersists
-import Blanc.Chain.HistoryInProgress
-import Blanc.Chain.RootDeletion
-import Blanc.Chain.SettleKept
+import Blanc.Chain.BodyStorageCarry
 
 /-!
 # The token's rules over a block from the rules at its roots
@@ -78,11 +75,8 @@ private theorem rulesOver_body_from {B : RuleBook} {block : BlockContext}
     obtain ⟨⟨record, next⟩, stepped, ran⟩ := Except.bind_eq_ok ran
     obtain ⟨⟨tail, final⟩, following, ran⟩ := Except.bind_eq_ok ran
     cases ran
-    have persisted := stepRun_code_cancun nonempty ordinary fork.1 fork.2 initial stepped
-    obtain ⟨nextCode, afterRoot, noRoot⟩ := op_account_settled_eq nonempty ordinary
-      fork.1 initial stepped (fun root entered => by
-        rw [← stepRecorded_root_deletions fork.1 stepped entered, Std.HashSet.mem_toList]
-        exact persisted.2)
+    obtain ⟨nextCode, afterRoot, noRoot⟩ :=
+      op_account_settled_cancun nonempty ordinary fork initial stepped
     cases entered : record.execution? with
     | none =>
       simp only [Body.RecordedResult.executions, List.filterMap_cons, entered] at roots ⊢
