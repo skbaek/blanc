@@ -75,8 +75,8 @@ theorem v1Spend_frame {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {fork
       (sload usdc F.start.state.world 11))
     (exit : exitWorld? F.exit = some w) :
     BalancesWithin (usdcTokenOf .v1) w (sload usdc w 11) := by
-  obtain ⟨_, _, _, _, _, transfer, allowance, _⟩ := v1Spend_effect frame runtime selectorIs exit
-  exact allowance.ledger apart (transfer.preserves apart covered)
+  obtain ⟨_, _, _, effect⟩ := v1Spend_effect frame runtime selectorIs exit
+  exact effect.ledger apart covered
 
 /-- A zero watched allowance remains zero. The subtraction uses the state
 after the two writes, so this also covers transfers back to the same holder. -/
@@ -88,8 +88,7 @@ theorem v1Spend_allowance {F : Frame.Run.Node} {w : World} {codes : UsdcCodes} {
     (zero : usdcBook.allowance F.start.state.world owner spender = 0)
     (exit : exitWorld? F.exit = some w) :
     usdcBook.allowance w owner spender = 0 := by
-  obtain ⟨_, _, _, _, _, transfer, allowance, less⟩ := v1Spend_effect frame runtime selectorIs exit
-  exact allowance.keeps_zero apart (Nat.le.intro less)
-    ((transfer.keeps_allowance apart).trans zero)
+  obtain ⟨_, _, _, effect⟩ := v1Spend_effect frame runtime selectorIs exit
+  exact effect.allowance apart zero
 
 end Blanc.V4.Usdc

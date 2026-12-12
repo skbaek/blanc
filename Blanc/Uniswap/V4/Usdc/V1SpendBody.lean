@@ -16,7 +16,30 @@ def V1SpendEffect (F : Frame.Run.Node) (before after : World)
     AllowanceStore F source spender value mid after ∧
     value + amount = usdcBook.allowance mid source spender
 
-private theorem sload_allowance (w : World) (a b : Address) :
+namespace V1SpendEffect
+
+variable {F : Frame.Run.Node} {w before : World} {source target caller : Address} {amount : Nat}
+
+/-- The raw balance reader is shared by V1, V2 and V2.1. -/
+theorem ledger (effect : V1SpendEffect F before w source target caller amount)
+    (apart : ∀ a : Address, UsdcFrameApart F [(mapPre (addrWord a) 9, 0)])
+    (covered : BalancesWithin usdcRawToken before (sload usdc before 11)) :
+    BalancesWithin usdcRawToken w (sload usdc w 11) := by
+  obtain ⟨_, _, transfer, allowance, _⟩ := effect
+  exact allowance.ledger (I := .v1) apart (transfer.preserves apart covered)
+
+theorem allowance (effect : V1SpendEffect F before w source target caller amount)
+    {owner spender : Address}
+    (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)])
+    (zero : usdcBook.allowance before owner spender = 0) :
+    usdcBook.allowance w owner spender = 0 := by
+  obtain ⟨_, _, transfer, allowance, less⟩ := effect
+  exact allowance.keeps_zero apart (Nat.le.intro less)
+    ((transfer.keeps_allowance apart).trans zero)
+
+end V1SpendEffect
+
+theorem sload_allowance (w : World) (a b : Address) :
     ((w.state.get usdc).storage.get (usdcAllowancePre a b).keccak).toNat =
       usdcBook.allowance w a b := by
   change _ = ((w.state.get usdc).storage.get (hashSlot (usdcAllowancePre a b) 0).toU256).toNat

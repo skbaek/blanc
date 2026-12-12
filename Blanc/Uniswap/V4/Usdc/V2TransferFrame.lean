@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Usdc.V2Guards
 import Blanc.Uniswap.V4.Usdc.V2BoolFrame
 import Blanc.Uniswap.V4.Usdc.V2TransferBody
 
@@ -25,35 +26,15 @@ structure Tags where
 
 variable (t : Tags)
 
-private def shift : NextOp := .push (1 :: List.replicate 20 0) (by decide)
-
 def invoke : SFunc :=
   (.dest (.next (tag t.ret) (.next (.plain .caller)
     (.next (.plain (.dup 6)) (.next (.plain (.dup 6)) (.next (tag t.entry) (.callNext t.index t_10d8_c28)))))))
 
-def checkTarget : SFunc :=
-  (.dest (.next addressMask (.next (.plain (.dup 4))
-    (.next (.plain .and) (.next (byte 0x00) (.next (.plain (.swap 0))
-    (.next (.plain (.dup 1)) (.next (.plain .mstore) (.next (byte 0x03)
-    (.next (byte 0x20) (.next (.plain .mstore) (.next (byte 0x40)
-    (.next (.plain (.swap 0)) (.next (.plain .keccak256) (.next (.plain .sload)
-    (.next (.plain (.dup 4)) (.next (.plain (.swap 0)) (.next (byte 0xff)
-    (.next (.plain .and) (.next (.plain .iszero) (.next (tag t.start) (.branch t.targetBlocked (invoke t)))))))))))))))))))))))
+def checkTarget : SFunc := Guards.account 4 t.start t.targetBlocked (invoke t)
 
-def checkCaller : SFunc :=
-  (.dest (.next (.plain .caller) (.next (byte 0x00)
-    (.next (.plain (.dup 1)) (.next (.plain (.dup 1)) (.next (.plain .mstore)
-    (.next (byte 0x03) (.next (byte 0x20) (.next (.plain .mstore)
-    (.next (byte 0x40) (.next (.plain (.swap 0)) (.next (.plain .keccak256)
-    (.next (.plain .sload) (.next (byte 0xff) (.next (.plain .and)
-    (.next (.plain .iszero) (.next (tag t.target) (.branch t.callerBlocked (checkTarget t)))))))))))))))))))
+def checkCaller : SFunc := Guards.caller t.target t.callerBlocked (checkTarget t)
 
-def transfer : SFunc :=
-  (.dest (.next (byte 0x01) (.next (.plain .sload)
-    (.next (byte 0x00) (.next (.plain (.swap 0)) (.next shift
-    (.next (.plain (.swap 0)) (.next (.plain .div) (.next (byte 0xff)
-    (.next (.plain .and) (.next (.plain .iszero) (.next (tag t.caller)
-    (.branch t.paused (checkCaller t))))))))))))))
+def transfer : SFunc := Guards.pause t.caller t.paused (checkCaller t)
 
 def Effect (F : Frame.Run.Node) (w : World) : Prop :=
   ∃ target amount, V1TransferEffect F F.start.state.world w F.start.context.caller target amount
@@ -70,17 +51,17 @@ theorem handler {i : Nat} (found : c.prog[i]? = some (transfer t))
   let Q := fun z : Frame.Run.Node => (∃ b, z.start.state.stack = b :: rest) ∧ Effect F z.start.state.world
   suffices h : LocatedReturn F Q x (some y) from h loc y rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
-  unfold transfer at hs
+  unfold transfer Guards.pause at hs
   step_spine_all
   refine cpsStep_branch hs hc hst hm hw
     (fun _ _ run _ _ _ _ => (run.false_of_alwaysHalts paused).elim) ?_
   intro nx _ hs hc hst hm hw
-  unfold checkCaller at hs
+  unfold checkCaller Guards.caller at hs
   step_spine_all
   refine cpsStep_branch hs hc hst hm hw
     (fun _ _ run _ _ _ _ => (run.false_of_alwaysHalts blocked).elim) ?_
   intro nx _ hs hc hst hm hw
-  unfold checkTarget at hs
+  unfold checkTarget Guards.account at hs
   step_spine_all
   refine cpsStep_branch hs hc hst hm hw
     (fun _ _ run _ _ _ _ => (run.false_of_alwaysHalts denied).elim) ?_
