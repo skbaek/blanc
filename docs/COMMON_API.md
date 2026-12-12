@@ -6332,6 +6332,9 @@ every shared module with its own summary and the branches that cite it.
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
 - [`Blanc/Lift/ShuffleInputs.lean`](../Blanc/Lift/ShuffleInputs.lean) recovers
   the required stack words of successful DUP and SWAP instructions.
+- [ReturnDataWord](../Blanc/Lift/ReturnDataWord.lean) supplies
+  `Memory.wordAt_write_sliceD` for the first word of a return-data copy.
+  The copy must stay inside the source and include at least 32 bytes.
 - [SpineContext](../Blanc/Lift/SpineContext.lean) supplies `step_contextRead`
   for `cpsStep_contextWord` when the opcode table reads a function of
   the call context, for example the block timestamp.
