@@ -1563,6 +1563,7 @@ SHARED += [
     "Lift.SpinePrefixStep",
     "Lift.SpineStoreWalk",
     "Lift.SpineTransient",
+    "Lift.StorePath",
 ]
 
 # Contract-independent arithmetic, execution history and bytecode walks.
