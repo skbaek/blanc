@@ -35,6 +35,17 @@ def LocatedReturn (F : Frame.Run.Node) (Q : Frame.Run.Node → Prop)
     (x : Frame.Run.Node) (endN : Option Frame.Run.Node) : Prop :=
   (⟨some F⟩ : SpineOrigin).At x → AtReturn Q x endN
 
+/-- A successful persistent write on a particular frame spine, retaining
+the actual transition even when both worlds read the same value. -/
+structure StoreSite (F : Frame.Run.Node) (index value : Nat) (before after : World)
+    (x : Frame.Run.Node) : Prop where
+  mem : x ∈ Frame.Run.spine F.run
+  store : IsSStoreNode x
+  key : (SStoreKey x).toNat = index
+  val : (SStoreVal x).toNat = value
+  pre : x.start.state.world = before
+  post : ∃ y : Frame.Run.Node, x.parentNext = some y ∧ y.start.state.world = after
+
 namespace LocatedReturn
 
 variable {F x mid : Frame.Run.Node} {Q : Frame.Run.Node → Prop} {c : Cert} {f : SFunc}
@@ -76,6 +87,30 @@ theorem call {i : Nat} {tag : U256}
   exact callMemory hs hc hst (mem := x.start.state.memory) (fun _ => rfl) hw
     (fun g inner y got run ctx stack _ => k g inner y got run ctx stack)
 
+theorem storeAt {key value : U256} {index : Nat}
+    (hs : SFunc.RunSpine c x (.next (.plain .sstore) f) (some mid))
+    (hc : x.start.context = ctx) (hst : x.start.state.stack = key :: value :: rest)
+    (hm : x.start.state.memory.ByteEq mem) (hw : x.start.state.world = w)
+    (slot : key.toNat = index)
+    (k : ∀ y post, SFunc.RunSpine c y f (some mid) → y.start.context = ctx →
+      y.start.state.stack = rest → y.start.state.memory.ByteEq mem → y.start.state.world = post →
+      WordStore ctx.recipient index value.toNat w post →
+      StoreSite F index value.toNat w post x → LocatedReturn F Q y (some mid)) :
+    LocatedReturn F Q x (some mid) := by
+  intro loc z eq
+  cases hs with
+  | next op run next step tail =>
+    obtain ⟨stack, memEq, _, _, _, _, _⟩ := step_sstore_world hst run
+    have written := WordStore.of_sstore (congrArg CallContext.recipient hc) slot hst run
+    refine k _ _ tail ((parentNext_context next).1.trans hc) stack (memEq ▸ hm) rfl
+      (hw ▸ written) ?_ (loc.next next) z eq
+    refine ⟨(loc F rfl).subset (spine_self_mem x), (isSStore_of_runSpine_sstore op run next step).1,
+      ?_, ?_, hw, _, next, rfl⟩
+    · rw [SStoreKey, hst]
+      exact slot
+    · rw [SStoreVal, hst]
+      rfl
+
 theorem store {key value : U256} {index : Nat}
     (hs : SFunc.RunSpine c x (.next (.plain .sstore) f) (some mid))
     (hc : x.start.context = ctx) (hst : x.start.state.stack = key :: value :: rest)
@@ -85,13 +120,8 @@ theorem store {key value : U256} {index : Nat}
       y.start.state.stack = rest → y.start.state.memory.ByteEq mem → y.start.state.world = post →
       WordStore ctx.recipient index value.toNat w post → LocatedReturn F Q y (some mid)) :
     LocatedReturn F Q x (some mid) := by
-  intro loc z eq
-  cases hs with
-  | next _ run next _ tail =>
-    obtain ⟨stack, memEq, _, _, _, _, _⟩ := step_sstore_world hst run
-    have written := WordStore.of_sstore (congrArg CallContext.recipient hc) slot hst run
-    exact k _ _ tail ((parentNext_context next).1.trans hc) stack (memEq ▸ hm) rfl
-      (hw ▸ written) (loc.next next) z eq
+  exact storeAt hs hc hst hm hw slot fun y post tail ctxEq stack me world written _ =>
+    k y post tail ctxEq stack me world written
 
 theorem logTopics {off sz : U256} {n : Fin 5} {topics : List U256}
     (hs : SFunc.RunSpine c x (.next (.plain (.log n)) f) (some mid))

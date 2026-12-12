@@ -1,3 +1,4 @@
+import Blanc.Lift.CallKeepRun
 import Blanc.Chain.DidCallSites
 
 /-!
@@ -22,14 +23,15 @@ open Jaune Blanc.Chain
 child a frame enters, every call listed in what a frame with `P` tried was spawned at a node of the
 spine of a frame with `P`, with that node's context as its caller and the spawned child's
 message. -/
-theorem tried_call_site {P : Frame.Run.Node → Prop}
+theorem tried_call_item {P : Frame.Run.Node → Prop}
     (child : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat} {cr : Frame.Running}
       {out : Except Fault Frame.Exit} (run : Frame.Run cr (.exit out)), P F →
       w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
       P ⟨cr, out, run⟩) :
     ∀ F : Frame.Run.Node, P F → ∀ made inside after, Item.call made inside after ∈ everywhere (tried F.run) →
       ∃ (G w : Frame.Run.Node) (sp : Spawn), P G ∧ w ∈ Frame.Run.spine G.run ∧ nodeSpawn w = some sp ∧
-        made.caller = some w.start.context ∧ made.message = sp.child.message := by
+        made.caller = some w.start.context ∧ made.message = sp.child.message ∧
+        Blanc.Lift.CallItemOf sp.child made inside := by
   intro F
   induction F using Frame.Run.Node.strongRec with
   | step F ih =>
@@ -39,7 +41,8 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
       (⟨r, out, he ▸ t⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run →
       ∀ made inside after, Item.call made inside after ∈ everywhere (tried (he ▸ t)) →
         ∃ (G w : Frame.Run.Node) (sp : Spawn), P G ∧ w ∈ Frame.Run.spine G.run ∧
-          nodeSpawn w = some sp ∧ made.caller = some w.start.context ∧ made.message = sp.child.message by
+          nodeSpawn w = some sp ∧ made.caller = some w.start.context ∧ made.message = sp.child.message ∧
+        Blanc.Lift.CallItemOf sp.child made inside by
     rcases F with ⟨r, out, t⟩
     exact aux t out rfl (by rcases t <;> simp only [Frame.Run.spine, List.mem_cons, true_or])
   -- A child the node at `w` entered, run as `childRun`, is below `F`.
@@ -70,7 +73,8 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
     · rw [everywhere] at hm
       rcases List.mem_cons.mp hm with h | hm
       · cases h
-        exact ⟨F, _, ⟨f, result, true, false⟩, hP, wMem, rfl, rfl, rfl⟩
+        exact ⟨F, _, ⟨f, result, true, false⟩, hP, wMem, rfl, rfl, rfl,
+          .inl ⟨rfl, hen, rfl, rfl⟩⟩
       · rw [everywhere, List.nil_append] at hm
         cases hm
   | @callRanEnd r f pending pc cr raw out hs hen childRun hres _ =>
@@ -82,7 +86,8 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
     · rw [everywhere] at hm
       rcases List.mem_cons.mp hm with h | hm
       · cases h
-        exact ⟨F, _, ⟨f, raw >>= settle f, false, Frame.settlementCommits f raw⟩, hP, wMem, rfl, rfl, rfl⟩
+        exact ⟨F, _, ⟨f, raw >>= settle f, false, Frame.settlementCommits f raw⟩, hP, wMem, rfl, rfl, rfl,
+          .inr ⟨rfl, cr, raw, childRun, hen, rfl, rfl, rfl⟩⟩
       · rw [everywhere, List.append_nil] at hm
         exact ih _ (below childRun List.mem_cons_self wMem) (child childRun hP wMem hs hen)
           made inside after hm
@@ -102,7 +107,8 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
     · rw [everywhere] at hm
       rcases List.mem_cons.mp hm with h | hm
       · cases h
-        exact ⟨F, _, ⟨f, result, true, false⟩, hP, wMem, rfl, rfl, rfl⟩
+        exact ⟨F, _, ⟨f, result, true, false⟩, hP, wMem, rfl, rfl, rfl,
+          .inl ⟨rfl, hen, rfl, rfl⟩⟩
       · rcases List.mem_append.mp hm with h | h
         · rw [everywhere] at h; cases h
         · exact ih out rfl (spine_mem_parentNext wMem rfl) made inside after h
@@ -115,11 +121,25 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
     · rw [everywhere] at hm
       rcases List.mem_cons.mp hm with h | hm
       · cases h
-        exact ⟨F, _, ⟨f, raw >>= settle f, false, Frame.settlementCommits f raw⟩, hP, wMem, rfl, rfl, rfl⟩
+        exact ⟨F, _, ⟨f, raw >>= settle f, false, Frame.settlementCommits f raw⟩, hP, wMem, rfl, rfl, rfl,
+          .inr ⟨rfl, cr, raw, childRun, hen, rfl, rfl, rfl⟩⟩
       · rcases List.mem_append.mp hm with h | h
         · exact ih _ (below childRun List.mem_cons_self wMem) (child childRun hP wMem hs hen)
             made inside after h
         · exact ihRest out rfl (spine_mem_parentNext wMem rfl) made inside after h
+
+theorem tried_call_site {P : Frame.Run.Node → Prop}
+    (child : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat} {cr : Frame.Running}
+      {out : Except Fault Frame.Exit} (run : Frame.Run cr (.exit out)), P F →
+      w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
+      P ⟨cr, out, run⟩) :
+    ∀ F : Frame.Run.Node, P F → ∀ made inside after, Item.call made inside after ∈ everywhere (tried F.run) →
+      ∃ (G w : Frame.Run.Node) (sp : Spawn), P G ∧ w ∈ Frame.Run.spine G.run ∧ nodeSpawn w = some sp ∧
+        made.caller = some w.start.context ∧ made.message = sp.child.message := by
+  intro F frm made inside after mem
+  obtain ⟨G, w, sp, h, hw, spawn, caller, message, _⟩ :=
+    tried_call_item child F frm made inside after mem
+  exact ⟨G, w, sp, h, hw, spawn, caller, message⟩
 
 /-- **What `keeping` lists is listed without it.** A call listed in `everywhere` of what was tried
 with failed calls' insides pruned is listed in `everywhere` of what was tried, with the same call

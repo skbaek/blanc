@@ -11,7 +11,8 @@ open Jaune Blanc.Chain Blanc.Lift Blanc.V4.Headline
 
 def Transfer (F : Frame.Run.Node) (before after : World)
     (source target : Address) (amount : Nat) : Prop :=
-  ∃ mid debit credit, Store F source debit before mid ∧ Store F target credit mid after ∧
+  ∃ mid debit credit, TaggedStore F source debit before mid 0x40e8 ∧
+    TaggedStore F target credit mid after 0x40f9 ∧
     debit + amount = usdcToken.balance before source ∧
     credit = usdcToken.balance mid target + amount
 

@@ -17,7 +17,7 @@ private def quiet : List Bool :=
 
 private theorem internal : entriesNoFinish true cert.prog quiet = true := by decide +kernel
 
-private theorem splitPermit (scope : UsdcForkScope fork)
+private theorem splitPermit (scope : fork.ruleSet.stateGas = none)
     (frame : UsdcFrame mainnetCodes .v22 fork F) (guard : Guard F .v22 .grant)
     (sel : word F.start.context.calldata = 0xd505accf) :
     Accepted F (Grant.owner F) := by
@@ -49,7 +49,7 @@ private theorem splitPermit (scope : UsdcForkScope fork)
   rw [toAddress_toU256] at ok
   exact ok
 
-private theorem bytesPermit (scope : UsdcForkScope fork)
+private theorem bytesPermit (scope : fork.ruleSet.stateGas = none)
     (frame : UsdcFrame mainnetCodes .v22 fork F) (guard : Guard F .v22 .grant)
     (sel : word F.start.context.calldata = 0x9fd5a6cf) :
     Accepted F (Grant.owner F) := by
@@ -103,7 +103,7 @@ private theorem bytesPermit (scope : UsdcForkScope fork)
   rw [toAddress_toU256] at signed
   exact signed
 
-theorem authorized (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+theorem authorized (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (which : word F.start.context.calldata ∈ selectors .v22 .grant) : Accepted F (Grant.owner F) := by
   have guard := v22Grant frame.toUsdcRuns rfl which
   simp only [selectors, List.mem_cons, List.not_mem_nil, or_false] at which
@@ -128,6 +128,9 @@ theorem mainnetAllowanceOrRescue {F : Frame.Run.Node} {fork : Fork} {v : UsdcVer
   rcases mainnetAllowanceCases scope frame formed apart zero exit pos with h | h | ⟨rfl, signed, rfl⟩
   · exact .inl h
   · exact .inr h
-  exact .inr (.inr (Permit22.authorized scope frame signed))
+  refine .inr (.inr ?_)
+  rcases Permit22.authorized (usdcScope_noStateGas scope) frame signed with ⟨_, early⟩ | ok
+  · exact .inl (early (by rw [frame.fork]; exact scope))
+  exact .inr ok
 
 end Blanc.V4.Usdc

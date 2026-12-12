@@ -8,3 +8,5 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.delegateReply [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.Signature.Accepted.enclosing [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.Signature.delegated [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.Lift.delegateInputs [propext, Classical.choice, Quot.sound]

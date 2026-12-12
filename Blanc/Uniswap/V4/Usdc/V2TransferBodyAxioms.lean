@@ -5,6 +5,7 @@ import AxiomAudit
 
 #expect_axioms Blanc.Lift.readMappingKeyLast [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.LocatedReturn.call [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.LocatedReturn.storeAt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.LocatedReturn.store [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.LocatedReturn.logThree [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.LocatedReturn.hashPair [propext, Classical.choice, Quot.sound]

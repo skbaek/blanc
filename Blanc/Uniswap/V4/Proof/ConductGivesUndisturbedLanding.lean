@@ -91,7 +91,7 @@ theorem saltLanding {gasFigure : Lp.GasFigure} {hist : History} {freshAt posmFre
   obtain ⟨runs, runsSpan, callsBack, callsBackSpan⟩ := spanCodeFacts forks readEnds sends isRun
   have fwdSpan := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
     execution forks readEnds sends isRun
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   obtain ⟨readIn, -⟩ := existing.1
   have filed : KeyFiled read held.t := keyFiled_of_poolKey rfl existing.2.2
   obtain ⟨ends, -⟩ := keptSpanBlocks hist _ freshAt posmFreshAt readAt held.t read forks readEnds.1
@@ -199,7 +199,7 @@ theorem undisturbed_blocks_span {gasFigure : Lp.GasFigure} {hist : History}
       (blockEndPlace hist key freshAt readAt) count := by
   obtain ⟨runs, -, callsBack, -⟩ := spanCodeFacts forks readEnds sends isRun
   have forwards := managerForwards hist freshAt posmFreshAt readAt forks readEnds.1
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   obtain ⟨readIn, -⟩ := existing.1
   have filed : KeyFiled read held.t := keyFiled_of_poolKey rfl existing.2.2
   obtain ⟨ends, -⟩ := keptSpanBlocks hist _ freshAt posmFreshAt readAt held.t read forks readEnds.1

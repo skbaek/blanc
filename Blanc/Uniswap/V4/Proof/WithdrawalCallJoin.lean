@@ -150,10 +150,10 @@ theorem withdrawal_join_of_call_frame {f : Frame} {s : Frame.State} {root : Call
   have minima := minima_of_minimaMet minimaMet mem startAt
   have owedFits := owed (Lp.balance_lt_of_belowLimit ours opens (attemptEq ▸ below1))
     fun token0 => Lp.balance_lt_of_belowLimit ours opens (attemptEq ▸ below0 token0)
-  refine withdrawal_join_of_frame_books_any deadline message back hcode hfork hcd hlive hdl hstatic
+  refine (withdrawal_join_of_frame_books_any deadline message back hcode hfork hcd hlive hdl hstatic
     hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hwarm hG within
     hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
-    seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments ?_
+    seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments ?_).1
   intro removal w' only startAt' removed kept relatedAfter returns
   have payout := withdrawal_payout_samePosition_any deadline message back hcode hfork hcd hlive hdl
     hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hwarm hG

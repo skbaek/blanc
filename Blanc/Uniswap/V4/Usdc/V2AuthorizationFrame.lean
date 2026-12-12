@@ -17,8 +17,7 @@ variable {F x y : Frame.Run.Node} {act : Action} {v : UsdcVersion} {fork : Fork}
 theorem legacy (scope : UsdcForkScope fork) (frame : UsdcRuns mainnetCodes v fork F)
     (mem : x ∈ Frame.Run.spine F.run) : x.start.context.block.rules.stateGas = none := by
   rw [spine_context F.run x mem, BlockContext.rules, frame.fork]
-  simp only [UsdcForkScope, usdcForks, List.mem_cons, List.not_mem_nil, or_false] at scope
-  rcases scope with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  exact usdcScope_noStateGas scope
 
 private theorem librarySize : 23 < mainnetCodes.lib.size := by decide +kernel
 
@@ -36,7 +35,7 @@ private theorem carry (prior : Linked v w) {post : World}
     exact Nat.ne_of_gt (lt_trans (by decide) librarySize)
   exact (same size).trans origin
 
-theorem Guard.edge (checked : Guard F v act) (scope : UsdcForkScope fork)
+theorem Guard.edge (checked : Guard F v act) (scope : fork.ruleSet.stateGas = none)
     (frame : UsdcRuns mainnetCodes v fork F) (mem : x ∈ Frame.Run.spine F.run)
     (next : x.parentNext = some y) (prior : Linked v x.start.state.world)
     {key : Nat} (bound : key < 2 ^ 256) (spared : IsSStoreNode x → key ≠ (SStoreKey x).toNat) :
@@ -53,7 +52,9 @@ theorem Guard.edge (checked : Guard F v act) (scope : UsdcForkScope fork)
   unfold permitted at ok
   rw [Bool.or_eq_true] at ok
   have allowed := ok.resolve_left localStep
-  have rules := legacy scope frame mem
+  have rules : x.start.context.block.rules.stateGas = none := by
+    rw [spine_context F.run x mem, BlockContext.rules, frame.fork]
+    exact scope
   split at allowed
   · exact reads_of_staticcall_next (by assumption) rules next
   · have version := of_decide_eq_true allowed
@@ -66,7 +67,7 @@ theorem Guard.edge (checked : Guard F v act) (scope : UsdcForkScope fork)
   · cases allowed
 
 /-- Only a store in the handler itself can change a watched word. -/
-theorem Guard.keepsAt (checked : Guard F v act) (scope : UsdcForkScope fork)
+theorem Guard.keepsAt (checked : Guard F v act) (scope : fork.ruleSet.stateGas = none)
     (frame : UsdcFrame mainnetCodes v fork F) (exit : exitWorld? F.exit = some w)
     (key : Nat) (bound : key < 2 ^ 256)
     (spared : ∀ x ∈ Frame.Run.spine F.run, IsSStoreNode x → key ≠ (SStoreKey x).toNat) :
@@ -90,7 +91,7 @@ theorem Guard.keepsAt (checked : Guard F v act) (scope : UsdcForkScope fork)
       (fun store => spared x mem store)
     exact ⟨linked, eq.trans prior.2⟩
 
-theorem Guard.keeps (checked : Guard F v act) (scope : UsdcForkScope fork)
+theorem Guard.keeps (checked : Guard F v act) (scope : fork.ruleSet.stateGas = none)
     (frame : UsdcFrame mainnetCodes v fork F) (exit : exitWorld? F.exit = some w)
     (key : Nat) (bound : key < 2 ^ 256)
     (spared : ∀ x, Path F x act → key ≠ (SStoreKey x).toNat) :
@@ -112,7 +113,7 @@ theorem Ledger.of_kept {before after : World} (prior : Ledger v before)
 
 /-- Code persistence is independent of storage separation. At each edge
 choose a word different from the store key and retain only the code fact. -/
-theorem Guard.linked (checked : Guard F v act) (scope : UsdcForkScope fork)
+theorem Guard.linked (checked : Guard F v act) (scope : fork.ruleSet.stateGas = none)
     (frame : UsdcRuns mainnetCodes v fork F) :
     ∀ x ∈ Frame.Run.spine F.run, Linked v x.start.state.world := by
   refine spine_all_of_edges (F := F) (P := Linked v) frame.library ?_
@@ -128,9 +129,9 @@ theorem Guard.ledger (checked : Guard F v act) (noPay : act ≠ .pay)
     (covered : BalancesWithin (usdcTokenOf v) F.start.state.world (sload usdc F.start.state.world 11)) :
     BalancesWithin (usdcTokenOf v) w (sload usdc w 11) := by
   refine Ledger.of_kept covered
-    (checked.keeps scope frame exit 11 (by decide) (fun _ path => path.supply (apart usdc))) ?_
+    (checked.keeps (usdcScope_noStateGas scope) frame exit 11 (by decide) (fun _ path => path.supply (apart usdc))) ?_
   intro a
-  exact checked.keeps scope frame exit _ (Nat.mod_lt _ (by decide))
+  exact checked.keeps (usdcScope_noStateGas scope) frame exit _ (Nat.mod_lt _ (by decide))
     (fun _ path => path.balance noPay (apart a))
 
 theorem Guard.allowance {a b : Address} (checked : Guard F v act) (noGrant : act ≠ .grant)
@@ -138,6 +139,6 @@ theorem Guard.allowance {a b : Address} (checked : Guard F v act) (noGrant : act
     (exit : exitWorld? F.exit = some w)
     (apart : UsdcFrameApart F [(mapPre (addrWord a) 10, 0), (usdcAllowancePre a b, 0)]) :
     usdcBook.allowance w a b = usdcBook.allowance F.start.state.world a b :=
-  checked.keeps scope frame exit _ (Nat.mod_lt _ (by decide)) (fun _ path => path.allowance noGrant apart)
+  checked.keeps (usdcScope_noStateGas scope) frame exit _ (Nat.mod_lt _ (by decide)) (fun _ path => path.allowance noGrant apart)
 
 end Blanc.V4.Usdc.Authorization

@@ -18,9 +18,13 @@ open V1Walk
 
 variable {a : Address} {post : World}
 
+structure FlagStore (F : Frame.Run.Node) (a : Address) (value : Nat)
+    (before after : World) : Prop extends V1BalanceStore a value before after where
+  site : ∃ n, StoreSite F (v1BalanceSlot a) value before after n
+
 def Flag (F : Frame.Run.Node) (a : Address) (before after : World) : Prop :=
   (mapPre (addrWord a) 9, 0) ∈ usdcFrameRefs F ∧
-    ∃ value, V1BalanceStore a value before after ∧ value % 2 ^ 255 = usdcToken.balance before a
+    ∃ value, FlagStore F a value before after ∧ value % 2 ^ 255 = usdcToken.balance before a
 
 theorem Flag.ledger (effect : Flag F a w post)
     (apart : ∀ b : Address, UsdcFrameApart F [(mapPre (addrWord b) 9, 0)])
@@ -48,13 +52,18 @@ theorem highBit (v : U256) :
   rw [U256.toNat_or, Nat.or_mod_two_pow, show (Nat.toU256 (2 ^ 255)).toNat % 2 ^ 255 = 0 by decide,
     Nat.zero_or]
 
+/-- The clear branch also resets the high bit, even if it was set. -/
+def FlagResult (F : Frame.Run.Node) (a : Address) (flag : U256) (w post : World) : Prop :=
+  Flag F a w post ∧ (flag = 0 → usdcWord post a < 2 ^ 255)
+
 private theorem flagStore {value : U256}
     (hs : SFunc.RunSpine cert x t_4d23_c10 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
     (hst : x.start.state.stack = value :: flag :: a.toU256 :: d :: rest)
     (hw : x.start.state.world = w)
-    (unchanged : value.toNat % 2 ^ 255 = usdcToken.balance w a) :
-    LocatedReturn F (fun r => r.start.state.stack = rest ∧ Flag F a w r.start.state.world) x (some y) := by
+    (unchanged : value.toNat % 2 ^ 255 = usdcToken.balance w a)
+    (reset : flag = 0 → value.toNat < 2 ^ 255) :
+    LocatedReturn F (fun r => r.start.state.stack = rest ∧ FlagResult F a flag w r.start.state.world) x (some y) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_4d23_c10 at hs
   step_to_hash
@@ -64,25 +73,28 @@ private theorem flagStore {value : U256}
   refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ a) ?_
   intro nx hs hc hst hm hw seen
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (v1BalanceKey_toNat a) ?_
-  intro nx post hs hc hst hm hw written
+  refine LocatedReturn.storeAt hs hc hst hm hw (v1BalanceKey_toNat a) ?_
+  intro nx post hs hc hst hm hw written site
   rw [asUsdc] at written
   step_spine_all
   refine cpsStep_ret hs hc hst hm hw ?_
   intro r ended _ out _ world _ last same
   cases Option.some.inj (ended.symm.trans same)
   rw [world]
-  exact ⟨out, frameHashSeen (beq_iff_eq.mpr asUsdc) seen, _, ⟨written.writes, written.other⟩, unchanged⟩
+  refine ⟨out, ⟨frameHashSeen (beq_iff_eq.mpr asUsdc) seen, _,
+    ⟨⟨written.writes, written.other⟩, _, site⟩, unchanged⟩, ?_⟩
+  intro zero
+  exact lt_of_eq_of_lt written.writes (reset zero)
 
-theorem setFlag {g : SFunc}
+theorem setFlagResult {g : SFunc}
     (found : cert.prog[109]? = some g) (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
     (hst : x.start.state.stack = flag :: a.toU256 :: d :: rest)
     (hw : x.start.state.world = w) (loc : (⟨some F⟩ : SpineOrigin).At x) :
-    y.start.state.stack = rest ∧ Flag F a w y.start.state.world := by
+    y.start.state.stack = rest ∧ FlagResult F a flag w y.start.state.world := by
   have entry : cert.prog[109]? = some t_4cc7_c109 := rfl
   cases Option.some.inj (found.symm.trans entry)
-  let Q := fun r : Frame.Run.Node => r.start.state.stack = rest ∧ Flag F a w r.start.state.world
+  let Q := fun r : Frame.Run.Node => r.start.state.stack = rest ∧ FlagResult F a flag w r.start.state.world
   suffices h : LocatedReturn F Q x (some y) from h loc y rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_4cc7_c109 at hs
@@ -100,10 +112,13 @@ theorem setFlag {g : SFunc}
     step_spine_all
     refine cpsStep_jump (f := t_4d23_c10) rfl hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
-    refine flagStore hs hc asUsdc hst hw ?_
-    rw [loaded]
-    exact Nat.mod_mod _ _
-  · intro nx _ hs hc hst hm hw
+    refine flagStore hs hc asUsdc hst hw ?_ ?_
+    · rw [loaded]
+      exact Nat.mod_mod _ _
+    · intro _
+      rw [loaded]
+      exact Nat.mod_lt _ (by decide)
+  · intro nx on hs hc hst hm hw
     unfold t_4cda_c109 at hs
     step_to_hash
     change Memory.ByteEq _ ((x.start.state.memory.write 0 (a.toU256 &&& encodedMask).toBytes).write 32
@@ -117,8 +132,17 @@ theorem setFlag {g : SFunc}
     intro nx hs hc hst hm hw
     refine cpsStep_binary (by decide) rfl hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
-    refine flagStore hs hc asUsdc hst hw ?_
+    refine flagStore hs hc asUsdc hst hw ?_ (fun eq => (on eq).elim)
     rw [asUsdc]
     exact (highBit _).trans (congrArg (· % 2 ^ 255) (sload_balance w a))
+
+theorem setFlag {g : SFunc}
+    (found : cert.prog[109]? = some g) (hs : SFunc.RunSpine cert x g (some y))
+    (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
+    (hst : x.start.state.stack = flag :: a.toU256 :: d :: rest)
+    (hw : x.start.state.world = w) (loc : (⟨some F⟩ : SpineOrigin).At x) :
+    y.start.state.stack = rest ∧ Flag F a w y.start.state.world := by
+  obtain ⟨stack, effect, _⟩ := setFlagResult found hs hc asUsdc hst hw loc
+  exact ⟨stack, effect⟩
 
 end Blanc.V4.Usdc.Packed

@@ -140,7 +140,7 @@ theorem keptLanding {gasFigure : Lp.GasFigure} {hist : History} {freshAt posmFre
   obtain ⟨runs, runsSpan, callsBack, callsBackSpan⟩ := spanCodeFacts forks readEnds sends isRun
   have fwdSpan := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
     execution forks readEnds sends isRun
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   obtain ⟨readIn, -⟩ := existing.1
   have filed : KeyFiled read held.t := keyFiled_of_poolKey rfl existing.2.2
   obtain ⟨ends, blocksKept⟩ := keptSpanBlocks hist _ freshAt posmFreshAt readAt held.t read forks readEnds.1
@@ -207,7 +207,7 @@ theorem keptThroughout_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
   obtain ⟨-, runsSpan, -, callsBackSpan⟩ := spanCodeFacts forks readEnds sends isRun
   have fwdSpan := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
     execution forks readEnds sends isRun
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   have filed : KeyFiled read held.t := keyFiled_of_poolKey rfl existing.2.2
   let run : List Item := didSoFar landing ++ [attempt execution]
   have core : ReqCore hist run read held.t ask.deadline (removalActions held.pool held.t ask)
@@ -245,22 +245,5 @@ theorem v4_conduct_gives_kept_throughout_proved : v4_conduct_gives_kept_througho
     sends' isRun' quiet noZero apart
   obtain ⟨_, sends, isRun⟩ := Sends.isRunAs sends' isRun'
   exact keptThroughout_of_conduct forks readEnds atRead sends isRun quiet noZero apart
-
-/-- **The one conduct premise gives the withdrawal statement's conduct premise as it is written**
-(`KeptAsReadThroughout`, part 5 of `v4_withdraws_headline`): `v4_conduct_gives_kept_throughout`
-for the world at the reading, by `keptAsReadThroughout_of_keptThroughout`. -/
-theorem keptAsReadThroughout_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
-    {freshAt posmFreshAt readAt : Nat} {held : Holding} {ask : Ask} {landing : BlockInProgress hist}
-    {tx : Jaune.Transaction} {execution : TopLevel.Execution} {read : World}
-    (forks : UnderManagerForks hist) (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
-    (atRead : AtBlockEnd hist readAt read) (sends : Sends gasFigure landing tx held ask)
-    (isRun : IsRun landing tx execution)
-    (quiet : OwnersSideQuietThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
-    (apart : SpanSlotsApart hist readAt landing execution held read) :
-    KeptAsReadThroughout hist readAt landing execution held :=
-  keptAsReadThroughout_of_keptThroughout atRead
-    (v4_conduct_gives_kept_throughout_proved gasFigure hist freshAt posmFreshAt readAt held ask landing tx
-      execution read forks readEnds atRead sends isRun quiet noZero apart)
 
 end Blanc.V4.Headline

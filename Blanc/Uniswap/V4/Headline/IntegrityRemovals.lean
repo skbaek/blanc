@@ -28,7 +28,8 @@ It is the removal half of integrity's first clause, "a move does what it asks", 
 
 ## Why it is needed beside the withdrawal statements
 
-The withdrawal statement (`v4_withdraws_headline`, `Headline/WithdrawalTx.lean`) says that one
+The withdrawal statement (`v4_withdrawal_pays_headline`, `Headline/WithdrawalPays.lean`, which
+concludes the deleted `v4_withdraws_headline`'s `Withdrawn`) says that one
 request succeeds and pays: the withdrawal request (`requestOf`), sent by the owner as a
 transaction's own call. Since 2026-12-10 that request carries any minima the principal meets
 (`MinimaMet`), any deadline not past where it lands, and a recipient named plainly or by the

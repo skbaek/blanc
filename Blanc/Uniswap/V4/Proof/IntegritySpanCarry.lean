@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Proof.AttemptMembership
 import Blanc.Uniswap.V4.Proof.IntegritySpanRequestCarry
 import Blanc.Uniswap.V4.Proof.IntegrityManagerForwards
 
@@ -21,40 +22,6 @@ manager's callbacks are among those covered.
 namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
-
-/-- The calls `ownCalls` lists are listed. -/
-theorem mem_everywhere_of_ownCalls : ∀ (items : List Item) {x : Item}, x ∈ ownCalls items → x ∈ everywhere items
-  | [], _, member => by
-    rw [ownCalls] at member
-    cases member
-  | .step b :: rest, x, member => by
-    rw [ownCalls] at member
-    rw [everywhere]
-    exact List.mem_cons_of_mem _ (mem_everywhere_of_ownCalls rest member)
-  | .call c i a :: rest, x, member => by
-    rw [ownCalls] at member
-    rw [everywhere]
-    rcases List.mem_cons.mp member with h | h
-    · rw [h]
-      exact List.mem_cons_self
-    · rcases List.mem_append.mp h with h | h
-      · by_cases ours : Lp.Ours c.message.context
-        · rw [ite_eq_left ours] at h
-          exact List.mem_cons_of_mem _ (List.mem_append_left _ (mem_everywhere_of_ownCalls i h))
-        · rw [ite_eq_right ours] at h
-          cases h
-      · exact List.mem_cons_of_mem _ (List.mem_append_right _ (mem_everywhere_of_ownCalls rest h))
-termination_by items => sizeOf items
-
-/-- A call `callsAmong` lists is a call item of the list. -/
-theorem mem_of_callsAmong {items : List Item} {c : CallMade} (member : c ∈ callsAmong items) :
-    Item.call c.call c.inside c.after ∈ items := by
-  unfold callsAmong at member
-  obtain ⟨x, inItems, eq⟩ := List.mem_filterMap.mp member
-  rcases x with b | ⟨m, i, a⟩
-  · cases eq
-  · cases eq
-    exact inItems
 
 /-- **Every outside call of the attempt is `Good`, with `Extra` of its inside**: the transaction's
 own call is a request frame, and the request carry (`requestCarryX`) runs from `Wk` where its code
@@ -163,7 +130,7 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
       Good hist (didSoFar landing ++ [attempt execution]) read held.t c := by
   have landed := spanLanding rules forks readEnds atRead isRun runs runsSpan callsBack callsBackSpan filed
     kept noZero apart
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   let run : List Item := didSoFar landing ++ [attempt execution]
   have fwd := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
     execution forks readEnds sends isRun

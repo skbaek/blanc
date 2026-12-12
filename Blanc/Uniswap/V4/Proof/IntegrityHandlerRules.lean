@@ -127,7 +127,7 @@ theorem storesOf {F : Frame.Run.Node}
     · exact Or.inr (Or.inr (m.info st))
   · rcases cl w st.1 st.2.1 with b | m
     · exact (b.filed j hj st).elim
-    · exact m.filed j hj st
+    · exact (m.filed j hj st).checkedBefore
 
 /-! ### Every action's walk -/
 

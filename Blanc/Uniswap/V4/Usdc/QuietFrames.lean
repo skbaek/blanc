@@ -12,12 +12,6 @@ namespace Blanc.V4.Usdc
 
 open Jaune Blanc.Chain Blanc.V4.Headline
 
-/-- USDC's forks have no state gas. -/
-theorem usdcScope_noStateGas {fork : Fork} (scope : UsdcForkScope fork) :
-    (Fork.ruleSet fork).stateGas = none := by
-  simp only [UsdcForkScope, usdcForks, List.mem_cons, List.not_mem_nil, or_false] at scope
-  rcases scope with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-
 /-- A store-free implementation frame is quiet. -/
 theorem quiet_of_storeFree {v : UsdcVersion} {fork : Fork} {F : Frame.Run.Node}
     (scope : UsdcForkScope fork) (frame : UsdcRuns mainnetCodes v fork F)

@@ -802,6 +802,48 @@ theorem replyWordStep {ctx : CallContext} {s : Frame.State} {W : World}
     change s.machine.gasLeft - cost = G - spent
     rw [h.gas, Nat.sub_sub, spentEq], gas, h.world⟩ reply)
 
+theorem extends_of_inside {m : Memory} {pairs : List (Nat × Nat)}
+    (h : memorySizeAfterAccesses m.size pairs = m.size) : m.extends pairs = m := by
+  obtain ⟨d, n, wf⟩ := m
+  change Memory.mk d (memorySizeAfterAccesses n pairs) _ = Memory.mk d n wf
+  rw [Memory.mk.injEq]
+  exact ⟨rfl, h⟩
+
+/-- The whole of a list, read as a window, is the list. -/
+theorem bytes_window_all (A : Bytes) (d : UInt8) : A.sliceD 0 A.length d = A := by
+  unfold List.sliceD
+  rw [List.drop_zero, List.takeD_eq_take d (Nat.le_refl _), List.take_length]
+
+/-- Copy a returned slice, charging its exact base, copy and memory costs. -/
+theorem Sh.returndatacopyR {ctx : CallContext} {s : Frame.State} {W : World}
+    {S : List U256} {d o n : U256} {m : Memory} {G c c' charge pc : Nat}
+    {output : Bytes} {P : Frame.Running → Prop}
+    (h : Sh W s (d :: o :: n :: S) m G c)
+    (decode : NextOp.At ctx.code pc (.plain .returndatacopy))
+    (reply : s.machine.returnData = output)
+    (within : o.toNat + n.toNat ≤ output.length)
+    (price : Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
+      (calculateMemoryGasCost (memorySizeAfterAccesses m.size [(d.toNat, n.toNat)]) -
+        calculateMemoryGasCost m.size) = charge)
+    (gas : c + charge ≤ G) (spent : c + charge = c')
+    (k : ∀ t, Sh W t S (m.write d.toNat (output.sliceD o.toNat n.toNat 0)) G c' →
+      t.machine.returnData = output → Reach ⟨pc + 1, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  refine Reach.next (Forward.step_returndatacopy (r := ⟨pc, ctx, s⟩) decode h.stack
+    (by change _ ≤ s.machine.returnData.length; rw [reply]; exact within)
+    (by change Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
+          (calculateMemoryGasCost
+              (memorySizeAfterAccesses s.machine.memory.size [(d.toNat, n.toNat)]) -
+            calculateMemoryGasCost s.machine.memory.size) = charge
+        rw [h.memory]
+        exact price)
+    (by change charge ≤ s.machine.gasLeft; rw [h.gas]; omega)) ?_
+  refine k _ ⟨rfl, ?_, ?_, by omega, h.world⟩ reply
+  · dsimp only
+    rw [h.memory, reply]
+  · change s.machine.gasLeft - charge = G - c'
+    rw [h.gas, Nat.sub_sub, spent]
+
 /-- Copy a returned slice, charging its exact base, copy and memory costs. -/
 theorem Sh.returndatacopy {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {d o n : U256} {m : Memory} {G c c' charge pc : Nat}
@@ -817,20 +859,7 @@ theorem Sh.returndatacopy {ctx : CallContext} {s : Frame.State} {W : World}
     (k : ∀ t, Sh W t S (m.write d.toNat (output.sliceD o.toNat n.toNat 0)) G c' →
       Reach ⟨pc + 1, ctx, t⟩ P) :
     Reach ⟨pc, ctx, s⟩ P := by
-  refine Reach.next (Forward.step_returndatacopy (r := ⟨pc, ctx, s⟩) decode h.stack
-    (by change _ ≤ s.machine.returnData.length; rw [reply]; exact within)
-    (by change Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
-          (calculateMemoryGasCost
-              (memorySizeAfterAccesses s.machine.memory.size [(d.toNat, n.toNat)]) -
-            calculateMemoryGasCost s.machine.memory.size) = charge
-        rw [h.memory]
-        exact price)
-    (by change charge ≤ s.machine.gasLeft; rw [h.gas]; omega)) ?_
-  refine k _ ⟨rfl, ?_, ?_, by omega, h.world⟩
-  · dsimp only
-    rw [h.memory, reply]
-  · change s.machine.gasLeft - charge = G - c'
-    rw [h.gas, Nat.sub_sub, spent]
+  exact h.returndatacopyR decode reply within price gas spent fun t sh _ => k t sh
 
 /-- A zero-length `MCOPY` changes neither memory nor the world and costs three gas. -/
 theorem Sh.mcopyEmpty {ctx : CallContext} {s : Frame.State} {W : World}

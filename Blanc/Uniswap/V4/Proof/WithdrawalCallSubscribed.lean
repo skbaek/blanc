@@ -270,7 +270,9 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
       (P : Frame.Run.Prefix ⟨0, f.message.context, s⟩ ⟨0x1be1, f.message.context, st2⟩),
       Lp.FirstLeg f.message.context s (Lp.unsubscribeVals s.world f.message.context held.t) st2 P →
       Lp.LegJoinPremises books held ask s.world st2.world (Lp.callSeeds landing c st2.world held.t) ∧
-        (held.pool.currency0 = 0 → EtherState (Lp.callSeeds landing c st2.world held.t) 0 st2.world 0) := by
+        (held.pool.currency0 = 0 → EtherState (Lp.callSeeds landing c st2.world held.t) 0 st2.world 0) ∧
+        Lp.position st2.world held.t = Lp.position s.world held.t ∧
+        Lp.liquidity st2.world held.t = Lp.liquidity s.world held.t := by
     intro st2 P leg
     -- The leg's place, reached through the call's frame.
     have hm : Frame.run ⟨0x1be1, f.message.context, st2⟩ = ex :=
@@ -326,7 +328,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
       (by rw [pool1]; exact covered.1) (ownerKept.trans ownerEq) ownerNZ
       (by rw [liquidityKept, liqEq]; exact hpartHeld) (by rw [liquidityKept]; exact holds) unsub1 noReq1
       (fun x member => List.mem_append_right _ member) pool1 rel listed lockFacts preApart locked
-      ordered owedFits tokenAt codeAt1, etherW⟩
+      ordered owedFits tokenAt codeAt1, etherW, positionKept, liquidityKept⟩
   -- The bundle, in the call's frame.
   obtain ⟨out, outcome, done⟩ := Lp.bundle_withdrawn (c := c) grun rfl insideG (by rw [message])
     facts behave etherPays recipFits minimaMet outsideKept (fun w => Lp.callSeeds landing c w held.t)
@@ -335,7 +337,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     entered bundled hwarm fun a => spawnedChildReturns a
   obtain ⟨meter, sub, trail, settles⟩ :=
     settle_finished_call (f := f) (output := bundleResults) (out := out) kindCall
-  refine done _ ⟨out.machine.gasLeft, meter, sub, trail, ?_⟩
+  refine (done _ ⟨out.machine.gasLeft, meter, sub, trail, ?_⟩).1
   rw [result, outcome]
   exact settles
 

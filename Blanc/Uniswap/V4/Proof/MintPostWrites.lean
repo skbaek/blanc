@@ -46,7 +46,7 @@ structure ReadMintWrites (F : Frame.Run.Node) (a0 a6 T I : U256) (W V : World) :
   info : Posm.info V T = I.toNat
   owner : Lp.owner V T = wordAddr a6.toNat
   filed : ∃ pid : U256,
-    wordOf (bits I.toNat 56 200 * 2 ^ 56) = pid.toBytes ∧
+    wordOf (bits I.toNat 56 200 * 2 ^ 56) = pid.toBytes ∧ pairPre pid 10 ∈ ownHashes F ∧
     (((Posm.word V (keccakTwoWords pid 10 + 1)).toNat / 2 ^ 184 % 2 ^ 24 ≠ 0 ∧
         (∀ j < 3, Posm.word V (keccakTwoWords pid 10 + j.toU256) =
           Posm.word W (keccakTwoWords pid 10 + j.toU256))) ∨
@@ -88,7 +88,7 @@ theorem readMintWrites {F : Frame.Run.Node} {a0 a6 T I : U256} {W V : World}
       ← Blanc.Lift.UniswapV4.PoolManager.wordAddr_eq_toAddress v2]
     unfold wordAddr bits
     simp only [Nat.pow_zero, Nat.div_one, low2]
-  · refine ⟨pid, ?_, ?_⟩
+  · refine ⟨pid, ?_, seen10, ?_⟩
     · rw [poolIdWord_eq, pidEq]
       congr 1
       apply U256.toNat_inj

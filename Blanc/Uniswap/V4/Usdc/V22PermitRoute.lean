@@ -16,7 +16,7 @@ open Blanc.Lift.UniswapV4.PositionManager.PermitWalk (step_timestamp)
 variable {owner : U256}
 
 private theorem deadline {flag : U256}
-    (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+    (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (hs : SFunc.RunSpine cert x t_46c0_c8 (some y))
     (hc : x.start.context = F.start.context)
     (hst : x.start.state.stack = flag :: sig :: u :: v :: w :: owner :: rest)
@@ -32,7 +32,7 @@ private theorem deadline {flag : U256}
   exact withDomain scope frame guard run context stack mem ok room
 
 theorem permit {g : SFunc}
-    (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+    (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (got : cert.prog[94]? = some g)
     (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = F.start.context)
@@ -59,7 +59,7 @@ theorem permit {g : SFunc}
   exact deadline scope frame guard run context stack mem ok room
 
 theorem packed {g : SFunc}
-    (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+    (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (got : cert.prog[88]? = some g)
     (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = F.start.context)
@@ -85,7 +85,7 @@ theorem packed {g : SFunc}
   exact fun _ _ _ => verified
 
 theorem fixed {g : SFunc}
-    (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+    (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (got : cert.prog[24]? = some g)
     (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = F.start.context)
@@ -108,7 +108,7 @@ theorem fixed {g : SFunc}
   exact fun _ _ _ => verified
 
 theorem dynamic {g : SFunc}
-    (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+    (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (got : cert.prog[41]? = some g)
     (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = F.start.context)

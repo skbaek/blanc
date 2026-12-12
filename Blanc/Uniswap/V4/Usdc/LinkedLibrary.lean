@@ -212,9 +212,14 @@ theorem v22SignatureCheckerOperand {F x : Frame.Run.Node}
     ∃ gas rest, x.start.state.machine.stack = gas :: usdcSignatureChecker.toU256 :: rest :=
   operand_of_node (linkedNodes hcode entered.pc x hx) (actualOpcode hcode hx op)
 
-/-- The historical frame guard for the linked mainnet FiatTokenV2_2 runtime. -/
-theorem mainnetV22DelegatesOnly : UsdcDelegatesOnly mainnetCodes .v22 := by
-  intro fork F _ _ hcode entered x hx
+/-- The target and opcode checks use only the code, independently of the fork. -/
+theorem v22Ops {F x : Frame.Run.Node} (hcode : F.start.context.code = mainnetCodes.v22)
+    (entered : F.start.Entered) (hx : x ∈ Frame.Run.spine F.run) :
+    x.start.getOp ≠ some (.halt .selfdestruct) ∧
+    ∀ m : MessageOp, x.start.getOp = some (.next (.message m)) →
+      m = .call ∨ m = .staticcall ∨
+        (m = .delegatecall ∧
+          ∃ gas rest, x.start.state.machine.stack = gas :: usdcSignatureChecker.toU256 :: rest) := by
   have codeAtEntry : F.start.context.code = code := hcode
   refine ⟨v22Frame_not_selfdestruct codeAtEntry entered.pc x hx, ?_⟩
   intro m op
@@ -223,9 +228,15 @@ theorem mainnetV22DelegatesOnly : UsdcDelegatesOnly mainnetCodes .v22 := by
   cases m with
   | call => exact Or.inl rfl
   | staticcall => exact Or.inr (Or.inl rfl)
-  | delegatecall => exact Or.inr (Or.inr ⟨rfl, rfl, operand_of_node node decoded⟩)
+  | delegatecall => exact Or.inr (Or.inr ⟨rfl, operand_of_node node decoded⟩)
   | create | callcode | create2 =>
     obtain ⟨_, _, _, _, checked, _, _⟩ := node
     simp only [operandsChecked, decoded, Bool.false_eq_true] at checked
+
+theorem mainnetV22DelegatesOnly : UsdcDelegatesOnly mainnetCodes .v22 := by
+  intro fork F _ _ hcode entered x hx
+  obtain ⟨keep, ops⟩ := v22Ops hcode entered hx
+  refine ⟨keep, fun m hm => ?_⟩
+  exact (ops m hm).imp_right fun h => h.imp_right fun del => ⟨rfl, del⟩
 
 end Blanc.V4.Usdc

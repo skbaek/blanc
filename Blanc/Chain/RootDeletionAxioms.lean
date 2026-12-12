@@ -9,5 +9,8 @@ import AxiomAudit
 #expect_axioms Blanc.Chain.PlaceCarry.op_root_fresh
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.Chain.PlaceCarry.stepRecorded_root_deletions
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.Chain.PlaceCarry.root_not_deleting
   [propext, Classical.choice, Quot.sound]

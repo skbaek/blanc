@@ -296,7 +296,7 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
     obtain ⟨addr0, behaves0⟩ := side0 token0
     simp only [Lp.FirstPaysOut, token0, ↓reduceIte]
     refine ⟨addr0, by rw [← token]; exact distinct, behaves0.2.2.2.2, ?_⟩
-    have apart0 := (covered.2.1 .token0)
+    have apart0 := (covered.2 .token0)
     rintro cr atToken (m | p)
     · exact apart0.1 (atToken.symm.trans m.1)
     · exact apart0.2 (atToken.symm.trans p.1)

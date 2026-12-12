@@ -81,12 +81,27 @@ theorem decode (routes : Routes v c) (t : Tags) {size : UInt8} {tail : SFunc}
   intro nx _ hs hc hst hm hw
   exact k nx _ _ hs hc hst hm hw
 
-theorem two (routes : Routes v c) (t : Tags) {mask : List Bool}
+/-- The low address bits and second word actually passed to the handler. -/
+def account (F : Frame.Run.Node) : Address :=
+  (Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0)).toAddress
+
+def quantity (F : Frame.Run.Node) : U256 :=
+  Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0)
+
+def Decoded (c : Cert) (i : Nat) (F : Frame.Run.Node) (Q : World → Prop) : Prop :=
+  ∀ {x y : Frame.Run.Node} {f : SFunc} {d : U256} {rest : List U256},
+    c.prog[i]? = some f → SFunc.RunSpine c x f (some y) →
+    x.start.context = F.start.context →
+    x.start.state.stack = quantity F :: (account F).toU256 :: d :: rest →
+    x.start.state.world = F.start.state.world → (⟨some F⟩ : SpineOrigin).At x →
+    (∃ result, y.start.state.stack = result :: rest) ∧ Q y.start.state.world
+
+theorem twoDecoded (routes : Routes v c) (t : Tags) {mask : List Bool}
     (frame : UsdcFrame codes v fork F) (runtime : codes.code v = code)
     (certified : Cert.check code c = true) (selector : word F.start.context.calldata = sel)
     (lookup : c.prog[routes.search.index sel]? = some (wrapper t 64 (twoArgs t)))
     (checked : entriesNoFinish false c.prog mask = true) (marked : mask.getD t.index false = true)
-    (body : TwoEffect c t.index F Q) (exit : exitWorld? F.exit = some w) : Q w := by
+    (body : Decoded c t.index F Q) (exit : exitWorld? F.exit = some w) : Q w := by
   refine decode routes t frame runtime certified selector lookup exit ?_
   intro x len d hs hc hst hm hw
   unfold twoArgs at hs
@@ -98,6 +113,16 @@ theorem two (routes : Routes v c) (t : Tags) {mask : List Bool}
   intro g inner y got run ctx stack world loc cont _
   obtain ⟨⟨_, stack⟩, effect⟩ := body got run ctx stack world loc
   exact finish cont stack effect
+
+theorem two (routes : Routes v c) (t : Tags) {mask : List Bool}
+    (frame : UsdcFrame codes v fork F) (runtime : codes.code v = code)
+    (certified : Cert.check code c = true) (selector : word F.start.context.calldata = sel)
+    (lookup : c.prog[routes.search.index sel]? = some (wrapper t 64 (twoArgs t)))
+    (checked : entriesNoFinish false c.prog mask = true) (marked : mask.getD t.index false = true)
+    (body : TwoEffect c t.index F Q) (exit : exitWorld? F.exit = some w) : Q w := by
+  refine twoDecoded routes t frame runtime certified selector lookup checked marked ?_ exit
+  intro x y f d rest got run ctx stack world loc
+  exact body got run ctx stack world loc
 
 def threeArgs (t : Tags) : SFunc :=
   .dest (.next (.plain .pop) (.next addressMask (.next (.plain (.dup 1))

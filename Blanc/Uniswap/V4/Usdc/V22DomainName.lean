@@ -84,7 +84,7 @@ private theorem data (hs : SFunc.RunSpine cert x t_42dd_c78 (some y))
 
 private def next (ptr len : U256) : U256 := 32 + (ptr + 32 * ((len + 31) / 32))
 
-private theorem capacity (room : ptr.toNat ≤ 2 ^ 65) (small : len.toNat < 2 ^ 255) :
+private theorem capacity (room : ptr.toNat ≤ 2 ^ 66) (small : len.toNat < 2 ^ 255) :
     ptr.toNat ≤ (next ptr len).toNat ∧ (next ptr len).toNat ≤ 2 ^ 255 + 2 ^ 90 := by
   unfold next
   rw [U256.toNat_add, U256.toNat_add, U256.toNat_mul, U256.toNat_div (by decide),
@@ -105,7 +105,7 @@ private theorem branch {flag : U256}
     (hst : x.start.state.stack = d :: flag :: len :: key :: (ptr + 32) :: len :: key ::
       ptr :: dest :: extra :: ret :: rest)
     (hm : x.start.state.memory.ByteEq ((m.write 64 (next ptr len).toBytes).write ptr.toNat len.toBytes))
-    (ok : Saved sig ptr m) (room : ptr.toNat ≤ 2 ^ 65) (small : len.toNat < 2 ^ 255) :
+    (ok : Saved sig ptr m) (room : ptr.toNat ≤ 2 ^ 66) (small : len.toNat < 2 ^ 255) :
     LocatedReturn F (Hashed sig rest) x (some y) := by
   have hc : x.start.context = x.start.context := rfl
   have hw : x.start.state.world = x.start.state.world := rfl
@@ -125,7 +125,7 @@ theorem domain {g : SFunc} (got : cert.prog[78]? = some g)
     (hs : SFunc.RunSpine cert x g (some y))
     (hst : x.start.state.stack = ret :: rest)
     (hm : x.start.state.memory.ByteEq m) (ok : Saved sig ptr m)
-    (room : ptr.toNat ≤ 2 ^ 65) :
+    (room : ptr.toNat ≤ 2 ^ 66) :
     LocatedReturn F (Hashed sig rest) x (some y) := by
   have hc : x.start.context = x.start.context := rfl
   have hw : x.start.state.world = x.start.state.world := rfl

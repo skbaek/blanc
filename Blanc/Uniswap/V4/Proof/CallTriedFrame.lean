@@ -24,28 +24,6 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
 
-/-- **A call tried in a list of items is listed in it**, nested calls included (`everywhere`), with
-what it tried and the world after it. -/
-theorem mem_everywhere_of_callsTried :
-    ∀ (done items : List Item) {c : CallTried}, c ∈ callsTried done items →
-      Item.call c.made.call c.made.inside c.made.after ∈ everywhere items
-  | _, [], _, member => by
-    rw [callsTried] at member
-    cases member
-  | done, .step before :: rest, _, member => by
-    rw [callsTried] at member
-    rw [everywhere]
-    exact List.mem_cons_of_mem _ (mem_everywhere_of_callsTried _ rest member)
-  | done, .call made inside after :: rest, _, member => by
-    rw [callsTried] at member
-    rw [everywhere]
-    rcases List.mem_cons.mp member with rfl | member
-    · exact List.mem_cons_self
-    rcases List.mem_append.mp member with member | member
-    · exact List.mem_cons_of_mem _ (List.mem_append_left _ (mem_everywhere_of_callsTried _ inside member))
-    · exact List.mem_cons_of_mem _ (List.mem_append_right _ (mem_everywhere_of_callsTried _ rest member))
-termination_by _ items => sizeOf items
-
 /-- **A frame with what a walk of the two contracts' code needs where it starts**: the manager's
 entry facts (among them, the manager's code run when the frame runs as the manager) and the
 position manager's code at its address.

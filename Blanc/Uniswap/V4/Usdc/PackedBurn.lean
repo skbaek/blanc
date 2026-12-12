@@ -1,3 +1,4 @@
+import Blanc.Lift.LocatedWordStore
 import Blanc.Uniswap.V4.Usdc.PackedLedger
 import Blanc.Uniswap.V4.Usdc.V2BurnFrame
 
@@ -14,6 +15,18 @@ open Blanc.Lift.Usdc.Impl
 variable {F x y : Frame.Run.Node} {amount d u : U256} {rest : List U256} {w : World}
     {codes : UsdcCodes} {fork : Fork}
 
+/-- In addition to the accounting equation, burning never raises supply. -/
+def Burn (F : Frame.Run.Node) (before after : World) : Prop :=
+  ∃ mid total balance, LocatedWordStore F usdc 11 total before mid ∧
+    Store F F.start.context.caller balance mid after ∧ total ≤ sload usdc before 11 ∧
+    (11 ≠ v1BalanceSlot F.start.context.caller →
+      balance + sload usdc before 11 = usdcToken.balance before F.start.context.caller + total)
+
+theorem Burn.supply {after : World} (effect : Burn F w after) :
+    Supply F F.start.context.caller w after := by
+  obtain ⟨_, _, _, written, store, _, accounting⟩ := effect
+  exact ⟨_, _, _, written.toWordStore, store, accounting⟩
+
 private theorem burnStores {total bal : U256}
     (hs : SFunc.RunSpine cert x t_24b4_c54 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
@@ -21,12 +34,12 @@ private theorem burnStores {total bal : U256}
     (hw : x.start.state.world = w)
     (loaded : bal.toNat = usdcToken.balance w F.start.context.caller)
     (decrease : total.toNat + amount.toNat = sload usdc w 11) :
-    LocatedReturn F (fun r => Supply F F.start.context.caller w r.start.state.world) x (some y) := by
+    LocatedReturn F (fun r => Burn F w r.start.state.world) x (some y) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_24b4_c54 at hs
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (show (Bytes.toU256 [11]).toNat = 11 from rfl) ?_
-  intro nx mid hs hc hst hm hw first
+  refine LocatedReturn.storeAt hs hc hst hm hw (show (Bytes.toU256 [11]).toNat = 11 from rfl) ?_
+  intro nx mid hs hc hst hm hw first site
   rw [asUsdc] at first
   step_spine_all
   refine LocatedReturn.call hs hc hst hw ?_
@@ -52,20 +65,20 @@ private theorem burnStores {total bal : U256}
   intro r ended _ out _ world _ last same
   cases Option.some.inj (ended.symm.trans same)
   rw [world]
-  refine ⟨mid, _, _, first, second, ?_⟩
+  refine ⟨mid, _, _, ⟨first, _, site⟩, second, by omega, ?_⟩
   intro _
   omega
 
-theorem burnHandler {g : SFunc}
+theorem burnHandlerResult {g : SFunc}
     (asUsdc : F.start.context.recipient = usdc)
     (got : cert.prog[54]? = some g) (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = F.start.context)
     (hst : x.start.state.stack = amount :: d :: rest)
     (hw : x.start.state.world = w) (loc : (⟨some F⟩ : SpineOrigin).At x) :
-    Supply F F.start.context.caller w y.start.state.world := by
+    Burn F w y.start.state.world := by
   have entry : cert.prog[54]? = some t_2296_c54 := rfl
   cases Option.some.inj (got.symm.trans entry)
-  let Q := fun r : Frame.Run.Node => Supply F F.start.context.caller w r.start.state.world
+  let Q := fun r : Frame.Run.Node => Burn F w r.start.state.world
   suffices h : LocatedReturn F Q x (some y) from h loc y rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_2296_c54 at hs
@@ -114,16 +127,32 @@ theorem burnHandler {g : SFunc}
   obtain ⟨less, returned, kept⟩ := v22Arithmetic.sub got run stack world
   exact burnStores cont back asUsdc returned kept loaded less
 
+theorem burnHandler {g : SFunc}
+    (asUsdc : F.start.context.recipient = usdc)
+    (got : cert.prog[54]? = some g) (hs : SFunc.RunSpine cert x g (some y))
+    (hc : x.start.context = F.start.context)
+    (hst : x.start.state.stack = amount :: d :: rest)
+    (hw : x.start.state.world = w) (loc : (⟨some F⟩ : SpineOrigin).At x) :
+    Supply F F.start.context.caller w y.start.state.world :=
+  (burnHandlerResult asUsdc got hs hc hst hw loc).supply
+
+theorem burnResult (frame : UsdcFrame codes .v22 fork F)
+    (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
+    (selector : word F.start.context.calldata = 0x42966c68)
+    (exit : exitWorld? F.exit = some w) :
+    Burn F F.start.state.world w := by
+  let mask := (List.range cert.prog.length).map fun i => [54, 83, 96, 99, 100].contains i
+  refine RawBurnFrame.stop v22Routes ⟨(0x04, 0x89), (0x08, 0x4a), (0x22, 0x96), 54⟩
+    (mask := mask) (P := Burn F F.start.state.world)
+    frame runtime cert_check selector ?_ (by decide +kernel) (by decide +kernel)
+    (burnHandlerResult (beq_iff_eq.mp frame.runsAs)) exit
+  rfl
+
 theorem burn (frame : UsdcFrame codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
     (selector : word F.start.context.calldata = 0x42966c68)
     (exit : exitWorld? F.exit = some w) :
-    Supply F F.start.context.caller F.start.state.world w := by
-  let mask := (List.range cert.prog.length).map fun i => [54, 83, 96, 99, 100].contains i
-  refine RawBurnFrame.stop v22Routes ⟨(0x04, 0x89), (0x08, 0x4a), (0x22, 0x96), 54⟩
-    (mask := mask) (P := Supply F F.start.context.caller F.start.state.world)
-    frame runtime cert_check selector ?_ (by decide +kernel) (by decide +kernel)
-    (burnHandler (beq_iff_eq.mp frame.runsAs)) exit
-  rfl
+    Supply F F.start.context.caller F.start.state.world w :=
+  (burnResult frame runtime selector exit).supply
 
 end Blanc.V4.Usdc.Packed

@@ -1,3 +1,4 @@
+import Blanc.Lift.LocatedWordStore
 import Blanc.Lift.SpineArguments
 import Blanc.Uniswap.V4.Usdc.V1SupplyLedger
 import Blanc.Uniswap.V4.Usdc.V2AuthorizationFrame
@@ -34,16 +35,31 @@ private theorem marker {w post : World} {owner nonce : U256} {value : Nat}
     (U256.length_toBytes nonce) (by decide : 9 < 2 ^ 256) (Nat.mod_lt _ (by decide)) pre
   exact (apart b).2 _ (List.mem_append_left _ inner) 9 (by decide) nine.symm
 
-theorem replay (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
+/-- The observed nested nonce write, independent of the invariant being carried. -/
+def Marked (F : Frame.Run.Node) (w post : World) : Prop :=
+  ∃ owner nonce : U256, ∃ value : Nat,
+    (mapPre owner.toBytes 16, 0) ∈ usdcFrameRefs F ∧
+    (mapPre nonce.toBytes (hashSlot (mapPre owner.toBytes 16) 0), 0) ∈ usdcFrameRefs F ∧
+    LocatedWordStore F usdc (hashSlot (mapPre nonce.toBytes
+      (hashSlot (mapPre owner.toBytes 16) 0)) 0) value w post
+
+theorem Marked.ledger {w post : World} (written : Marked F w post)
+    (apart : Separated F) (prior : Ledger v w) : Ledger v post := by
+  obtain ⟨_, _, _, inner, outer, effect⟩ := written
+  exact marker inner outer effect.toWordStore apart prior
+
+theorem replayMarkStack {nonce signer : U256} {rest : List U256}
+    (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
-    (loc : (⟨some F⟩ : SpineOrigin).At x)
-    (apart : Separated F) (prior : Ledger v x.start.state.world) : Ledger v y.start.state.world := by
-  let Q := fun r : Frame.Run.Node => Ledger v r.start.state.world
+    (hst : x.start.state.stack = nonce :: signer :: rest)
+    (loc : (⟨some F⟩ : SpineOrigin).At x) :
+    y.start.state.stack = rest.tail ∧ Marked F x.start.state.world y.start.state.world := by
+  let Q := fun r : Frame.Run.Node => r.start.state.stack = rest.tail ∧
+    Marked F x.start.state.world r.start.state.world
   suffices h : LocatedReturn F Q x (some y) from h loc y rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
   unfold t_4e5e_c85 at hs
-  obtain ⟨nonce, signer, rest, hst⟩ := hs.two_inputs
   step_to_hash
   change Memory.ByteEq _ ((x.start.state.memory.write 0 (signer &&& encodedMask).toBytes).write 32
     (16 : U256).toBytes) at hm
@@ -62,9 +78,9 @@ theorem replay (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
   refine LocatedReturn.hashPair hs hc hst hm hw key ?_
   intro nx hs hc hst hm hw slotSeen
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (hashSlot_zero outer).symm ?_
-  intro nx post hs hc hst hm hw written
-  rw [asUsdc] at written
+  refine LocatedReturn.storeAt hs hc hst hm hw (hashSlot_zero outer).symm ?_
+  intro nx post hs hc hst hm hw written site
+  rw [asUsdc] at written site
   step_spine_all
   refine LocatedReturn.logThree hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
@@ -72,10 +88,26 @@ theorem replay (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
   intro _ last same
   cases Option.some.inj same
   unfold Q
+  refine ⟨hs.ret_tail.1.trans (congrArg List.tail hst), ?_⟩
   rw [hs.ret_tail.2, hw]
-  exact marker (owner := owner) (nonce := nonce)
-    (frameHashSeen (beq_iff_eq.mpr asUsdc) ownerSeen)
-    (frameHashSeen (beq_iff_eq.mpr asUsdc) slotSeen) written apart prior
+  exact ⟨owner, nonce, _,
+    (frameHashSeen (beq_iff_eq.mpr asUsdc) ownerSeen),
+    (frameHashSeen (beq_iff_eq.mpr asUsdc) slotSeen), ⟨written, _, site⟩⟩
+
+theorem replayMark (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
+    (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
+    (loc : (⟨some F⟩ : SpineOrigin).At x) :
+    Marked F x.start.state.world y.start.state.world := by
+  have entry := hs
+  unfold t_4e5e_c85 at entry
+  obtain ⟨_, _, _, stack⟩ := entry.two_inputs
+  exact (replayMarkStack hs hc asUsdc stack loc).2
+
+theorem replay (hs : SFunc.RunSpine c x t_4e5e_c85 (some y))
+    (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
+    (loc : (⟨some F⟩ : SpineOrigin).At x)
+    (apart : Separated F) (prior : Ledger v x.start.state.world) : Ledger v y.start.state.world :=
+  (replayMark hs hc asUsdc loc).ledger apart prior
 
 def Pays (c : Cert) (v : UsdcVersion) (i : Nat) : Prop :=
   ∀ {F x y : Frame.Run.Node} {f : SFunc}, c.prog[i]? = some f →

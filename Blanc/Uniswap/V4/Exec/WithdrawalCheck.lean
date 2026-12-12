@@ -4,8 +4,9 @@ import Blanc.Uniswap.V4.Exec.AdditionsCheck
 /-!
 # Computable checks of the withdrawal statements' definitions, proved sound
 
-`v4_withdraws_headline` (`Headline/Withdrawal.lean`) and `v4_withdraws_in_call_headline`
-(`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `ownCalls` and
+The withdrawal statements (`v4_withdrawal_pays_headline`, `Headline/WithdrawalPays.lean`, whose
+`Withdrawn` the deleted `v4_withdraws_headline` concluded, and `v4_withdraws_in_call_headline`,
+`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `ownCalls` and
 `callsTried`, which are noncomputable (a classical `if`). This module gives computable mirrors of
 them, each proved equal to the definition (`keepingC_eq`, `callsTriedC_eq`, `takesInC_eq`,
 `paymentsInC_eq`; `ownCallsC` and `liquidityCallsC` are `Exec/AdditionsCheck.lean`'s), and Boolean
@@ -522,14 +523,13 @@ theorem minimaMet_of_check {held : Holding} {ask : Ask} {run : Item} (h : minima
 /-- `PoolCovered`, decided. -/
 def poolCoveredB (K : PoolKey) : Bool :=
   decide (hookHas K.hooks 9 = false) && decide (hookHas K.hooks 8 = false) &&
-    bothSides (fun side => decide (currencyOf K side ≠ manager) && decide (currencyOf K side ≠ Posm.addr)) &&
-    decide (K.tickSpacing.val ≠ 0)
+    bothSides (fun side => decide (currencyOf K side ≠ manager) && decide (currencyOf K side ≠ Posm.addr))
 
 theorem poolCovered_of_check {K : PoolKey} (h : poolCoveredB K = true) : PoolCovered K := by
   unfold poolCoveredB at h
-  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h
-  refine ⟨⟨of_decide_eq_true h.1.1.1, of_decide_eq_true h.1.1.2⟩, fun side => ?_, of_decide_eq_true h.2⟩
-  have := of_bothSides h.1.2 side
+  rw [Bool.and_eq_true, Bool.and_eq_true] at h
+  refine ⟨⟨of_decide_eq_true h.1.1, of_decide_eq_true h.1.2⟩, fun side => ?_⟩
+  have := of_bothSides h.2 side
   rw [Bool.and_eq_true] at this
   exact ⟨of_decide_eq_true this.1, of_decide_eq_true this.2⟩
 
