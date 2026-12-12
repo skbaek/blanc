@@ -79,6 +79,24 @@ theorem chain_tx115 {hist : History} {landing : BlockInProgress hist}
   · exact (by assumption : 1 = landing.block.chainId).symm
   cases idOk
 
+/-- The signed request ran the position manager itself. Its caller was
+the sender admitted for that transaction. -/
+theorem entry_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
+    {landing : BlockInProgress hist} {execution : TopLevel.Execution} {adm : Transaction.Admitted}
+    (forks : UnderManagerForks hist)
+    (contracts : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
+    (next : AdmittedNext landing tx adm) (ran : IsRunAs landing tx adm execution) :
+    Lp.RunsPosm (ownCall execution).made.call.message.context ∧
+      sentBy (ownCall execution).made.call = adm.sender := by
+  obtain ⟨prep, f, prepares, entry⟩ := ran
+  have frameEq := (Lp.entered_of_prepares next landing.gasLimit_lt prepares entry).1
+  obtain ⟨-, recipient, -, code, caller, -⟩ := Lp.prepare_frame_of_carries
+    (managerForks_rules landing.fork_mem).1 (show Lp.FeeMarket tx from trivial)
+    (cd := tx.data) ⟨rfl, rfl, rfl⟩ (Lp.posmInPlace_of_fresh landing forks contracts.1.2) prepares
+  change Lp.RunsPosm execution.frame.message.context ∧ execution.frame.message.context.caller = adm.sender
+  rw [frameEq]
+  exact ⟨⟨recipient, code⟩, caller⟩
+
 /-- The transaction's recovered sender is the owner on any such landing. -/
 theorem signature_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution)
@@ -89,21 +107,12 @@ theorem signature_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = WidenedRequest.held.owner ∨ sentBy made = manager) :
     signatureInputs = true := by
-  obtain ⟨adm, next, prep, f, prepares, entry⟩ := observed
-  have frameEq := (Lp.entered_of_prepares next landing.gasLimit_lt prepares entry).1
-  obtain ⟨-, recipient, -, code, caller, -⟩ := Lp.prepare_frame_of_carries
-    (managerForks_rules landing.fork_mem).1 (show Lp.FeeMarket tx from trivial)
-    (cd := tx.data) ⟨rfl, rfl, rfl⟩ (Lp.posmInPlace_of_fresh landing forks contracts.1.2) prepares
-  have root : Lp.RunsPosm (ownCall execution).made.call.message.context := by
-    change Lp.RunsPosm execution.frame.message.context
-    rw [frameEq]
-    exact ⟨recipient, code⟩
+  obtain ⟨adm, next, ran⟩ := observed
+  obtain ⟨root, caller⟩ := entry_tx115 forks contracts next ran
   have who := senders (ownCall execution).made.call
     (keeping Lp.Ours (ownCall execution).made.inside) (ownCall execution).made.after
     (mem_everywhere (show attempt execution ∈ [attempt execution] from List.mem_cons_self)) root
-  change execution.frame.message.context.caller = held.owner ∨
-    execution.frame.message.context.caller = manager at who
-  rw [frameEq, caller] at who
+  rw [caller] at who
   have owner := who.resolve_right (sender_ne_of_code managerCode_size_gt_designator
     (Lp.managerInPlace_of_fresh landing forks contracts.1.1) (transaction_admitted_sender_code next))
   have recovered := transaction_admitted_sender next
