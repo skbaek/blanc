@@ -6334,6 +6334,10 @@ every shared module with its own summary and the branches that cite it.
   recorded nodes when each counted node's executed instruction and tree continuation satisfy the
   marker. `SFunc.RunPrefix.toSpine_of_stops` converts a certified prefix on a frame that stops,
   with a `toSpine_of_rawFinished` specialization for successful frames.
+- [`Blanc/Lift/StoreCoverage.lean`](../Blanc/Lift/StoreCoverage.lean) characterizes a frame's stores.
+  `spine_sstores_perm` derives an exact permutation of the successful in-frame stores
+  from a count bound and a matching list of distinct observed witnesses. The permutation
+  retains multiplicities. `StoreSite.ne_of_key_ne` separates two sites with different keys.
 - [`Blanc/Lift/StoresFirst.lean`](../Blanc/Lift/StoresFirst.lean): **stores before calls**.
   `StoresFirst nd` says no `SSTORE` on `nd`'s spine lies at or after a call node. The kernel check
   `SFunc.storesFirst pre post msgFree` (with `entriesStoresFirst` for jump targets) lets a tree store
