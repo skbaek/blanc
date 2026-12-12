@@ -54,10 +54,7 @@ theorem bytes_window_skip (A B : Bytes) (m n : Nat) (d : UInt8) :
   rw [List.drop_append, List.drop_eq_nil_of_le (by omega), List.nil_append,
     Nat.add_sub_cancel_left]
 
-/-- The whole of a list, read as a window, is the list. -/
-theorem bytes_window_all (A : Bytes) (d : UInt8) : A.sliceD 0 A.length d = A := by
-  unfold List.sliceD
-  rw [List.drop_zero, List.takeD_eq_take d (Nat.le_refl _), List.take_length]
+export _root_.Blanc.Lift (bytes_window_all)
 
 /-! ### The bundle's call data -/
 

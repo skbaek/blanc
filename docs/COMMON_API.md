@@ -5789,6 +5789,11 @@ every shared module with its own summary and the branches that cite it.
 - For a run of selector comparisons, `GasDispatch.chain_miss` carries the stack,
   memory and exact gas through every failed comparison checked by `GasDispatch.chainOk`.
   See [`GasDispatch.lean`](../Blanc/Lift/GasDispatch.lean).
+- For two return-data size reads separated by a copy, `Sh.returndatacopyR` retains the
+  exact reply across the copy. `bytes_window_all` identifies a whole input slice and
+  `extends_of_inside` removes a redundant expansion of paid memory. See
+  [`GasWalk.lean`](../Blanc/Lift/GasWalk.lean) and the reply-preserving steps in
+  [`GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean).
 - Gas walk storage priced by what the site knows: Jaune's `SSTORE` charge under the walks' rules
   (`sstoreRow_gasCost`, `sstoreRow_gasCost_le`: at most `5000` when the store does not set a clear
   word, `2900` when moreover warm, `20000` when warm), the storage steps with their exact charge and
