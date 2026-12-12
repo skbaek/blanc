@@ -131,6 +131,31 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.V4
 
+/-- A segment whose hashes are already listed introduces no new parsed records. -/
+theorem trackedSegmentInputs {S localInputs : List Bytes} (w : World)
+    (apart : PreApart (S ++ constantPres)) (tracked : ∀ x ∈ localInputs, x ∈ S) :
+    PreApart (S ++ localInputs ++ constantPres) ∧ FreshZero S localInputs w ∧
+      ParseZero S (S ++ localInputs) w := by
+  have same (x : Bytes) : x ∈ S ++ localInputs ↔ x ∈ S := by
+    rw [List.mem_append]
+    exact ⟨fun hx => hx.elim id (tracked x), Or.inl⟩
+  have separation : PreApart (S ++ localInputs ++ constantPres) :=
+    preApart_sub apart fun x hx => by
+      rcases List.mem_append.mp hx with hx | hx
+      · exact List.mem_append_left _ ((same x).mp hx)
+      · exact List.mem_append_right _ hx
+  have zero : FreshZero S localInputs w :=
+    fun x hx new => (new (tracked x hx)).elim
+  have parsed : ParseZero S (S ++ localInputs) w := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro a ha new
+      exact (new (mem_claimHoldersOf_iff.mpr ((same _).mp (mem_claimHoldersOf_iff.mp ha)))).elim
+    · intro key hk new
+      exact (new ((mem_poolKeysOf_congr same key).mp hk)).elim
+    · intro key _ k _ new member
+      exact (new ((same _).mp member)).elim
+  exact ⟨separation, zero, parsed⟩
+
 /-- A segment that hashes only tracked preimages preserves the relation over the same seed list.
 There are no newly exposed records, so the segment's new-record premises hold by membership. -/
 theorem SegmentRulesAt.fixedSeeds {F n m : Frame.Run.Node} (rules : SegmentRulesAt F)
@@ -145,24 +170,10 @@ theorem SegmentRulesAt.fixedSeeds {F n m : Frame.Run.Node} (rules : SegmentRules
     (tracked : ∀ x ∈ segPreN n m, x ∈ S)
     (related : RelOn S (nodeWorldN n) G) :
     ∃ G', RelOn S (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+  obtain ⟨separation, zero, parsed⟩ := trackedSegmentInputs (nodeWorldN n) apart tracked
   have same (x : Bytes) : x ∈ S ++ segPreN n m ↔ x ∈ S := by
     rw [List.mem_append]
     exact ⟨fun hx => hx.elim id (tracked x), Or.inl⟩
-  have separation : PreApart (S ++ segPreN n m ++ constantPres) :=
-    preApart_sub apart fun x hx => by
-      rcases List.mem_append.mp hx with hx | hx
-      · exact List.mem_append_left _ ((same x).mp hx)
-      · exact List.mem_append_right _ hx
-  have zero : FreshZero S (segPreN n m) (nodeWorldN n) :=
-    fun x hx new => (new (tracked x hx)).elim
-  have parsed : ParseZero S (S ++ segPreN n m) (nodeWorldN n) := by
-    refine ⟨?_, ?_, ?_⟩
-    · intro a ha new
-      exact (new (mem_claimHoldersOf_iff.mpr ((same _).mp (mem_claimHoldersOf_iff.mp ha)))).elim
-    · intro key hk new
-      exact (new ((mem_poolKeysOf_congr same key).mp hk)).elim
-    · intro key _ k _ new member
-      exact (new ((same _).mp member)).elim
   obtain ⟨G', related', effect⟩ := rules S prev n m G managerFrame finished staticKept sized
     start finish priorHashes priorUnlock priorPrice priorRelated recipient coded separation zero parsed related
   exact ⟨G', relOn_congr same related', effect⟩

@@ -215,7 +215,8 @@ private theorem swap_after_update {F u0 b n m : Frame.Run.Node} {S : List Bytes}
         (∀ c, pendingOf c F.start.context (startSpawnN prev) = 0) ∧
         (∀ c, 0 ≤ creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c)) ∨
       ∃ c, prev = some c ∧ c ∈ Frame.Run.spine u0.run) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
+    (∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G') ∧
+      SwapFeeStep F S prev n m := by
   obtain ⟨event, q, res, cur, eventU, bEvent, upd, tail⟩ := walk
   have nF := start.mem
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans nF finish.1
@@ -394,7 +395,8 @@ private theorem swap_segment_of_sane {F n m : Frame.Run.Node} {S : List Bytes} {
     (entrySane : ViewSane (poolView F.start.state.world (frameKey F)))
     (protect : ∀ c sp, c ∈ Frame.Run.spine F.run → nodeSpawn c = some sp →
       c.start.state.world.state.Protected manager) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
+    (∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G') ∧
+      SwapFeeStep F S prev n m := by
   have nF := start.mem
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans nF finish.1
   obtain ⟨b, before, after, split, bb, quietB, mb⟩ := firstBoundary_split mF finish.2.1
@@ -448,7 +450,8 @@ private theorem swap_segment_of_sane {F n m : Frame.Run.Node} {S : List Bytes} {
         · rw [siteBound] at q; cases q
         · rw [e, entryQuiet] at siteCall; cases siteCall
       rw [endSite]
-      exact swap_entry_rule siteWorld spawn value selB (endSite ▸ fresh) (endSite ▸ parse) related
+      exact ⟨swap_entry_rule siteWorld spawn value selB (endSite ▸ fresh) (endSite ▸ parse) related,
+        .unchanged fun c => congrArg (fun w => protocolFeesAccrued w c) siteWorld⟩
     · -- Every later segment lies after the resumption.
       have later : (n = resumed ∧ IsRanCall site = true ∧ prev = some site) ∨
           (n = site ∧ IsDoneCall site = true ∧ prev = some site) ∨
@@ -578,14 +581,29 @@ theorem segmentRulesAt_swap_of {F : Frame.Run.Node}
   have selS := swap_selector sel
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans start.mem finish.1
   obtain ⟨-, -, -, -, -, -, -, -, -, entry, -⟩ := manager_swap_input frame finished sized selS mF finish.2.1
-  exact swap_segment_of_sane selS frame finished sized start finish prior unlockKeep keep starts code apart fresh parse
-    related (entrySane entry) (call_protected frame recipients)
+  exact (swap_segment_of_sane selS frame finished sized start finish prior unlockKeep keep starts code apart fresh parse
+    related (entrySane entry) (call_protected frame recipients)).1
+
+/-- The stronger session rule names the update that contributes the protocol share. -/
+def SwapRulesAt (F : Frame.Run.Node) : Prop :=
+  ∀ (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
+    ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
+    SegStartDone F prev n → SegEndN n m →
+    PriorFrameHashes F n S → PriorCallsKeepUnlocked F prev n → PriorKeepsPrice F n S →
+    PriorStartsRelated F n → RecipientOK F.start →
+    ((nodeWorldN n).state.get manager).code.size ≠ 0 →
+    PreApart (S ++ segPreN n m ++ constantPres) →
+    FreshZero S (segPreN n m) (nodeWorldN n) →
+    ParseZero S (S ++ segPreN n m) (nodeWorldN n) →
+    RelOn S (nodeWorldN n) G →
+    (∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G') ∧
+      SwapFeeStep F S prev n m
 
 /-- **Every segment of the deployed manager's public `swap` obeys the accounting rule**. The pool's stored view at the entry is sane: at the entry segment from the
 segment's own ghost, the key being hashed before the segment ends; at a later segment from the
 ghost `PriorStartsRelated` relates at the entry, the key being hashed before the segment starts. -/
-theorem segmentRulesAt_swap {F : Frame.Run.Node}
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SessionRulesAt F := by
+theorem swapRulesAt_deployed {F : Frame.Run.Node}
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SwapRulesAt F := by
   intro S prev n m G frame finished static sized start finish prior unlockKeep keep starts recipients code apart
     fresh parse related
   have selS := swap_selector sel
@@ -611,5 +629,13 @@ theorem segmentRulesAt_swap {F : Frame.Run.Node}
       exact starts.viewSane_of_price (segStartDone_entry F) nF hashedN entry
   exact swap_segment_of_sane selS frame finished sized start finish prior unlockKeep keep starts code apart fresh parse
     related entrySane (call_protected frame recipients)
+
+/-- Project the ordinary session rule for the dispatch table. -/
+theorem segmentRulesAt_swap {F : Frame.Run.Node}
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SessionRulesAt F := by
+  intro S prev n m G frame finished static sized start finish prior unlockKeep keep starts recipients code apart
+    fresh parse related
+  exact (swapRulesAt_deployed sel S prev n m G frame finished static sized start finish prior unlockKeep
+    keep starts recipients code apart fresh parse related).1
 
 end Blanc.V4.Proof
