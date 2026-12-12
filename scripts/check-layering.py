@@ -981,6 +981,7 @@ SHARED += [
     "CL.TickMathWord",
     "CL.Width",
     "Chain.Account",
+    "Chain.StorageWord",
     "Chain.Ether",
     "Chain.DoneCallFacts",
     "Chain.EtherMoves",

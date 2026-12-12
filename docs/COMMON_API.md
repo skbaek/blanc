@@ -3266,6 +3266,8 @@ offset from a hashed base without reducing a concrete Keccak preimage.
 
 ### S1. I need a projection through one update
 
+- Read a persistent storage word directly from a state with `storageWord`.
+  [`Blanc/Chain/StorageWord.lean`](../Blanc/Chain/StorageWord.lean).
 - Read an account’s words, derive storage keys and recover an address from a word.
   [`Blanc/Chain/Account.lean`](../Blanc/Chain/Account.lean),
   [`Blanc/Chain/Slots.lean`](../Blanc/Chain/Slots.lean),
