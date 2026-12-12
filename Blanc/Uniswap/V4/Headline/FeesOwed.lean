@@ -113,11 +113,19 @@ per unit of liquidity, scaled by `2^128`. -/
 def accruedGrowth (w : World) (x : Pos) (side : Side) : U256 :=
   (feeGrowthInsideAt w x.key side.idx x.lo x.hi).toU256 - (positionLast w x side.idx).toU256
 
+/-- The position's accrued growth on a side, read from persistent state. -/
+def accruedGrowthInState (s : State) (x : Pos) (side : Side) : U256 :=
+  (feeGrowthInsideInState s x.key side.idx x.lo x.hi).toU256 - (positionLastAt s x side.idx).toU256
+
 /-- **The fees owed to a position** on a side: the gross fees a successful liquidity update of the
 position reports, by `Position.update`'s formula: its accrued growth times its liquidity, over
 `2^128`, rounded down. -/
 def feesOwed (w : World) (x : Pos) (side : Side) : Nat :=
   (accruedGrowth w x side).toNat * positionLiquidity w x / 2 ^ 128
+
+/-- The gross fees owed on a side, read from persistent state. -/
+def feesOwedInState (s : State) (x : Pos) (side : Side) : Nat :=
+  (accruedGrowthInState s x side).toNat * positionLiquidityAt s x / 2 ^ 128
 
 /-! ## 2. The operations on a pool, and the moments -/
 
@@ -173,19 +181,19 @@ def opsIn {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) : List Poo
 pool; or the end of a block. -/
 inductive Moment where
   | op (op : PoolOp)
-  | blockEnd (world : World)
+  | blockEnd (state : State)
 
-/-- The world at a moment. -/
-def Moment.world : Moment → World
-  | .op operation => operation.reads
-  | .blockEnd world => world
+/-- The persistent state at a moment. -/
+def Moment.state : Moment → State
+  | .op operation => operation.reads.state
+  | .blockEnd state => state
 
 /-- **The moments of a pool from the end of block `k`**, in order: the end of block `k`, then,
 block by block, the operations on the pool in the order they took effect and the block's end. -/
 def momentsOnPool (hist : History) (key : PoolKey) (k : Nat) : List Moment :=
-  let start := hist.runs[k]?.toList.map fun block => Moment.blockEnd (stateWorld block.post.state)
+  let start := hist.runs[k]?.toList.map fun block => Moment.blockEnd block.post.state
   start ++ (hist.runs.drop (k + 1)).flatMap fun block =>
-    (opsIn block key).map .op ++ [.blockEnd (stateWorld block.post.state)]
+    (opsIn block key).map .op ++ [.blockEnd block.post.state]
 
 /-! ## 3. Liquidity calls, and the pool as its positions make it -/
 
@@ -323,7 +331,7 @@ def v4_fees_owed_headline : Prop :=
       -- 1. At every moment, the liquidity the manager records for the position is exactly the
       --    sum of the changes its own successful liquidity calls before that moment asked for.
       (∀ (place : Nat) (moment : Moment), moments[place]? = some moment →
-          (positionLiquidity moment.world position : Int) =
+          (positionLiquidityAt moment.state position : Int) =
             replayedLiquidity moments position place) ∧
       -- 2. Every successful liquidity call on the position reports, as the position's gross fees
       --    on this side, exactly the fees owed to it at the moment the call reads the pool: the
@@ -331,7 +339,7 @@ def v4_fees_owed_headline : Prop :=
       --    rounded down.
       (∀ (place : Nat) (call : PoolOp), moments[place]? = some (Moment.op call) →
           call.IsLiquidityCallOn position →
-          call.feesReported side = some (feesOwed call.reads position side : Int)) ∧
+          call.feesReported side = some (feesOwedInState call.reads.state position side : Int)) ∧
       -- 3. From each moment to the next, while the position holds liquidity, the growth it has
       --    accrued since its last update changes exactly as that moment says: a liquidity call on
       --    the position restarts it from zero; a swap or a donation adds what it credits in the
@@ -339,10 +347,10 @@ def v4_fees_owed_headline : Prop :=
       --    in range; a block end, or any other operation, leaves it unchanged.
       (∀ (place : Nat) (moment next : Moment), moments[place]? = some moment →
           moments[place + 1]? = some next →
-          0 < positionLiquidity next.world position →
+          0 < positionLiquidityAt next.state position →
           accruedGrowthAfter moments place position side moment
-              (accruedGrowth moment.world position side) =
-            .ok (accruedGrowth next.world position side))
+              (accruedGrowthInState moment.state position side) =
+            .ok (accruedGrowthInState next.state position side))
 
 /-! ## 6. From a block's end to any later moment
 
@@ -428,19 +436,19 @@ def v4_fees_accrue_undisturbed : Prop :=
       FreshAtBlockEnd hist freshAt → freshAt ≤ readAt →
       NoSlotCollision hist position.readPre.toFinset →
       -- The moments of the pool from the end of block `freshAt`, the place among them of the end
-      -- of block `readAt`, and the world there.
+      -- of block `readAt`, and the state there.
       let moments := momentsOnPool hist position.key freshAt
       let place := blockEndPlace hist position.key freshAt readAt
-      let read := stateWorld hist.runs[readAt].post.state
-      0 < positionLiquidity read position →
+      let read := hist.runs[readAt].post.state
+      0 < positionLiquidityAt read position →
       ∀ -- A later moment: the one `count` moments after the end of block `readAt`.
         (count : Nat) (later : Moment),
         moments[place + count]? = some later →
         Undisturbed moments position place count →
-        positionLiquidity later.world position = positionLiquidity read position ∧
+        positionLiquidityAt later.state position = positionLiquidityAt read position ∧
           ∃ credited, creditedFrom moments position side place count = .ok credited ∧
-            accruedGrowth later.world position side =
-              accruedGrowth read position side + credited
+            accruedGrowthInState later.state position side =
+              accruedGrowthInState read position side + credited
 
 end Blanc.V4.Headline
 

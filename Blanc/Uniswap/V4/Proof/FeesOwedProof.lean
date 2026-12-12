@@ -26,10 +26,19 @@ open Blanc.Lift.UniswapV4.PoolManager
 
 /-! ## 1. Moment transitions and chains of moments -/
 
+/-- The execution world used by the moment-chain proof, with the empty transaction context at a
+block boundary. -/
+def Moment.world : Moment → World
+  | .op operation => operation.reads
+  | .blockEnd s => stateWorld s
+
+private theorem Moment.world_state (m : Moment) : m.world.state = m.state := by
+  cases m <;> rfl
+
 /-- **Transition relation from one moment to a world**: from a block end, a quiet stretch; from an
 operation, the operation's step and then a quiet stretch. -/
 def MomentStep (S : List Bytes) (key : PoolKey) : Moment → World → Prop
-  | .blockEnd w, wNext => QuietOnPool S key w wNext
+  | .blockEnd s, wNext => QuietOnPool S key (stateWorld s) wNext
   | .op op, wNext => ∃ wAfter, OpStep S key op wAfter ∧ QuietOnPool S key wAfter wNext
 
 theorem MomentStep.quiet {S : List Bytes} {key : PoolKey} {m : Moment} {w w' : World}
@@ -114,11 +123,11 @@ theorem MomentChain.ofOpChain {S : List Bytes} {key : PoolKey} {w₁ w₂ : Worl
     exact (MomentChain.single (m := .op _) q ⟨_, st, .refl _ _ _⟩).append ih
 
 /-- The operations of a block and its end, from the block's start to its end. -/
-theorem MomentChain.ofBlock {S : List Bytes} {key : PoolKey} {w₁ w₂ : World} {ops : List PoolOp}
-    (chain : OpChain S key w₁ w₂ ops) :
-    MomentChain S key w₁ (ops.map .op ++ [.blockEnd w₂]) w₂ :=
+theorem MomentChain.ofBlock {S : List Bytes} {key : PoolKey} {w : World} {s : State}
+    {ops : List PoolOp} (chain : OpChain S key w (stateWorld s) ops) :
+    MomentChain S key w (ops.map .op ++ [.blockEnd s]) (stateWorld s) :=
   (MomentChain.ofOpChain chain).append
-    (MomentChain.single (m := .blockEnd w₂) (.refl _ _ _) (QuietOnPool.refl S key w₂))
+    (MomentChain.single (m := .blockEnd s) (.refl _ _ _) (QuietOnPool.refl S key (stateWorld s)))
 
 /-- **Every operation of a chain of moments has a step.** -/
 theorem MomentChain.opStep {S : List Bytes} {key : PoolKey} {w₀ wEnd : World} {ms : List Moment}
@@ -140,7 +149,7 @@ private theorem momentChain_blocks {S : List Bytes} {key : PoolKey} :
       (∀ (j : Nat) (hj : j + 1 < blocks.length),
         (blocks[j]'(Nat.lt_of_succ_lt hj)).post = blocks[j + 1].parent) →
       ∃ wEnd, MomentChain S key w₀
-        (blocks.flatMap fun b => (opsIn b key).map .op ++ [.blockEnd (stateWorld b.post.state)]) wEnd
+        (blocks.flatMap fun b => (opsIn b key).map .op ++ [.blockEnd b.post.state]) wEnd
   | [], w₀, _, _, _ => ⟨w₀, .nil (.refl S key w₀)⟩
   | b :: rest, w₀, hchains, hstart, hlink => by
     rw [List.flatMap_cons]
@@ -205,13 +214,14 @@ theorem momentsOnPool_momentChain {hist : History} (forks : UnderManagerForks hi
     exact consecutive_block_boundary hist.isHistory (k + 1 + j) hj'
   obtain ⟨wEnd, htail⟩ := momentChain_blocks (S := S) (key := key) (hist.runs.drop (k + 1)) w₀ hchains hstart hlink
   refine ⟨wEnd, ?_⟩
-  have hmomEq : momentsOnPool hist key k = [.blockEnd w₀] ++ (hist.runs.drop (k + 1)).flatMap fun b =>
-      (opsIn b key).map .op ++ [.blockEnd (stateWorld b.post.state)] := by
+  have hmomEq : momentsOnPool hist key k = [.blockEnd hist.runs[k].post.state] ++
+      (hist.runs.drop (k + 1)).flatMap fun b => (opsIn b key).map .op ++ [.blockEnd b.post.state] := by
     unfold momentsOnPool
     rw [List.getElem?_eq_getElem hk]
     rfl
   rw [hmomEq]
-  exact (MomentChain.single (m := .blockEnd w₀) (.refl S key w₀) (QuietOnPool.refl S key w₀)).append htail
+  exact (MomentChain.single (m := .blockEnd hist.runs[k].post.state)
+    (.refl S key w₀) (QuietOnPool.refl S key w₀)).append htail
 
 /-! ## 2. Generalized Clause 1: position liquidity equals replayed liquidity -/
 
@@ -717,15 +727,15 @@ theorem feesOwed_of_momentChain {S : List Bytes} {key : PoolKey} {moments : List
     (chain : MomentChain S key (stateWorld s₀) moments wEnd)
     {x : Pos} (hxk : x.key = key) (hxS : ∀ b ∈ x.readPre, b ∈ S) (side : Side) :
     (∀ (place : Nat) (moment : Moment), moments[place]? = some moment →
-        (positionLiquidity moment.world x : Int) = replayedLiquidity moments x place) ∧
+        (positionLiquidityAt moment.state x : Int) = replayedLiquidity moments x place) ∧
     (∀ (place : Nat) (call : PoolOp), moments[place]? = some (Moment.op call) →
         call.IsLiquidityCallOn x →
-        call.feesReported side = some (feesOwed call.reads x side : Int)) ∧
+        call.feesReported side = some (feesOwedInState call.reads.state x side : Int)) ∧
     (∀ (place : Nat) (moment next : Moment), moments[place]? = some moment →
         moments[place + 1]? = some next →
-        0 < positionLiquidity next.world x →
-        accruedGrowthAfter moments place x side moment (accruedGrowth moment.world x side) =
-          .ok (accruedGrowth next.world x side)) := by
+        0 < positionLiquidityAt next.state x →
+        accruedGrowthAfter moments place x side moment (accruedGrowthInState moment.state x side) =
+          .ok (accruedGrowthInState next.state x side)) := by
   subst hxk
   have hsteps := chain.step
   have hidS : x.key.idPre ∈ S := hxS _ (by simp only [Pos.readPre, List.mem_cons, true_or])
@@ -735,7 +745,10 @@ theorem feesOwed_of_momentChain {S : List Bytes} {key : PoolKey} {moments : List
     fun y hyk hyS => replayedLiquidity_eq_positionLiquidity hfresh apart chain.head hsteps hyk hyS
   have hPprops : ∀ y ∈ positionsOn moments, y.key = x.key ∧ ∀ b ∈ y.readPre, b ∈ S :=
     fun y hy => positionsOn_props (fun _ _ hm => chain.opStep hm) hy
-  refine ⟨hGen1 x rfl hxS, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
+  · intro i m hm
+    rw [← Moment.world_state m]
+    exact hGen1 x rfl hxS i m hm
   · -- Clause 2: fee report of every liquidity call on `x`.
     intro i op hm his
     obtain ⟨wAfter, hOp⟩ := chain.opStep hm
@@ -744,12 +757,18 @@ theorem feesOwed_of_momentChain {S : List Bytes} {key : PoolKey} {moments : List
     exact hfees side
   · -- Clause 3: accrued growth evolution from moment `i` to moment `i + 1`.
     intro i m next hm hnext hposNext
+    rw [← Moment.world_state next] at hposNext
+    change 0 < positionLiquidity next.world x at hposNext
+    rw [← Moment.world_state m, ← Moment.world_state next]
+    change accruedGrowthAfter moments i x side m (accruedGrowth m.world x side) =
+      .ok (accruedGrowth next.world x side)
     cases m with
-    | blockEnd w =>
-      have hq : QuietOnPool S x.key w next.world := hsteps i (.blockEnd w) next hm hnext
-      unfold accruedGrowthAfter accruedGrowth
+    | blockEnd s =>
+      have hq : QuietOnPool S x.key (stateWorld s) next.world := hsteps i (.blockEnd s) next hm hnext
+      change Blanc.CL.Outcome.ok (accruedGrowth (stateWorld s) x side) =
+        .ok (accruedGrowth next.world x side)
+      unfold accruedGrowth
       rw [hq.last x rfl hxS side.idx, hq.growth x rfl hxS hposNext side.idx]
-      rfl
     | op op =>
       obtain ⟨wAfter, hOp, hQuiet⟩ := hsteps i (.op op) next hm hnext
       have hposAfter : 0 < positionLiquidity wAfter x := by

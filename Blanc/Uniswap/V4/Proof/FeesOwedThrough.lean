@@ -33,31 +33,31 @@ open Blanc.Lift.UniswapV4.PoolManager
 /-! ## 1. The history's moments end where the history ends -/
 
 /-- **A chain of moments whose last moment is a block end ends at that block end's world.** -/
-theorem MomentChain.toLastBlockEnd {S : List Bytes} {key : PoolKey} {w₀ wEnd w : World}
+theorem MomentChain.toLastBlockEnd {S : List Bytes} {key : PoolKey} {w₀ wEnd : World} {s : State}
     {ms : List Moment} (chain : MomentChain S key w₀ ms wEnd)
-    (lastEnd : ms.getLast? = some (.blockEnd w)) : MomentChain S key w₀ ms w := by
+    (lastEnd : ms.getLast? = some (.blockEnd s)) : MomentChain S key w₀ ms (stateWorld s) := by
   refine ⟨chain.head, chain.step, fun i m hm hi => ?_, fun empty => ?_⟩
   · rw [List.getLast?_eq_getElem?, show ms.length - 1 = i by omega, hm] at lastEnd
     cases Option.some.inj lastEnd
-    exact QuietOnPool.refl S key w
+    exact QuietOnPool.refl S key (stateWorld s)
   · subst empty
     cases lastEnd
 
 /-- The last of a list followed by blocks' moments, each block's ending in its end. -/
 private theorem getLast_blocks {cfg : ChainConfig} (key : PoolKey) :
-    ∀ (blocks : List (Block.Run cfg)) (init : List Moment) (w : World),
-      init.getLast? = some (.blockEnd w) →
+    ∀ (blocks : List (Block.Run cfg)) (init : List Moment) (s : State),
+      init.getLast? = some (.blockEnd s) →
       (init ++ blocks.flatMap fun (b : Block.Run cfg) =>
-          (opsIn b key).map Moment.op ++ [Moment.blockEnd (stateWorld b.post.state)]).getLast? =
+          (opsIn b key).map Moment.op ++ [Moment.blockEnd b.post.state]).getLast? =
         some (Moment.blockEnd ((blocks.getLast?.map fun (b : Block.Run cfg) =>
-          stateWorld b.post.state).getD w))
-  | [], init, w, last => by
+          b.post.state).getD s))
+  | [], init, s, last => by
     simp only [List.flatMap_nil, List.append_nil, List.getLast?_nil, Option.map_none,
       Option.getD_none, last]
-  | b :: rest, init, w, last => by
+  | b :: rest, init, s, last => by
     rw [List.flatMap_cons, ← List.append_assoc, ← List.append_assoc]
     have ih := getLast_blocks key rest (init ++ (opsIn b key).map Moment.op ++
-      [.blockEnd (stateWorld b.post.state)]) (stateWorld b.post.state)
+      [.blockEnd b.post.state]) b.post.state
       (by rw [List.getLast?_append, List.getLast?_singleton]; rfl)
     rw [ih, List.getLast?_cons]
     cases rest.getLast? with
@@ -66,10 +66,10 @@ private theorem getLast_blocks {cfg : ChainConfig} (key : PoolKey) :
 
 /-- **The last of the history's moments is the end of its last block**, where the history ends. -/
 theorem momentsOnPool_getLast (hist : History) (key : PoolKey) {k : Nat} (inHist : k < hist.runs.length) :
-    (momentsOnPool hist key k).getLast? = some (.blockEnd (stateWorld hist.now.state)) := by
+    (momentsOnPool hist key k).getLast? = some (.blockEnd hist.now.state) := by
   unfold momentsOnPool
   rw [List.getElem?_eq_getElem inHist]
-  rw [getLast_blocks key (hist.runs.drop (k + 1)) _ (stateWorld hist.runs[k].post.state) rfl]
+  rw [getLast_blocks key (hist.runs.drop (k + 1)) _ hist.runs[k].post.state rfl]
   have lastPost := isHistory_last_post hist.isHistory (by omega)
   congr 2
   by_cases more : k + 1 < hist.runs.length
@@ -173,7 +173,7 @@ theorem momentsThrough_momentChain {hist : History} (forks : UnderManagerForks h
     (holdsContractCode_of managerCode_size_ne Owed.managerCode_not_designator mgrAtInput)
     inputNoGas framed
   obtain ⟨running, entry, rfl⟩ := Frame.topLevelExecution?_eq_some entered
-  have toCheckpoint : StorageUnchanged manager landing.world.state f.checkpoint.world.state :=
+  have toCheckpoint : StorageUnchanged manager landing.state f.checkpoint.world.state :=
     StorageUnchanged.trans unM keptM.storage
   have preApart' : PreApart (managerHashed hist ++
       hashedBy manager (didSoFar landing ++ [attempt (TopLevel.Execution.ofEntry f running entry)]) ++

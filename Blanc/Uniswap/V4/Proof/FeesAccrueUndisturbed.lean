@@ -53,11 +53,11 @@ private theorem getElem?_closing {α β : Type} (entries : β → List α) (clos
 theorem momentsOnPool_blockEndPlace (hist : History) (key : PoolKey) (freshAt m : Nat)
     (le : freshAt ≤ m) (inHist : m < hist.runs.length) :
     (momentsOnPool hist key freshAt)[blockEndPlace hist key freshAt m]? =
-      some (.blockEnd (stateWorld hist.runs[m].post.state)) := by
+      some (.blockEnd hist.runs[m].post.state) := by
   have freshIn : freshAt < hist.runs.length := by omega
   have closing := getElem?_closing (fun block => (opsIn block key).map Moment.op)
-    (fun block => Moment.blockEnd (stateWorld block.post.state)) (hist.runs.drop (freshAt + 1))
-    (.blockEnd (stateWorld hist.runs[freshAt].post.state)) (m - freshAt)
+    (fun block => Moment.blockEnd block.post.state) (hist.runs.drop (freshAt + 1))
+    (.blockEnd hist.runs[freshAt].post.state) (m - freshAt)
     (by rw [List.length_drop]; omega)
   simp only [List.length_map] at closing
   unfold momentsOnPool blockEndPlace
@@ -109,19 +109,20 @@ liquidity, to any later moment with no liquidity call on it in between. The indu
 `fees_accrue_undisturbed_of_fees_owed`, for any list of moments (`feesOwed_of_momentChain` gives
 the clauses over any chain of moments). -/
 theorem accrue_undisturbed_of_clauses {moments : List Moment} {position : Pos} {side : Side}
-    {place : Nat} {read : World}
+    {place : Nat} {read : State}
     (liquidityIs : ∀ (i : Nat) (moment : Moment), moments[i]? = some moment →
-      (positionLiquidity moment.world position : Int) = replayedLiquidity moments position i)
+      (positionLiquidityAt moment.state position : Int) = replayedLiquidity moments position i)
     (step : ∀ (i : Nat) (moment next : Moment), moments[i]? = some moment →
-      moments[i + 1]? = some next → 0 < positionLiquidity next.world position →
-      accruedGrowthAfter moments i position side moment (accruedGrowth moment.world position side) =
-        .ok (accruedGrowth next.world position side))
-    (start : moments[place]? = some (.blockEnd read)) (holds : 0 < positionLiquidity read position) :
+      moments[i + 1]? = some next → 0 < positionLiquidityAt next.state position →
+      accruedGrowthAfter moments i position side moment (accruedGrowthInState moment.state position side) =
+        .ok (accruedGrowthInState next.state position side))
+    (start : moments[place]? = some (.blockEnd read)) (holds : 0 < positionLiquidityAt read position) :
     ∀ (count : Nat) (later : Moment), moments[place + count]? = some later →
       Undisturbed moments position place count →
-      positionLiquidity later.world position = positionLiquidity read position ∧
+      positionLiquidityAt later.state position = positionLiquidityAt read position ∧
         ∃ credited, creditedFrom moments position side place count = .ok credited ∧
-          accruedGrowth later.world position side = accruedGrowth read position side + credited := by
+          accruedGrowthInState later.state position side =
+            accruedGrowthInState read position side + credited := by
   intro count
   induction count with
   | zero =>
@@ -140,7 +141,7 @@ theorem accrue_undisturbed_of_clauses {moments : List Moment} {position : Pos} {
     obtain ⟨sameLiquidity, credited, creditedIs, growthIs⟩ :=
       ih mid isMid fun between op lo hi => undisturbed between op lo (by omega)
     have liquidityLater :
-        positionLiquidity later.world position = positionLiquidity read position := by
+        positionLiquidityAt later.state position = positionLiquidityAt read position := by
       have atLater := liquidityIs (place + count + 1) later isLater
       have atMid := liquidityIs (place + count) mid isMid
       rw [replayedLiquidity_succ_of_quiet moments position (place + count) mid isMid quiet,

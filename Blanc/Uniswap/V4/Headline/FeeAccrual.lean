@@ -199,7 +199,7 @@ positive gross liquidity in every world of what those blocks did. So neither is 
 initialised again in between, which would reset the counters the growth inside is read from. -/
 def TicksStayInitialised (hist : History) (key : PoolKey) (r : TickRange) (m n : Nat) : Prop :=
   ∀ item ∈ didAfter hist m n, ∀ w ∈ item.worlds,
-    0 < (tickInfo w key r.lo).liquidityGross ∧ 0 < (tickInfo w key r.hi).liquidityGross
+    0 < tickLiquidityGrossAt w.state key r.lo ∧ 0 < tickLiquidityGrossAt w.state key r.hi
 
 /-! ## 3. The precursor: by range -/
 
@@ -224,8 +224,8 @@ def v4_fees_accrue_by_range : Prop :=
       TicksStayInitialised hist key r m n →
       NoSlotCollision hist {key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi} →
       ∃ cs, creditsAfter hist key side m n = .ok cs ∧
-        feeGrowthInside (stateWorld hist.runs[n].post.state) key side r =
-          feeGrowthInside (stateWorld hist.runs[m].post.state) key side r +
+        (feeGrowthInsideInState hist.runs[n].post.state key side.idx r.lo r.hi).toU256 =
+          (feeGrowthInsideInState hist.runs[m].post.state key side.idx r.lo r.hi).toU256 +
             totalGrowth (cs.filter fun c => decide (r.Contains c.tick))
 
 /-! ## 4. The statement -/
@@ -234,7 +234,7 @@ def v4_fees_accrue_by_range : Prop :=
 `Pool.getFeeGrowthInside` computes from the state the block leaves, a `uint256`. It is the
 counter the position's fees are computed from. -/
 def growthInsideAfter {cfg : ChainConfig} (r : Block.Run cfg) (x : Pos) (side : Side) : U256 :=
-  (feeGrowthInsideAt (stateWorld r.post.state) x.key side.idx x.lo x.hi).toU256
+  (feeGrowthInsideInState r.post.state x.key side.idx x.lo x.hi).toU256
 
 /-- **A credit was earned in the position's range**: the tick it was earned at lies from the
 position's lower tick up to, not including, its upper. -/
@@ -246,7 +246,7 @@ liquidity is positive at the end of block `m` and in every world of what the blo
 through `n` did. -/
 def HoldsLiquidity (hist : History) (x : Pos) (m n : Nat)
     (mIn : m < hist.runs.length := by omega) : Prop :=
-  0 < positionLiquidity (stateWorld hist.runs[m].post.state) x ∧
+  0 < positionLiquidityAt hist.runs[m].post.state x ∧
     ∀ item ∈ didAfter hist m n, ∀ w ∈ item.worlds, 0 < positionLiquidity w x
 
 /-- **Uniswap v4 fee accrual** (an internal step since 2026-12-05; see the file header). In every history under the manager's forks at the end of whose
@@ -298,7 +298,7 @@ def LiquidityOnlyInOrder : Prop :=
     ∀ (x : Pos) (k m : Nat) (mIn : m < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
       NoSlotCollision hist x.readPre.toFinset →
-      0 < positionLiquidity (stateWorld hist.runs[m].post.state) x → x.lo < x.hi
+      0 < positionLiquidityAt hist.runs[m].post.state x → x.lo < x.hi
 
 /-- **Owed by the headline's proof: a position that holds liquidity keeps its two ticks
 initialised.** The manager counts a position's liquidity in the gross liquidity of both its ticks,
