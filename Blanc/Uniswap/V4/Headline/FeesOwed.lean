@@ -313,7 +313,7 @@ How each premise is accepted:
 * `UnderManagerForks hist`: anyone can check it (a block's fork follows from its timestamp).
 * `FreshAtBlockEnd hist freshAt`: anyone can check it (an account proof against the block's
   header).
-* `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
+* `ManagerHashesApart`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
 **Proved** by `v4_fees_owed_headline_native` in `Proof/FeesOwedProof.lean`: see the file header. -/
@@ -327,7 +327,7 @@ def v4_fees_owed_headline : Prop :=
       -- The block at whose end the manager is read fresh.
       (freshAt : Nat),
       FreshAtBlockEnd hist freshAt →
-      NoSlotCollision hist position.readPre.toFinset →
+      ManagerHashesApart hist position.readPre →
       -- The moments of the position's pool from the end of that block; `place` below counts them.
       let moments := momentsOnPool hist position.key freshAt
       -- 1. At every moment, the liquidity the manager records for the position is exactly the
@@ -411,7 +411,7 @@ The statement, part by part, with how a reader standing at the end of block `rea
    the blocks so far.
 2. `FreshAtBlockEnd`, and `freshAt ≤ readAt`: the manager is fresh at the end of a block no later
    than the reading. Read.
-3. `NoSlotCollision`: the hash premise. Virtually certain.
+3. `ManagerHashesApart`: the hash premise. Virtually certain.
 4. The position holds liquidity at the end of block `readAt`. Read.
 5. `later` is the moment `count` moments after that block's end. It names the moment; nothing is
    asked.
@@ -436,7 +436,7 @@ def v4_fees_accrue_undisturbed : Prop :=
       -- provider reads the position.
       (freshAt readAt : Nat) (inHist : readAt < hist.runs.length),
       FreshAtBlockEnd hist freshAt → freshAt ≤ readAt →
-      NoSlotCollision hist position.readPre.toFinset →
+      ManagerHashesApart hist position.readPre →
       -- The moments of the pool from the end of block `freshAt`, the place among them of the end
       -- of block `readAt`, and the state there.
       let moments := momentsOnPool hist position.key freshAt

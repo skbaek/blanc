@@ -51,7 +51,7 @@ withdrawal pays. This statement does, under one conduct premise.
   addition wraps. That the growth is never so large as to wrap is not said (goal section 2.3,
   item 17).
 * **No hash premise of its own.** The fee statement asks that the manager's hashes in the history
-  keep clear of the position's words (`NoSlotCollision`). The withdrawal statement's hash premise
+  keep clear of the position's words (`ManagerHashesApart`). The withdrawal statement's hash premise
   (`SlotsApartAsRead`, inside `CertainThroughout`) already asks that of the manager's hashes in the
   history, in the block so far and in what the transaction tried, for the same words, so it is not
   asked twice.

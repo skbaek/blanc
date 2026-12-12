@@ -118,7 +118,7 @@ theorem feesReported_eq_lpFeesOwed {hist : History} (forks : UnderManagerForks h
     feesReported out side = Lp.feesOwed op.reads t side.idx := by
   subst record
   have reported := (v4_fees_owed_headline_native hist forks (Lp.position op.reads t) side freshAt
-    fresh separated).2.1 place op atPlace named
+    fresh (managerHashesApart_iff.mpr separated)).2.1 place op atPlace named
   rw [feesReported_of_poolOp reported reply, Lp.feesOwed_eq_feesOwed side distinct]
   rfl
 

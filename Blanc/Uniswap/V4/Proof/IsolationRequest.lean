@@ -62,7 +62,7 @@ theorem readsPoolIn_cases (call : Call) (inside : List Item) :
       ∃ c' ins after, Item.call c' ins after ∈ inside ∧ readsPoolIn call inside = after := by
   unfold readsPoolIn poolReadIn Headline.beforeCallback
   cases hf : Headline.firstCall inside with
-  | none => cases beforeSelOf call <;> simp only [↓existsAndEq, and_true, true_or]
+  | none => cases beforeSelOf call <;> simp only [Option.filter, ↓existsAndEq, and_true, true_or]
   | some p =>
     obtain ⟨c', after⟩ := p
     obtain ⟨ins, mem⟩ := firstCall_mem hf
@@ -70,9 +70,9 @@ theorem readsPoolIn_cases (call : Call) (inside : List Item) :
     | none => simp only [↓existsAndEq, and_true, true_or]
     | some sel =>
       by_cases h : calldataSelector c'.message.context.calldata = sel
-      · simp only [h, if_true]
+      · simp only [Option.filter, h, decide_true, ite_true]
         exact .inr ⟨c', ins, after, mem, rfl⟩
-      · simp only [h, ↓reduceIte, ↓existsAndEq, and_true, true_or]
+      · simp only [Option.filter, h, decide_false, Bool.false_eq_true, ↓reduceIte, ↓existsAndEq, and_true, true_or]
 
 section
 variable {L : List Item}

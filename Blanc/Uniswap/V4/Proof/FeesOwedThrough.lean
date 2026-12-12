@@ -206,19 +206,11 @@ theorem momentsThrough_momentChain_as_read {hist : History} (forks : UnderManage
   unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords at apart
   obtain ⟨preApart, chain⟩ := momentsThrough_momentChain forks fresh landing rootsOK admits run apart
     (fun x member => List.mem_append_right _ member) (by
-      refine List.mem_append_left _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))
-      refine Finset.mem_union_left _ ?_
-      unfold listedPre
-      exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-        ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr List.mem_cons_self⟩)))
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ List.mem_cons_self)))
   refine ⟨_, ?_, preApart, chain⟩
   intro x member
-  refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
-    (Finset.mem_toList.mpr ?_)))
-  refine Finset.mem_union_left _ ?_
-  unfold listedPre
-  exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-    ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
+  exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ member)))
 
 /-! ## 4. The fees a liquidity call through the transaction reports -/
 

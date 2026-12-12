@@ -68,7 +68,8 @@ theorem replayed_base_zero {hist : History} (forks : UnderManagerForks hist) {fr
   obtain ⟨inHist, zero⟩ := empty
   by_cases le : freshAt ≤ posmFreshAt
   · obtain ⟨liquidity, -, -⟩ :=
-      v4_fees_owed_headline_native hist forks ⟨key, Posm.addr, lo, hi, salt⟩ .token0 freshAt fresh noCollision
+      v4_fees_owed_headline_native hist forks ⟨key, Posm.addr, lo, hi, salt⟩ .token0 freshAt fresh
+        (managerHashesApart_iff.mpr noCollision)
     have atBase := liquidity _ _ (momentsOnPool_blockEndPlace hist key freshAt posmFreshAt le inHist)
     rw [← atBase]
     change ((positionLiquidity (stateWorld hist.runs[posmFreshAt].post.state)
@@ -146,7 +147,8 @@ theorem unmintedEmptyFrom_of (window : MintWindowUndisturbed) : UnmintedEmptyFro
     rw [← record]
     exact noSlotCollision_of_positionSlotsApart apart
   obtain ⟨liquidity, -, -⟩ := v4_fees_owed_headline_native hist forks
-    ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ .token0 freshAt placed.1.1 noCollision
+    ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ .token0 freshAt placed.1.1
+      (managerHashesApart_iff.mpr noCollision)
   have base := replayed_base_zero forks placed.1.1 empty noCollision
   have inList : blockEndPlace hist key freshAt posmFreshAt + count <
       (momentsOnPool hist key freshAt).length := (List.getElem?_eq_some_iff.mp atCall).1

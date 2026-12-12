@@ -90,10 +90,7 @@ def firstCall : List Item → Option (Call × World)
 /-- **The before-callback** among what a manager call's code did: its first call, if that call's
 calldata selects `sel` (the hook's `beforeSwap` or `beforeDonate`). -/
 def beforeCallback (inside : List Item) (sel : Nat) : Option (Call × World) :=
-  match firstCall inside with
-  | some (call, after) =>
-    if calldataSelector call.message.context.calldata = sel then some (call, after) else none
-  | none => none
+  (firstCall inside).filter fun hit => calldataSelector hit.1.message.context.calldata = sel
 
 /-- **The world in which a swap or a donation reads the pool**: the one the manager finds after
 its before-callback, if it makes one, and otherwise the one the call starts in. The manager makes
@@ -271,7 +268,7 @@ How each premise is accepted:
 * `FreshAtBlockEnd hist k`: anyone can check it (an account proof against the block's header).
 * `HoldsLiquidity hist x m n`: the position's holder makes it true, by keeping liquidity in the
   position. That nobody else can take it out is a different guarantee (integrity).
-* `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
+* `ManagerHashesApart`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
 **Proved** as `v4_fee_growth_accrues_native` in `Proof/FeeAccrualProof.lean`. -/
@@ -280,7 +277,7 @@ def v4_fee_growth_accrues : Prop :=
     ∀ (x : Pos) (side : Side) (k m n : Nat) (mn : m ≤ n) (nIn : n < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
       HoldsLiquidity hist x m n →
-      NoSlotCollision hist x.readPre.toFinset →
+      ManagerHashesApart hist x.readPre →
       ∃ cs, creditsAfter hist x.key side m n = .ok cs ∧
         growthInsideAfter hist.runs[n] x side =
           growthInsideAfter hist.runs[m] x side +
@@ -297,7 +294,7 @@ def LiquidityOnlyInOrder : Prop :=
   ∀ (hist : History), UnderManagerForks hist →
     ∀ (x : Pos) (k m : Nat) (mIn : m < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
-      NoSlotCollision hist x.readPre.toFinset →
+      ManagerHashesApart hist x.readPre →
       0 < positionLiquidityAt hist.runs[m].post.state x → x.lo < x.hi
 
 /-- **Owed by the headline's proof: a position that holds liquidity keeps its two ticks
@@ -311,7 +308,7 @@ def HeldLiquidityKeepsTicks : Prop :=
     ∀ (x : Pos) (ordered : x.lo < x.hi) (k m n : Nat) (mn : m ≤ n) (nIn : n < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
       HoldsLiquidity hist x m n →
-      NoSlotCollision hist x.readPre.toFinset →
+      ManagerHashesApart hist x.readPre →
       TicksStayInitialised hist x.key ⟨x.lo, x.hi, ordered⟩ m n
 
 /-- The hash premise over a set of listed preimages gives it over any smaller set. -/
@@ -337,7 +334,7 @@ theorem growth_accrues_of_by_range (byRange : v4_fees_accrue_by_range)
   obtain ⟨cs, credits, growth⟩ :=
     byRange hist forks x.key ⟨x.lo, x.hi, ordered⟩ side k m n mn nIn fresh km
       (keeps hist forks x ordered k m n mn nIn fresh km holds apart)
-      (apart.mono (by
+      ((managerHashesApart_iff.mp apart).mono (by
         intro b hb
         simp only [Finset.mem_insert, Finset.mem_singleton] at hb
         simp only [List.mem_toFinset, Pos.readPre, List.mem_cons, List.not_mem_nil, or_false]

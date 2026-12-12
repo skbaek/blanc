@@ -863,7 +863,8 @@ theorem feesOwed_of_momentChain {S : List Bytes} {key : PoolKey} {moments : List
 /-- Native proof of `Blanc.V4.Headline.v4_fees_owed_headline` directly on the recorded call view:
 `feesOwed_of_momentChain` for the moments of the position's pool from the fresh block end. -/
 theorem v4_fees_owed_headline_native : v4_fees_owed_headline := by
-  intro hist forks x side k fresh separated
+  intro hist forks x side k fresh apart
+  have separated := managerHashesApart_iff.mp apart
   have hidListed : x.key.idPre ∈ x.readPre := by
     simp only [Pos.readPre, List.mem_cons, true_or]
   obtain ⟨_, chain⟩ := momentsOnPool_momentChain forks separated fresh hidListed

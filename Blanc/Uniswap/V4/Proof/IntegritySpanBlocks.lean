@@ -506,9 +506,7 @@ theorem managerApart_of_hashed {hist : History} {read : World} {t : U256} {run :
   · apply List.mem_append_right
     apply List.mem_append_left
     apply List.mem_append_left
-    exact Finset.mem_toList.mpr (Finset.mem_union_left _ (Finset.mem_insert_of_mem
-      (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-        ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr position⟩))))
+    exact List.mem_append_left _ position
 
 /-- **A frame listed among `run`'s items hashes only what is hashed in `run`.** -/
 theorem hashStepsSeen_of_listed {L run : List Item} {F : Frame.Run.Node} (listed : Listed L F)

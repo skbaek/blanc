@@ -191,7 +191,7 @@ other instruction. -/
 def hashInput? (before : Frame.Running) : Option Bytes :=
   match before.getOp, before.state.machine.stack with
   | some (.next (.plain .keccak256)), off :: size :: _ =>
-    some (before.state.machine.memory.read off.toNat size.toNat).1
+    some (before.state.machine.memory.data.sliceD off.toNat size.toNat 0)
   | _, _ => none
 
 /-- What the manager's code hashes at an item: the input, if the item is a `KECCAK256`
@@ -223,8 +223,23 @@ def SlotsApart (plain : Nat) (preimages : List Bytes) : Prop :=
 /-- **No storage slot of the manager collides.** What the manager hashed in the history, the listed
 preimages of the slots the conclusion reads, and the manager's four constant preimages are kept
 apart (`SlotsApart`), clear of the manager's seven plain slots, `0` to `6`. -/
+def ManagerHashesApart (hist : History) (listed : List Bytes) : Prop :=
+  SlotsApart plainSlots (managerHashed hist ++ listed ++ constantPres)
+
+/-- The same condition for the set of words read by a solvency claim. -/
 def NoSlotCollision (hist : History) (listed : Finset Bytes) : Prop :=
-  SlotsApart plainSlots (managerHashed hist ++ listed.toList ++ constantPres)
+  ManagerHashesApart hist listed.toList
+
+/-- Slot separation carries to any list of the same preimages or fewer. -/
+theorem SlotsApart.mono {plain : Nat} {P Q : List Bytes} (apart : SlotsApart plain P)
+    (sub : ∀ x ∈ Q, x ∈ P) : SlotsApart plain Q :=
+  ⟨fun x hx y hy ne => apart.1 x (sub x hx) y (sub y hy) ne, fun x hx => apart.2 x (sub x hx)⟩
+
+/-- Changing the order or multiplicity of a manager read has no effect. -/
+theorem managerHashesApart_iff {hist : History} {listed : List Bytes} :
+    ManagerHashesApart hist listed ↔ NoSlotCollision hist listed.toFinset := by
+  constructor <;> intro apart <;> refine SlotsApart.mono apart (fun x hx => ?_) <;>
+    simp only [List.mem_append, Finset.mem_toList, List.mem_toFinset] at hx ⊢ <;> exact hx
 
 /-- **The ether in existence fits in a word**, from block `k` on: in every such block, the ether
 in existence when the block starts, plus the validator withdrawals it pays, is below `2^256`

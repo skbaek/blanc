@@ -63,8 +63,7 @@ theorem relOn_at_callTried {hist : History} {freshAt : Nat} {landing : BlockInPr
   -- The position's reads are among the seeds.
   have listedOnly : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ listed := by
     intro pre member
-    refine List.mem_append_left _ (Finset.mem_toList.mpr ?_)
-    exact Finset.mem_union_left _ (readPre_mem_listedPre member)
+    exact List.mem_append_left _ (List.mem_append_left _ member)
   have listedPos : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S₀ ++ listed :=
     fun pre member => List.mem_append_right _ (listedOnly pre member)
   refine ⟨?_, listedPos⟩

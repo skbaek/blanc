@@ -84,11 +84,7 @@ theorem Lp.currencies_ordered_of_read {hist : History} {freshAt posmFreshAt read
     (fun x member => List.mem_append_left _ member) preApart readAt inHist early).1
   have listed : ∀ x ∈ (Lp.position w held.t).readPre, x ∈ S₀ ++ Lp.positionWords w held.t := by
     intro x member
-    refine List.mem_append_right _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))
-    refine Finset.mem_union_left _ ?_
-    unfold listedPre
-    exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-      ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
+    exact List.mem_append_right _ (Lp.read_mem_positionWords member)
   have ordered := currencies_ordered_of_relOn related listed (by
     exact lt_of_lt_of_eq holds liquidity.symm)
   change (Lp.poolKey w held.t).currency0.toU256.toNat < (Lp.poolKey w held.t).currency1.toU256.toNat

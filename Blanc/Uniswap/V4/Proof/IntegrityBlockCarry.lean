@@ -442,9 +442,7 @@ theorem managerApart_of_block {hist : History} {read : World} {t : U256} {block 
   · apply List.mem_append_right
     apply List.mem_append_left
     apply List.mem_append_left
-    exact Finset.mem_toList.mpr (Finset.mem_union_left _ (Finset.mem_insert_of_mem
-      (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-        ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr position⟩))))
+    exact List.mem_append_left _ position
 
 /-! ## C2: the carry over one block -/
 

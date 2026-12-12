@@ -361,18 +361,20 @@ def AccountSlotsApart (acct : Address) (plain : Nat) (hist : History) (run : Lis
   SlotsApart plain
     ((hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct run ++ watched)
 
-/-- Manager slot preimages for the position, its pool, and a withdrawal from it. -/
-noncomputable def managerPositionWords (position : Pos) : List Bytes :=
+/-- The delta and bitmap words a withdrawal touches. -/
+def withdrawalWordsFor (position : Pos) : List Bytes :=
   let key := position.key
-  -- The bitmap word holding a tick's bit: `TickBitmap.position` of the compressed tick.
   let bitmapWord (tick : Int) : Bytes :=
     bitmapPre key (Blanc.CL.TickBitmap.position
       (Blanc.CL.TickBitmap.compress tick key.tickSpacing.val)).1
-  let managerWords := (listedPre key.currency0 ∅ {position} ∪
-    listedPre key.currency1 ∅ {position}).toList
-  let withdrawalWords := [deltaPre Posm.addr key.currency0, deltaPre Posm.addr key.currency1,
+  [deltaPre Posm.addr key.currency0, deltaPre Posm.addr key.currency1,
     bitmapWord position.lo.val, bitmapWord position.hi.val]
-  managerWords ++ withdrawalWords ++ constantPres
+
+/-- The manager's position, protocol fee and withdrawal words. Both currencies
+share the same pool, ticks and position record. -/
+def managerPositionWords (position : Pos) : List Bytes :=
+  (position.readPre ++ [feesPre position.key.currency0, feesPre position.key.currency1]) ++
+    withdrawalWordsFor position
 
 /-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
 history and in `run`, with the storage words that hold position `t` at state `s` in the manager
@@ -380,7 +382,7 @@ history and in `run`, with the storage words that hold position `t` at state `s`
 manager's two delta words in the pool's currencies, the two tick-bitmap words of the position's
 range, and the manager's constants. -/
 def ManagerSlotsApartState (hist : History) (s : State) (t : U256) (run : List Item) : Prop :=
-  AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.positionAt s t))
+  AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.positionAt s t) ++ constantPres)
 
 /-- The manager's storage slots are kept apart for the position in an execution world. -/
 def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=

@@ -107,11 +107,7 @@ theorem Lp.ordered_of_call {hist : History} {freshAt : Nat}
   obtain ⟨-, Gh, related, -⟩ := etherState.coveredAt
   have listedPos : ∀ pre ∈ (Lp.position (G.start.state.world) held.t).readPre, pre ∈ S := by
     intro pre member
-    refine List.mem_append_right _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))
-    refine Finset.mem_union_left _ ?_
-    unfold listedPre
-    exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-      ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
+    exact List.mem_append_right _ (Lp.read_mem_positionWords member)
   have order := currencies_ordered_of_relOn related listedPos holds
   change (Lp.poolKey (G.start.state.world) held.t).currency0.toU256.toNat <
     (Lp.poolKey (G.start.state.world) held.t).currency1.toU256.toNat at order
