@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Usdc.PackedFlag
-import Blanc.Uniswap.V4.Usdc.V2BoolFrame
+import Blanc.Uniswap.V4.Usdc.V2AddressFrame
 
 /-! # Blacklist and unBlacklist in USDC V2.2
 
@@ -15,7 +15,6 @@ variable {F x y : Frame.Run.Node} {d : U256} {rest : List U256} {w : World}
     {codes : UsdcCodes} {fork : Fork}
 
 open Blanc.Lift.SolcPush (byte tag addressMask)
-open Blanc.Lift.UniswapV4.PoolManager (mask160 mask160_and_toAddress_toU256)
 
 namespace Blacklist
 
@@ -31,10 +30,6 @@ structure Tags where
   fits : topic.length ≤ 32
 
 variable (t : Tags)
-
-def argument : SFunc :=
-  .dest (.next (.plain .pop) (.next (.plain .calldataload) (.next addressMask
-    (.next (.plain .and) (.next (tag t.api.entry) (.callNext t.api.index (.dest (.last .stop))))))))
 
 def update : SFunc :=
   .dest (.next (tag (0x3d, 0x4d)) (.next (.plain (.dup 1)) (.next (byte t.flag)
@@ -123,24 +118,18 @@ theorem committed {sel : U256} {mask : List Bool}
     (frame : UsdcFrame codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
     (selector : word F.start.context.calldata = sel)
-    (wrapper : cert.prog[v22Routes.search.index sel]? = some (BoolFrame.wrapper t.api 32 (argument t)))
+    (wrapper : cert.prog[v22Routes.search.index sel]? = some (BoolFrame.wrapper t.api 32 (BoolFrame.addressArg t.api)))
     (checked : entriesNoFinish false cert.prog mask = true)
     (marked : mask.getD t.api.index false = true)
     (entry : cert.prog[t.api.index]? = some (handler t))
     (denied : t.denied.alwaysHalts = true)
     (lookup : cert.prog[t.index]? = some (update t))
     (exit : exitWorld? F.exit = some w) : Effect F w := by
-  refine BoolFrame.decode v22Routes t.api frame runtime cert_check selector wrapper exit ?_
-  intro x len d hs hc hst hm hw
-  unfold argument at hs
-  repeat step_spine_input
-  change _ = _ :: (mask160 &&& Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0)) :: _ :: [sel] at hst
-  rw [WordBits.U256.and_comm mask160, mask160_and_toAddress_toU256] at hst
-  refine LocatedFinish.call checked marked hs hc hst hw ?_
-  intro g inner y got body ctx stack world loc cont _ pos
+  refine BoolFrame.addressOnly v22Routes t.api (mask := mask) (P := Effect F)
+    frame runtime cert_check selector wrapper checked marked ?_ exit
+  intro x y g a d rest got body ctx stack world loc
   cases Option.some.inj (got.symm.trans entry)
-  have kept := run t denied lookup body ctx (beq_iff_eq.mp frame.runsAs) stack world loc
-  exact (V1Walk.stopAfter (F := F) (Q := Effect F) cont ⟨_, kept⟩ pos).1
+  exact ⟨a, run t denied lookup body ctx (beq_iff_eq.mp frame.runsAs) stack world loc⟩
 
 def add : Tags :=
   ⟨⟨(0x04, 0x89), (0x11, 0xd7), (0x3d, 0x50), 17⟩,

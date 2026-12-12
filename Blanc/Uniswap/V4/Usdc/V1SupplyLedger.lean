@@ -47,24 +47,50 @@ theorem V1SupplyEffect.allowance (effect : V1SupplyEffect F a before after)
   exact first.other _ (Nat.mod_lt _ (by decide)) (apart.2 _
     (List.mem_append_right _ (List.Mem.tail _ (List.mem_singleton_self _))) 11 (by decide))
 
+/-- One write outside the balance mapping and supply is invisible to
+either implementation's balance reader. -/
+theorem ledgerOfOther {I : UsdcVersion} {slot value : Nat}
+    (store : WordStore usdc slot value before after) (supply : 11 ≠ slot)
+    (balance : ∀ b : Address, v1BalanceSlot b ≠ slot)
+    (covered : BalancesWithin (usdcTokenOf I) before (sload usdc before 11)) :
+    BalancesWithin (usdcTokenOf I) after (sload usdc after 11) := by
+  rw [store.other 11 (by decide) supply]
+  refine covered.of_changed ∅ ?_ (by rw [Finset.sum_empty, Finset.sum_empty])
+  intro b _
+  have kept : usdcWord after b = usdcWord before b :=
+    store.other _ (Nat.mod_lt _ (by decide)) (balance b)
+  cases I <;> first | exact kept | exact congrArg (fun n : Nat => n % 2 ^ 255) kept
+
+theorem plainLedger {I : UsdcVersion} {slot value : Nat}
+    (store : WordStore usdc slot value before after) (small : slot < usdcPlainSlots)
+    (supply : 11 ≠ slot)
+    (apart : ∀ b : Address, UsdcFrameApart F [(mapPre (addrWord b) 9, 0)])
+    (covered : BalancesWithin (usdcTokenOf I) before (sload usdc before 11)) :
+    BalancesWithin (usdcTokenOf I) after (sload usdc after 11) :=
+  ledgerOfOther store supply
+    (fun b => (apart b).2 _ (List.mem_append_right _ List.mem_cons_self) slot small) covered
+
+theorem mappingLedger {I : UsdcVersion} {base value : Nat}
+    (store : WordStore usdc (hashSlot (mapPre (addrWord a) base) 0) value before after)
+    (seen : (mapPre (addrWord a) base, 0) ∈ usdcFrameRefs F)
+    (bound : base < 2 ^ 256) (ne : 9 ≠ base)
+    (apart : ∀ b : Address, UsdcFrameApart F [(mapPre (addrWord b) 9, 0)])
+    (covered : BalancesWithin (usdcTokenOf I) before (sload usdc before 11)) :
+    BalancesWithin (usdcTokenOf I) after (sload usdc after 11) := by
+  refine ledgerOfOther store
+    (Ne.symm ((apart a).2 _ (List.mem_append_left _ seen) 11 (by decide))) ?_ covered
+  intro b eq
+  have pre := congrArg Prod.fst ((apart b).1 _ (List.mem_append_right _ List.mem_cons_self)
+    _ (List.mem_append_left _ seen) eq)
+  exact ne (Blanc.V4.Proof.mapPre_base_eq (addrWord_length b) (addrWord_length a)
+    (by decide) bound pre)
+
 theorem V1QuotaEffect.ledger {I : UsdcVersion} (effect : V1QuotaEffect F a before after)
     (apart : ∀ b : Address, UsdcFrameApart F [(mapPre (addrWord b) 9, 0)])
     (covered : BalancesWithin (usdcTokenOf I) before (sload usdc before 11)) :
     BalancesWithin (usdcTokenOf I) after (sload usdc after 11) := by
   obtain ⟨seen, _, store⟩ := effect
-  rw [store.other 11 (by decide) (Ne.symm ((apart a).2 _ (List.mem_append_left _ seen) 11 (by decide)))]
-  refine covered.of_changed ∅ ?_ (by rw [Finset.sum_empty, Finset.sum_empty])
-  intro b _
-  suffices kept : usdcWord after b = usdcWord before b by
-    cases I
-    · exact kept
-    · exact kept
-    · exact kept
-    · exact congrArg (· % 2 ^ 255) kept
-  refine mappingKeepsHash store.other seen (apart b) (List.mem_singleton_self _) ?_
-  intro eq
-  exact (show 9 ≠ (13 : Nat) by decide) (Blanc.V4.Proof.mapPre_base_eq
-    (addrWord_length b) (addrWord_length a) (by decide) (by decide) eq)
+  exact mappingLedger store seen (by decide) (by decide) apart covered
 
 theorem V1QuotaEffect.allowance (effect : V1QuotaEffect F a before after)
     (apart : UsdcFrameApart F [(mapPre (addrWord owner) 10, 0), (usdcAllowancePre owner spender, 0)]) :
