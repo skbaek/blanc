@@ -78,8 +78,8 @@ def BurnRemovesIn (hist : History) (A : Frame.Run.Node) : Prop :=
     c.f.message.context.recipient = manager → c.f.message.context.caller = Posm.addr →
     calldataSelector c.f.message.context.calldata = selModifyLiquidity →
     NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
-    (∀ inside after, (⟨c.made, inside, after⟩ : PoolOp).liquidityAsked =
-      -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
+    Blanc.CL.wrapI 256 (calldataWord c.made.message.context.calldata 7) =
+      -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int) →
     positionLiquidity c.state.world (positionNamed c.made) = 0
 
 /-- **`BurnRemovesIn` from `BurnRemovesAll`**, for an action frame of the scope of a block after
@@ -113,9 +113,9 @@ theorem InWindow.ran {hist : History} {A : Frame.Run.Node} {t : U256} {p : Pos} 
     obtain rfl := Option.some.inj (c.nodeSpawn.symm.trans spawn)
     have caller := posm_spawn_caller frame c.node_mem c.nodeSpawn recipient
     have named : positionNamed c.made = p := names c.made rfl
-    have empty := removes c kept recipient caller sel (by rw [named]; exact noCollision) fun _ _ => by
+    have empty := removes c kept recipient caller sel (by rw [named]; exact noCollision) (by
       rw [named]
-      exact delta
+      exact delta)
     rw [named] at empty
     intro nonzero
     exact absurd empty nonzero

@@ -26,6 +26,11 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline Blanc.Lift
 open Blanc.Lift.UniswapV4.PoolManager
 
+/-- The signed change in a modifyLiquidity request. Reading the call alone
+also covers a request before its body or return world is available. -/
+def requestedDelta (made : Call) : Int :=
+  Blanc.CL.wrapI 256 (Blanc.Chain.calldataWord made.message.context.calldata 7)
+
 /-- **A change of zero or more leaves the position with liquidity, at the delta join**: under the
 join step's premises, with the pool's currencies distinct, the position the call names holds
 liquidity in the join node's world, and that liquidity is its liquidity where the join's walk
@@ -149,9 +154,9 @@ theorem feesAfresh_at_call {S₀ listed : List Bytes}
     (untouched : ∀ m ∈ Frame.Run.spine c.childNode.run, ∀ op ∈ opsOf key (nodeRawItems m),
       ¬ op.IsLiquidityCallOn (positionNamed c.made))
     (remains : 0 < (positionLiquidity (readsPoolIn c.made (did c.child)) (positionNamed c.made) : Int) +
-        (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked ∨
-      0 < (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked ∨
-      (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = 0)
+        requestedDelta c.made ∨
+      0 < requestedDelta c.made ∨
+      requestedDelta c.made = 0)
     (side : Side) :
     positionLast c.state.world (positionNamed c.made) side.idx =
       feeGrowthInsideAt (snapshotWorld ⟨c.made, did c.child, c.state.world⟩) (positionNamed c.made).key
@@ -162,7 +167,7 @@ theorem feesAfresh_at_call {S₀ listed : List Bytes}
   obtain ⟨n, m, u, hu, hwu, updated, c1, -, -, lift⟩ :=
     liquidity_updated_frame apart idListed view facts seeded hsel initial
   have named : positionNamed c.made = liquidityPos c.childNode := positionNamed_eq_liquidityPos ctxEq
-  have asked : (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = liquidityAsked c.childNode :=
+  have asked : requestedDelta c.made = liquidityAsked c.childNode :=
     liquidityAsked_eq view.calldata
   have reads : readsPoolIn c.made (did c.child) = nodeWorldN n :=
     (readsPoolIn_eq_liquidityUpdateNode view hsel hu).trans hwu

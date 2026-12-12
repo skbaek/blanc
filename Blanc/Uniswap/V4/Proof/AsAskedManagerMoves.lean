@@ -173,7 +173,7 @@ theorem liquidity_at_call {S₀ listed : List Bytes}
       ¬ op.IsLiquidityCallOn (positionNamed c.made)) :
     (positionLiquidity c.state.world (positionNamed c.made) : Int) =
       positionLiquidity (readsPoolIn c.made (did c.child)) (positionNamed c.made) +
-        (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked := by
+        requestedDelta c.made := by
   let F := c.childNode
   have ctxEq : c.made.message.context = F.start.context := (Frame.enter_run_context c.entered).symm
   have reply : ∀ out sf, F.exit = .ok (.finished out sf) → replyBytes? c.made.result = some out :=
@@ -182,7 +182,7 @@ theorem liquidity_at_call {S₀ listed : List Bytes}
   obtain ⟨booksM, quietM, keyed, tracked, -⟩ := updated_books_quiet apart idListed view facts ctxEq reply seeded
     hpoolId hsel initial updated
   have named : positionNamed c.made = liquidityPos F := positionNamed_eq_liquidityPos ctxEq
-  have asked : (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = liquidityAsked F :=
+  have asked : requestedDelta c.made = liquidityAsked F :=
     liquidityAsked_eq view.calldata
   obtain ⟨u', hu', hm⟩ := liquidityUpdatedNode_spec updated
   have mF : m ∈ Frame.Run.spine F.run :=
@@ -211,7 +211,7 @@ theorem liquidity_zero_nonempty_at_call {S₀ listed : List Bytes}
     (seeded : HashedAmong S₀ (did c.child))
     (hsel : calldataSelector c.childNode.start.context.calldata = selModifyLiquidity)
     (initial : RelOn (S₀ ++ listed) c.cr.state.world G₀)
-    (zero : (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = 0) :
+    (zero : requestedDelta c.made = 0) :
     0 < positionLiquidity (readsPoolIn c.made (did c.child)) (positionNamed c.made) := by
   have ctxEq : c.made.message.context = c.childNode.start.context := (Frame.enter_run_context c.entered).symm
   obtain ⟨n, m, u, hu, hwu, -, moved, -, -, lift⟩ :=

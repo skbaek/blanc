@@ -194,6 +194,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     change f.message.context.recipient ∈ s.accessedAddresses at w
     rw [recip] at w
     exact w
+  change Lp.liquidity s.world held.t = held.liquidity at liqEq
   have holds : 0 < Lp.liquidity s.world held.t := by rw [liqEq]; exact holdsHeld
   have subNZ : Lp.subscriber s.world held.t ≠ 0 := subSet subscribed
   have writer : ask.recipient ≠ manager := recipFits.1.1

@@ -211,7 +211,7 @@ theorem outsideCall_lockKept (rules : PosmFrameRules) {gasFigure : Lp.GasFigure}
       Posm.code_not_designator inputNoGas inputOK codeAtInput framed
     obtain ⟨running, entry', rfl⟩ := Frame.topLevelExecution?_eq_some entry
     exact enterWith_keeps_code Posm.code_size_ne atCheckpoint depositOther entry'
-  have rootOurs : Lp.Ours (ownCall execution).made.call.message.context := by
+  have rootOurs : Lp.Ours (topCall execution).call.message.context := by
     change Lp.Ours execution.frame.message.context
     rw [frameEq]
     exact .inr ⟨recipient, code⟩

@@ -132,6 +132,7 @@ theorem closedAndSame_of_pieces {gasFigure : Lp.GasFigure} {hist : History}
   have good := spanGood posmUnlockEntry posmUnlockForwards posmMulticallDelegates posmCallsSelfOutsideRows
     posmFrameRules posmRequestSpares forks readEnds ⟨inHist, readEq⟩ sends isRun runs runsSpan callsBack
     callsBackSpan filed kept noZero apart
+  rw [← contractCalls_eq] at good
   exact ⟨landed.atLanding.1.1, landed.atLanding.1.2.2,
     ⟨landed.blocks.nobody, landed.nobody, fun c member out => (good c member out).1⟩,
     ⟨landed.blocks.same, landed.same, fun c member out => (good c member out).2.1⟩⟩

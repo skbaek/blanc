@@ -58,7 +58,7 @@ theorem attemptGoodX {Prem : CallMade → Prop} {Extra : List Item → Prop} {ga
       Posm.code_not_designator inputNoGas inputOK codeAtInput framed
     obtain ⟨running, entry', rfl⟩ := Frame.topLevelExecution?_eq_some entry
     exact enterWith_keeps_code Posm.code_size_ne atCheckpoint depositOther entry'
-  have rootOurs : Lp.Ours (ownCall execution).made.call.message.context := by
+  have rootOurs : Lp.Ours (topCall execution).call.message.context := by
     change Lp.Ours execution.frame.message.context
     rw [frameEq]
     exact .inr ⟨recipient, code⟩
@@ -182,6 +182,7 @@ theorem spanCarry (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFo
     kept noZero apart
   have good := spanGood unlockEntry unlockForwards multicall self rules spares forks readEnds atRead sends
     isRun runs runsSpan callsBack callsBackSpan filed kept noZero apart
+  rw [← contractCalls_eq] at good
   exact ⟨landed.atLanding.1.1, landed.atLanding.1.2.2,
     ⟨landed.blocks.nobody, landed.nobody, fun c member out => (good c member out).1⟩,
     ⟨landed.blocks.same, landed.same, fun c member out => (good c member out).2.1⟩⟩
