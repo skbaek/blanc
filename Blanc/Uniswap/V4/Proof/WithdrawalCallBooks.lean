@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.CallTriedReached
+import Blanc.Uniswap.V4.Proof.IntegritySpanBlocks
 import Blanc.Uniswap.V4.Proof.SolvencyInProgressCall
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinHeadlinePremises
 
