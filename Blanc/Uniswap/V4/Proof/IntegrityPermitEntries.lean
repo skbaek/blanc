@@ -184,8 +184,13 @@ private theorem permitStores {F : Frame.Run.Node} {ref : World} {t : U256} {a : 
       exact (apart.2 _ (List.mem_append_right _ watchedInner) 0 zeroOffset 4 (by decide)
         ((pairPre_zero _ _).trans (congrArg U256.toNat same.symm))).elim
     | operator entry write =>
-      obtain ⟨op, canonical, nonzero, inner, outer, atKey, flag, quiet⟩ := write
-      have same := (sameInner inner (alignWrite apart zeroOffset outer atKey watchedOuter store).2).1
+      obtain ⟨op, canonical, nonzero, inner, outer, atKey, flag, quiet, decoded⟩ := write
+      obtain ⟨operator, base⟩ := alignWrite apart zeroOffset outer atKey watchedOuter store
+      have same := (sameInner inner base).1
+      have target : wordAddr (calldataWord F.start.context.calldata 1) = a := by
+        rw [← UniswapV4.PoolManager.calldataWord_eq, UniswapV4.PoolManager.wordAddr_eq_toAddress]
+        change (argWord F 1).toAddress = a
+        simpa only [toAddress_toU256] using congrArg U256.toAddress (decoded.symm.trans operator)
       have named : wordAddr (calldataWord F.start.context.calldata 0) = (argWord F 0).toAddress := by
         rw [← UniswapV4.PoolManager.calldataWord_eq]
         change wordAddr (argWord F 0).toNat = _
@@ -197,7 +202,7 @@ private theorem permitStores {F : Frame.Run.Node} {ref : World} {t : U256} {a : 
           CheckedBefore F w (fun x => (x.state.get 0).code.size ≠ 0) :=
         nonzero.imp (fun h => named ▸ h) fun codeful =>
           ⟨F, ⟨spine_self_mem F, store.1⟩, fun x hx _ _ s spawned => static x hx s spawned, codeful⟩
-      refine Or.inr ⟨entry, named.trans owner, checked, ?_, Or.inr quiet⟩
+      refine Or.inr ⟨entry, named.trans owner, target, checked, ?_, Or.inr quiet⟩
       by_cases cleared : calldataWord F.start.context.calldata 2 = 0
       · refine Or.inr ?_
         have zeroWord : argWord F 2 = 0 := by

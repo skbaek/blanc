@@ -399,7 +399,8 @@ structure PosmFrameStores (F : Frame.Run.Node) (ref : World) (t : U256) (a : Add
         CheckedBefore F w (fun x => Lp.owner x t ≠ 0 ∨ (x.state.get 0).code.size ≠ 0) ∧
         FinishesOrQuietAfter F w)
   /-- **The operator word of the owner for `a`** (`isApprovedForAll[owner][a]`) is stored by
-  `setApprovalForAll` sent by that owner; or by `permitForAll` naming that owner, and then either
+  `setApprovalForAll` sent by that owner naming `a`, or by `permitForAll` naming that owner
+  and `a`. In the latter case either
   its flag is set (`PermitAccepted`'s second form) or the word stored makes `a` no operator; the
   owner named is not zero, and the frame finishes or makes no call after the store (revised
   2026-12-11, Neon findings 3 and 4). The owner is hashed into the key, so the identity is by data
@@ -411,9 +412,11 @@ structure PosmFrameStores (F : Frame.Run.Node) (ref : World) (t : U256) (a : Add
   address zero could make itself an operator's grantor. The consumer after `readAt` refutes
   `permitForAll` by its selector (U3). `[value identity]` -/
   operator : ∀ w, StoreTo F w (operatorSlot (Lp.owner ref t) a) →
-    (entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t) ∨
+    (entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t ∧
+      wordAddr (calldataWord F.start.context.calldata 0) = a) ∨
       (entrySelector F = selPermitForAll ∧
         wordAddr (calldataWord F.start.context.calldata 0) = Lp.owner ref t ∧
+        wordAddr (calldataWord F.start.context.calldata 1) = a ∧
         (wordAddr (calldataWord F.start.context.calldata 0) ≠ 0 ∨
           CheckedBefore F w (fun x => (x.state.get 0).code.size ≠ 0)) ∧
         (calldataWord F.start.context.calldata 2 ≠ 0 ∨ bits (storedWord w) 0 8 = 0) ∧

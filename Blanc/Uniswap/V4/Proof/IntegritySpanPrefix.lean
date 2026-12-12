@@ -715,7 +715,7 @@ theorem next (h : PosmPrefixHyps hist run read t F) {i : Nat} (c : NextAt F i)
     · exact .inl same
     · right
       rw [val]
-      rcases (h.stores apart).operator node st with ⟨-, sent⟩ | ⟨sel, w0, -, flag | cleared, fq⟩
+      rcases (h.stores apart).operator node st with ⟨-, sent, -⟩ | ⟨sel, w0, -, -, flag | cleared, fq⟩
       · refine absurd ?_ (owner_not_strangerIn (hist := hist) (run := run) h.exists_)
         rw [← sent]
         exact h.sender

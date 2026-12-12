@@ -167,7 +167,8 @@ private theorem plainWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
 private theorem operatorWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) (evidence : WriteEvidence F w)
     (store : StoreTo F w (operatorSlot (Lp.owner ref t) a)) :
-    (entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t) ∧
+    (entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t ∧
+      wordAddr (Blanc.Chain.calldataWord F.start.context.calldata 0) = a) ∧
       (Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0) = 0 → (SStoreVal w).toNat % 2 ^ 8 = 0) := by
   let h := Lp.owner ref t
   have watchedInner : pairPre h.toU256 5 ∈ watchedPre ref t a := by
@@ -195,11 +196,13 @@ private theorem operatorWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a
     exact (apart.2 _ (List.mem_append_right _ watchedInner) 0 zeroOffset 4 (by decide)
       ((pairPre_zero _ _).trans (congrArg U256.toNat same.symm))).elim
   | operator entry write =>
-    obtain ⟨op, inner, outer, atKey, cleared⟩ := write
-    have same := (sameInner inner (alignWrite apart zeroOffset outer atKey watchedOuter store).2).1
-    have addresses := congrArg U256.toAddress same
-    refine ⟨?_, cleared⟩
-    simpa only [toAddress_toU256, h, senderOf] using And.intro entry addresses
+    obtain ⟨op, inner, outer, atKey, cleared, decoded⟩ := write
+    obtain ⟨operator, base⟩ := alignWrite apart zeroOffset outer atKey watchedOuter store
+    refine ⟨⟨entry, ?_, ?_⟩, cleared⟩
+    · simpa only [toAddress_toU256, h, senderOf] using
+        congrArg U256.toAddress (sameInner inner base).1
+    · rw [← UniswapV4.PoolManager.calldataWord_eq, UniswapV4.PoolManager.wordAddr_eq_toAddress]
+      exact decoded.symm.trans (by simpa only [toAddress_toU256] using congrArg U256.toAddress operator)
   | nonce write =>
     obtain ⟨holder, index, inner, outer, atKey⟩ := write
     exact ((by decide : (6 : U256) ≠ 5)
