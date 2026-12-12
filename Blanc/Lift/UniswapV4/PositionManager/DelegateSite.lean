@@ -1,6 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.MulticallSites
 import Blanc.Lift.UniswapV4.PositionManager.GasEntry
-import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
+import Blanc.Lift.SelectorMemory
 import Blanc.Lift.SpineJumpIn
 
 /-!
@@ -295,29 +295,14 @@ theorem delegate_site_selector {F x : Frame.Run.Node} (hcode : F.start.context.c
   exact absurd h (by decide)
 
 /-- A calldata selector is a four-byte number. -/
-theorem calldataSelector_lt (cd : Bytes) : calldataSelector cd < 2 ^ 32 := by
-  have hlen : ((cd ++ List.replicate 4 0).take 4).length = 4 := by
-    rw [List.length_take, List.length_append, List.length_replicate]
-    omega
-  obtain ⟨b0, b1, b2, b3, hbytes⟩ := List.length_eq_four.mp hlen
-  unfold calldataSelector
-  rw [hbytes]
-  change (Bytes.toU256.go 0 0 0 0 [0, 0, 0, 0, b0, b1, b2, b3]).toNat < _
-  rw [Bytes.toU256_go_eight, UInt64.ofBytes_eq_halves]
-  have hw (z : UInt32) : z.toUInt64.toNat = z.toNat := rfl
-  simpa only [hw, show UInt32.ofBytes 0 0 0 0 = 0 from rfl, U256.toNat, U128.toNat,
-    show (0 : UInt32).toUInt64 <<< 32 = 0 from rfl, UInt64.zero_or, Nat.zero_shiftLeft, Nat.zero_or,
-    show (0 : UInt64).toNat = 0 from rfl] using UInt32.toNat_lt (UInt32.ofBytes b0 b1 b2 b3)
+theorem calldataSelector_lt (cd : Bytes) : calldataSelector cd < 2 ^ 32 :=
+  Blanc.Lift.calldataSelector_lt cd
 
 /-- The dispatcher's selector word gives the calldata selector. -/
 theorem calldataSelector_of_word {cd : Bytes} {n : Nat} (hn : n < 2 ^ 32)
     (h : Bytes.toU256 (cd.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat = Nat.toU256 n) :
-    calldataSelector cd = n := by
-  have hword := UniswapV4.PoolManager.calldataWord_shr_of_selector (cd := cd) rfl
-    (calldataSelector_lt cd)
-  have heq := congrArg U256.toNat (hword.symm.trans h)
-  rwa [U256.toNat_toU256_of_lt (by have := calldataSelector_lt cd; omega),
-    U256.toNat_toU256_of_lt (by omega)] at heq
+    calldataSelector cd = n :=
+  Blanc.Lift.calldataSelector_of_word hn h
 
 /-- **Every `DELEGATECALL` a position-manager frame reaches is in a `multicall` frame**: in every
 run of a frame of the position manager's code entered at pc `0` with an empty stack, a node at a

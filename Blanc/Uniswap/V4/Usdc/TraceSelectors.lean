@@ -1,5 +1,5 @@
 import Blanc.Lift.CallKeepSite
-import Blanc.Lift.UniswapV4.PositionManager.DelegateSite
+import Blanc.Lift.SelectorMemory
 import Blanc.Uniswap.V4.Proof.RulesOverMoves
 import Blanc.Uniswap.V4.Usdc.V2ApprovalKeys
 
@@ -13,7 +13,6 @@ namespace Blanc.V4.Usdc.Trace
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.BinaryDispatch
 open Blanc.V4.Headline
-open Blanc.Lift.UniswapV4.PositionManager.DelegateSite (calldataSelector_lt)
 
 def debiting : List U256 := [0xa9059cbb, 0x23b872dd, 0x42966c68]
 

@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PositionManager.ShellLoop
 import Blanc.Lift.UniswapV4.PositionManager.ActionKit
 import Blanc.Lift.UniswapV4.PositionManager.PermitKit
+import Blanc.Lift.ReturnDataWord
 
 /-!
 # The `modifyLiquidities` frame's one call sends `unlock` the request's `bytes`
@@ -112,21 +113,6 @@ theorem size_eq {P L : U256} (hi : P.toNat < 2 ^ 64) (lb : L.toNat < 2 ^ 64) :
     (by rw [hsum1, show (Bytes.toU256 [32]).toNat = 32 by decide]; omega)
   rw [U256.toNat_sub, Nat.lowBits_eq, hsum2, hsum1, h36, show (Bytes.toU256 [32]).toNat = 32 by decide]
   omega
-
-/-- A read at a write's start, no longer than the write, returns the written prefix. -/
-theorem _root_.Blanc.Lift.Memory.read_write_take (m : Memory) (i n : Nat) (bs : Bytes) (hn : n ≤ bs.length) :
-    ((m.write i bs).read i n).1 = bs.take n := by
-  rw [Memory.read_eq_map]
-  apply List.ext_getElem?
-  intro k
-  by_cases hk : k < n
-  · have hkb : k < bs.length := by omega
-    rw [List.getElem?_map, List.getElem?_range hk, Option.map_some, List.getElem?_take_of_lt hk,
-      List.getElem?_eq_getElem hkb]
-    rw [Memory.byteAt_write_in (Nat.le_add_right i k) (by omega), Nat.add_sub_cancel_left]
-    simp only [List.getD, List.getElem?_eq_getElem hkb, Option.getD_some]
-  · rw [List.getElem?_map, List.getElem?_eq_none (by rw [List.length_range]; omega),
-      Option.map_none, List.getElem?_eq_none (by rw [List.length_take]; omega)]
 
 /-- **The `unlock` window**: the selector word at `P`, the offset word at `P + 4`, the length word at
 `P + 0x24`, the bytes at `P + 0x44` and a word after them, read from `P` over the rounded length

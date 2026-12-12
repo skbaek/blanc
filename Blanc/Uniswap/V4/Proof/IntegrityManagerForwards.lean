@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.IntegrityManagerSpan
 import Blanc.Uniswap.V4.Proof.IntegrityRequestReach
+import Blanc.Lift.ReturnDataWord
 
 /-!
 # H-fwd: the manager forwards the unlock data, and calls the position manager only back
@@ -765,12 +766,8 @@ theorem toNat_round32_eq {x : U256} (hx : x.toNat + 31 < 2 ^ 256) :
 /-- Reading back the encoder's packet: the selector's first four bytes, the offset word, the length
 word, the data, and the first `p` bytes of the zero word after it. -/
 theorem read_write_prefix (m : Memory) (a : Nat) (bs : Bytes) {n : Nat} (hn : n ≤ bs.length) :
-    ((m.write a bs).read a n).1 = bs.take n := by
-  have h := Memory.read_write_exact m a bs
-  obtain ⟨k, hk⟩ : ∃ k, bs.length = n + k := ⟨bs.length - n, by omega⟩
-  rw [hk, Memory.read_append] at h
-  have := congrArg (List.take n) h
-  rwa [List.take_left' (Memory.read_length _ _ _)] at this
+    ((m.write a bs).read a n).1 = bs.take n :=
+  Memory.read_write_take m a n bs hn
 
 theorem forward_read (M : Memory) (f L : Nat) (sel w20 lw S z : Bytes) (h1 : sel.length = 32)
     (h2 : w20.length = 32) (h3 : lw.length = 32) (hS : S.length = L) (h5 : z.length = 32)
