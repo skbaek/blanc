@@ -65,7 +65,7 @@ theorem Lp.zeroModifyBooks_of_booked
     intro zero
     have h := congrArg U256.toNat zero
     rw [F.liquidity, show (0 : U256).toNat = 0 from rfl] at h
-    omega
+    exact (Nat.ne_of_gt holds) h
   obtain ⟨fits0, fits1⟩ := F.fits fits
   -- The two slots TAKE_PAIR reads.
   have siteRec : site.context.recipient = Posm.addr := childCaller

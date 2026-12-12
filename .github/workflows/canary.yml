@@ -1,11 +1,11 @@
 # ============================================================================
-# ACTIVE — scheduled cross-repo canary (CI plan P2 / Step 7): builds blanc's proofs
-# against jaune *HEAD* instead of the pinned revision, as a daily early-warning
+# MANUAL — cross-repo canary (CI plan P2 / Step 7): builds blanc's proofs
+# against jaune *HEAD* instead of the pinned revision, as an early-warning
 # signal for how much proof-repair a future pin bump will cost.
 #
 # NON-BLOCKING BY DESIGN: never make this a required check. A red canary does
 # NOT mean blanc is broken — blanc's real CI (ci.yml) builds against the PINNED
-# jaune and stays green. Red just means jaune HEAD drifted in a way that will
+# jaune. A canary failure can indicate drift in jaune HEAD that will
 # cost effort at the next bump. Do NOT add continue-on-error (that hides the
 # signal); simply never gate merges on this workflow. Red is the signal working.
 #
@@ -27,8 +27,7 @@
 name: canary (blanc vs jaune@HEAD)
 
 on:
-  schedule:
-    - cron: "0 9 * * *"   # offset from jaune's nightly (07:00 UTC)
+  # Restore the daily 09:00 UTC schedule after the Jaune API migration.
   workflow_dispatch:
 
 permissions:

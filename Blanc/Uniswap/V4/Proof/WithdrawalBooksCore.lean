@@ -409,11 +409,11 @@ theorem Lp.negativeModifyCore_of_booked
     rw [← sqrtEq, ← tickEq]
     exact pLow
   obtain ⟨fHigh, fLow, fIn⟩ := F.word (fees := fees) fits0 fits1 rfl
-  have sum0 : P0 + Lp.feesOwed W t 0 < 2 ^ 127 := by
+  have sum0 : P0 + Lp.feesFor W t Posm.addr 0 < 2 ^ 127 := by
     have h := fits 0
     rw [owedEq 0] at h
     exact h
-  have sum1 : P1 + Lp.feesOwed W t 1 < 2 ^ 127 := by
+  have sum1 : P1 + Lp.feesFor W t Posm.addr 1 < 2 ^ 127 := by
     have h := fits 1
     rw [owedEq 1] at h
     exact h

@@ -396,17 +396,16 @@ theorem Lp.callbackWorld_count_clear {S : List Bytes} {W : World} {a : Address}
 
 /-! ### The two slots TAKE_PAIR reads -/
 
-/-- **The slot TAKE_PAIR reads for a currency of the pool** is the position manager's delta slot
-in that currency: the callback's frame runs as the position manager, and its call data holds the
-pool's two currencies. -/
+/-- **The slot TAKE_PAIR reads for a currency of the pool** belongs to the owner
+running the callback. Its call data holds the pool's two currencies. -/
 theorem Lp.takeKey_eq {W : World} {t : U256} {x min0 min1 : Nat} {recipient : Address}
-    {site : Frame.Running} (siteRec : site.context.recipient = Posm.addr)
+    {o : Address} {site : Frame.Running} (siteRec : site.context.recipient = o)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     currencyDeltaKey site.context (cw site.context 0x224) =
-        Nat.toU256 (hashSlot (deltaPre Posm.addr (Lp.poolKey W t).currency0) 0) ∧
+        Nat.toU256 (hashSlot (deltaPre o (Lp.poolKey W t).currency0) 0) ∧
       currencyDeltaKey site.context (cw site.context 0x244) =
-        Nat.toU256 (hashSlot (deltaPre Posm.addr (Lp.poolKey W t).currency1) 0) := by
+        Nat.toU256 (hashSlot (deltaPre o (Lp.poolKey W t).currency1) 0) := by
   have word0 : cw site.context 0x224 = (Lp.poolKey W t).currency0.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
     rw [sitePacket]
@@ -416,13 +415,13 @@ theorem Lp.takeKey_eq {W : World} {t : U256} {x min0 min1 : Nat} {recipient : Ad
     rw [sitePacket]
     exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x244 18 _ (by decide +kernel) rfl
   have key : ∀ c : Address, currencyDeltaKey site.context c.toU256 =
-      Nat.toU256 (hashSlot (deltaPre Posm.addr c) 0) := by
+      Nat.toU256 (hashSlot (deltaPre o c) 0) := by
     intro c
     have h : currencyDeltaKey site.context c.toU256 =
         PoolManager.deltaSlotU256 site.context.recipient.toU256 (c.toU256.and addrMask) :=
       (takePair_debitSlot site.context c.toU256).symm
     rw [h, and_mask160_addr, siteRec]
-    exact Proof.deltaSlotU256_eq Posm.addr c
+    exact Proof.deltaSlotU256_eq o c
   rw [word0, word1]
   exact ⟨key _, key _⟩
 
