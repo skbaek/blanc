@@ -58,7 +58,7 @@ theorem Lp.FirstPaysOut.apart {c0 : Address} {B0 B : RuleBook} {r : Address} {g 
 take's payment (`Lp.firstPayment`: ether, or token `B0`) and the second take's transfer of `B`.
 Each take is the call to the manager on the TAKE_PAIR's packet for its currency, the selected
 recipient and its credit (`TakeOfPair`). -/
-structure Lp.EtherTokenPaymentSites (root : CallMade) (site : Frame.Running) (p : Nat)
+structure Lp.EtherTokenPaymentSitesAt (seenAt : CallMade → Prop) (site : Frame.Running) (p : Nat)
     (before : World) (seeds : List Bytes) (B0 B : RuleBook) (r : Address) : Prop where
   ether :
     let ctx := site.context
@@ -70,7 +70,7 @@ structure Lp.EtherTokenPaymentSites (root : CallMade) (site : Frame.Running) (p 
       take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = before →
       takePairCredit ctx before first ≠ 0 → TakeOfPair first selected (takePairCredit ctx before first) take →
       Lp.TakeNested take (first.and addrMask) posted (Lp.TransferTracked seeds) ∧
-      Lp.TakeNested take (first.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+      Lp.TakeNested take (first.and addrMask) posted (fun child => ∃ c, Lp.ReachedPaymentAt seenAt child c ∧
         IsManagerCall (Lp.firstPayment first B0 r (takePairCredit ctx before first)) c.call)
   token :
     let ctx := site.context
@@ -82,8 +82,11 @@ structure Lp.EtherTokenPaymentSites (root : CallMade) (site : Frame.Running) (p 
       TakeOfPair other selected (takePairCredit ctx take.checkpoint.world other) take →
       let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx other)
       Lp.TakeNested take (other.and addrMask) posted (Lp.TransferTracked seeds) ∧
-      Lp.TakeNested take (other.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+      Lp.TakeNested take (other.and addrMask) posted (fun child => ∃ c, Lp.ReachedPaymentAt seenAt child c ∧
         IsManagerCall (.transfer B.token.addr r (takePairCredit ctx take.checkpoint.world other)) c.call)
+
+/-- The two payment sites in a position manager withdrawal. -/
+abbrev Lp.EtherTokenPaymentSites (root : CallMade) := Lp.EtherTokenPaymentSitesAt (Lp.inWithdrawal root)
 
 /-- **A take's transfer keeps `carry`**: from a checkpoint world where `carry` holds, every world
 the transfer frame settles in successfully has `carry`. This is the per-child premise of the payout's
@@ -161,10 +164,19 @@ theorem Lp.takePair_openCount {C ctx : CallContext} {before : World} {B : RuleBo
     · rw [ite_eq_right highZero] at counted
       exact .inr ⟨(congrArg U256.toNat counted).le, live⟩
 
-/-- `Lp.pair_finishTakePairKept` by currency and tariff: the pair needs
-`takePairBodyGasOf first other T0 36600 g0 g1` (an ERC-20 first arm priced as one, an ether first
-arm with its send charged at most `T0`, `PairTariffs`). -/
-theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade}
+/-- At each reached payment the recipient or token must answer, including when a
+later failure would discard the call. The token case also identifies the two currencies. -/
+def Lp.FirstAnswersAt (seenAt : CallMade → Prop) (c0 : Address) (B0 B : RuleBook) (r : Address)
+    (g d : Nat) : Prop :=
+  if c0 = 0 then ∀ c, seenAt c → ¬ Lp.Ours c.call.message.context → EtherPaymentAnswers r g d c
+  else B0.token.addr = c0 ∧ c0 ≠ B.token.addr ∧
+    (∀ c, seenAt c → ¬ Lp.Ours c.call.message.context → TransferAnswers B0 r g d c) ∧
+    ∀ context : CallContext, context.recipient = c0 → ¬ Lp.Ours context
+
+/-- Fund the two takes using the trace records supplied at their own payment sites.
+The first payment preserves coverage and zero allowances for the second token.
+The caller of the manager need not be the position manager. -/
+theorem Lp.pair_finishTakePairKeptAtOfSeen (query : QueryObservation) {seenAt : CallMade → Prop}
     {site : Frame.Running} {C : CallContext} {before : World} {v : Vals}
     {prior : List (CallView.Call → List CallView.Item → Prop)} {m : Memory}
     {G cost p g0 g1 d0 d1 T0 : Nat} {high low : U256} {r c0 : Address} {B0 B : RuleBook}
@@ -184,10 +196,11 @@ theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade
     (covered0 : c0 ≠ 0 → TokenState (seeds ++ listed) B0.token U0 before K0) (pending0 : 0 ≤ U0)
     (covered : TokenState (seeds ++ listed) B.token U before K) (pending : 0 ≤ U)
     (zero : ∀ spender, B.allowance before manager spender = 0)
-    (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (admitted : Lp.Admits r)
     (tokenOutside : ∀ context : CallContext, context.recipient = B.token.addr → ¬ Lp.Ours context)
-    (firstPays : Lp.FirstPaysOut c0 B0 B r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
-    (rules : KeepsRulesInside B root.attempt)
+    (firstPays : Lp.FirstAnswersAt seenAt c0 B0 B r g0 d0)
+    (tokenPays : ∀ c, seenAt c → ¬ Lp.Ours c.call.message.context → TransferAnswers B r g1 d1 c)
+    (rules : Lp.PaymentRulesAt seenAt B)
     (posted : ∀ w key, carry w → carry (takePostedWorld w managerWord.toAddress key)) :
     let ctx := site.context
     let first := cw ctx 0x224
@@ -200,7 +213,7 @@ theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade
     tget before C key0 = high → tget before C key1 = low →
     tget before C PoolManager.countSlotU256 = (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) →
     TakePairStage ctx before first selected → TakePairStage ctx before other selected →
-    Lp.EtherTokenPaymentSites root site p before seeds B0 B r → Lp.EtherTokenKeepSites site p before carry →
+    Lp.EtherTokenPaymentSitesAt seenAt site p before seeds B0 B r → Lp.EtherTokenKeepSites site p before carry →
     PairTariffs site p first other selected before T0 36600 →
     ∃ out W1, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (CallView.CallsAre · (prior ++ takePairObservedCallsAt query ctx first other selected high low before W1
@@ -222,7 +235,11 @@ theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade
     exact fun h => nonzeroToken (Address.toU256_inj h)
   have key0Eq : key0 = Nat.toU256 (hashSlot (deltaPre ctx.recipient c0) 0) := by rw [show key0 = currencyDeltaKey ctx first from rfl, keyWord, firstWord]
   have key1Eq : key1 = Nat.toU256 (hashSlot (deltaPre ctx.recipient B.token.addr) 0) := by rw [show key1 = currencyDeltaKey ctx other from rfl, keyWord, addr]
-  have apart01 : c0 ≠ B.token.addr := Lp.FirstPaysOut.distinct fun _ => firstPays
+  have apart01 : c0 ≠ B.token.addr := by
+    by_cases ether : c0 = 0
+    · exact ether ▸ B.token.addr_ne_zero.symm
+    · rw [Lp.FirstAnswersAt, ite_eq_right ether] at firstPays
+      exact firstPays.2.1
   obtain ⟨keys, notCount0, notCount1⟩ := Lp.takeKeys_apart apart member0 tokenMember apart01
   rw [← key0Eq, ← key1Eq] at keys
   rw [← key0Eq] at notCount0
@@ -272,14 +289,14 @@ theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade
         tget w C (currencyDeltaKey ctx other) = tget posted0 C (currencyDeltaKey ctx other)) := by
       by_cases ether : c0 = 0
       · have native : first.and addrMask = 0 := by rw [and_mask160, firstWord, ether]; rfl
-        simp only [Lp.FirstPaysOut, ether, ↓reduceIte] at firstPays
+        simp only [Lp.FirstAnswersAt, ether, ↓reduceIte] at firstPays
         rw [native] at track
         rw [Lp.firstPayment, native, ite_eq_left rfl] at payments
         rw [native]
         exact Lp.firstEtherTake_countPost managerCtx native stage0 live nonzeroToken tag apart
-          (ether ▸ member0) (fits ether) admitted ours firstPays rules zero covered stage stageCode track
+          (ether ▸ member0) (fits ether) admitted firstPays rules zero covered stage stageCode track
           payments
-      · simp only [Lp.FirstPaysOut, ether, ↓reduceIte] at firstPays
+      · simp only [Lp.FirstAnswersAt, ether, ↓reduceIte] at firstPays
         obtain ⟨addr0, distinct, pays0, outside0⟩ := firstPays
         have tokenWord : first.toAddress = B0.token.addr := firstWord.trans addr0.symm
         have notNative : ¬ first.and addrMask = 0 := by
@@ -297,7 +314,7 @@ theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade
         have smallGrant : take.message.gas < 2 ^ 63 := by omega
         have open01 := Lp.takePair_openCount managerCtx addr lowRead count
         exact Lp.firstTokenTake_countPost managerCtx world tokenWord (fun h => distinct (addr0.symm.trans h))
-          stage0 live tag apart (addr0 ▸ member0) tokenMember open01 ours
+          stage0 live tag apart (addr0 ▸ member0) tokenMember open01
           (fun context hc => outside0 context (hc.trans addr0)) pays0 childFork smallGrant
           (covered0 ether) pending0 rules zero covered stage stageCode track payments
     refine Lp.takeTransfer_of_frames firstPost (keeps.ether cut take path pc spawn stack world live pair)
@@ -327,10 +344,70 @@ theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade
       rw [takePostedWorld_state]
       exact carried.2
     refine Lp.takeTransfer_of_frames (Lp.secondTokenTake_countPost managerCtx apart carried.1.1 pending credit
-      openCount tokenMember addr small live ours tokenOutside tokenPays childFork smallGrant payments track
+      openCount tokenMember addr small live tokenOutside tokenPays childFork smallGrant payments track
       protectedManager) (keeps.token cut take ⟨prefixPath⟩ pc spawn stack live pair) fun nested result checkpoint kept => ?_
     refine ⟨fun start => ?_, result.post⟩
     exact kept (by rw [checkpoint]; exact posted _ _ (carriedFrom start)) _ _ _ _ _ _ result.settled
+
+/-- `Lp.pair_finishTakePairKept` by currency and tariff: the pair needs
+`takePairBodyGasOf first other T0 36600 g0 g1` (an ERC-20 first arm priced as one, an ether first
+arm with its send charged at most `T0`, `PairTariffs`). -/
+theorem Lp.pair_finishTakePairKeptAt (query : QueryObservation) {root : CallMade}
+    {site : Frame.Running} {C : CallContext} {before : World} {v : Vals}
+    {prior : List (CallView.Call → List CallView.Item → Prop)} {m : Memory}
+    {G cost p g0 g1 d0 d1 T0 : Nat} {high low : U256} {r c0 : Address} {B0 B : RuleBook}
+    {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
+    (req : Req site.context v)
+    (reached : ReachKeeps site (CallView.CallsAre · prior) fun q =>
+      q.pc = 0x379e ∧ q.context = site.context ∧ Sh before q.state ((callRest v).drop 11) m G cost)
+    (notStatic : site.context.isStatic = false) (depth : 2 + max d0 d1 ≤ site.context.depthLeft)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256) (pointer : p = 0x280 ∨ p = 0x320)
+    (budget : cost + 650 + takePairBodyGasOf (cw site.context 0x224) (cw site.context 0x244) T0 36600
+      g0 g1 ≤ G) (width : G < 2 ^ 256)
+    (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
+    (managerCtx : C.recipient = managerWord.toAddress) (fits : c0 = 0 → totalEther before.state < 2 ^ 256)
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (member0 : deltaPre site.context.recipient c0 ∈ seeds ++ listed)
+    (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
+    (covered0 : c0 ≠ 0 → TokenState (seeds ++ listed) B0.token U0 before K0) (pending0 : 0 ≤ U0)
+    (covered : TokenState (seeds ++ listed) B.token U before K) (pending : 0 ≤ U)
+    (zero : ∀ spender, B.allowance before manager spender = 0)
+    (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (tokenOutside : ∀ context : CallContext, context.recipient = B.token.addr → ¬ Lp.Ours context)
+    (firstPays : Lp.FirstPaysOut c0 B0 B r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
+    (rules : KeepsRulesInside B root.attempt)
+    (posted : ∀ w key, carry w → carry (takePostedWorld w managerWord.toAddress key)) :
+    let ctx := site.context
+    let first := cw ctx 0x224
+    let other := cw ctx 0x244
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
+    let key0 := currencyDeltaKey ctx first
+    let key1 := currencyDeltaKey ctx other
+    first.toAddress = c0 → other.toAddress = B.token.addr → B.token.addr ≠ 0 →
+    (before.state.get (other.and addrMask).toAddress).code.size ≠ 0 →
+    tget before C key0 = high → tget before C key1 = low →
+    tget before C PoolManager.countSlotU256 = (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) →
+    TakePairStage ctx before first selected → TakePairStage ctx before other selected →
+    Lp.EtherTokenPaymentSites root site p before seeds B0 B r → Lp.EtherTokenKeepSites site p before carry →
+    PairTariffs site p first other selected before T0 36600 →
+    ∃ out W1, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
+      (CallView.CallsAre · (prior ++ takePairObservedCallsAt query ctx first other selected high low before W1
+        g0 d0 g1 d1)) ∧
+      TokenState (seeds ++ listed) B.token U W1 K ∧ deltaCount W1 ≤ 1 ∧
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 ∧
+      (carry before → carry out.world) := by
+  refine Lp.pair_finishTakePairKeptAtOfSeen (seenAt := Lp.inWithdrawal root) query req reached
+    notStatic depth size free pointer budget width siteGas managerCtx fits apart member0 tokenMember
+    covered0 pending0 covered pending zero admitted tokenOutside ?_ ?_ (rules.at_payment ours) posted
+  · unfold Lp.FirstAnswersAt
+    unfold Lp.FirstPaysOut at firstPays
+    split
+    · rw [ite_eq_left (by assumption)] at firstPays
+      exact fun c found outside => firstPays.at_raw_payment ours outside found
+    · rw [ite_eq_right (by assumption)] at firstPays
+      obtain ⟨addr, distinct, pays, outside⟩ := firstPays
+      exact ⟨addr, distinct, fun c found ext => pays.at_raw_payment ours ext found, outside⟩
+  · exact fun c found outside => tokenPays.at_raw_payment ours outside found
 
 /-- From the decoded TAKE_PAIR, the native and token payout rules fund the
 two arms and the callback returns with the manager's open-delta count zero.
@@ -379,126 +456,12 @@ theorem Lp.pair_finishTakePairKept (query : QueryObservation) {root : CallMade}
       (carry before → carry out.world) := by
   intro ctx first other selected key0 key1 firstWord addr nonzeroToken code
     highRead lowRead count stage0 stage1 sites keeps
-  let posted0 := takePostedWorld before managerWord.toAddress key0
-  let posted1 := fun w => takePostedWorld w managerWord.toAddress key1
-  have keyWord (raw : U256) : currencyDeltaKey ctx raw =
-      Nat.toU256 (hashSlot (deltaPre ctx.recipient raw.toAddress) 0) := by
-    have hk : currencyDeltaKey ctx raw = PoolManager.deltaSlotU256 ctx.recipient.toU256 (raw.and addrMask) :=
-      (takePair_debitSlot ctx raw).symm
-    rw [hk, and_mask160, Proof.deltaSlotU256_eq]
-  have tag : other.and addrMask ≠ 0 := by
-    rw [and_mask160, addr]
-    exact fun h => nonzeroToken (Address.toU256_inj h)
-  have key0Eq : key0 = Nat.toU256 (hashSlot (deltaPre ctx.recipient c0) 0) := by rw [show key0 = currencyDeltaKey ctx first from rfl, keyWord, firstWord]
-  have key1Eq : key1 = Nat.toU256 (hashSlot (deltaPre ctx.recipient B.token.addr) 0) := by rw [show key1 = currencyDeltaKey ctx other from rfl, keyWord, addr]
-  have apart01 : c0 ≠ B.token.addr := Lp.FirstPaysOut.distinct fun _ => firstPays
-  obtain ⟨keys, notCount0, notCount1⟩ := Lp.takeKeys_apart apart member0 tokenMember apart01
-  rw [← key0Eq, ← key1Eq] at keys
-  rw [← key0Eq] at notCount0
-  rw [← key1Eq] at notCount1
-  have flag := (deltaWord_ne_constants apart member0).2.symm
-  rw [← key0Eq] at flag
-  let inner := fun w => ((TokenState (seeds ++ listed) B.token U w K ∧
-    ∀ spender, B.allowance w manager spender = 0) ∧ w.state.Protected manager) ∧
-    (carry before → carry w)
-  have protectedAt {w : World} (installed : (w.state.get managerWord.toAddress).code = PoolManager.code) :
-      w.state.Protected manager := by
-    rw [← managerWord_toAddress]
-    exact Lp.manager_protected installed
-  have finish := takePair_finishFromPrefix_countZeroFinalWithQueries query true (carry := inner)
-    (final := fun w => carry before → carry w) req reached notStatic depth
-    size free pointer budget width managerCtx (key0 := key0) (key1 := key1) rfl rfl keys
-    notCount0 notCount1 highRead lowRead count (fun _ h => h.2) stage0
-    (fun _ => ⟨⟨⟨⟨covered, zero⟩, protectedAt stage0.installed⟩, id⟩, stage1⟩)
-  suffices witnessed : ∃ out W1, RunKeeps site
-      (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (CallView.CallsAre · (prior ++ takePairObservedCalls query ctx first other selected high low before W1
-        (some (g0, d0)) (some (g1, d1)))) ∧
-      inner W1 ∧ tget W1 C PoolManager.countSlotU256 = (if low = 0 then 0 else 1) ∧
-      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 ∧
-      (carry before → carry out.world) by
-    obtain ⟨out, W1, run, carried, openCount, zeroCount, kept⟩ := witnessed
-    refine ⟨out, W1, run, carried.1.1.1, ?_, zeroCount, kept⟩
-    unfold tget at openCount
-    rw [managerCtx, managerWord_toAddress, PoolManager.countSlotU256_eq] at openCount
-    by_cases empty : low = 0
-    · rw [ite_eq_left empty] at openCount
-      exact (congrArg U256.toNat openCount).le.trans (Nat.zero_le 1)
-    · rw [ite_eq_right empty] at openCount
-      exact (congrArg U256.toNat openCount).le
-  apply finish
-  · intro cut take path pc spawn stack world live pair
-    obtain ⟨track, payments⟩ := sites.ether cut take path pc spawn stack world live pair
-    have stage := Lp.takePairStage_posted stage1 keys.symm notCount1 flag
-    have stageCode : (posted0.state.get (other.and addrMask).toAddress).code.size ≠ 0 := by
-      rw [takePostedWorld_state]
-      exact code
-    have firstPost : TakePairTransferWithPostedWorld take (first.and addrMask) posted0 g0 d0 (fun w =>
-        (TokenState (seeds ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0) ∧
-        TakePairStage ctx w other selected ∧
-        tget w C PoolManager.countSlotU256 = tget posted0 C PoolManager.countSlotU256 ∧
-        tget w C (currencyDeltaKey ctx other) = tget posted0 C (currencyDeltaKey ctx other)) := by
-      by_cases ether : c0 = 0
-      · have native : first.and addrMask = 0 := by rw [and_mask160, firstWord, ether]; rfl
-        simp only [Lp.FirstPaysOut, ether, ↓reduceIte] at firstPays
-        rw [native] at track
-        rw [Lp.firstPayment, native, ite_eq_left rfl] at payments
-        rw [native]
-        exact Lp.firstEtherTake_countPost managerCtx native stage0 live nonzeroToken tag apart
-          (ether ▸ member0) (fits ether) admitted ours firstPays rules zero covered stage stageCode track
-          payments
-      · simp only [Lp.FirstPaysOut, ether, ↓reduceIte] at firstPays
-        obtain ⟨addr0, distinct, pays0, outside0⟩ := firstPays
-        have tokenWord : first.toAddress = B0.token.addr := firstWord.trans addr0.symm
-        have notNative : ¬ first.and addrMask = 0 := by
-          rw [and_mask160, tokenWord]
-          exact fun h => B0.token.addr_ne_zero (Address.toU256_inj h)
-        rw [Lp.firstPayment, ite_eq_right notNative] at payments
-        obtain ⟨prefixPath⟩ := path
-        have siteFork := Frame.Run.prefix_induction (P := fun q => q.context.block.rules.stateGas = none)
-          (fun _ h => h) (fun _ _ _ h => h) prefixPath req.fork.noStateGas
-        obtain ⟨_, message⟩ := step_spawn_message spawn
-        have childFork : take.message.context.block.rules.stateGas = none := by
-          rwa [(MessageOp.step_spawn_context message).1]
-        have grant := (step_gasBound cut _ spawn).1
-        have below := prefixPath.gasMeasure_le.trans_lt siteGas
-        have smallGrant : take.message.gas < 2 ^ 63 := by omega
-        have open01 := Lp.takePair_openCount managerCtx addr lowRead count
-        exact Lp.firstTokenTake_countPost managerCtx world tokenWord (fun h => distinct (addr0.symm.trans h))
-          stage0 live tag apart (addr0 ▸ member0) tokenMember open01 ours
-          (fun context hc => outside0 context (hc.trans addr0)) pays0 childFork smallGrant
-          (covered0 ether) pending0 rules zero covered stage stageCode track payments
-    refine Lp.takeTransfer_of_frames firstPost (keeps.ether cut take path pc spawn stack world live pair)
-      fun nested result checkpoint kept => ?_
-    refine ⟨⟨⟨result.post.1, protectedAt result.post.2.1.installed⟩, fun start => ?_⟩, result.post.2⟩
-    exact kept (by rw [checkpoint]; exact posted _ _ start) _ _ _ _ _ _ result.settled
-  · intro cut take path pc spawn stack credit openCount h pair
-    obtain ⟨⟨carried, carriedFrom⟩, live⟩ := h
-    obtain ⟨track, payments⟩ := sites.token cut take path pc spawn stack live pair
-    obtain ⟨prefixPath⟩ := path
-    have siteFork := Frame.Run.prefix_induction (P := fun q => q.context.block.rules.stateGas = none)
-      (fun _ h => h) (fun _ _ _ h => h) prefixPath req.fork.noStateGas
-    obtain ⟨_, message⟩ := step_spawn_message spawn
-    have childFork : take.message.context.block.rules.stateGas = none := by
-      rwa [(MessageOp.step_spawn_context message).1]
-    have grant := (step_gasBound cut _ spawn).1
-    have below := prefixPath.gasMeasure_le.trans_lt siteGas
-    have smallGrant : take.message.gas < 2 ^ 63 := by omega
-    have rawCredit : takePairCredit ctx before other = low := by
-      simpa only [tget, managerCtx, takePairCredit] using lowRead
-    have nowCredit : takePairCredit ctx take.checkpoint.world other = low := by
-      simpa only [tget, managerCtx, takePairCredit] using credit
-    have small := stage1.fits (fun hz => live (nowCredit.trans (rawCredit.symm.trans hz)))
-    rw [rawCredit] at small
-    have protectedManager : (posted1 take.checkpoint.world).state.Protected manager := by
-      change (takePostedWorld _ _ _).state.Protected manager
-      rw [takePostedWorld_state]
-      exact carried.2
-    refine Lp.takeTransfer_of_frames (Lp.secondTokenTake_countPost managerCtx apart carried.1.1 pending credit
-      openCount tokenMember addr small live ours tokenOutside tokenPays childFork smallGrant payments track
-      protectedManager) (keeps.token cut take ⟨prefixPath⟩ pc spawn stack live pair) fun nested result checkpoint kept => ?_
-    refine ⟨fun start => ?_, result.post⟩
-    exact kept (by rw [checkpoint]; exact posted _ _ (carriedFrom start)) _ _ _ _ _ _ result.settled
+  have bound := Nat.le_trans (Nat.add_le_add_left
+    (takePairBodyGasOf_le first other 36600 36600 g0 g1) (cost + 650)) budget
+  exact Lp.pair_finishTakePairKeptAt query req reached notStatic depth size free pointer bound
+    width siteGas managerCtx fits apart member0 tokenMember covered0 pending0 covered pending zero
+    ours admitted tokenOutside firstPays tokenPays rules posted firstWord addr nonzeroToken code
+    highRead lowRead count stage0 stage1 sites keeps (PairTariffs.worst _ _ _ _ _ _)
 
 /-- `Lp.pair_finishTakePairKept` with no carry. -/
 theorem Lp.pair_finishTakePair (query : QueryObservation) {root : CallMade}
@@ -575,11 +538,11 @@ theorem Lp.takeSpawn_isManagerCall {take nested : Frame} {made : CallView.Call}
     rw [GoesTo, message, callee]
     exact ⟨callee ▸ target, rfl⟩
   by_cases ether : cur.and addrMask = 0
-  · rw [if_pos ether] at branch ⊢
+  · rw [ite_eq_left ether] at branch ⊢
     obtain ⟨callee, value, data⟩ := branch
     rw [toAddress_toU256] at callee
     exact ⟨sent, goes _ callee, by rw [message, value], by rw [message, data]⟩
-  · rw [if_neg ether] at branch ⊢
+  · rw [ite_eq_right ether] at branch ⊢
     obtain ⟨callee, value, data⟩ := branch
     rw [and_mask160, toAddress_toU256] at callee
     have nonzero : cur.toAddress ≠ 0 := fun zero => ether (by rw [and_mask160, zero]; rfl)
@@ -590,8 +553,8 @@ theorem Lp.takeSpawn_isManagerCall {take nested : Frame} {made : CallView.Call}
 
 /-- **The two take sites, as the withdrawal's trace reaches them**: at the same sites as
 `Lp.EtherTokenPaymentSites`, each take's nested call is tracked by the seeds and is reached as a
-call `c` recorded under `root`, made from the take's context. -/
-structure Lp.EtherTokenReachedSites (root : CallMade) (site : Frame.Running) (p : Nat)
+call `c` satisfying `seenAt`, made from the take's context. -/
+structure Lp.EtherTokenReachedSitesAt (seenAt : CallMade → Prop) (site : Frame.Running) (p : Nat)
     (before : World) (seeds : List Bytes) : Prop where
   ether :
     let ctx := site.context
@@ -604,7 +567,7 @@ structure Lp.EtherTokenReachedSites (root : CallMade) (site : Frame.Running) (p 
       takePairCredit ctx before first ≠ 0 → TakeOfPair first selected (takePairCredit ctx before first) take →
       Lp.TakeNested take (first.and addrMask) posted (Lp.TransferTracked seeds) ∧
       Lp.TakeNested take (first.and addrMask) posted (fun child =>
-        ∃ c, c.call.caller = some take.message.context ∧ Lp.ReachedPayment root child c)
+        ∃ c, c.call.caller = some take.message.context ∧ Lp.ReachedPaymentAt seenAt child c)
   token :
     let ctx := site.context
     let other := cw ctx 0x244
@@ -616,19 +579,22 @@ structure Lp.EtherTokenReachedSites (root : CallMade) (site : Frame.Running) (p 
       let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx other)
       Lp.TakeNested take (other.and addrMask) posted (Lp.TransferTracked seeds) ∧
       Lp.TakeNested take (other.and addrMask) posted (fun child =>
-        ∃ c, c.call.caller = some take.message.context ∧ Lp.ReachedPayment root child c)
+        ∃ c, c.call.caller = some take.message.context ∧ Lp.ReachedPaymentAt seenAt child c)
+
+/-- The reached sites under the position manager's call. -/
+abbrev Lp.EtherTokenReachedSites (root : CallMade) := Lp.EtherTokenReachedSitesAt (Lp.inWithdrawal root)
 
 /-- **The payment roles at the two take sites.** Where the trace reaches each take's nested call
-(`Lp.EtherTokenReachedSites`), the call is the manager's payment to `r` of the take's credit: ether
+(`Lp.EtherTokenReachedSitesAt`), the call is the manager's payment to `r` of the take's credit: ether
 or `B0`'s token for the first take, `B`'s token for the second, when the TAKE_PAIR's selected
 recipient is `r`, a token first currency is `B0`'s token, and the second currency is `B`'s. -/
-theorem Lp.EtherTokenPaymentSites.of_reached {root : CallMade} {site : Frame.Running} {p : Nat}
+theorem Lp.EtherTokenPaymentSitesAt.of_reached {seenAt : CallMade → Prop} {site : Frame.Running} {p : Nat}
     {before : World} {seeds : List Bytes} {B0 B : RuleBook} {r : Address}
-    (reached : Lp.EtherTokenReachedSites root site p before seeds)
+    (reached : Lp.EtherTokenReachedSitesAt seenAt site p before seeds)
     (recipient : (takePairRecipient site.context before (cw site.context 0x264)).toAddress = r)
     (token0 : (cw site.context 0x224).and addrMask ≠ 0 → (cw site.context 0x224).toAddress = B0.token.addr)
     (token1 : (cw site.context 0x244).toAddress = B.token.addr) :
-    Lp.EtherTokenPaymentSites root site p before seeds B0 B r := by
+    Lp.EtherTokenPaymentSitesAt seenAt site p before seeds B0 B r := by
   refine ⟨?_, ?_⟩
   · intro ctx first selected posted cut take path pc spawn stack world live pair
     obtain ⟨tracked, seen⟩ := reached.ether cut take path pc spawn stack world live pair
@@ -640,9 +606,9 @@ theorem Lp.EtherTokenPaymentSites.of_reached {root : CallMade} {site : Frame.Run
     rw [recipient] at role
     unfold Lp.firstPayment
     by_cases ether : first.and addrMask = 0
-    · rwa [if_pos ether] at role ⊢
-    · rw [if_neg ether, token0 ether] at role
-      rwa [if_neg ether]
+    · rwa [ite_eq_left ether] at role ⊢
+    · rw [ite_eq_right ether, token0 ether] at role
+      rwa [ite_eq_right ether]
   · intro ctx other selected cut take path pc spawn stack live pair posted
     obtain ⟨tracked, seen⟩ := reached.token cut take path pc spawn stack live pair
     refine ⟨tracked, fun running nestedSite nested entered nestedPath atCall spawned checkpoint transfer => ?_⟩
@@ -653,6 +619,16 @@ theorem Lp.EtherTokenPaymentSites.of_reached {root : CallMade} {site : Frame.Run
     have tokenWord : other.and addrMask ≠ 0 := by
       rw [and_mask160, token1]
       exact fun h => B.token.addr_ne_zero (Address.toU256_inj h)
-    rwa [recipient, if_neg tokenWord, token1] at role
+    rwa [recipient, ite_eq_right tokenWord, token1] at role
+
+/-- Read the same roles from a position manager withdrawal. -/
+theorem Lp.EtherTokenPaymentSites.of_reached {root : CallMade} {site : Frame.Running} {p : Nat}
+    {before : World} {seeds : List Bytes} {B0 B : RuleBook} {r : Address}
+    (reached : Lp.EtherTokenReachedSites root site p before seeds)
+    (recipient : (takePairRecipient site.context before (cw site.context 0x264)).toAddress = r)
+    (token0 : (cw site.context 0x224).and addrMask ≠ 0 → (cw site.context 0x224).toAddress = B0.token.addr)
+    (token1 : (cw site.context 0x244).toAddress = B.token.addr) :
+    Lp.EtherTokenPaymentSites root site p before seeds B0 B r :=
+  Lp.EtherTokenPaymentSitesAt.of_reached reached recipient token0 token1
 
 end Blanc.V4

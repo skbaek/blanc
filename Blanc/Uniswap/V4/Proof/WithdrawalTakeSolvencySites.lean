@@ -147,4 +147,15 @@ theorem EtherPaysOut.at_raw_payment {root : CallMade} {made : Call} {inside : Li
   have recorded := pays _ (by rw [contractCalls_eq]; exact payment_mem_withdrawalAttempt ours outside found)
   exact recorded
 
+/-- The rule for the successful payment includes precisely the work it retained. -/
+theorem KeepsRulesInside.at_payment {root : CallMade} {B : RuleBook}
+    (rules : KeepsRulesInside B root.attempt) (ours : Lp.Ours root.call.message.context)
+    (c : CallMade) (found : Item.call c.call c.inside c.after ∈ ownCalls root.inside)
+    (outside : ¬ Lp.Ours c.call.message.context) (success : succeeded c.call.result = true) :
+    RulesOver B c.call.start [.call c.call (keeping (fun _ => False) c.inside) c.after] c.after := by
+  have listed := payment_mem_withdrawalAttempt ours outside found
+  rw [ite_eq_left success] at listed
+  exact rules ⟨c.call, keeping (fun _ => False) c.inside, c.after⟩
+    (by rw [contractCalls_eq]; exact listed) outside
+
 end Blanc.V4.Headline
