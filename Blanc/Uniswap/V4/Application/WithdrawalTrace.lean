@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Application.SystemCalls
+import Blanc.Uniswap.V4.Headline.WithdrawalPays
 
 /-!
 # Conduct of a withdrawal in the block immediately after the reading
@@ -17,10 +18,7 @@ def NoPositionManagerCalls (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     ¬ Lp.RunsPosm made.message.context
 
-/-- When the owner reads the preceding block end, call observations suffice
-for all three conduct premises. For calls that run the position manager in
-the withdrawal itself, the observation gives their senders. -/
-theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
+private theorem conductFromTrace {hist : History} {readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
@@ -29,7 +27,8 @@ theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
     (owner : held.owner ≠ 0) :
-    KeptAsReadThroughout hist readAt landing execution held ∧
+    (∀ read, OwnersSideQuietThroughout hist readAt landing execution read held.t) ∧
+      KeptAsReadThroughout hist readAt landing execution held ∧
       CallersApartThroughout hist readAt landing execution held ∧
       NoCallFromZeroThroughout hist readAt landing execution := by
   have before : NoPositionManagerCalls (didSoFar landing) :=
@@ -41,7 +40,9 @@ theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
     intro blk member
     rw [noLater] at member
     contradiction
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro read
+    exact span fun _ absent made inside after member posm => (absent made inside after member posm).elim
   · intro read _
     constructor
     · exact span fun _ absent made inside after member posm => (absent made inside after member posm).elim
@@ -57,5 +58,40 @@ theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
       · exact h.symm ▸ owner
       · rw [h]
         decide
+
+/-- When the owner reads the preceding block end, call observations suffice
+for all three conduct premises. For calls that run the position manager in
+the withdrawal itself, the observation gives their senders. -/
+theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
+    (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
+    (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
+    (earlier : NoPositionManagerCalls (txsDid landing))
+    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+      NoPositionManagerCalls c.inside)
+    (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
+      Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
+    (owner : held.owner ≠ 0) :
+    KeptAsReadThroughout hist readAt landing execution held ∧
+      CallersApartThroughout hist readAt landing execution held ∧
+      NoCallFromZeroThroughout hist readAt landing execution :=
+  (conductFromTrace landing execution held last quiet earlier outside senders owner).2
+
+/-- The same observations give the owner's conduct for the payment theorem.
+Storage separation is a separate premise, which call targets cannot establish. -/
+theorem withdrawalPaysConduct_of_call_trace {hist : History} {readAt : Nat}
+    (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
+    (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
+    (earlier : NoPositionManagerCalls (txsDid landing))
+    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+      NoPositionManagerCalls c.inside)
+    (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
+      Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
+    (owner : held.owner ≠ 0) (read : World)
+    (apart : SlotsApartAsRead hist readAt landing held (attempt execution)) :
+    OwnersSideQuietThroughout hist readAt landing execution read held.t ∧
+      SpanVirtuallyCertain hist readAt landing execution held := by
+  obtain ⟨span, _, callers, zero⟩ :=
+    conductFromTrace landing execution held last quiet earlier outside senders owner
+  exact ⟨span read, ⟨zero, apart⟩, callers⟩
 
 end Blanc.V4.Headline
