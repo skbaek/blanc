@@ -147,11 +147,6 @@ private def noAllowanceAt (allowance : State → Address → Address → Nat)
   ∀ (kIn : freshAt < hist.runs.length) (spender : Address),
     allowance hist.runs[freshAt].post.state manager spender = 0
 
-/-- **At the end of block `freshAt` the token records no allowance from the manager** to any spender
-(rule 1 of the seven). -/
-def NoAllowanceAt (B : RuleBook) (hist : History) (freshAt : Nat) : Prop :=
-  noAllowanceAt (fun s => B.allowance (stateWorld s)) hist freshAt
-
 private def balancesWithin (balance : Address → Nat) (cap : Nat) : Prop :=
   ∃ holders : Finset Address, (∀ a, a ∉ holders → balance a = 0) ∧ holders.sum balance ≤ cap
 
