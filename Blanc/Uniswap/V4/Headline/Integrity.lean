@@ -97,7 +97,7 @@ The block-end reading of section 5 is unchanged.
   may act on the position, the position can differ from the reading and be put back before the
   call returns (a decrease and an increase in one request); the conduct premise speaks of the
   call as a whole.
-* **The second conclusion is also read wherever a call of a later block starts** (`SeenAfter`).
+* **The second conclusion is also read wherever a call of a later block starts** (`NobodyNewInState`).
   The withdrawal statement's conduct premise asks something of each call to the position manager
   by an account that may act on the position *where that call starts*. So this is the form that
   lets a reader set aside the calls of an account that was never let in.
@@ -238,7 +238,7 @@ def NoPermitAccepted (owner : Address) (t : U256) (items : List Item) : Prop :=
 
 /-- **The accounts that may act on position `t` at the reading leave it alone and let nobody in**,
 in what code did: every call to the position manager sent by an account that may act on `t` in
-world `read` (its owner there, the address approved for it there, an operator of its owner there)
+state `read` (its owner there, the address approved for it there, an operator of its owner there)
 
 1. leaves `t` the same (`SamePosition`), from the world the call starts in to the world its caller
    resumes in,
@@ -355,8 +355,8 @@ The statement, part by part, with how a reader standing at the end of a block se
    nobody in, at the ends of their calls and inside them; no permit for the position and no
    permit-for-all for its owner is accepted; and no call comes from the zero address. Conduct, and
    virtually certain.
-5. `PositionSlotsApart`: the hash premise of the position. Virtually certain.
-6. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards.
+5. `WithdrawalSlotsApartState` keeps the position’s storage slots apart. Virtually certain.
+6. `CallersSlotsApartState` covers each later caller of the position manager.
    Virtually certain.
 7. At the end of the reading block and of every later block, the position is the same and an
    account whose operator word is kept apart may act on it only if it could at the reading.

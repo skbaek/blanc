@@ -84,7 +84,7 @@ theorem Lp.joinBooks_of_reached {hist : History} {freshAt : Nat}
   -- The seeds and their apartness.
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
-    · unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at apart
+    · unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords AccountSlotsApart at apart
       have list : S ++ constantPres =
           (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
             hashedBy manager (callHashed landing c) ++
@@ -313,7 +313,7 @@ with the same position. -/
 theorem ManagerSlotsApart.of_position {hist : History} {w w' : World} {t : U256} {run : List Item}
     (apart : ManagerSlotsApart hist w t run) (same : Lp.position w t = Lp.position w' t) :
     ManagerSlotsApart hist w' t run := by
-  unfold ManagerSlotsApart
+  change AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.position w' t))
   rw [← same]
   exact apart
 

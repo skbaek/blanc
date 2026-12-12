@@ -30,6 +30,8 @@ The joining theorems are in `Proof/IntegrityHeadline.lean`, audited by
   [propext, Quot.sound]
 #expect_axioms Blanc.V4.Proof.approvedOrOwner_iff_passes
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.isOperator_iff_slot
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.CheckedBefore.earlier
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.samePosition_refl

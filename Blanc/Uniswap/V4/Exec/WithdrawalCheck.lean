@@ -136,9 +136,10 @@ def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
 
 theorem approvedOrOwnerB_iff (w : World) (a : Address) (t : U256) :
     approvedOrOwnerB w a t = true ↔ Lp.ApprovedOrOwner w a t := by
-  unfold approvedOrOwnerB Lp.ApprovedOrOwner Lp.IsOperator
+  unfold approvedOrOwnerB Lp.ApprovedOrOwner Lp.ApprovedOrOwnerAt Lp.IsOperatorAt
   simp only [ne_eq, decide_not, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
     decide_eq_false_iff_not, Bool.or_eq_true, decide_eq_true_eq, or_assoc, and_assoc]
+  rfl
 
 /-- `Lp.Admits`, decided. -/
 def admitsB (r : Address) : Bool := decide (r ≠ manager ∧ r ≠ Posm.addr ∧ r ≠ 1 ∧ r ≠ 2)

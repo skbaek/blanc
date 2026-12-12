@@ -65,7 +65,7 @@ theorem Lp.currencies_ordered_of_read {hist : History} {freshAt posmFreshAt read
   obtain ⟨⟨⟨fresh, -⟩, early, -⟩, ⟨inHist, -, -, pool, liquidity, -⟩, holds, -⟩ := read
   have apartRead : WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state)
       held.t held.owner (didSoFar landing ++ [attempted]) := apart inHist
-  unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apartRead
+  unfold WithdrawalSlotsApart WithdrawalSlotsApartState ManagerSlotsApartState AccountSlotsApart at apartRead
   let w := stateWorld hist.runs[readAt].post.state
   let S₀ := managerHashed hist ++ hashedBy manager (didSoFar landing ++ [attempted])
   have preApart : PreApart (S₀ ++ Lp.positionWords w held.t ++ constantPres) := by
@@ -90,11 +90,10 @@ theorem Lp.currencies_ordered_of_read {hist : History} {freshAt posmFreshAt read
     exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
       ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
   have ordered := currencies_ordered_of_relOn related listed (by
-    change 0 < Lp.liquidity w held.t
-    rw [liquidity]
-    exact holds)
+    exact lt_of_lt_of_eq holds liquidity.symm)
   change (Lp.poolKey w held.t).currency0.toU256.toNat < (Lp.poolKey w held.t).currency1.toU256.toNat
     at ordered
+  change Lp.poolKey w held.t = held.pool at pool
   rw [pool] at ordered
   exact ordered
 

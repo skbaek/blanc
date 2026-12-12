@@ -203,7 +203,7 @@ theorem momentsThrough_momentChain_as_read {hist : History} (forks : UnderManage
       PreApart (S ++ constantPres) ∧
       MomentChain S (Lp.poolKey w t) (stateWorld (hist.runs[k]'fresh.1).post.state)
         (momentsThrough hist (Lp.poolKey w t) k landing execution) (settledWorld execution) := by
-  unfold ManagerSlotsApart managerPositionWords at apart
+  unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords at apart
   obtain ⟨preApart, chain⟩ := momentsThrough_momentChain forks fresh landing rootsOK admits run apart
     (fun x member => List.mem_append_right _ member) (by
       refine List.mem_append_left _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))

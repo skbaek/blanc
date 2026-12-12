@@ -179,7 +179,7 @@ theorem ownersQuiet_of_check {read : World} {t : U256} {certs : List (Entry × L
   · have hB : decide (sentBy made = Lp.owner read t) = true := decide_eq_true hown
     rw [hok, hB] at h2
     exact not_setsOperator_of_check (by simpa only [Bool.not_true, Bool.false_or] using h2)
-  · have hC := (permitAcceptedB_iff _ _ _).mpr hp
+  · have hC := (permitAcceptedB_iff (Lp.owner read t) t made).mpr hp
     rw [hC] at h3
     simp only [Bool.not_true, Bool.false_eq_true] at h3
 

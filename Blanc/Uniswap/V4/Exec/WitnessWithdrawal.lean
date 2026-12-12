@@ -6,7 +6,7 @@ import Blanc.Uniswap.V4.Exec.IntegrityCheckSpan
 
 Goal rule 4.1.14 for the definitions of `v4_withdraws_headline` (deleted on 2026-12-12; the
 pays form `v4_withdrawal_pays_headline` concludes its `Withdrawn`, and its conduct premise
-`OwnersSideQuietThroughout` is not evaluated here) and `v4_withdraws_in_call_headline` (`Headline/WithdrawalCall.lean`). Jaune runs the deployed position
+`OwnersSideQuietThroughoutAt` is not evaluated here) and `v4_withdraws_in_call_headline` (`Headline/WithdrawalCall.lean`). Jaune runs the deployed position
 manager (`Posm.code` at `Posm.addr`) against the deployed manager in a constructed world
 (`Exec/WitnessAdditions.lean`'s `withPosm`, the harness's token and router), and this module
 evaluates the statements' definitions on what ran, through the checks of

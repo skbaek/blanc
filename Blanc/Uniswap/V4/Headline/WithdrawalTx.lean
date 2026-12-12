@@ -203,7 +203,7 @@ def Lp.SendsWith (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInP
 
 /-! ## 7. The conduct and hash premises over the span -/
 
-/-- **From the reading through the withdrawal, the position is kept as read** (`KeptThroughout`,
+/-- **From the reading through the withdrawal, the position is kept as read** (`KeptThroughoutAt`,
 for the state at the end of block `readAt`): every call by an account that may act on it leaves it
 exactly the same and lets nobody new act on it, and no permit for it is accepted. Conduct.
 (The user's decision of 2026-12-11: the withdrawal statement asked this, not the weaker
@@ -216,7 +216,7 @@ def KeptAsReadThroughout (hist : History) (readAt : Nat) (landing : BlockInProgr
 
 /-- **The hash premise for whoever calls the position manager over the span**: each caller's
 operator word for the owner is kept apart from what the position manager hashed (part 2 of
-`SpanSlotsApart`). Virtually certain. -/
+`SpanSlotsApartAt`). Virtually certain. -/
 def CallersApartThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (held : Holding) : Prop :=
   ∀ inHist : readAt < hist.runs.length,

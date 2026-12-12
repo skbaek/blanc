@@ -505,7 +505,7 @@ theorem Lp.joinPremises_at_notified {hist : History} {freshAt posmFreshAt readAt
     rw [positionKept]
     exact quiet
   · change Lp.owner st2.world held.t = _
-    rw [ownerKept, (same inHist).1, owner]
+    exact ownerKept.trans ((same inHist).1.trans owner)
   · change _ ≤ Lp.liquidity st2.world held.t
     rw [liquidityKept]
     exact hpart

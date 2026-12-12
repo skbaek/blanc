@@ -45,7 +45,7 @@ theorem Lp.ordered_of_call {hist : History} {freshAt : Nat}
   let S := Lp.callSeeds landing c G.start.state.world held.t
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
-    · unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apart
+    · unfold WithdrawalSlotsApart WithdrawalSlotsApartState ManagerSlotsApartState AccountSlotsApart at apart
       have list : S ++ constantPres =
           (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
             hashedBy manager (callHashed landing c) ++

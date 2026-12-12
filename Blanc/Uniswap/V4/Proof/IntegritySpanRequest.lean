@@ -53,11 +53,12 @@ theorem Wk.of_inv {w : World} (inv : IntegrityInvIn hist run read t w) : Wk hist
 theorem Wk.of_posm {w w' : World} (wk : Wk hist run read t w)
     (posm : ∀ k, sload Posm.addr w' k = sload Posm.addr w k) : Wk hist run read t w' := by
   have owner : Lp.owner w' t = Lp.owner w t := by unfold Lp.owner; rw [posm]
-  have approved : Lp.approved w' t = Lp.approved w t := by unfold Lp.approved; rw [posm]
+  have approved : Lp.approved w' t = Lp.approved w t :=
+    congrArg wordAddr (posm (tokenSlot t Posm.approvedBase))
   have info : Posm.info w' t = Posm.info w t := posm _
   have may : ∀ a, Lp.ApprovedOrOwner w' a t ↔ Lp.ApprovedOrOwner w a t := by
     intro a
-    unfold Lp.ApprovedOrOwner Lp.IsOperator
+    simp only [approvedOrOwner_iff_passes, Passes, isOperator_iff_slot]
     rw [owner, approved, posm]
   exact ⟨owner.trans wk.1, by rw [info]; exact wk.2.1, fun j lt => (posm _).trans (wk.2.2.1 j lt),
     fun a apart mayAct => wk.2.2.2 a apart ((may a).mp mayAct)⟩
@@ -108,7 +109,10 @@ theorem Wk.listedPre_eq {s : World} (wk : Wk hist run read t s) (a : Address) :
 /-- The position manager's hash premise is the reading's. -/
 theorem Wk.slotsApart_iff {s : World} (wk : Wk hist run read t s) (a : Address) (run' : List Item) :
     PosmSlotsApart hist s t a run' ↔ PosmSlotsApart hist read t a run' := by
-  unfold PosmSlotsApart
+  change AccountSlotsApart Posm.addr Posm.plainSlots hist run'
+      (Posm.listedPre s t a ++ [asciiBytes "LockedBy"]) ↔
+    AccountSlotsApart Posm.addr Posm.plainSlots hist run'
+      (Posm.listedPre read t a ++ [asciiBytes "LockedBy"])
   rw [wk.listedPre_eq]
 
 /-- The words the frame rules watch are the reading's. -/
@@ -200,10 +204,10 @@ theorem Wk.of_agree {w w' : World} (wk : Wk hist run read t w) (agree : WkAgree 
     unfold Lp.owner
     exact congrArg wordAddr agree.owner
   have approved : Lp.approved w' t = Lp.approved w t := by
-    unfold Lp.approved
     exact congrArg wordAddr agree.approved
   refine ⟨owner.trans wk.1, agree.info.trans wk.2.1, fun j lt => (agree.filed j lt).trans (wk.2.2.1 j lt),
     fun account apart mayAct => wk.2.2.2 account apart ?_⟩
+  rw [approvedOrOwner_iff_passes, Passes] at mayAct ⊢
   obtain ⟨exists_, nonzero, which⟩ := mayAct
   rw [owner] at exists_ which
   rw [approved] at which
@@ -213,13 +217,11 @@ theorem Wk.of_agree {w w' : World} (wk : Wk hist run read t w) (agree : WkAgree 
   · exact .inr (.inl appr)
   · refine .inr (.inr ?_)
     rw [wk.1] at op ⊢
-    unfold Lp.IsOperator at op ⊢
+    rw [isOperator_iff_slot] at op ⊢
     rcases agree.operator account apart with same | cleared
-    · unfold operatorSlot at same
-      rw [← same]
+    · rw [← same]
       exact op
-    · unfold operatorSlot at cleared
-      exact absurd cleared op
+    · exact absurd cleared op
 
 /-- The selector of call data that starts with a selector's four bytes. -/
 theorem calldataSelector_wordOf_head {sel : Nat} (X : Bytes)

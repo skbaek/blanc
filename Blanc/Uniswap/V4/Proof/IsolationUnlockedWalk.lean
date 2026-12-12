@@ -250,7 +250,7 @@ theorem managerConstApart_of_block {hist : History} {read : World} {t : U256}
     {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs) (apart : ManagerSlotsApart hist read t []) :
     ManagerConstApartIn (blockDid block) := by
   intro F listed frame finished sized
-  unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at apart
+  unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords AccountSlotsApart at apart
   have hashed : ∀ b ∈ frameHashes F, b ∈ hist.runs.flatMap fun r => hashedBy manager (blockDid r) := by
     intro b member
     obtain ⟨node, inSpine, hashedAt⟩ := List.mem_filterMap.mp member

@@ -300,7 +300,7 @@ whose filed key's preimage the position manager hashed in the history. -/
 theorem posmSlotsApart_of_ref {hist : History} {read ref : World} {t : U256} {a : Address}
     (apart : PosmSlotsApart hist read t a []) (owner : Lp.owner ref t = Lp.owner read t)
     (hashed : Posm.poolKeyPre ref t ∈ posmHashed hist) : PosmSlotsApart hist ref t a [] := by
-  unfold PosmSlotsApart AccountSlotsApart at *
+  unfold PosmSlotsApart PosmSlotsApartState AccountSlotsApart at *
   refine ⟨fun x hx y hy ne => apart.1 x (sub x hx) y (sub y hy) ne, fun x hx => apart.2 x (sub x hx)⟩
 where
   sub : ∀ x ∈ (hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)) ++ hashedBy Posm.addr [] ++

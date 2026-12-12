@@ -36,7 +36,7 @@ theorem noSlotCollision_of_positionSlotsApart {hist : History} {w : World} {t : 
     (apart : PositionSlotsApart hist w t a) :
     NoSlotCollision hist (Lp.position w t).readPre.toFinset := by
   obtain ⟨managerApart, -⟩ := apart
-  unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at managerApart
+  unfold ManagerSlotsApartState managerPositionWords AccountSlotsApart at managerApart
   unfold NoSlotCollision
   refine slotsApart_mono managerApart fun x hx => ?_
   rw [List.mem_append, List.mem_append] at hx

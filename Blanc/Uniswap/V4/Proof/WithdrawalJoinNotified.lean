@@ -111,7 +111,7 @@ theorem Lp.joinBooks_at_reached_ether {hist : History} {freshAt readAt : Nat}
       held.t held.owner (didSoFar landing ++ [attempt execution]) := apart inHist
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
-    · unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apartRead
+    · unfold WithdrawalSlotsApart WithdrawalSlotsApartState ManagerSlotsApartState AccountSlotsApart at apartRead
       have list : S ++ constantPres =
           (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
             hashedBy manager (didSoFar landing ++ [attempt execution]) ++

@@ -45,7 +45,7 @@ run gives `NoSlotCollision` over the preimages of the words that hold the positi
 theorem noSlotCollision_of_managerSlotsApart {hist : History} {w : World} {t : U256} {run : List Item}
     (apart : ManagerSlotsApart hist w t run) :
     NoSlotCollision hist (Lp.position w t).readPre.toFinset := by
-  unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at apart
+  unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords AccountSlotsApart at apart
   unfold NoSlotCollision
   refine slotsApart_mono apart fun x hx => ?_
   rw [List.mem_append, List.mem_append] at hx

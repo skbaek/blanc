@@ -164,7 +164,7 @@ def SetsOperator (cd : Bytes) : Prop :=
 /-! ## 2. The one conduct premise -/
 
 /-- **The owner's side sends nothing about position `t`, and gives nobody leave to act on it**,
-in what code did. The owner's side is the accounts that may act on `t` in world `read`: its owner
+in what code did. The owner's side is the accounts that may act on `t` in state `read`: its owner
 there, the address approved for it there, the operators of its owner there. Of every call to the
 position manager:
 
@@ -314,7 +314,7 @@ The statement, part by part:
 4. `Sends`: the owner sends the withdrawal as the next transaction of the block in progress.
    Chosen.
 5. `IsRun`: `execution` is the run of that transaction's call.
-6. `OwnersSideQuietThroughout`: over the span, the owner's side sends nothing about the position.
+6. `OwnersSideQuietThroughoutAt`: over the span, the owner's side sends nothing about the position.
    Conduct.
 7. `NoCallFromZeroThroughout`, from the reading on. Virtually certain.
 8. `SpanSlotsApart`: the hash premises over the span. Virtually certain.

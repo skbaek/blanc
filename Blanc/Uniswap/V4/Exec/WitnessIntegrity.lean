@@ -31,7 +31,7 @@ What is evaluated, through the checks of `Exec/IntegrityCheck.lean`, each proved
 3. where the call to Bob's `onERC721Received` starts, and where Bob's nested `transferFrom`
    starts, `Lp.ApprovedOrOwner · Bob 1` is true, while at `read` it is false
    (`s2_fails_of_check`): the second conclusion's implication fails at those worlds, which are
-   `SeenAfter.callStart` worlds of a block after the reading;
+   call starts in later blocks (`NobodyNewInState`);
 4. repair (b), taken on 2026-12-10 (`KeptBy`'s third part, `Headline/Integrity.lean`):
    `nestedViolationB` finds Bob at the nested starts, so `KeptBy` is false on this trace in any
    history that keeps Bob's operator word apart (`not_keptBy_of_check`; since 2026-12-11 `KeptBy`'s

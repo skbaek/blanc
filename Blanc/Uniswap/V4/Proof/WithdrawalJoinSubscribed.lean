@@ -709,11 +709,10 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]
     exact Lp.uniformFigure_covers_bundled covers subscribed
-  have ownerW : Lp.owner execution.running.state.world held.t = held.owner := by
-    rw [(same inHist).1, ownerRead]
+  have ownerW : Lp.owner execution.running.state.world held.t = held.owner :=
+    (same inHist).1.trans ownerRead
   have subNZ : Lp.subscriber execution.running.state.world held.t ≠ 0 := by
-    rw [(same inHist).2.2.2.2.2.1]
-    exact subscriberSet subscribed inHist
+    exact fun zero => subscriberSet subscribed inHist ((same inHist).2.2.2.2.2.1.symm.trans zero)
   have startW : execution.running.state.world = execution.running.state.world := rfl
   -- The bundle, for the transaction's own call.
   obtain ⟨out, outcome, done⟩ := Lp.bundle_withdrawn (c := ownCall execution) execution.run hrun rfl rfl

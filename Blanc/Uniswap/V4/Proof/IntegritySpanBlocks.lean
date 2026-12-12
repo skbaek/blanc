@@ -489,7 +489,7 @@ theorem managerApart_of_hashed {hist : History} {read : World} {t : U256} {run :
     (hashed : ∀ b ∈ frameHashes F,
       b ∈ (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++ hashedBy manager run) :
     PreApart (frameHashes F ++ namedPre F ++ (Lp.position read t).readPre) := by
-  unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at apart
+  unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords AccountSlotsApart at apart
   apply hashSlotsApart_of_spacing apart.1 apart.2
   intro b member
   rcases List.mem_append.mp member with left | position

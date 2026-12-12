@@ -56,7 +56,7 @@ withdrawal pays. This statement does, under one conduct premise.
   history, in the block so far and in what the transaction tried, for the same words, so it is not
   asked twice.
 * **The one conduct premise must give the withdrawal's.** The proof needs
-  `OwnersSideQuietThroughout` to give integrity's conduct premise over the withdrawal's span
+  `OwnersSideQuietThroughoutAt` to give integrity's conduct premise over the withdrawal's span
   (`KeptThroughout` for `read`). That is the lemma of `Headline/Conduct.lean`, section 4
   (`keptThroughout_of_conduct`); the same premise also gives `Undisturbed` up to the removal
   (`undisturbed_before_removal`). Each of its premises is a premise here, or follows from one
@@ -164,7 +164,7 @@ The statement, part by part, with how a reader standing at the end of a block se
    the withdrawal statement. Chosen, read and conduct (she signs as the owner).
 4. Then there is an `execution` of the transaction's top-level call (`IsRun`). The four parts that
    follow are read from what it tried (`attempt`).
-5. `OwnersSideQuietThroughout`: from the reading to the withdrawal and inside it, the owner's side
+5. `OwnersSideQuietThroughoutAt`: from the reading to the withdrawal and inside it, the owner's side
    sends nothing about the position. Conduct. It takes the place of the withdrawal statement's
    `KeptAsReadThroughout` and of the fee statement's `Undisturbed`.
 6. `CurrenciesBehave`: each currency of the pool behaves. As in the withdrawal statement: the

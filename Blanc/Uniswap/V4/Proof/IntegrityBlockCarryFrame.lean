@@ -165,11 +165,12 @@ theorem IntegrityInvIn.of_positionWords {hist : History} {run : List Item} {read
     IntegrityInvIn hist run read t w' := by
   have info : Posm.info w' t = Posm.info w t := posm _
   have owner : Lp.owner w' t = Lp.owner w t := by unfold Lp.owner; rw [posm]
-  have approved : Lp.approved w' t = Lp.approved w t := by unfold Lp.approved; rw [posm]
+  have approved : Lp.approved w' t = Lp.approved w t :=
+    congrArg wordAddr (posm (tokenSlot t Posm.approvedBase))
   have subscriber : Lp.subscriber w' t = Lp.subscriber w t := by unfold Lp.subscriber; rw [posm]
   have operator : ∀ h a, Lp.IsOperator w' h a ↔ Lp.IsOperator w h a := by
     intro h a
-    unfold Lp.IsOperator
+    simp only [isOperator_iff_slot]
     rw [posm]
   have filed : ∀ p, Blanc.V4.filedUnder w' p = Blanc.V4.filedUnder w p := by
     intro p
@@ -193,7 +194,7 @@ theorem IntegrityInvIn.of_positionWords {hist : History} {run : List Item} {read
     exact words _ (by omega)
   have mayAct : ∀ a, Lp.ApprovedOrOwner w' a t ↔ Lp.ApprovedOrOwner w a t := by
     intro a
-    unfold Lp.ApprovedOrOwner
+    simp only [approvedOrOwner_iff_passes, Passes]
     rw [owner, approved, operator]
   have filed' : FiledKept read t w' := fun j lt => (posm _).trans (filedKept j lt)
   refine ⟨⟨⟨owner.trans sOwner, atRead, liquidity.trans sLiquidity,

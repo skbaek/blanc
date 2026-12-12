@@ -179,7 +179,7 @@ theorem Lp.owner_eq (W : World) (t : U256) :
 /-- The address approved for the token is the address of `getApproved[t]`'s word. -/
 theorem Lp.approved_eq (W : World) (t : U256) :
     Lp.approved W t = (Posm.word W (keccakTwoWords t 0x4)).toAddress := by
-  unfold Lp.approved
+  change wordAddr (sload Posm.addr W (hashSlot (Posm.tokenPre t Posm.approvedBase) 0)) = _
   rw [Posm.sload_hash, Posm.tokenPre_eq, PoolManager.wordAddr_eq_toAddress]
   rfl
 
@@ -194,7 +194,8 @@ theorem Lp.isOperator_iff (W : World) (h a : Address) :
     rfl
   have hlow := WordBits.toNat_and_lowMask
     (Posm.word W (keccakTwoWords a.toU256 (keccakTwoWords h.toU256 0x5))) (k := 8) (by decide)
-  unfold Lp.IsOperator bits
+  change bits (sload Posm.addr W (hashSlot (Posm.operatorPre h a) 0)) 0 8 ≠ 0 ↔ _
+  unfold bits
   rw [Posm.sload_hash, hpre, Nat.pow_zero, Nat.div_one, ← hlow]
   constructor
   · intro hne h0

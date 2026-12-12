@@ -237,6 +237,10 @@ def Passes (w : World) (a : Address) (t : U256) : Prop :=
 theorem approvedOrOwner_iff_passes (w : World) (a : Address) (t : U256) :
     Lp.ApprovedOrOwner w a t ↔ Lp.owner w t ≠ 0 ∧ a ≠ 0 ∧ Passes w a t := Iff.rfl
 
+/-- The operator check reads the low byte of the watched operator slot. -/
+theorem isOperator_iff_slot (w : World) (h a : Address) :
+    Lp.IsOperator w h a ↔ bits (sload Posm.addr w (operatorSlot h a)) 0 8 ≠ 0 := Iff.rfl
+
 /-! ## 3. A check that precedes a step, in the same frame -/
 
 /-- `revokeNonce(uint256)`. -/

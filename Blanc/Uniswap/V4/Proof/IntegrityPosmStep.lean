@@ -90,7 +90,6 @@ theorem IntegrityInvIn.of_agree {hist : History} {run : List Item} {read : World
     unfold Lp.owner
     exact congrArg wordAddr agree.owner
   have approved : Lp.approved w' t = Lp.approved w t := by
-    unfold Lp.approved
     exact congrArg wordAddr agree.approved
   have subscriber : Lp.subscriber w' t = Lp.subscriber w t := by
     unfold Lp.subscriber
@@ -125,10 +124,12 @@ theorem IntegrityInvIn.of_agree {hist : History} {run : List Item} {read : World
   refine ⟨⟨⟨owner.trans sOwner, position.trans sPosition, liquidity.trans sLiquidity,
     fun side => ?_, has.trans sHas, subscriber.trans sSub,
       (congrArg (· / 2 ^ 8) info).trans sInfo⟩, ⟨by rw [info]; exact record, filed'⟩, ?_⟩, filed'⟩
-  · rw [position, last]
+  · change positionLast w' (Lp.position w' t) side.idx = _
+    rw [position, last]
     exact sLast side
   · intro account apart mayAct
     apply closed account apart
+    rw [approvedOrOwner_iff_passes, Passes] at mayAct ⊢
     obtain ⟨exists_, nonzero, which⟩ := mayAct
     rw [owner] at exists_ which
     rw [approved] at which
@@ -139,13 +140,11 @@ theorem IntegrityInvIn.of_agree {hist : History} {run : List Item} {read : World
     · refine .inr (.inr ?_)
       have ownerRead : Lp.owner w t = Lp.owner read t := sOwner
       rw [ownerRead] at op ⊢
-      unfold Lp.IsOperator at op ⊢
+      rw [isOperator_iff_slot] at op ⊢
       rcases agree.operator account apart with same | cleared
-      · unfold operatorSlot at same
-        rw [← same]
+      · rw [← same]
         exact op
-      · unfold operatorSlot at cleared
-        exact absurd cleared op
+      · exact absurd cleared op
 
 /-- **The invariant holds in a world that agrees with one where it holds** on what it reads. -/
 theorem IntegrityInv.of_agree {hist : History} {read : World} {t : U256} {w w' : World}
