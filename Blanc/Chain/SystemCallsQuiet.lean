@@ -1,4 +1,5 @@
 import Blanc.Chain.CallFreeKeeps
+import Blanc.Chain.TriedCallFrames
 import Blanc.Chain.CodeHistoryRoute
 import Blanc.Chain.CodePersists
 import Blanc.Chain.CodeHistoryOperationInput
@@ -57,6 +58,25 @@ theorem step_not_spawn_of_callFree {r : Frame.Running} (quiet : CallFreeCode r.c
   intro hs
   obtain ⟨op, hop, -⟩ := spawn_opcode hs
   exact getOp_ne_message_of_callFree quiet r.pc op hop
+
+/-- Even when the root fails, call-free code entered no other frame. -/
+theorem frames_of_callFree {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) (quiet : CallFreeCode r.context.code) :
+    t.frames = [⟨r, out, t⟩] := by
+  rw [frames_eq_ranNodes]
+  suffices h : ranNodes t = [] by rw [h]
+  cases t with
+  | halt => rw [ranNodes]
+  | next hs rest =>
+    have tail := frames_of_callFree rest quiet
+    rw [frames_eq_ranNodes] at tail
+    rw [ranNodes]
+    exact (List.cons.inj tail).2
+  | callDone hs => exact (step_not_spawn_of_callFree quiet _ _ _ hs).elim
+  | callRan hs => exact (step_not_spawn_of_callFree quiet _ _ _ hs).elim
+  | callDoneEnd hs => exact (step_not_spawn_of_callFree quiet _ _ _ hs).elim
+  | callRanEnd hs => exact (step_not_spawn_of_callFree quiet _ _ _ hs).elim
+termination_by sizeOf t
 
 /-- **Nothing a frame running call-free code tried is a call.** -/
 theorem tried_noCall_of_callFree {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e)
