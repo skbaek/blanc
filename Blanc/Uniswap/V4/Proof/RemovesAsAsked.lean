@@ -92,8 +92,8 @@ def ManagerRemovalMoves : Prop :=
         positionLiquidity (nodeWorldN c.node) (positionNamed c.made) ∧
       (positionLiquidity c.state.world (positionNamed c.made) : Int) =
         positionLiquidity (readsPoolIn c.made (did c.child)) (positionNamed c.made) +
-          (⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked ∧
-      ((⟨c.made, did c.child, c.state.world⟩ : PoolOp).liquidityAsked = 0 →
+          requestedDelta c.made ∧
+      (requestedDelta c.made = 0 →
         0 < positionLiquidity (readsPoolIn c.made (did c.child)) (positionNamed c.made)) ∧
       ∀ out, replyBytes? c.made.result = some out → 64 ≤ out.length
 
@@ -220,10 +220,10 @@ theorem liquidityAsked_negated {data : Bytes} (p : Pos) (amount : Word128) (tail
   split <;> omega
 
 /-- **The change a removal call asks for** is the amount, negated. -/
-theorem liquidityAsked_removeCalldata {op : PoolOp} {p : Pos} {ask : RemoveAsk}
-    (cd : op.call.message.context.calldata = removeCalldata p ask) :
-    op.liquidityAsked = -(ask.liquidity.val : Int) := by
-  unfold PoolOp.liquidityAsked
+theorem liquidityAsked_removeCalldata {made : Call} {p : Pos} {ask : RemoveAsk}
+    (cd : made.message.context.calldata = removeCalldata p ask) :
+    requestedDelta made = -(ask.liquidity.val : Int) := by
+  unfold requestedDelta
   apply liquidityAsked_negated p ask.liquidity (p.salt.toBytes ++ wordOf 0x140 ++ Lp.abiBytes ask.hookData)
   simp only [cd, removeCalldata, List.append_assoc]
 
@@ -423,7 +423,7 @@ theorem v4_removes_as_asked_of (rounds : LiquidityRoundCalls) (callNamed : Decre
     atRead.trans atAfter.symm
   have untouched := request_untouched forks placed member hm posm request kept nonzero c scope toManager sel
     keptC callerC liqEq (positionNamed c.made).key
-  have asked := liquidityAsked_removeCalldata (op := ⟨c.made, did c.child, c.state.world⟩) callEq
+  have asked := liquidityAsked_removeCalldata (made := c.made) callEq
   obtain ⟨exact, fees, afresh⟩ := managerSide_removes forks placed member c factsA itemIn coded toManager
     sel keptC reply apart named record untouched ask asked
   obtain ⟨liqRead, liqMove, -, long⟩ := moves hist freshAt posmFreshAt readAt forks placed blk

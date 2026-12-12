@@ -34,6 +34,7 @@ theorem burnRemovesAll (hist : History) (freshAt posmFreshAt readAt : Nat)
     rw [positionNamed_eq_liquidityPos ctx]; rfl
   have before := liquidity_before_call apartP idListed c coded view facts seeded hpoolId hselF initial untouched
   have moved := liquidity_at_call apartP idListed c coded view facts seeded hpoolId hselF initial untouched
+  unfold requestedDelta at moved
   rw [before, debit, add_neg_cancel] at moved
   exact Int.ofNat_inj.mp moved
 
