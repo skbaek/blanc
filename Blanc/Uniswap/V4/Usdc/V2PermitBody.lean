@@ -1,3 +1,4 @@
+import Blanc.Lift.SpineContext
 import Blanc.Uniswap.V4.Usdc.V2Digest
 import Blanc.Uniswap.V4.Usdc.V2GrantOwner
 
@@ -23,9 +24,9 @@ def permitType : NextOp := .push
    0x5f, 0xa2, 0xfa, 0xae, 0x01, 0x26, 0x11, 0x4a, 0x16, 0x9c, 0x64, 0x84, 0x5d, 0x61, 0x26, 0xc9]
   (by decide)
 
-def compareSigner (t : Tags) : SFunc :=
+def compareSigner (accept : UInt8 × UInt8) (bad pass : SFunc) : SFunc :=
   (.dest (.next addressMask (.next (.plain .and) (.next (.plain .eq)
-    (.next (tag t.accept) (.branch t.denied t.passed))))))
+    (.next (tag accept) (.branch bad pass))))))
 
 def encode (t : Tags) : SFunc :=
   (.dest (.next addressMask (.next (.plain (.dup 0)) (.next (.plain (.dup 8))
@@ -57,7 +58,7 @@ def encode (t : Tags) : SFunc :=
     (.next (.plain (.swap 0)) (.next (.plain .mstore) (.next (byte 15)
     (.next (.plain .sload) (.next (tag t.resume) (.next (.plain (.swap 0))
     (.next (.plain (.dup 6)) (.next (.plain (.dup 6)) (.next (.plain (.dup 6))
-    (.next (.plain (.dup 6)) (.next (tag t.hash) (.callNext t.index (compareSigner t)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+    (.next (.plain (.dup 6)) (.next (tag t.hash) (.callNext t.index (compareSigner t.accept t.denied t.passed)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 def body (t : Tags) : SFunc :=
   (.dest (.next (.plain .timestamp) (.next (.plain (.dup 4)) (.next (.plain .lt)
@@ -89,6 +90,32 @@ private theorem scratch (a b : U256) (base : m.wordAt 64 = 128) :
   rw [Memory.wordAt_write_disjoint _ _ _ _ (.inl (Nat.le_refl 64)),
     Memory.wordAt_write_disjoint _ _ _ _ (.inl (show 32 ≤ 64 by decide)), base]
 
+/-- The V2 grant handlers compare the masked digest result with the
+masked owner kept on the stack by the ABI encoder. -/
+theorem signerMatches {signer : Address} {accept : UInt8 × UInt8} {bad pass : SFunc}
+    (table : entriesNoRet c.prog mask = true) (denied : noRet mask bad = true)
+    (hs : SFunc.RunSpine c x (compareSigner accept bad pass) (some mid))
+    (hst : x.start.state.stack = signer.toU256 :: (owner &&& mask160) :: rest)
+    (witness : RecoveredTo F signer) :
+    LocatedReturn F (fun _ => RecoveredTo F owner.toAddress) x (some mid) := by
+  have : SpineStep (fun n e => LocatedReturn F (fun _ => RecoveredTo F owner.toAddress) n e) :=
+    inferInstanceAs (SpineStep (LocatedReturn F (fun _ => RecoveredTo F owner.toAddress)))
+  have hc : x.start.context = x.start.context := rfl
+  have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
+  have hw : x.start.state.world = x.start.state.world := rfl
+  unfold compareSigner at hs
+  step_spine_all
+  refine cpsStep_branch hs hc hst hm hw (fun _ _ run _ _ _ _ =>
+    (run.noRet_some_false table denied).elim) ?_
+  intro z nz _ _ _ _ _
+  have same := U256.eqCheck_ne_zero_iff.mp nz
+  change mask160 &&& signer.toU256 = owner &&& mask160 at same
+  rw [WordBits.U256.and_comm mask160, mask160_and_toAddress_toU256, toAddress_toU256,
+    mask160_and_toAddress_toU256] at same
+  have eq := congrArg U256.toAddress same
+  rw [toAddress_toU256, toAddress_toU256] at eq
+  exact fun _ _ _ => eq ▸ witness
+
 theorem result {g : SFunc}
     (entry : c.prog[71]? = some (body t)) (found : c.prog[t.index]? = some (Recover.digest j))
     (checked : Recover.Checked c j.index h mask)
@@ -105,10 +132,9 @@ theorem result {g : SFunc}
   cases Option.some.inj (got.symm.trans entry)
   unfold body at hs
   step_spine_all
-  refine cpsStep_contextWord (by decide) (word := fun cx => cx.block.timestamp) ?_ hs hc hst hm hw ?_
-  · intro cx before after run
-    obtain ⟨_, _, _, st, mem, world, out⟩ := step_word_ok (op := .timestamp) rfl run
-    exact ⟨by rw [st]; exact out, mem, world⟩
+  refine cpsStep_contextWord (by decide) (word := fun cx => cx.block.timestamp)
+    (step_contextRead (op := .timestamp) (cost := Gas.base) (word := fun cx => cx.block.timestamp) rfl)
+    hs hc hst hm hw ?_
   intro y hs hc hst hm hw
   step_spine_all
   refine cpsStep_branch hs hc hst hm hw (fun _ _ run _ _ _ _ =>
@@ -130,19 +156,6 @@ theorem result {g : SFunc}
       rw [show (Bytes.toU256 [64]).toNat = 64 from rfl, Memory.wordAt_write_self,
         scratch _ _ base]
       decide) (F := F) loc y rfl
-  have hm : y.start.state.memory.ByteEq y.start.state.memory := fun _ => rfl
-  have hw : y.start.state.world = y.start.state.world := rfl
-  unfold compareSigner at hs
-  step_spine_all
-  refine cpsStep_branch hs hc hst hm hw (fun _ _ run _ _ _ _ =>
-    (run.noRet_some_false checked.table denied).elim) ?_
-  intro z nz _ _ _ _ _
-  have same := U256.eqCheck_ne_zero_iff.mp nz
-  change mask160 &&& signer.toU256 = owner &&& mask160 at same
-  rw [WordBits.U256.and_comm mask160, mask160_and_toAddress_toU256, toAddress_toU256,
-    mask160_and_toAddress_toU256] at same
-  have eq := congrArg U256.toAddress same
-  rw [toAddress_toU256, toAddress_toU256] at eq
-  exact fun _ _ _ => eq ▸ witness
+  exact signerMatches checked.table denied hs hst witness
 
 end Blanc.V4.Usdc.Authorization.Permit
