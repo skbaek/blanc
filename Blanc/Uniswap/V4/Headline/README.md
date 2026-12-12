@@ -3,7 +3,7 @@
 This directory holds every current statement of the Uniswap v4 goal, one file per subject. It is
 the only place they are stated. The vocabulary they read is in the files beside this directory
 (`Layout.lean`, `Ledger.lean`, `Solvency.lean`, `FeeAccrual.lean`, `RuleBook.lean`,
-`Withdrawal.lean`); proofs are in `Proof/`.
+`Withdrawal.lean`); proofs are in `Proof/` and `Usdc/`.
 
 Proof work resumed on 2026-12-10, on WSL, by the user's direction. A proof starts only on a statement
 the user has approved. A proof that a statement change breaks is listed here until it is repaired.
@@ -18,17 +18,17 @@ the user has approved. A proof that a statement change breaks is listed here unt
 | `v4_fees_accrue_undisturbed` | `FeesOwed.lean` | Approved 2026-12-12. From a block-end reading to a later moment, liquidity stays fixed and the intervening credits add to accrued growth while no liquidity call on the position takes effect. | [`v4_fees_accrue_undisturbed_native`](../Proof/FeesAccrueUndisturbedClosed.lean) |
 | `v4_withdraws_headline` | deleted 2026-12-12 (was `WithdrawalTx.lean`) | demoted and deleted by the user's decision of 2026-12-11: the pays form (`v4_withdrawal_pays_headline`, below) is the only transaction-level withdrawal headline. Nothing but its own axiom row and surface check used it; its proof's composition is now the pays proof's. The transaction's definitions (`Lp.withdrawalTx`, `Lp.SendsWith`, `KeptAsReadThroughout`, `CallersApartThroughout`) stay in `WithdrawalTx.lean`. | none (was `v4_withdraws`, `Proof/WithdrawalHeadline.lean`, Blanc 643f8a6af) |
 | `weth_behaves` | `TokenTheorems.lean` | first draft, restated on 2026-12-10 with the token's code as a parameter. **False as first drafted** (second review, point 6). Countercase: WETH's `withdraw` lowers its caller's balance and then pays the caller by a call; the statement does not fix the code at the manager's address, so take that address as the caller and `c` as the paying call. The debit lies in `c.before`, where no use of the token is recorded, and rule 2 fails. **Repaired on 2026-12-10**: it is for a call not made inside a use of WETH (`TriedOutside`). Rule 13 checks: below. Awaits the user's review | none; WETH's code is not in the tree |
-| `usdc_behaves` | `TokenTheorems.lean` | first draft, restated on 2026-12-10, as above. **False as first drafted** (second review, point 6). Countercase: take `c` to be the proxy's delegate call into its implementation during the manager's own `transfer`. A delegate call opens no use of the token, so the manager's balance falls inside `c` with no use recorded, and rule 2 fails. It also left unread the `SignatureChecker` library its implementation delegate-calls, and its premise on the wiring fixed only a call's two ends (point 7). **Repaired on 2026-12-10**: `TriedOutside`; `UsdcRead` fixes the library's bytes (a third code parameter); the wiring premise is replaced by `UsdcAdminSilent` (the admin has no code at the end of block `freshAt` and the same nonce where the call starts). The premise that no role pauses, blacklists or over-mints stays, as `UsdcKeptUsable`: without it the statement is false. Rule 13 checks: below. Awaits the user's review | none; USDC's code is not in the tree |
-| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: a call carrying the request, anywhere in a transaction, with a deadline that has not passed; an enabling result for the `ALMProxy` withdrawal (the Safe's is parked, goal `blanc-uniswap-v4-safe-holder-v1`). **Changed on 2026-12-10 by the second review** (points 1 and 10): the caller is the position's owner, and no frame of the manager is in progress where the call is made (`ReadyAt`, parts 3 and 6 as numbered since 2026-12-11; `NoFrameInProgress`). The draft was false for a caller that is approved but not the owner. Rule 13 checks: below. Awaits the user's review 2026-12-11, D1 (B): widened to the interface's requests (`Ask` deadline/minima/alias; `RecipientFits`, `NotPastIn`, `MinimaMet`); the canonical request is `requestOf_canonical`. Awaits the user's re-review. 2026-12-11 (Mac holder pass, to the transaction statement's form): `ReadyAt` also reads the subscriber's word where the call starts (`SubscriberSetAt`, part 2); the conduct inside the call is `KeptAsReadInside` (the transaction statement's `KeptAsReadThroughout` read over what outside code does inside the call: `KeptBy` and `NoPermitAccepted` for the world the call starts in), in place of `LeftAloneInside`; `NoCallFromZero` stays; the hash premises are `CallSlotsApart` (`WithdrawalSlotsApart` and the callers' `CallersApartInside`).. After WSL's review of that pass (2026-12-11): one kind per premise, nine parts with the conclusion: `ReadForCall` (read), `TriedInNext`, `Asks`, `ReadyAt`, the conduct `KeptAsReadInside`, `CurrenciesBehave`, the minima `MinimaMet`, and one virtually certain premise `CertainInside` (`NoCallFromZero`, `WithdrawalSlotsApart`, `CallersApartInside`), in place of `TriedAsAsked` and `CallSlotsApart`; the hash premises read the call's hash list `callHashed` (`didSoFar landing ++ c.before ++ [c.made.attempt]`, the transaction statement's list for its own call, `callHashed_ownCall`), not everything the transaction tried; `KeptAsReadInside` follows from what the owner's side sends by `v4_conduct_gives_kept_inside` (`Conduct.lean`, proved: `v4_conduct_gives_kept_inside_proved`). Awaits the user's re-review. 2026-12-11 (cross-family review, item 14): `IsPlainCallTo` also asks that the call is a call, not a creation (`kind = .call`), as `PaysEther`, `PaysToken` and `SentByManagerCode` do. | none |
+| `usdc_behaves` | `TokenTheorems.lean` | The draft excludes calls inside a use of USDC. It reads the proxy, implementation and SignatureChecker. The scope of attempted calls is under review. | The deployed code is in `Blanc/Lift/Usdc/`. The transaction proof uses the specific run in [AcceptanceFromReads](../Exec/AcceptanceFromReads.lean). The general statement awaits review. |
+| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | The owner requests the withdrawal with an unexpired deadline and achievable minima. The position is ready at entry, including the subscriber word if needed. No manager frame is in progress. | [`v4_withdraws_in_call`](../Proof/WithdrawalCallSubscribed.lean) at `Lp.walkFigure` |
 | `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, restated on 2026-12-10 for a reader at a block's end: a transaction to a Safe 1.4.1 that owns the position. The comment on its conduct premise (`SafeSideConduct`) was corrected on 2026-12-10 (second review, point 3): owners who execute no other Safe transaction settle the Safe's own part, not that of an address or operator the Safe approved earlier. The statement's text is unchanged 2026-12-11, D1 (B): widened to the interface's requests (`Ask` deadline/minima/alias; `RecipientFits`, `NotPastIn`, `MinimaMet`); the canonical request is `requestOf_canonical`. **Parked by the user on 2026-12-11**: no longer an outcome or a completion condition of this goal; the draft stays as the starting point of the parked goal `blanc-uniswap-v4-safe-holder-v1`. The holder pass of 2026-12-11 left it unchanged (it still asks `UntouchedInside`). | none; the Safe's code is a parameter |
 | `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | A controller calls `ALMProxy.doCall` for a position the proxy owns. The call uses the deployed runtime at the proxy’s own address (D1, 2026-12-12). The proof derives entry, forwards the exact request and shows that the proxy keeps the withdrawal on return, with or without a subscriber. The gas figure includes the proxy’s work and the 63/64 forwarding rule. | [`v4_withdraws_through_alm_proxy_proved`](../Proof/WithdrawalViaAlmProxy.lean) at `Lp.proxyWalkFigure` |
-| `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10: a position read at a block's end stays as read, and nobody new may act on it, while the accounts that may act on it at the reading leave it alone and let nobody in. **The user chose it on 2026-12-10** in place of the two statements first drafted (`v4_position_untouched_headline`, `v4_no_new_actor_headline`), which are removed. **Its second conclusion was false as first drafted** (re-entrant `safeTransferFrom`, shown by execution). **Repaired on 2026-12-10** (second review, point 2; repair (b)): the conduct premise `KeptBy` has a third part, about every call nested in a call of the owner's side. `Exec/WitnessIntegrity.lean` shows the repaired premise false on the trace that refuted the draft, and true on an honest run. **Its signature premise was narrowed on 2026-12-10** (follow-up, point 1 below): `NoPermitAccepted` counts a permit for this position and a permit-for-all for its owner, where the draft counted every signature by the owner. The premise is weaker and the statement says more. **Its zero-address premise was widened on 2026-12-10 by the user's decision** (rule 13 checks: "The zero address before the reading", below): `KeptAfter` asks no call from the zero address from the block after `posmFreshAt` on, where it asked it after `readAt`, and a new hash premise, `PastCallersSlotsApart`, keeps the zero address's operator words apart for whoever called the position manager between `posmFreshAt` and the reading. Rule 13 checks: below. The repaired text awaits the user's review | none |
-| `v4_position_kept_throughout` | `Integrity.lean` | **new, 2026-12-10** (follow-up, point 2 below): the companion of the statement above. Integrity's premises and its conclusion, read over the span the withdrawal statement's conduct premises read: the blocks after the reading, the block in progress up to the withdrawal, and what outside code does inside the withdrawal. It concludes that the position is as read where the withdrawal's transaction starts, that nobody new may act on it there or wherever a call of the span starts, and that whoever may act on it when their call starts leaves it the same (`ClosedAndSameThroughout`). **Its zero-address premise was widened on 2026-12-10 with the headline's**: `NoCallFromZeroThroughout` is read from `posmFreshAt` (in place of `readAt`), and it takes `PastCallersSlotsApart`. Rule 13 checks: below. **Awaits the user's review**; whether it stands as part of the integrity headline or as a headline of its own is the user's (D1) | none |
+| `v4_position_kept_headline` | `Integrity.lean` | The block-end reading includes nonzero tick spacing. From that reading on, the owner’s side keeps the record above its flag byte, lets nobody new act and accepts no permit for this position or for all of the owner’s positions. The zero-caller exclusion starts at the reading. | [`v4_position_kept`](../Proof/IntegrityHeadline.lean) |
+| `v4_position_kept_throughout` | `Integrity.lean` | Integrity over the block prefix and the outside calls in a withdrawal attempt. | [`v4_position_kept_throughout_proved`](../Proof/IntegrityHeadline.lean) |
 | `v4_conduct_gives_kept`, `v4_conduct_gives_kept_throughout`, `v4_conduct_gives_kept_inside`, `v4_conduct_gives_undisturbed` | `Conduct.lean` | new, 2026-12-10 (second review, point 3): the one conduct premise about what the owner's side sends (`OwnersSideSendsNothing`: no request that names the position, no operator named by the owner, no permit for the position or permit-for-all for its owner accepted) is stated to give integrity's whole conduct premise (`KeptAfter`; until the follow-up of 2026-12-10 it gave `KeptBy` only), `LeftAloneThroughout` and `Undisturbed`, each over the span its statement reads. Lemma statements, as `def … : Prop`. Rule 13 checks: below. **Widened on 2026-12-10 with integrity's zero-address premise**: each takes no call from the zero address from `posmFreshAt` on and `PastCallersSlotsApart`, where it restates integrity's premises, and `v4_conduct_gives_kept` concludes `KeptAfter` in its widened form. **Await the user's review**. On 2026-12-11 `v4_conduct_gives_kept_throughout` (integrity's `KeptThroughout` over the withdrawal's span, which gives the withdrawal statement's `KeptAsReadThroughout` by `keptAsReadThroughout_of_keptThroughout`) replaced `v4_conduct_gives_left_alone`, and `v4_conduct_gives_kept_inside` was added for the call statement's `KeptAsReadInside`. **Finding 7, approved by the user on 2026-12-11**: parts 1 and 2 of `OwnersSideSendsNothing` count only a request that succeeded (`succeeded made.result = true`); part 3 is unchanged | all four proved: `v4_conduct_gives_kept_proved` (`Proof/ConductGivesKept.lean`), `v4_conduct_gives_kept_throughout_proved` (`Proof/ConductGivesKeptThroughout.lean`), `v4_conduct_gives_kept_inside_proved` (`Proof/ConductGivesKeptInside.lean`), `v4_conduct_gives_undisturbed_proved` (`Proof/ConductGivesUndisturbed.lean`). The signature part is `noPermitAccepted_of_ownersSideSendsNothing` |
 | `v4_kept_gives_left_alone` | `Conduct.lean` | 2026-12-10 (second review, point 2; the acceptance test "the chain connects"). **Restated on 2026-12-10** (follow-up, point 2 below): integrity's conclusion over the withdrawal's span (`ClosedAndSameThroughout`, the conclusion of `v4_position_kept_throughout`) gives `LeftAloneBefore` and `LeftAloneInside` exactly. It takes no other premise. As first stated it took integrity's premises over the span. **Awaits the user's review** | proved in `Conduct.lean` (`v4_kept_gives_left_alone_proved`): a step of logic, since the conclusion says of each call more than the withdrawal asks |
-| `v4_removes_as_asked_headline` | `IntegrityRemovals.lean` | **new headline**, first draft, 2026-12-10 (second review, point 4): integrity's first clause for a removal, the twin of the statement for additions. Every call that carries a named decrease (amount, minima, hook data, settling actions around it) to the position manager and succeeds asked the manager once for exactly this position's pool, range, salt and amount; the credit net of fees is at least the minima (exactly the specification's amount when the hook can take no share); the fees owed are reported in full and, if liquidity remains, count afresh; the position is in the same pool and range, lower by exactly the amount, with the same owner. Any pool, any hook. It does not say who is paid: the settling actions decide. Rule 13 checks: below. **Awaits the user's approval (D1)** | none |
-| `v4_withdrawal_pays_headline` | `WithdrawalPays.lean` | **new headline**, first draft, 2026-12-10 (second review, point 8): the provider's corollary. From a reading of the position at a block's end and the one conduct premise, the owner's withdrawal runs and pays, on each side, the principal for the amount at the removal plus the growth read and the growth credited since, times the liquidity read. The pool's moments are continued through the block in progress and the withdrawal's own transaction (`momentsThrough`). Rule 13 checks: below. **Awaits the user's approval (D1)** 2026-12-11, D1 (B): widened to the interface's requests (`Ask` deadline/minima/alias; `RecipientFits`, `NotPastIn`, `MinimaMet`); the canonical request is `requestOf_canonical`. Awaits the user's re-review. 2026-12-12: the only transaction-level withdrawal headline (the user's decision of 2026-12-11). | **proved** at the walks' gas figure: `v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure`, `Proof/WithdrawalPaysHeadline.lean` |
-| `v4_adds_as_asked_headline` | `IntegrityAdditions.lean` | first draft, 2026-12-10: integrity's first clause, "a move does what it asks", for the two additions (a minting, an increase). Every call that carries a named addition request to the position manager and succeeds asked the manager once for exactly the position and the figure named, kept the charge within the maxima named (the hook's share included), reported the fees owed in full and counted them afresh, and left the position in the pool and range named, higher by exactly the figure, held by the owner named. An increase of figure zero (fee collection) is included, as a choice for the user. Repaired the same day after an independent review. Drafted on the present vocabulary, the payment (settling actions, Permit2) outside it, as the user decided that day. **Premises changed 2026-12-11** by two user decisions: the state premise `ManagerEmptyForPosmAt` (the manager holds no liquidity under the position manager at the end of block `posmFreshAt`, read by an account proof; `ManagerEmptyForPosm.lean`), and, in place of the call's own sender being nonzero, "no call reaches the position manager from the zero address in any block after `posmFreshAt`" ("Yes, add it", 2026-12-11T19:52Z). The three virtually certain premises are bundled as `AdditionCertain`, so the statement has nine parts. Not proved | none |
+| `v4_removes_as_asked_headline` | `IntegrityRemovals.lean` | A successful decrease names the requested pool, range, salt and amount. This result ends at the credit. The payment theorem below accounts for settlement. | [`v4_removes_as_asked_closed`](../Proof/AsAskedOwnersClosed.lean) |
+| `v4_withdrawal_pays_headline` | `WithdrawalPays.lean` | The sole transaction withdrawal headline. From the block-end reading and owner conduct, the signed request succeeds and pays the principal at removal plus the fees from the reading and the intervening growth. The gas figure depends on the landing state. | [`v4_withdrawal_pays`](../Proof/WithdrawalPaysHeadline.lean) at `Lp.walkFigure` |
+| `v4_adds_as_asked_headline` | `IntegrityAdditions.lean` | A successful mint or increase changes liquidity as requested and respects the maxima including the hook share. Minting uses the empty manager reading at deployment and excludes zero callers since then. Permit2 and settlement are outside this statement. | [`v4_adds_as_asked_owners_closed`](../Proof/AsAskedOwnersClosed.lean) |
 
 The following facts concern the history behind a reading. A single state at the end of a block
 cannot establish how that state arose.
@@ -36,8 +36,19 @@ cannot establish how that state arose.
 | Fact | Used by | State |
 |---|---|---|
 | Before the block it is read fresh at, nothing acted as the manager but its creation code and its runtime | rule 1 of `v4_solvent_by_rules_headline`, through the token theorems | the manager's creation is walked and proved over the earlier point list (`Creation.lean`); not restated |
-| Over a token's whole life, an allowance from an owner arises only by that owner's call or signature, and its balances are covered | `usdc_behaves` (`UsdcFromCreation`), `weth_behaves` (`WethGiven`) | not stated; for USDC it spans four implementations |
+| Over a token's whole life, an allowance from an owner arises only by that owner's call or signature, and its balances are covered | `usdc_behaves` (`UsdcFromCreation`), `weth_behaves` (`WethGiven`) | [`CreationReadings.manager_books`](../Usdc/CreationReadings.lean) derives both USDC facts from the seed, upgrade and traffic observations across four implementations. WETH remains a draft. |
 | An operator at the reading was granted authority by the owner’s `setApprovalForAll` or by a `permitForAll` the position manager accepted for that owner and operator. | Who may act on a position at a reading (`v4_position_kept_headline`) | [`operator_granted_since_deployment`](../Proof/OperatorHistory.lean) proves a matching grant occurs in the committed calls since the fresh reading. The grant can predate the mint or a change of owner. |
+
+[SignedSolvency](../Usdc/SignedSolvency.lean) applies the solvency result to USDC.
+It requires that USDC recovered no signature to the manager's address from the
+block after the seed through the manager's deployment block. From the next block
+on, the deployed manager rejects signature validation. The unchanged admin nonce
+and the deployment readings establish admin silence over the completed blocks.
+
+[CreationTraffic](../Application/CreationTraffic.lean) reduces the deployment
+block's call observations to its transactions. Given the deployment timestamp and beacon
+runtime at the parent, the system update enters just its own frame. The
+transaction observations still include frames whose effects were rolled back.
 
 ## Reading a position and following the withdrawal
 
@@ -54,9 +65,18 @@ uses the identity to find the original call and starting state of a retained rem
 `Lp.SignsFor`, `Lp.CanPay` and `Lp.CoversGasFor` use the same signature for the chosen
 transaction. In the example for position 484266, `payment_tx115_of_creation` uses one
 numbered history for USDC and both deployments. Its conclusion includes both payments
-in order. The historical readings and USDC behavior are premises of that proof.
+in order. [AcceptanceFromCreation](../Exec/AcceptanceFromCreation.lean) obtains the
+initial USDC books from the creation readings. [AcceptanceFromReads](../Exec/AcceptanceFromReads.lean)
+proves the token rules, balance bound and payment response for the actual position manager
+call. The result still requires the linked history, readings, execution, conduct, hash
+separation, ether bounds and observations at removal. The archived traces alone cannot
+establish that all of those premises hold together.
 
 ## What the independent review of 2026-12-10 changed
+
+The following review notes describe earlier versions. In particular, the later integrity
+revision moved the zero-caller condition to the reading and removed `PastCallersSlotsApart`.
+For current assumptions use the definitions linked in the table above.
 
 The review is in the goal store (`reports/v4-independent-review-20261210.md`), with the verdict the
 user accepted and what was applied (`reports/v4-review-verdict-20261210.md`).
@@ -169,7 +189,8 @@ from").
 The goal's acceptance condition asks that integrity's conclusion gives the withdrawal statement's
 conduct premises by a stated lemma, over exactly the span those premises read, and that the one
 conduct premise gives each statement's own. Two gaps were left, and the master decided both.
-Nothing in the chain but step c below is proved.
+All steps below have proofs. The payment proof uses `keptThroughout_of_conduct` and
+`closedAndSame_of_pieces` over the same span.
 
 1. **Signatures.** Integrity's signature premise is `NoPermitAccepted`: the position manager
    accepts no permit for this position and no permit-for-all that names an operator for its
@@ -189,11 +210,11 @@ How the chain now reads, for an owner who sends the withdrawal:
 | Step | From | To | By | State |
 |---|---|---|---|---|
 | a | what the owner's side sends, after the reading (`OwnersSideQuietAfter`) | integrity's conduct premise (`KeptAfter`) | `v4_conduct_gives_kept` | proved (`v4_conduct_gives_kept_proved`) |
-| b | integrity's conduct premise over the span (`KeptThroughout`) | integrity's conclusion over the span (`ClosedAndSameThroughout`) | `v4_position_kept_throughout` | stated |
-| c | integrity's conclusion over the span | the withdrawal's `LeftAloneBefore` and `LeftAloneInside` | `v4_kept_gives_left_alone` | proved; serves no active headline since 2026-12-11 (the withdrawal statement asks `KeptAsReadThroughout`) |
+| b | integrity's conduct premise over the span (`KeptThroughout`) | integrity's conclusion over the span (`ClosedAndSameThroughout`) | `v4_position_kept_throughout` | proved (`v4_position_kept_throughout_proved`) |
+| c | integrity's conclusion over the span | the withdrawal's `LeftAloneBefore` and `LeftAloneInside` | `v4_kept_gives_left_alone` | proved for the former withdrawal statement |
 | d | what the owner's side sends, over the span (`OwnersSideQuietThroughout`) | integrity's `KeptThroughout` over the withdrawal's span, hence the withdrawal's `KeptAsReadThroughout` (`keptAsReadThroughout_of_keptThroughout`) | `v4_conduct_gives_kept_throughout` (replaced `v4_conduct_gives_left_alone`, which concluded `LeftAloneThroughout`, on 2026-12-11) | proved (`v4_conduct_gives_kept_throughout_proved`) |
 | d′ | what the owner's side sends, over what outside code did inside a withdrawal call (`OwnersSideSendsNothing`) | the call statement's `KeptAsReadInside` | `v4_conduct_gives_kept_inside` | proved (`v4_conduct_gives_kept_inside_proved`) |
-| e | what the owner's side sends, after the reading | the summed fee statement's `Undisturbed` | `v4_conduct_gives_undisturbed` | stated |
+| e | what the owner's side sends, after the reading | the summed fee statement's `Undisturbed` | `v4_conduct_gives_undisturbed` | proved (`v4_conduct_gives_undisturbed_proved`) |
 
 Choices made here, for the user to judge:
 
@@ -208,14 +229,6 @@ Choices made here, for the user to judge:
   rest. So the companion takes the withdrawal statement's own premises about the transaction
   (`ReadAtBlockEnds`, `Sends`, `IsRun`), which is more than it needs: it is believed true for any
   request of that shape.
-- **Step c is proved**, though this work was to draft statements only. It is six lines and proves
-  no headline. If it should stay a statement, the theorem `v4_kept_gives_left_alone_proved` is
-  the one thing to remove.
-- **No lemma says that the one premise gives the companion's conduct premise** (`KeptThroughout`
-  from `OwnersSideQuietThroughout`). A reader who starts from the one premise reaches the
-  withdrawal by step d and does not need it. It would be `v4_conduct_gives_kept` carried to the
-  span.
-
 **Rule 13 checks on the follow-up's statements:**
 
 | Check | `v4_position_kept_headline` (signature premise narrowed) | `v4_position_kept_throughout` (new) | `v4_conduct_gives_kept` (restated) | `v4_kept_gives_left_alone` (restated, proved) |
@@ -333,9 +346,9 @@ imports rewritten, and has not been elaborated on this branch since. Its imports
 
 ## The Jaune this branch builds against
 
-The branch pins Jaune at `127729c` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
-`~/jaune/.worktrees/v4-jaune-surgery`), which is Blanc `main`'s pin `eadc6fc` plus this goal's changes to
-Jaune. A change to Jaune is made there, pushed, and the pin here moved in the same sitting. So far:
+The working dependency in `lakefile.lean` and `lake-manifest.json` is
+`24bc10cb51dc5e878aea7cf39bc63a32f04aa4a9`. The earlier changes below explain the port
+through `127729c`.
 
 - `62f4c6f`: the field `message` of `Transaction.Result` and `SystemCall.Result` is `messageResult`.
 - `f4b77fa`: `Frame.TopResult` is gone. `Frame.runTop` returns the settled `Frame.Result`, and
@@ -367,9 +380,10 @@ Blanc records its Jaune pin in four more places that a gate checks at landing
 (`python3 scripts/report-pin-readers.py` lists them). They still name `eadc6fc` and are brought up
 once, when the branch lands.
 
-## Proof files that do not elaborate
+## Historical build of 2026-12-10
 
-None. On 2026-12-10 one build on WSL, against Jaune `127729c`, covered every Lean module of the
+This record covers the tree at that date. The current branch needs a new catalogue run.
+On 2026-12-10 one build on WSL, against Jaune `127729c`, covered every Lean module of the
 library, `Blanc.lean` and the 723 files under `Blanc/`, and every one built:
 
 - the root `Blanc`, whose imports reach 653 modules, the earlier proofs over the point list among
