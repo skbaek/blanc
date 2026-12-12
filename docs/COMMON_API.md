@@ -6442,6 +6442,9 @@ every shared module with its own summary and the branches that cite it.
   `LocatedReturn.call`, `.store` and `.logTopics` carry the continuation
   through a returning call, a persistent write and an event with a checked
   topic count. Use `.logThree` for the three-topic case.
+- [ClaimReturn](../Blanc/Lift/ClaimReturn.lean) extends `BinaryDispatch.LocatedClaim`
+  with `resume` for inspecting both the callee and its continuation and
+  `returned` for reading the root exit at a finishing RETURN.
 - [DispatchEffects](../Blanc/Lift/DispatchEffects.lean) provides `BinaryDispatch.LocatedClaim`
   for a proposition about the root frame at every successful exit. Use
   `LocatedClaim.call` with a checked no-finish mask allowing message calls
@@ -6476,7 +6479,9 @@ every shared module with its own summary and the branches that cite it.
   clearing the word at offset zero even when the old header was short.
 - [SolcStringDecode](../Blanc/Lift/SolcStringDecode.lean) supplies
   `SolcStringDecode.oneStores` for a single string and `.twoStores` for a
-  word array followed by a string. `AtString` records the pointer and
+  word array followed by a string. `boundedLength` recovers the 2^32
+  length bound from the combined length and end check.
+  `AtString` records the pointer and
   length bounds, the caller's continuation and the stack depth.
 - [DispatchSuffix](../Blanc/Lift/DispatchSuffix.lean) resumes symbolic
   storage analysis with `BinaryDispatch.callSuffix` and `.suffixKeys`.
