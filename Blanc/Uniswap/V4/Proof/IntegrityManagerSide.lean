@@ -1,3 +1,4 @@
+import Blanc.Chain.SpineVisitBounds
 import Blanc.Chain.DidCallSites
 import Blanc.Lift.UniswapV4.PoolManager.CallbackSite
 import Blanc.Uniswap.V4.Proof.IntegrityInterface
@@ -24,19 +25,6 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
   Blanc.Lift.UniswapV4.PoolManager
 
-private theorem entryFacts_memPotential {F : Frame.Run.Node} (facts : FrameEntryFacts F) :
-    ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63 := by
-  intro z hz
-  obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp hz
-  have inOffsets : i < (spinePos F.run).length := by
-    rw [spinePos_length]; exact (List.getElem?_eq_some_iff.mp atIndex).1
-  have atEvent := (spine_events F.run [] true true [] 0 i z _ atIndex
-    (List.getElem?_eq_getElem inOffsets)).1
-  have visit : spineVisit z [] true true [] i ∈ Frame.Run.visits F.run :=
-    List.mem_filterMap.mpr ⟨.visit (spineVisit z [] true true [] i), List.mem_of_getElem? atEvent, rfl⟩
-  exact (Frame.Run.visits_memoryPotential_le F.run facts.noStateGas visit).trans_lt
-    (Blanc.Chain.entered_memoryPotential_lt facts.entered)
-
 /-- `unlock(bytes)`'s selector word, as a number, is the selector `unlock` is sent with. -/
 theorem unlockSelectorW_toNat : unlockSelectorW.toNat = selUnlockSent := by
   decide +kernel
@@ -56,7 +44,7 @@ theorem frame_callsBackToUnlocker {F : Frame.Run.Node} (facts : FrameEntryFacts 
   have grec : G.start.context.recipient = manager := by rw [← wctx]; exact hrec
   rw [hmsg] at hsel ⊢
   obtain ⟨hword, hto⟩ := managerFrame_callback_spawn (hG.executes grec) hG.entered.pc
-    hG.entered.stack hG.noStateGas (entryFacts_memPotential hG) hw hsp hsel
+    hG.entered.stack hG.noStateGas (entered_spine_memoryPotential_lt hG.entered hG.noStateGas) hw hsp hsel
   rw [wctx]
   refine ⟨?_, hto⟩
   rw [← managerSelectorWord_toNat, hword, unlockSelectorW_toNat]

@@ -43,29 +43,31 @@ namespace Blanc.Lift.FreePtr
 open Jaune
 
 /-- The free-pointer walk of one certificate entry under its annotation. -/
-def fpChk (c : Cert) (ann : List Ann) (p : Entry × SFunc) (A : Ann) : Bool :=
-  fpNode c.entries ann A.ret p.1.frame A.entry p.2
+def fpChk (bounds : StorageBounds) (c : Cert) (ann : List Ann) (p : Entry × SFunc) (A : Ann) : Bool :=
+  fpNode bounds c.entries ann A.ret p.1.frame A.entry p.2
 
 /-- Every entry from `k` on passes: the third conjunct of `fpCert c ann` at `k = 0`. -/
-def fpFrom (c : Cert) (ann : List Ann) (k : Nat) : Bool := chainFrom (fpChk c ann) c ann k
+def fpFrom (c : Cert) (ann : List Ann) (k : Nat)
+    (bounds : StorageBounds := []) : Bool := chainFrom (fpChk bounds c ann) c ann k
 
 /-- The entries `k .. k + n - 1` pass the free-pointer walk: one generated kernel decision. -/
-def fpRange (c : Cert) (ann : List Ann) (k n : Nat) : Bool := chainRange (fpChk c ann) c ann k n
+def fpRange (c : Cert) (ann : List Ann) (k n : Nat)
+    (bounds : StorageBounds := []) : Bool := chainRange (fpChk bounds c ann) c ann k n
 
 /-- One link of the chain. -/
-theorem fpFrom_range {c : Cert} {ann : List Ann} (k n : Nat) (h : fpRange c ann k n = true)
-    (hrest : fpFrom c ann (k + n) = true) : fpFrom c ann k = true :=
+theorem fpFrom_range {c : Cert} {ann : List Ann} {bounds : StorageBounds} (k n : Nat) (h : fpRange c ann k n bounds = true)
+    (hrest : fpFrom c ann (k + n) bounds = true) : fpFrom c ann k bounds = true :=
   chainFrom_range k n h hrest
 
 /-- The chain's end: past the last entry nothing is left to check. -/
-theorem fpFrom_of_le {c : Cert} {ann : List Ann} {k : Nat} (h : c.length ≤ k) :
-    fpFrom c ann k = true :=
+theorem fpFrom_of_le {c : Cert} {ann : List Ann} {bounds : StorageBounds} {k : Nat} (h : c.length ≤ k) :
+    fpFrom c ann k bounds = true :=
   chainFrom_of_le h
 
 /-- Assemble `fpCert` from its head conditions and the chain. -/
-theorem fpCert_of_fpFrom {c : Cert} {ann : List Ann}
+theorem fpCert_of_fpFrom {c : Cert} {ann : List Ann} {bounds : StorageBounds}
     (hhead : (ann.length == c.length && (ann[0]?.map Ann.entry) == some FSt.init) = true)
-    (h : fpFrom c ann 0 = true) : fpCert c ann = true := by
+    (h : fpFrom c ann 0 bounds = true) : fpCert c ann bounds = true := by
   unfold fpCert
   unfold fpFrom chainFrom at h
   rw [List.drop_zero] at h

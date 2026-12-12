@@ -5981,6 +5981,14 @@ every shared module with its own summary and the branches that cite it.
   `memEff_obs` and `memEff_mload_top`. `memEff_fpWord_noStateGas` uses the
   executing rules' state-gas absence with the same checker and memory-effect
   proof; `memEff_fpWord` retains its original covered-fork interface.
+- For an entered frame, use `nodeOk_of_entered` and `observations` in
+  [FreePtr/Entered](../Blanc/Lift/FreePtr/Entered.lean). A certificate may
+  use a bound from an exact storage key only when `StorageOk` holds at each
+  instruction on that frame's spine. The default list of bounds is empty.
+  [SpineVisitBounds](../Blanc/Chain/SpineVisitBounds.lean) gives
+  `spine_visit_exists` and `entered_spine_memoryPotential_lt`.
+  [MemoryWindows](../Blanc/Lift/MemoryWindows.lean) gives the extent of
+  a nonempty write and the memory effect of a static call.
 - For the free-pointer checker's facts and their soundness, use
   [`Blanc/Lift/FreePtr.lean`](../Blanc/Lift/FreePtr.lean),
   [`Blanc/Lift/SymTransfer.lean`](../Blanc/Lift/SymTransfer.lean), and
