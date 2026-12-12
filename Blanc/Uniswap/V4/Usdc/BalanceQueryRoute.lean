@@ -46,7 +46,7 @@ theorem proxy_route {F : Frame.Run.Node}
       usdcToken.balance F.start.state.world manager := by
     change usdcWord run.child.start.state.world manager % 2 ^ 255 =
       usdcWord F.start.state.world manager % 2 ^ 255
-    unfold usdcWord sload
+    unfold usdcWord
     rw [run.state]
   have reply := implementation frame rfl (by rw [run.calldata]; exact selector)
   obtain ⟨bytes, finalState, raw⟩ := rawFinished_form run.committed

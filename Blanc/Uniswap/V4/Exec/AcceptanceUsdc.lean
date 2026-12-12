@@ -22,14 +22,14 @@ structure UsdcReadings (hist : History) (freshAt readAt : Nat) : Prop where
   proxy : CodeAtBlockEnd hist freshAt usdc Blanc.Lift.Usdc.Proxy.code
   impl : CodeAtBlockEnd hist freshAt usdcImpl Blanc.Lift.Usdc.Impl.code
   lib : CodeAtBlockEnd hist freshAt usdcSignatureChecker Blanc.Lift.Usdc.Lib.code
-  wiring : sload usdc (stateWorld hist.runs[freshAt].post.state) usdcImplSlot = usdcImpl.toNat
-  admin : sload usdc (stateWorld hist.runs[freshAt].post.state) usdcAdminSlot = usdcAdmin.toNat
-  init : sload usdc (stateWorld hist.runs[freshAt].post.state) 8 = 0x1e982615d461dd5cd06575bbea87624fda4e3de17
-  version : sload usdc (stateWorld hist.runs[freshAt].post.state) 18 = 3
-  pause : sload usdc (stateWorld hist.runs[readAt].post.state) 1 = 0x4914f61d25e5c567143774b76edbf4d5109a8566
-  supply : sload usdc (stateWorld hist.runs[readAt].post.state) 11 = 44966988484948951
-  managerWord : usdcWord (stateWorld hist.runs[readAt].post.state) manager = 35155357953296
-  ownerWord : usdcWord (stateWorld hist.runs[readAt].post.state) WidenedRequest.held.owner = 53838240
+  wiring : storageWord usdc hist.runs[freshAt].post.state usdcImplSlot = usdcImpl.toNat
+  admin : storageWord usdc hist.runs[freshAt].post.state usdcAdminSlot = usdcAdmin.toNat
+  init : storageWord usdc hist.runs[freshAt].post.state 8 = 0x1e982615d461dd5cd06575bbea87624fda4e3de17
+  version : storageWord usdc hist.runs[freshAt].post.state 18 = 3
+  pause : storageWord usdc hist.runs[readAt].post.state 1 = 0x4914f61d25e5c567143774b76edbf4d5109a8566
+  supply : storageWord usdc hist.runs[readAt].post.state 11 = 44966988484948951
+  managerWord : usdcWordAt hist.runs[readAt].post.state manager = 35155357953296
+  ownerWord : usdcWordAt hist.runs[readAt].post.state WidenedRequest.held.owner = 53838240
   codeFresh : (hist.runs[freshAt].post.state.getCode usdcAdmin).size = 0
   nonceFresh : (hist.runs[freshAt].post.state.get usdcAdmin).nonce = 3
   codeRead : (hist.runs[readAt].post.state.getCode usdcAdmin).size = 0
@@ -41,10 +41,10 @@ theorem UsdcReadings.read (r : UsdcReadings hist freshAt readAt) :
     UsdcRead Blanc.Lift.Usdc.Proxy.code Blanc.Lift.Usdc.Impl.code Blanc.Lift.Usdc.Lib.code
       hist freshAt readAt WidenedRequest.held.owner := by
   refine ⟨r.order, r.proxy, r.impl, r.lib, ⟨r.fresh, ⟨r.wiring, r.admin⟩, ?_⟩, r.seen, ?_⟩
-  · unfold UsdcInitialized
+  · unfold UsdcInitializedAt
     rw [r.init, r.version]
     decide
-  · unfold UsdcUsable UsdcOpen
+  · unfold UsdcUsableAt UsdcOpenAt
     rw [r.pause, r.managerWord, r.ownerWord, r.supply]
     decide
 
