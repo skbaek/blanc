@@ -222,6 +222,6 @@ def Lp.walkFigure : Lp.GasFigure := fun _fork w held ask =>
   Lp.walkFigureOf held.subscribed ask.gas.forCurrency0 ask.gas.forCurrency1
     (decide (pos.key.currency0 = 0)) (Lp.etherTariffIn w held ask) ask.amount
     (tick w pos.key) pos.lo.val pos.hi.val
-    (tickInfo w pos.key pos.lo.val).liquidityGross (tickInfo w pos.key pos.hi.val).liquidityGross
+    (tickLiquidityGrossAt w.state pos.key pos.lo.val) (tickLiquidityGrossAt w.state pos.key pos.hi.val)
 
 end Blanc.V4
