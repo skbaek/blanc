@@ -13,7 +13,7 @@ section 4 are proved (`v4_conduct_gives_kept_proved`, `Proof/ConductGivesKept.le
 `v4_conduct_gives_kept_throughout_proved`, `Proof/ConductGivesKeptThroughout.lean`;
 `v4_conduct_gives_kept_inside_proved`, `Proof/ConductGivesKeptInside.lean`; and
 `v4_conduct_gives_undisturbed_proved`, `Proof/ConductGivesUndisturbed.lean`), and so is the step
-beside them from `KeptThroughout` to `KeptAsReadThroughout`. The lemma of section 5 is proved: it
+beside them from `KeptThroughoutAt` to `KeptAsReadThroughout`. The lemma of section 5 is proved: it
 is a step of logic from a conclusion to a premise, and no active statement uses it any more.
 
 ## Why this file
@@ -44,9 +44,8 @@ request leaves the other alone.
    settles. The owner's side settles it from what it sends and signs.
 2. **Four lemmas** (section 4): that premise gives each statement's own conduct premise,
    over the span that statement reads: `v4_conduct_gives_kept` (integrity's `KeptAfter`),
-   `v4_conduct_gives_kept_throughout` (integrity's `KeptThroughout` over the withdrawal's span,
-   which gives the deleted withdrawal statement's `KeptAsReadThroughout` by
-   `keptAsReadThroughout_of_keptThroughout`, proved, and which the pays proof uses directly), and `v4_conduct_gives_undisturbed`. A
+   `v4_conduct_gives_kept_throughout` (integrity's `KeptThroughoutAt` over the withdrawal's span,
+   used directly in the payment proof), and `v4_conduct_gives_undisturbed`. A
    fourth, `v4_conduct_gives_kept_inside` (stated and proved 2026-12-11), gives the call statement's
    `KeptAsReadInside` from the same premise over what outside code did inside a withdrawal call. On
    2026-12-11 the second replaced `v4_conduct_gives_left_alone`, which concluded
@@ -91,14 +90,11 @@ theorems are proved from.
 
 ## How integrity reaches the withdrawal
 
-Integrity's headline reads completed blocks. The withdrawal's conduct premise
-(`KeptAsReadThroughout`, since 2026-12-11) also reads the block in progress and what outside code
-does inside the withdrawal: it is integrity's own conduct premise (`KeptThroughout`) over that
-longer span, for the world at the reading (`keptAsReadThroughout_of_keptThroughout`). So the
-withdrawal needs integrity's premise, not its conclusion, and the one premise gives it by
-`v4_conduct_gives_kept_throughout` (proved, `Proof/ConductGivesKeptThroughout.lean`). Integrity's
-companion (`v4_position_kept_throughout`), which reads integrity's conclusion over the span, and the
-lemma of section 5 from that conclusion, serve no active statement now.
+Integrity's headline reads completed blocks. The payment proof also needs the block in progress
+and what outside code does inside the withdrawal. It applies `keptThroughout_of_conduct` and
+`closedAndSame_of_pieces` over that span (see `Proof/WithdrawalPaysHeadline.lean`). The former
+withdrawal statement called the same conduct at the indexed reading `KeptAsReadThroughout`.
+The connection is `keptAsReadThroughout_of_keptThroughout` below.
 -/
 
 namespace Blanc.V4.Headline
@@ -298,10 +294,10 @@ def v4_conduct_gives_kept : Prop :=
 
 /-- **The one conduct premise gives the withdrawal's.** If the owner's side sends nothing about
 the position from the reading to the withdrawal and inside it, then integrity's conduct premise
-holds over that span (`KeptThroughout`): every call to the position manager by an account that may
+holds over that span (`KeptThroughoutAt`): every call to the position manager by an account that may
 act on the position at the reading leaves it exactly as read and lets nobody in, at its end and
 inside it (`KeptBy`), and the position manager accepts no permit for the position and no
-permit-for-all for its owner (`NoPermitAccepted`). For the world at the reading this is the
+permit-for-all for its owner (`NoPermitAccepted`). For the state at the reading this is the
 conduct premise of the withdrawal statement (`v4_withdraws_headline`, deleted on 2026-12-12),
 `KeptAsReadThroughout`: `keptAsReadThroughout_of_keptThroughout`, below.
 
@@ -318,7 +314,7 @@ The statement, part by part:
    Conduct.
 7. `NoCallFromZeroThroughout`, from the reading on. Virtually certain.
 8. `SpanSlotsApart`: the hash premises over the span. Virtually certain.
-9. Then `KeptThroughout`.
+9. Then `KeptThroughoutAt`.
 
 These are the premises of `v4_position_kept_throughout` with its conduct premise replaced by the
 one premise. Parts 1, 2 and 7, the first half of 8 (`SlotsApartAsRead`, in `CertainThroughout`)
@@ -364,13 +360,10 @@ def v4_conduct_gives_kept_throughout : Prop :=
 statement's** (`KeptAsReadThroughout`). -/
 theorem keptAsReadThroughout_of_keptThroughout {hist : History} {readAt : Nat}
     {landing : BlockInProgress hist} {execution : TopLevel.Execution} {held : Holding}
-    {read : World} (atRead : AtBlockEnd hist readAt read)
-    (kept : KeptThroughout hist readAt landing execution read held.t) :
-    KeptAsReadThroughout hist readAt landing execution held := by
-  intro inHist
-  obtain ⟨_, readEq⟩ := atRead
-  rw [readEq] at kept
-  exact kept
+    (inHist : readAt < hist.runs.length)
+    (kept : KeptThroughoutAt hist readAt landing execution hist.runs[readAt].post.state held.t) :
+    KeptAsReadThroughout hist readAt landing execution held :=
+  fun _ => kept
 
 /-- **The one conduct premise gives the call statement's** (the call-rooted form of
 `v4_conduct_gives_kept_throughout`). If, in what outside code did inside a withdrawal call, the
