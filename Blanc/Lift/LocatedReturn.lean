@@ -43,12 +43,14 @@ variable {F x mid : Frame.Run.Node} {Q : Frame.Run.Node → Prop} {c : Cert} {f 
 instance : SpineStep (LocatedReturn F Q) where
   step _ _ _ next k loc := k (loc.next next)
 
-theorem call {i : Nat} {tag : U256}
+/-- The callee inherits the caller's memory at the entry jump. -/
+theorem callMemory {i : Nat} {tag : U256}
     (hs : SFunc.RunSpine c x (.callNext i f) (some mid))
     (hc : x.start.context = ctx) (hst : x.start.state.stack = tag :: rest)
-    (hw : x.start.state.world = w)
+    (hm : x.start.state.memory.ByteEq mem) (hw : x.start.state.world = w)
     (k : ∀ g inner y, c.prog[i]? = some g → SFunc.RunSpine c inner g (some y) →
-      inner.start.context = ctx → inner.start.state.stack = rest → inner.start.state.world = w →
+      inner.start.context = ctx → inner.start.state.stack = rest →
+      inner.start.state.memory.ByteEq mem → inner.start.state.world = w →
       (⟨some F⟩ : SpineOrigin).At inner → SFunc.RunSpine c y f (some mid) →
       y.start.context = ctx → LocatedReturn F Q y (some mid)) :
     LocatedReturn F Q x (some mid) := by
@@ -58,8 +60,21 @@ theorem call {i : Nat} {tag : U256}
     have stack := pb.stack_eq
     rw [hst, List.singleton_append] at stack
     have context := (parentNext_context hn).1.trans hc
-    exact k _ _ _ got subrun context (List.cons.inj stack).2.symm (pb.world_eq.trans hw)
+    exact k _ _ _ got subrun context (List.cons.inj stack).2.symm
+      (by rw [pb.memory_eq]; exact hm) (pb.world_eq.trans hw)
       (loc.next hn) cont (subrun.end_context.1.trans context) (subrun.returnAt (loc.next hn)) z eq
+
+theorem call {i : Nat} {tag : U256}
+    (hs : SFunc.RunSpine c x (.callNext i f) (some mid))
+    (hc : x.start.context = ctx) (hst : x.start.state.stack = tag :: rest)
+    (hw : x.start.state.world = w)
+    (k : ∀ g inner y, c.prog[i]? = some g → SFunc.RunSpine c inner g (some y) →
+      inner.start.context = ctx → inner.start.state.stack = rest → inner.start.state.world = w →
+      (⟨some F⟩ : SpineOrigin).At inner → SFunc.RunSpine c y f (some mid) →
+      y.start.context = ctx → LocatedReturn F Q y (some mid)) :
+    LocatedReturn F Q x (some mid) := by
+  exact callMemory hs hc hst (mem := x.start.state.memory) (fun _ => rfl) hw
+    (fun g inner y got run ctx stack _ => k g inner y got run ctx stack)
 
 theorem store {key value : U256} {index : Nat}
     (hs : SFunc.RunSpine c x (.next (.plain .sstore) f) (some mid))

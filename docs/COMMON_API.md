@@ -6401,6 +6401,8 @@ every shared module with its own summary and the branches that cite it.
   helper on its original frame spine. Use `step_to_hash` followed by
   `LocatedReturn.hashPair` to retain the observed preimage. Use
   `readMappingKeyLast` when the base word is already at offset 32.
+  `LocatedReturn.callMemory` passes memory agreement into the callee
+  along with context, stack, world and the callee's location.
   `LocatedReturn.call`, `.store` and `.logTopics` carry the continuation
   through a returning call, a persistent write and an event with a checked
   topic count. Use `.logThree` for the three-topic case.
@@ -6452,6 +6454,9 @@ every shared module with its own summary and the branches that cite it.
 - [LocalWord](../Blanc/Lift/LocalWord.lean) proves `local_word` for a predicate
   carried by writes to a single slot, and `local_word_after_store` when
   the first store establishes that predicate.
+- [CalldataKeys](../Blanc/Lift/CalldataKeys.lean) gives `calldataStep`
+  and `calldataStep_sound` for a distinguished calldata word loaded at
+  a known byte offset. Use with `Search.keysWith`.
 - [SpineCallRecord](../Blanc/Chain/SpineCallRecord.lean) gives
   `spine_call_record` to recover the exact site, child and result in
   `Frame.Run.calls` from a spine member and its `nodeSpawn`.
