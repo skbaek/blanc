@@ -1,7 +1,7 @@
 import Blanc.Lift.Store
 import Blanc.Lift.SpinePrefixRun
 
-/-! Bound selected stores on a certified frame spine. -/
+/-! Bound selected next instructions on a certified frame spine. -/
 
 namespace Blanc.Lift
 
@@ -160,12 +160,14 @@ private theorem count_of_parentNext {p : Frame.Run.Node → Bool} {n u : Frame.R
   rw [spine_of_parentNext_some next]
   exact List.countP_cons
 
-/-- The counted stores of a spine run are covered by its verified tree bound and the count
-after an internal return. The marking proof sees the executed instruction and its tree tail. -/
-theorem SFunc.RunSpine.count_stores_le {c : Cert} {mark : NextOp → SFunc → Bool}
+/-- A verified tree bound covers the counted next instructions up to an internal return.
+The marking proof sees the executed instruction and its tree tail. Exclude `PC`, whose
+dedicated `SFunc.pcAt` constructor does not consult the marker. -/
+theorem SFunc.RunSpine.count_next_le {c : Cert} {mark : NextOp → SFunc → Bool}
     {budgets : Nat → Option Nat} (entries : StoreCountBounds c mark budgets)
     {p : Frame.Run.Node → Bool}
-    (isStore : ∀ n, p n = true → n.start.context.code.getOp n.start.pc = some (.next (.plain .sstore)))
+    (isNext : ∀ n, p n = true → ∃ op : NextOp, op ≠ .plain .pc ∧
+      n.start.context.code.getOp n.start.pc = some (.next op))
     (markNext : ∀ {n u op tail ending}, p n = true → n.parentNext = some u →
       SFunc.RunSpine c n (.next op tail) ending → mark op tail = true)
     {nd : Frame.Run.Node} {f : SFunc} {ending : Option Frame.Run.Node}
@@ -175,7 +177,8 @@ theorem SFunc.RunSpine.count_stores_le {c : Cert} {mark : NextOp → SFunc → B
       (op : n.start.context.code.getOp n.start.pc = some (.jump j)) (next : n.parentNext = some u) :
       spineStoreCount p n = spineStoreCount p u := by
     have no : p n = false := Bool.eq_false_iff.mpr fun yes => by
-      have bad := (isStore n yes).symm.trans op
+      obtain ⟨_, _, hop⟩ := isNext n yes
+      have bad := hop.symm.trans op
       cases bad
     rw [count_of_parentNext next, no]
     rfl
@@ -199,7 +202,8 @@ theorem SFunc.RunSpine.count_stores_le {c : Cert} {mark : NextOp → SFunc → B
     exact le_trans (ih checked) (Nat.add_le_add_right (le_trans le (Nat.le_max_right _ _)) _)
   | @last n l e op _ terminal _ =>
     have no : p n = false := Bool.eq_false_iff.mpr fun yes => by
-      have bad := (isStore n yes).symm.trans op
+      obtain ⟨_, _, hop⟩ := isNext n yes
+      have bad := hop.symm.trans op
       cases bad
     unfold spineStoreCount
     rw [spine_of_parentNext_none terminal]
@@ -245,10 +249,37 @@ theorem SFunc.RunSpine.count_stores_le {c : Cert} {mark : NextOp → SFunc → B
     omega
   | @pcAt n u pc tail ending atOp _ next _ _ _ ih =>
     have no : p n = false := Bool.eq_false_iff.mpr fun yes => by
-      have bad := (isStore n yes).symm.trans atOp
-      cases bad
+      obtain ⟨_, notPc, hop⟩ := isNext n yes
+      exact notPc (Op.next.inj (Option.some.inj (hop.symm.trans atOp)))
     rw [count_of_parentNext next, no]
     exact ih bound
+
+/-- The next-instruction count on a stopping frame has no remaining continuation. -/
+theorem SFunc.RunSpine.count_next_le_of_stop {c : Cert} {mark : NextOp → SFunc → Bool}
+    {budgets : Nat → Option Nat} (entries : StoreCountBounds c mark budgets)
+    {p : Frame.Run.Node → Bool}
+    (isNext : ∀ n, p n = true → ∃ op : NextOp, op ≠ .plain .pc ∧
+      n.start.context.code.getOp n.start.pc = some (.next op))
+    (markNext : ∀ {n u op tail ending}, p n = true → n.parentNext = some u →
+      SFunc.RunSpine c n (.next op tail) ending → mark op tail = true)
+    {nd : Frame.Run.Node} {f : SFunc} (run : SFunc.RunSpine c nd f none)
+    {k : Nat} (bound : f.storeCountBound mark budgets = some k) :
+    (Frame.Run.spine nd.run).countP p ≤ k := by
+  simpa only [spineStoreCount, afterStoreCount, Nat.add_zero] using
+    run.count_next_le entries isNext markNext bound
+
+/-- The counted stores of a spine run are covered by its verified tree bound and the count
+after an internal return. The marking proof sees the executed instruction and its tree tail. -/
+theorem SFunc.RunSpine.count_stores_le {c : Cert} {mark : NextOp → SFunc → Bool}
+    {budgets : Nat → Option Nat} (entries : StoreCountBounds c mark budgets)
+    {p : Frame.Run.Node → Bool}
+    (isStore : ∀ n, p n = true → n.start.context.code.getOp n.start.pc = some (.next (.plain .sstore)))
+    (markNext : ∀ {n u op tail ending}, p n = true → n.parentNext = some u →
+      SFunc.RunSpine c n (.next op tail) ending → mark op tail = true)
+    {nd : Frame.Run.Node} {f : SFunc} {ending : Option Frame.Run.Node}
+    (run : SFunc.RunSpine c nd f ending) {k : Nat} (bound : f.storeCountBound mark budgets = some k) :
+    spineStoreCount p nd ≤ k + afterStoreCount p ending :=
+  run.count_next_le entries (fun n yes => ⟨.plain .sstore, by decide, isStore n yes⟩) markNext bound
 
 /-- The count on a stopping frame has no remaining continuation. -/
 theorem SFunc.RunSpine.count_stores_le_of_stop {c : Cert} {mark : NextOp → SFunc → Bool}
