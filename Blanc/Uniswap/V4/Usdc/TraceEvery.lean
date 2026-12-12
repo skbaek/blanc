@@ -33,19 +33,27 @@ theorem Following.childAt (h : Following hist run items T F) (silent : NoAdmin T
   exact ⟨h.toKept.child wired c ok, h.childReady silent apart h.readyAt c,
     h.calls.child h.toRouted wired c ok⟩
 
-theorem Following.call (h : Following hist run items T F) (silent : NoAdmin T)
+/-- The parent need not finish if the child has its own recorded origin. -/
+theorem Routed.callKeeps (h : Routed F) (silent : NoAdmin T)
     (apart : UsdcSlotsApart hist run r) (conduct : UsdcRolesSendNothing r items)
-    (c : RanAt F i) : Keeps r c.item := by
+    (c : RanAt F i)
+    (follows : succeeded c.made.result = true → Following hist run items T c.childNode) :
+    Keeps r c.item := by
   intro _ prior
   by_cases ok : succeeded c.made.result = true
   · obtain ⟨e, out, same⟩ := c.returned_kept (h.coded c.node_mem) ok
-    have child := h.childAt silent apart c ok
+    have child := follows ok
     exact readsUsable (child.usable silent apart child.readyAt child.calls conduct prior e out)
       (words_eq_of_storage same.storage)
   have rollback := (c.rollback_words (Bool.eq_false_iff.mpr ok)).2 usdc
   have entry := (child_start_words ProxyCarry.code_size_ne c.stepped c.entered
     (h.codes.spine c.node_mem).proxy).1
   exact readsUsable prior ((words_eq_of_storage rollback.1).trans entry.symm)
+
+theorem Following.call (h : Following hist run items T F) (silent : NoAdmin T)
+    (apart : UsdcSlotsApart hist run r) (conduct : UsdcRolesSendNothing r items)
+    (c : RanAt F i) : Keeps r c.item :=
+  h.toRouted.callKeeps silent apart conduct c (h.childAt silent apart c)
 
 theorem Routed.done (h : Routed F) (c : DoneAt F i) : Keeps r c.item := by
   intro _ prior

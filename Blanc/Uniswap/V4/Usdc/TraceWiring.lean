@@ -127,7 +127,7 @@ theorem Stable.keeps {y : Frame.Run.Node} (store : Stable x) (st : IsSStoreNode 
     UsdcWired y.start.state.world ∧ UsdcInitialized y.start.state.world := by
   obtain ⟨here, away⟩ := PlaceCarry.sstore_post_world st next who
   have same {k : Nat} (bound : k < 2 ^ 256) (diff : (SStoreKey x).toNat ≠ k) :
-      sload usdc y.start.state.world k = sload usdc x.start.state.world k := by
+      storageWord usdc y.start.state.world.state k = storageWord usdc x.start.state.world.state k := by
     refine congrArg U256.toNat (away _ ?_)
     intro hit
     exact diff (by rw [← hit, U256.toNat_toU256_of_lt bound])
@@ -137,7 +137,7 @@ theorem Stable.keeps {y : Frame.Run.Node} (store : Stable x) (st : IsSStoreNode 
       rw [atKey] at here
       have high := store.init key
       rw [who] at high
-      unfold sload
+      unfold storageWord State.getStorage
       rw [here, high]
       exact init.1
     · rw [same (by decide) key]

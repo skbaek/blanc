@@ -83,7 +83,7 @@ private theorem keep (ops : LocalOps F none) (x y : Frame.Run.Node)
     (hx : Seen F x) (next : x.parentNext = some y) (free : ¬ IsSStoreNode x) : Seen F y := by
   have flag := initStep ops x y ⟨hx.1, hx.2.1⟩ next free
   have op := ops x ((hx.1 F rfl).subset (spine_self_mem x))
-  have eq : sload usdc y.start.state.world 18 = sload usdc x.start.state.world 18 :=
+  have eq : storageWord usdc y.start.state.world.state 18 = storageWord usdc x.start.state.world.state 18 :=
     congrArg U256.toNat (storage_of_local_next op next (fun st => (free st).elim))
   exact ⟨flag.1, flag.2, by rw [eq]; exact hx.2.2⟩
 
