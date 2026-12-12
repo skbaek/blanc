@@ -3125,7 +3125,7 @@ private theorem recordedOperation_feeSpan {key : PoolKey} {side : Side} {r : Tic
 theorem v4_fees_accrue_by_range_native : v4_fees_accrue_by_range := by
   intro hist forks key r side k m n ordered nIn fresh before live separated
   let listed := [key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi]
-  have spare : NoSlotCollision hist listed.toFinset := by simpa only [listed, List.toFinset_cons, List.toFinset_nil, Finset.insert_empty] using separated
+  have spare : NoSlotCollision hist listed.toFinset := managerHashesApart_iff.mp separated
   have books := poolBooks_fromFresh forks spare fresh
   have idListed : key.idPre ∈ listed := List.mem_cons_self
   have poolListed : poolPre key ∈ listed := List.mem_cons_of_mem _ List.mem_cons_self
