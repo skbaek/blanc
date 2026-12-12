@@ -6423,6 +6423,11 @@ every shared module with its own summary and the branches that cite it.
   `LocatedReturn.call`, `.store` and `.logTopics` carry the continuation
   through a returning call, a persistent write and an event with a checked
   topic count. Use `.logThree` for the three-topic case.
+- [DispatchEffects](../Blanc/Lift/DispatchEffects.lean) provides `BinaryDispatch.LocatedClaim`
+  for a proposition about the root frame at every successful exit. Use
+  `LocatedClaim.call` with a checked no-finish mask allowing message calls
+  when the internal return already establishes the claim. `LocatedClaim.committed`
+  extracts it from the finishing node.
 - [LocatedFinish](../Blanc/Lift/LocatedFinish.lean) tracks the original
   frame while stepping from a prefix to its committed exit. Use
   `LocatedFinish.call` with a checked no-finish mask to obtain the actual
