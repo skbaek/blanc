@@ -1563,6 +1563,7 @@ SHARED += [
     "Lift.SpinePrefixStep",
     "Lift.SpineStoreWalk",
     "Lift.SpineTransient",
+    "Lift.StorePath",
 ]
 # Position manager and pool manager walks, proofs, headlines and checks:
 CONTRACTS["uniswap-v4"] += [
