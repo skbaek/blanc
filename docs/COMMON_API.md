@@ -6344,6 +6344,19 @@ every shared module with its own summary and the branches that cite it.
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
 - [`Blanc/Lift/ShuffleInputs.lean`](../Blanc/Lift/ShuffleInputs.lean) recovers
   the required stack words of successful DUP and SWAP instructions.
+- [SolcAbiCopy](../Blanc/Lift/SolcAbiCopy.lean) follows the Solidity
+  dynamic byte encoder through the final partial word. `copy` preserves
+  any memory predicate stable under writes at or above the destination.
+  It bounds the end pointer between the payload end and one word beyond it.
+- [LocatedPrefix](../Blanc/Lift/LocatedPrefix.lean) gives `LocatedReturn`
+  the cut instance for prefix walks.
+- [SelectorMemory](../Blanc/Lift/SelectorMemory.lean) gives the high four
+  bytes after packing a selector and `Memory.selector_of_wordAt` for a
+  call reading at least one word.
+- [ZeroResult](../Blanc/Lift/ZeroResult.lean) gives `Memory.zeroResult`
+  for a caller writing zero at its free pointer and reloading the pointer.
+  It suffices that the pointer is at least 96 or the word at byte zero
+  is empty.
 - [ReturnDataWord](../Blanc/Lift/ReturnDataWord.lean) supplies
   `Memory.wordAt_write_sliceD` for the first word of a return-data copy.
   The copy must stay inside the source and include at least 32 bytes.
