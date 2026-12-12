@@ -2937,6 +2937,11 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   on return, and the transfer and balance-query rules for the call and its children.
   `RulesOver.of_executionDid` takes the move and call rules of a committing root's frame
   and gives `RulesOver` for the whole root, including rollback when the root fails.
+- [`Blanc/Uniswap/V4/Proof/RulesPrefixMoves.lean`](../Blanc/Uniswap/V4/Proof/RulesPrefixMoves.lean)
+  gives `PrefixMoveRules.rulesOver` for a single-address rule book along a `ReachedOutside`
+  walk. From the singleton rules of completed calls, it derives `RulesOver` up to the reached
+  node and carries a predicate of the token's words and a predicate of the nodes. The walk can
+  start at any spine node and follow an open call before its caller resumes.
 - [`Blanc/Chain/MappingWords.lean`](../Blanc/Chain/MappingWords.lean) gives the digest of a mapping entry at offset zero (`hashSlot_zero`) and the 64-byte length of an address mapping preimage (`mapPre_length`).
 - [`Blanc/Lift/WordStore.lean`](../Blanc/Lift/WordStore.lean) reads the changed slot and all other words from one persistent store via `WordStore.of_sstore`. The lemma `mapPre_addr_eq` recovers an address from equality of mapping preimages.
 - [`Blanc/Lift/BinaryDispatch.lean`](../Blanc/Lift/BinaryDispatch.lean) checks binary Solidity selector trees, including nonpayable entry, short calldata, and cuts. `BinaryDispatch.Search.toHandler` carries the entry world, selector stack and initialized memory to the selected body. `Search.quiet` verifies the complementary selectors against a closed storage-preserving mask. `verify` checks both arms of every ordering test.
