@@ -6504,6 +6504,9 @@ every shared module with its own summary and the branches that cite it.
 - [NestedCallRecord](../Blanc/Chain/NestedCallRecord.lean) gives
   `CallView.RanAt.recorded` for lifting the site node, child and result
   of an inner call into the enclosing frame.
+- [VisitNodes](../Blanc/Chain/VisitNodes.lean) gives
+  `PlaceCarry.VisitIn.rawNodes`. It locates any node in a visited frame
+  within the enclosing run, including calls whose effects roll back.
 - [StorageCarryQuiet](../Blanc/Chain/StorageCarryQuiet.lean) gives
   `quiet_frame_carry` for a storage property determined by word reads.
   In blocks without state gas, a frame without successful persistent
