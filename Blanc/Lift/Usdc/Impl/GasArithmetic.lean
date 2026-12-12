@@ -11,14 +11,6 @@ variable {ctx : CallContext} {W : World} {P : Frame.Running → Prop}
 private theorem jd41d4 : jumpdestOk code (0x41d4 : U256).toNat = true := by decide +kernel
 private theorem jd4429 : jumpdestOk code (0x4429 : U256).toNat = true := by decide +kernel
 
-theorem debit_toNat {x old : U256} (fits : x.toNat ≤ old.toNat) :
-    (old - x).toNat = old.toNat - x.toNat :=
-  U256.toNat_sub_eq_of_le _ _ (U256.le_iff_toNat_le_toNat.mpr fits)
-
-theorem credit_toNat {x old : U256} (fits : x.toNat + old.toNat < 2 ^ 256) :
-    (x + old).toNat = x.toNat + old.toNat := by
-  rw [U256.toNat_add, Nat.lowBits_eq_of_lt fits]
-
 /-- SafeMath subtraction with a debit no greater than the loaded balance. -/
 theorem safeSub {s : Frame.State} {m : Memory} {G c : Nat} {x old ret : U256}
     {S : List U256} (hc : ctx.code = code) (hd : jumpdestOk code ret.toNat = true)
@@ -56,7 +48,7 @@ theorem safeAdd {s : Frame.State} {m : Memory} {G c : Nat} {x old ret : U256}
   usdc_bin .add (x + old) rfl
   usdc_dup 3
   usdc_dup 1
-  usdc_bin .lt 0 (U256.ltCheck_eq_zero_of_toNat_le (by rw [credit_toNat fits]; omega))
+  usdc_bin .lt 0 (U256.ltCheck_eq_zero_of_toNat_le (by rw [U256.toNat_add_eq_of_add_no_overflow _ _ fits]; omega))
   usdc_un .iszero 1 (by decide +kernel)
   usdc_push [0x44, 0x29] 0x4429
   usdc_taken 0x4429 jd4429 (by decide)

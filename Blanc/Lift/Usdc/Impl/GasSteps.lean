@@ -1,7 +1,6 @@
 import Blanc.Lift.Usdc.Impl.GasRequest
 import Blanc.Lift.StepFacts
-import Jaune.WordBits
-import Jaune.WordFacts
+import Blanc.Lift.WordBits
 
 /-! # Instruction steps shared by the successful transfer's internal routines -/
 
@@ -12,11 +11,8 @@ open Jaune Blanc.Lift
 abbrev addressMask : U256 := 0xffffffffffffffffffffffffffffffffffffffff
 abbrev balanceMask : U256 := 0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 
-theorem maskAddress (a : Address) : addressMask &&& a.toU256 = a.toU256 := by
-  apply U256.toNat_inj
-  change (U256.and addressMask a.toU256).toNat = a.toU256.toNat
-  rw [U256.toNat_and, Nat.and_comm, ← U256.toNat_and]
-  exact congrArg U256.toNat (Blanc.Lift.Address.toU256_and_mask160 a)
+theorem maskAddress (a : Address) : addressMask &&& a.toU256 = a.toU256 :=
+  (WordBits.U256.and_comm _ _).trans (Blanc.Lift.Address.toU256_and_mask160 a)
 
 theorem addressMaskRight (a : Address) : a.toU256 &&& addressMask = a.toU256 :=
   Blanc.Lift.Address.toU256_and_mask160 a
@@ -27,11 +23,6 @@ theorem maskBalance {w : U256} (h : w.toNat < 2 ^ 255) : balanceMask &&& w = w :
   rw [U256.toNat_and, Nat.and_comm,
     show balanceMask.toNat = 2 ^ 255 - 1 by decide +kernel, Nat.and_two_pow_sub_one_eq_mod,
     Nat.mod_eq_of_lt h]
-
-theorem blacklistClear {w : U256} (h : w.toNat < 2 ^ 255) : w >>> 255 = 0 := by
-  apply U256.toNat_inj
-  rw [U256.toNat_shiftRight, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt h]
-  rfl
 
 -- Each tactic extends a CPS walk by one decoded instruction. The next shape is
 -- again called h, and the pc and stack are inferred from the current goal.

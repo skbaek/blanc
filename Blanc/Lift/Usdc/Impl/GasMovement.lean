@@ -17,9 +17,9 @@ the movement costs 6338 plus the destination write. -/
 theorem budget_covers (ctx : CallContext) (W : World) (y : Address) :
     7025 + 6338 + destinationCharge ctx W y ≤ budget ctx W y := by
   by_cases clear : balanceWord ctx W y = 0
-  · simp only [destinationCharge, budget, if_pos clear]
+  · simp only [destinationCharge, budget, ite_eq_left clear]
     decide
-  · simp only [destinationCharge, budget, if_neg clear]
+  · simp only [destinationCharge, budget, ite_eq_right clear]
     decide
 
 private theorem creditWord_afterDebit (R : Request ctx W y x) :
@@ -79,7 +79,10 @@ theorem move {s : Frame.State} {m : Memory} {G c : Nat} {S : List U256}
       c + 3829 + 659 + destinationCharge ctx W y + 1850 = c + 6338 + destinationCharge ctx W y := by omega
   rw [spent] at h
   refine k t m' _ Gc (lo.trans lo') size' free' h rfl ?_
-  rw [creditWord_written, targetEq, credit_toNat (by have := R.creditBound; omega)]
+  have fitsWord : x.toNat + (balanceWord ctx W y).toNat < 2 ^ 256 := by
+    have := R.creditBound
+    omega
+  rw [creditWord_written, targetEq, U256.toNat_add_eq_of_add_no_overflow _ _ fitsWord]
   omega
 
 end Blanc.Lift.Usdc.Impl.Payment

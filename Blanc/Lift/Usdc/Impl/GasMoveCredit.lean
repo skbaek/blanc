@@ -62,7 +62,7 @@ theorem moveCredit {s : Frame.State} {m : Memory} {G c charge : Nat} {x : U256}
   have bound : (balanceWord ctx W y).toNat < 2 ^ 255 := by omega
   have fitsWord : x.toNat + (balanceWord ctx W y).toNat < 2 ^ 256 := by omega
   have newBound : (x + balanceWord ctx W y).toNat < 2 ^ 255 := by
-    rw [credit_toNat fitsWord]
+    rw [U256.toNat_add_eq_of_add_no_overflow _ _ fitsWord]
     omega
   refine Sh.warm hot (fun back => toCreditRead hc h room (by omega) back) fun _ h hot => ?_
   refine Sh.warm hot (fun back => readBalance hc hf jd21c9 h size

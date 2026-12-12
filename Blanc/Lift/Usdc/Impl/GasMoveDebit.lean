@@ -117,14 +117,16 @@ theorem moveDebit {s : Frame.State} {m : Memory} {G c : Nat} {x : U256}
   refine Sh.warm hot (fun back => readBalance hc hf jd40e2 h (hashMem_size size)
     (by simp only [List.length_cons]; omega) bound hot (by omega) fun _ h =>
       toDebitWrite hc h fits room (by omega) back) fun _ h hot => ?_
+  have debitNat : (balanceWord ctx W z - x).toNat = (balanceWord ctx W z).toNat - x.toNat :=
+    U256.toNat_sub_eq_of_le _ _ (U256.le_iff_toNat_le_toNat.mpr fits)
   have newBound : (balanceWord ctx W z - x).toNat < 2 ^ 255 := by
-    rw [debit_toNat fits]
+    rw [debitNat]
     omega
   have price : ¬ (balanceWord ctx W z = 0 ∧ balanceWord ctx W z - x ≠ 0) := by
     rintro ⟨zero, ne⟩
     apply ne
     apply U256.toNat_inj
-    rw [debit_toNat fits, zero, U256.toNat_zero, Nat.zero_sub]
+    rw [debitNat, zero, U256.toNat_zero, Nat.zero_sub]
   refine writeBalance hc hf hs jd40e8 h (hashMem_size (hashMem_size size))
     (by simp only [List.length_cons]; omega) bound newBound hot (charge := 2900)
     (Or.inr ⟨rfl, price⟩) (by omega) fun t m' G' lo size' free h => ?_

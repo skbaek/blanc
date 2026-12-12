@@ -99,9 +99,13 @@ private theorem blacklistReturn {s : Frame.State} {a : Address} {ret : U256} {S 
     (room : S.length < 1000) (bound : (balanceWord ctx W a).toNat < 2 ^ 255) (gas : c + 23 ≤ G)
     (k : ∀ t, Sh W t (0 :: S) m G (c + 23) → Reach ⟨ret.toNat, ctx, t⟩ P) :
     Reach ⟨0x3f90, ctx, s⟩ P := by
+  have flagClear : balanceWord ctx W a >>> 255 = 0 := by
+    apply U256.toNat_inj
+    rw [U256.toNat_shiftRight, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt bound]
+    rfl
   usdc_push [255] 255
   refine h.shrv hc (nextAt_trie (by decide +kernel)) hf.shifts (by omega)
-    (by simp only [List.length_cons]; omega) 0 (blacklistClear bound) _ rfl fun _ h => ?_
+    (by simp only [List.length_cons]; omega) 0 flagClear _ rfl fun _ h => ?_
   usdc_push [1] 1
   usdc_bin .eq 0 (by decide +kernel)
   usdc_swap 0
