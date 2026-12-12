@@ -2015,6 +2015,19 @@ and [CodeHistoryBody.lean](../Blanc/Chain/CodeHistoryBody.lean) carry it through
 operation's deletion set with `settledDeleting root` for its actual interpreter root under rules
 without state gas. This lets an exclusion proved for the operation discharge the corresponding
 root exclusion.
+
+For an account with nonempty ordinary code on a `CodePersistsFork`, use
+[`Blanc/Chain/BodyStorageCarry.lean`](../Blanc/Chain/BodyStorageCarry.lean).
+`op_account_settled_cancun` gives code preservation and storage agreement with the
+settled root, or with the starting state when the operation enters no root.
+`body_storage_carry` takes a property of `wordsOf` at the starting state and
+its preservation from checkpoint to settlement at each recorded root, given
+`RootCodeAt` and the property at that checkpoint. It gives the original code
+and the property at the final state, and both root premises at every checkpoint.
+Use `block_storage_carry` for an accepted block and
+`body_storage_carry_joined` for two consecutive schedules, such as the
+pre-execution calls and earlier transactions of a block in progress.
+
 [CodeHistoryEventOrder.lean](../Blanc/Chain/CodeHistoryEventOrder.lean) locates an indexed cut inside
 concatenated event lists. [SegmentScanSites.lean](../Blanc/Chain/SegmentScanSites.lean) locates the
 new scan entry at a spawning visit and the marker closed at its successor.
