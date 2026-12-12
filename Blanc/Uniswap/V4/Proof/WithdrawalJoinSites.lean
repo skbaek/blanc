@@ -31,28 +31,54 @@ open PoolManager.GasModify (cw)
 /-- **What the actual removal site still owes the callback's two takes**, for the world `after`
 the removal returns in: the site's gas measure fits 63 bits, the removal child's frames are
 tracked by the seeds, each take's stage holds at `after`, and the two positive takes are the
-payments recorded under `root`. -/
-def Lp.RemovalPaymentSite (root : CallMade) (W : World) (a : Address) (t : U256) (x min0 min1 : Nat)
+payments recorded at the reached transfers. -/
+def Lp.OwnerPaymentSite (seenAt : CallMade → Prop) (o : Address)
+    (W : World) (a : Address) (t : U256) (x min0 min1 : Nat)
     (r : Address) (B0 B : RuleBook) (seeds : List Bytes) (site : Frame.Running) (access : Nat)
     (after : World) : Prop :=
   let ctx := site.context
   let selected := takePairRecipient ctx after (cw ctx 0x264)
   site.state.machine.gasMeasure < 2 ^ 63 ∧
-    Lp.TransferTracked seeds (modifyChild ctx (Lp.callbackWorld W a) site.state
+    Lp.TransferTracked seeds (modifyChild ctx (Lp.callbackWorld W a o) site.state
       (Lp.valsWith W a t x min0 min1)
       site.state.machine.gasLeft access) ∧
     TakePairStage ctx after (cw ctx 0x224) selected ∧ TakePairStage ctx after (cw ctx 0x244) selected ∧
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r
+    Lp.EtherTokenPaymentSitesAt seenAt site 0x280 after seeds B0 B r
+
+/-- The payment sites in a position manager withdrawal. -/
+abbrev Lp.RemovalPaymentSite (root : CallMade) :=
+  Lp.OwnerPaymentSite (Lp.inWithdrawal root) Posm.addr
 
 /-- **What the removal site owes the two takes, with the first take's send charged at most
 `T0`**: `Lp.RemovalPaymentSite`, and the pair's tariffs (`PairTariffs`) at the world the removal
 returned in. -/
-def Lp.RemovalPaymentSiteAt (T0 : Nat) (root : CallMade) (W : World) (a : Address) (t : U256)
+def Lp.OwnerPaymentSiteAt (T0 : Nat) (seenAt : CallMade → Prop) (o : Address)
+    (W : World) (a : Address) (t : U256)
     (x min0 min1 : Nat) (r : Address) (B0 B : RuleBook) (seeds : List Bytes) (site : Frame.Running)
     (access : Nat) (after : World) : Prop :=
-  Lp.RemovalPaymentSite root W a t x min0 min1 r B0 B seeds site access after ∧
+  Lp.OwnerPaymentSite seenAt o W a t x min0 min1 r B0 B seeds site access after ∧
     PairTariffs site 0x280 (cw site.context 0x224) (cw site.context 0x244)
       (takePairRecipient site.context after (cw site.context 0x264)) after T0 36600
+
+/-- The deployed position manager's two payment sites with the first tariff fixed. -/
+abbrev Lp.RemovalPaymentSiteAt (T0 : Nat) (root : CallMade) :=
+  Lp.OwnerPaymentSiteAt T0 (Lp.inWithdrawal root) Posm.addr
+
+/-- The owner who reached the removal, the two signed amounts in its reply
+and the funding facts at the world in which they were credited. -/
+def Lp.CreditedTo (W : World) (t : U256) (o : Address) (x : Nat) (F : World → Prop)
+    (site : Frame.Running) (delta : U256) (after : World) : Prop :=
+  F after ∧ site.context.recipient = o ∧
+    ∀ i : Fin 2, balanceDeltaPart delta.toNat i = (Lp.owedFor W t o x i : Int)
+
+/-- Retain the funding information for the position manager's outer call. -/
+theorem Lp.OwnerFundedCallsKept.posm {W : World} {a r : Address} {t : U256} {x min0 min1 : Nat}
+    {carry F P : World → Prop} {g0 d0 g1 d1 : Nat} {final : World} {items : List CallView.Item}
+    (record : Lp.OwnerFundedCallsKept Posm.addr carry (Lp.CreditedTo W t Posm.addr x F) P
+      g0 d0 g1 d1 W a t x min0 min1 r final items) :
+    Lp.WithdrawalFundedCallsKept carry F P g0 d0 g1 d1 W a t x min0 min1 r final items :=
+  let ⟨site, access, after, middle, delta, fees, first, rest⟩ := record
+  ⟨site, access, after, middle, delta, fees, first.1, rest⟩
 
 /-- Every site's sends are within the worst tariff. -/
 theorem Lp.RemovalPaymentSite.worst {root : CallMade} {W : World} {a : Address} {t : U256}
@@ -82,13 +108,14 @@ caller, recipient, call data and checkpoint world, the child's grant), with the 
 accounting conditions (`core`), the token's state at the callback's world, the payout rules, and
 what the site owes the two takes (`payments`): the callback finishes with the manager's count
 zero, its calls being funded rows. -/
-theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword : Address} {t : U256}
+theorem Lp.negativeRemoval_fundedAtKept {seenAt : CallMade → Prop} {W : World} {a o r rword : Address} {t : U256}
     {x min0 min1 : Nat} {site : Frame.Running} {access cbGas G g0 g1 d0 d1 : Nat}
     {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
     (hx : 0 < x) (hmgr : W.state.getCode manager = managerCode)
-    (quiet : Lp.NoRemovalHook (Lp.poolKey W t)) (wordsApart : Lp.WordsApart W t)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (notHook : o ≠ (Lp.poolKey W t).hooks) (wordsApart : Lp.WordsApart W t o)
     (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
-    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W a t x M)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W a t x M o)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G) (hG : G + 351900 < 2 ^ 256)
     (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ cbGas) (callbackLe : cbGas ≤ G)
     (siteLo : cbGas - 21371 ≤ site.state.machine.gasLeft)
@@ -97,38 +124,40 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
     (fork : WalkRules site.context.block.fork) (notStatic : site.context.isStatic = false)
     (script : Lp.TakesAfterRemoval site (Lp.valsWith W a t x min0 min1)
-      (modifyChild site.context (Lp.callbackWorld W a) site.state
+      (modifyChild site.context (Lp.callbackWorld W a o) site.state
         (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access) T0 g0 g1 d0 d1)
     (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
     (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
     (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
-    (pending : 0 ≤ U) (pending0 : 0 ≤ U0) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (pending : 0 ≤ U) (pending0 : 0 ≤ U0) (admitted : Lp.Admits r)
     (tokenOutside : ∀ ctx : CallContext, ctx.recipient = B.token.addr → ¬ Lp.Ours ctx)
-    (firstPays : Lp.FirstPaysOut (Lp.poolKey W t).currency0 B0 B r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
-    (rules : KeepsRulesInside B root.attempt)
+    (firstPays : Lp.FirstAnswersAt seenAt (Lp.poolKey W t).currency0 B0 B r g0 d0)
+    (tokenPays : ∀ c, seenAt c → ¬ Lp.Ours c.call.message.context → TransferAnswers B r g1 d1 c)
+    (rules : Lp.PaymentRulesAt seenAt B)
     (layout : ∀ b ∈ B.token.reads ++ B.allowanceReads,
-      manager ≠ b ∧ (Lp.callbackWorld W a).state.Protected b)
-    (covered : TokenState (seeds ++ listed) B.token U (Lp.callbackWorld W a) K)
-    (zero : ∀ s, B.allowance (Lp.callbackWorld W a) manager s = 0)
-    (code : ((Lp.callbackWorld W a).state.get B.token.addr).code.size ≠ 0)
-    (firstAt : Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 (Lp.callbackWorld W a))
+      manager ≠ b ∧ (Lp.callbackWorld W a o).state.Protected b)
+    (covered : TokenState (seeds ++ listed) B.token U (Lp.callbackWorld W a o) K)
+    (zero : ∀ s, B.allowance (Lp.callbackWorld W a o) manager s = 0)
+    (code : ((Lp.callbackWorld W a o).state.get B.token.addr).code.size ≠ 0)
+    (firstAt : Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 (Lp.callbackWorld W a o))
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key)) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr → child.message.context.recipient = manager →
+    child.message.context.caller = o → child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
-    child.checkpoint.world = Lp.callbackWorld W a →
+    child.checkpoint.world = Lp.callbackWorld W a o →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
     except64th (cbGas - 21471) ≤ child.message.gas →
-    Lp.NegativeModifyCore W a t x min0 min1 site access (fun _ _ _ _ => True) →
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access (fun _ _ _ _ => True) →
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
-      Lp.RemovalPaymentSiteAt T0 root W a t x min0 min1 r B0 B seeds site access after) →
+      Lp.OwnerPaymentSiteAt T0 seenAt o W a t x min0 min1 r B0 B seeds site access after) →
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
       Lp.EtherTokenKeepSites site 0x280 after carry) →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
-        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+      (Lp.OwnerFundedCallsKept o carry (Lp.CreditedTo W t o x
+        (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 site.context.recipient))
+        (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get
         PoolManager.countSlotU256 = 0 := by
@@ -140,10 +169,12 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
     exact floorBound
   have enough : M ≤ child.message.gas := (Lp.removalGrant within hgas callbackFloor).trans childFloor
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, delta, fees, _, accrued, receipt,
-      quietCalls, upperFits, lowerFits, upperOK, lowerOK, _, _, _, _, _, _, ⟨⟨_, _, principal⟩, _⟩⟩ :=
-    Lp.callback_negativeModify_settleKeepFeesQuietKept hx hmgr quiet notStatic packet fork
-      (quiet.caller_ne childCaller) childRec childPacket childWorld spawned within.1 enough (within.budget childCaller childRec childPacket childWorld)
+      quietCalls, upperFits, lowerFits, upperOK, lowerOK, _, _, _, _, _, _, ⟨⟨_, amounts, principal⟩, _⟩⟩ :=
+    Lp.callback_negativeModify_settleKeepFeesQuietKept (o := o) hx hmgr quiet notStatic packet fork
+      (fun e => notHook (childCaller.symm.trans e)) childRec childPacket childWorld spawned
+      within.1 enough (within.budget childCaller childRec childPacket childWorld)
       (Lp.NegativeModifyCore.exact hx wordsApart packet childCaller childRec childPacket childWorld core)
+  have paid := amounts delta receipt.2.1 receipt.2.2.1
   have meet := Lp.lanesMeet_of_principal (principal delta fees receipt.2.1 receipt.2.2.1 accrued) minima
   obtain ⟨after, charge, receipt⟩ :
       ∃ after charge, Blanc.Lift.UniswapV4.PositionManager.GasCallback.NegativeModifyCallbackReceiptAt
@@ -164,8 +195,11 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
   have width : child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 := by
     rw [sum]
     omega
-  exact Lp.pair_finishRemovalKept packet token fork siteGas apart
-    member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted
+  refine Lp.pair_finishRemovalKeptOfSeen (o := o) (record := Lp.CreditedTo W t o x
+        (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 site.context.recipient))
+    packet token fork siteGas apart
+    member0 tokenMember pending pending0 admitted tokenOutside firstPays tokenPays rules posted
+    (fun first => ⟨first, childCaller, paid⟩)
     script receipt' quietCalls upperFits lowerFits upperOK lowerOK meet reserve width tracked
     (by rw [childWorld]; exact layout) (by rw [childWorld]; exact covered)
     (by rw [childWorld]; exact zero) (by rw [childWorld]; exact code) (by rw [childWorld]; exact firstAt)
@@ -221,11 +255,15 @@ theorem Lp.negativeRemoval_fundedAt {root : CallMade} {W : World} {a r rword : A
         PoolManager.countSlotU256 = 0 := by
   intro child childCaller childRec childPacket childWorld spawned childFloor core payments
   obtain ⟨out, run, countZero⟩ := Lp.negativeRemoval_fundedAtKept (carry := fun _ => True) hx hmgr quiet
+      (quiet.caller_ne rfl)
     wordsApart minima within hgas hG callbackFloor callbackLe siteLo siteHi accessBound packet req.fork notStatic
-    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) token apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules
+    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) token apart member0 tokenMember
+      pending pending0 admitted tokenOutside
+      (firstPays.answersAt ours) (fun _ found outside => tokenPays.at_raw_payment ours outside found)
+      (rules.at_payment ours)
     layout covered zero code firstAt (fun _ _ _ => trivial) childCaller childRec childPacket childWorld spawned
     childFloor core payments (fun after _ => Lp.EtherTokenKeepSites.trivial site 0x280 after)
-  exact ⟨out, run.mono fun _ kept => kept.funded, countZero⟩
+  exact ⟨out, run.mono fun _ kept => kept.posm.funded, countZero⟩
 
 /-- **`Lp.WordsApart` from the books' preimages.** Over preimages `S` that list the position's
 and the two bitmap words' its range's ticks flip, apart with the constants, the removal's words
@@ -375,16 +413,19 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       ⟨rec, code', caller, value, static, depth, block, packet, saved, callbackFloor, callbackLe, fresh,
         callbackWalk.map Subtype.val, atCall, context, siteLo, siteHi.trans callbackLe, accessBound,
         spawned, childWorld⟩
-    obtain ⟨out, tail, countZero⟩ := Lp.negativeRemoval_fundedAtKept hx hmgr quiet apart minima within hgas hG callbackFloor
+    obtain ⟨out, tail, countZero⟩ := Lp.negativeRemoval_fundedAtKept hx hmgr quiet
+      (quiet.caller_ne rfl) apart minima within hgas hG callbackFloor
       callbackLe siteLo siteHi accessBound sitePacket fork (by rw [context]; exact static)
       script token seedsApart (by rw [siteRec]; exact member0)
-      (by rw [siteRec]; exact tokenMember) pending pending0 ours admitted tokenOutside firstPays tokenPays
-      rules layout covered zero code firstAt posted siteRec childRec childPacket childWorld spawned
+      (by rw [siteRec]; exact tokenMember) pending pending0 admitted tokenOutside
+      (firstPays.answersAt ours) (fun _ found outside => tokenPays.at_raw_payment ours outside found)
+      (rules.at_payment ours) layout covered zero code firstAt posted siteRec childRec childPacket childWorld spawned
       childFloor core (fun after receipt => payments callback state site access after atSite actual receipt)
       (fun after receipt => kept callback state site access after atSite actual receipt)
     obtain ⟨walk⟩ := callbackWalk
     rw [siteRec] at tail
-    exact ⟨out, RunKeeps.prefix walk tail, by simpa only [managerWord_toAddress] using countZero⟩
+    exact ⟨out, RunKeeps.prefix walk (tail.mono fun _ h => h.posm),
+      by simpa only [managerWord_toAddress] using countZero⟩
   obtain ⟨out, ⟨run, calls⟩, size, cleared, locked⟩ := keeps
   have hg : 32744 ≤ G := by
     have floor := (within.floor_bounds hgas).1
