@@ -7,8 +7,9 @@ import Blanc.Uniswap.V4.Proof.RulesSpineMoves
 A walk outside the token's storage context keeps the rules up to its endpoint.
 An ordinary step and an open call's entry preserve the token's words. Calls
 already returned contribute their singleton rules, with only their committed
-execution inside. The same walk carries a predicate of the token's words and
-a predicate of the nodes that supplies the local call obligations.
+execution inside. The same walk carries a predicate of the token's words,
+a predicate of the nodes that supplies the local call obligations, and
+observations of the items already done.
 -/
 
 namespace Blanc.V4.Headline
@@ -122,6 +123,110 @@ private theorem resumed_coded {a : Address} {r resumed : Frame.Running} {out : E
 /-- From a world agreeing with the walk's first node on the token's words,
 the items before the reached node satisfy the book. The storage invariant
 and the local node predicate also hold at the endpoint, including when it
+is the first node inside the token. Each returned call can use its inclusion
+in the known items to establish the item predicate for its committed execution. -/
+theorem PrefixMoveRules.withItems {B : RuleBook} {H : Frame.Run.Node → Prop}
+    {Inv : (U256 → U256) → Prop} (rules : PrefixMoveRules B H Inv)
+    (reads : ∀ a ∈ B.readAccounts, a = B.token.addr)
+    {F n : Frame.Run.Node} {before : List Item} (reached : ReachedOutside B.token.addr F before n)
+    {start : World} (agree : wordsOf B.token.addr F.start.state.world = wordsOf B.token.addr start)
+    (coded : (F.start.state.world.state.get B.token.addr).code.size ≠ 0)
+    (inv : Inv (wordsOf B.token.addr F.start.state.world)) (frm : H F)
+    (P : Item → Prop) (known : List Item)
+    (seen : ∀ x ∈ everywhere before, x ∈ everywhere known)
+    (step : ∀ r, P (.step r))
+    (done : ∀ {site} (c : DoneAt site 0),
+      (⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩ : Frame.Run.Node) = site →
+      H site → site.start.context.recipient ≠ B.token.addr →
+      (site.start.state.world.state.get B.token.addr).code.size ≠ 0 →
+      Inv (wordsOf B.token.addr site.start.state.world) →
+      (∀ x ∈ everywhere [c.item], x ∈ everywhere known) →
+      ∀ x ∈ everywhere [c.item], P x)
+    (ran : ∀ {site} (c : RanAt site 0), c.node = site →
+      H site → site.start.context.recipient ≠ B.token.addr →
+      (site.start.state.world.state.get B.token.addr).code.size ≠ 0 →
+      Inv (wordsOf B.token.addr site.start.state.world) →
+      (∀ x ∈ everywhere [c.item], x ∈ everywhere known) →
+      ∀ x ∈ everywhere [c.item], P x) :
+    (RulesOver B start before n.start.state.world ∧ Inv (wordsOf B.token.addr n.start.state.world) ∧
+      H n) ∧ (∀ x ∈ everywhere before, P x) := by
+  have stepItems {r : Frame.Running} {items : List Item} (tail : ∀ x ∈ everywhere items, P x) :
+      ∀ x ∈ everywhere (.step r :: items), P x := by
+    intro x member
+    rw [everywhere] at member
+    rcases List.mem_cons.mp member with rfl | member
+    · exact step r
+    · exact tail x member
+  have stepMember {r : Frame.Running} {items : List Item} {x : Item}
+      (member : x ∈ everywhere items) : x ∈ everywhere (.step r :: items) := by
+    rw [everywhere]
+    exact List.mem_cons_of_mem _ member
+  have appendItems {xs ys : List Item} (head : ∀ x ∈ everywhere xs, P x)
+      (tail : ∀ x ∈ everywhere ys, P x) : ∀ x ∈ everywhere (xs ++ ys), P x := by
+    intro x member
+    rcases mem_everywhere_append.mp member with member | member
+    · exact head x member
+    · exact tail x member
+  induction reached generalizing start with
+  | here n =>
+    refine ⟨⟨rulesOver_nil (MoveOK.of_words reads agree), inv, frm⟩, ?_⟩
+    intro x member
+    rw [everywhere] at member
+    exact (List.not_mem_nil member).elim
+  | @next site resumed _ before other resumes rest ih =>
+    have nextFrm := rules.next frm other resumes
+    have tailSeen : ∀ x ∈ everywhere before, x ∈ everywhere known :=
+      fun x member => seen x (mem_everywhere_append.mpr (.inr member))
+    rcases site with ⟨r, out, run⟩
+    cases run with
+    | halt | callDoneEnd | callRanEnd => cases resumes
+    | @next _ pc state _ stepped tail =>
+      obtain rfl := Option.some.inj resumes
+      have kept := step_keeps B.token.addr r (.next pc state) other (protected_of_code coded) stepped
+      have same := words_eq_of_storage kept.storage
+      obtain ⟨⟨later, atEnd⟩, tailItems⟩ := ih same
+        (resumed_coded resumes coded) (same.symm ▸ inv) nextFrm tailSeen
+      exact ⟨⟨rulesOver_cons_step (MoveOK.of_words reads agree) later, atEnd⟩, stepItems tailItems⟩
+    | @callDone _ f pending pc result state _ stepped entered returned tail =>
+      obtain rfl := Option.some.inj resumes
+      let site : Frame.Run.Node := ⟨r, out, .callDone stepped entered returned tail⟩
+      let c : DoneAt site 0 :=
+        ⟨r, f, pending, pc, result, state, out, stepped, entered, returned, tail, spine_zero _⟩
+      have call := rules.done c rfl frm other coded inv
+      have callItems := done c rfl frm other coded inv (fun x member =>
+        seen x (mem_everywhere_append.mpr (.inl (stepMember (r := r) member))))
+      have entry := words_eq_of_sload (callDone_entry_words (n := site) (a := B.token.addr) rfl)
+      have kept := parentNext_done_keeps (n := site) rfl resumes (protected_of_code coded)
+      have same := words_eq_of_storage kept.storage
+      obtain ⟨⟨later, atEnd⟩, tailItems⟩ := ih (start := state.world) rfl
+        (resumed_coded resumes coded) (same.symm ▸ inv) nextFrm tailSeen
+      exact ⟨⟨rulesOver_cons_step (MoveOK.of_words reads agree)
+        (rulesOver_cons_call (MoveOK.of_words reads entry) call later), atEnd⟩,
+        stepItems (appendItems callItems tailItems)⟩
+    | @callRan _ f pending pc cr raw state _ stepped entered child returned tail =>
+      obtain rfl := Option.some.inj resumes
+      let site : Frame.Run.Node := ⟨r, out, .callRan stepped entered child returned tail⟩
+      let c : RanAt site 0 :=
+        ⟨r, f, pending, pc, cr, raw, state, out, stepped, entered, child, returned, tail, spine_zero _⟩
+      obtain ⟨call, nextInv⟩ := rules.ran c rfl frm other coded inv
+      have callItems := ran c rfl frm other coded inv (fun x member =>
+        seen x (mem_everywhere_append.mpr (.inl (stepMember (r := r) member))))
+      have entry := words_eq_of_sload (spawn_entry_words stepped entered coded).1
+      obtain ⟨⟨later, atEnd⟩, tailItems⟩ := ih (start := state.world) rfl
+        (resumed_coded resumes coded) nextInv nextFrm tailSeen
+      exact ⟨⟨rulesOver_cons_step (MoveOK.of_words reads agree)
+        (rulesOver_cons_call (MoveOK.of_words reads entry) call later), atEnd⟩,
+        stepItems (appendItems callItems tailItems)⟩
+  | @enter site callee _ before other enters rest ih =>
+    obtain ⟨same, childCoded⟩ := enteredNode_words enters coded
+    obtain ⟨⟨later, atEnd⟩, tailItems⟩ :=
+      ih same childCoded (same.symm ▸ inv) (rules.enter frm other enters)
+        (fun x member => seen x (stepMember member))
+    exact ⟨⟨rulesOver_cons_step (MoveOK.of_words reads agree) later, atEnd⟩, stepItems tailItems⟩
+
+/-- From a world agreeing with the walk's first node on the token's words,
+the items before the reached node satisfy the book. The storage invariant
+and the local node predicate also hold at the endpoint, including when it
 is the first node inside the token. -/
 theorem PrefixMoveRules.rulesOver {B : RuleBook} {H : Frame.Run.Node → Prop}
     {Inv : (U256 → U256) → Prop} (rules : PrefixMoveRules B H Inv)
@@ -131,49 +236,9 @@ theorem PrefixMoveRules.rulesOver {B : RuleBook} {H : Frame.Run.Node → Prop}
     (coded : (F.start.state.world.state.get B.token.addr).code.size ≠ 0)
     (inv : Inv (wordsOf B.token.addr F.start.state.world)) (frm : H F) :
     RulesOver B start before n.start.state.world ∧ Inv (wordsOf B.token.addr n.start.state.world) ∧
-      H n := by
-  induction reached generalizing start with
-  | here n =>
-    exact ⟨rulesOver_nil (MoveOK.of_words reads agree), inv, frm⟩
-  | @next site resumed _ before other resumes rest ih =>
-    have nextFrm := rules.next frm other resumes
-    rcases site with ⟨r, out, run⟩
-    cases run with
-    | halt | callDoneEnd | callRanEnd => cases resumes
-    | @next _ pc state _ stepped tail =>
-      obtain rfl := Option.some.inj resumes
-      have kept := step_keeps B.token.addr r (.next pc state) other (protected_of_code coded) stepped
-      have same := words_eq_of_storage kept.storage
-      obtain ⟨later, atEnd⟩ := ih same
-        (resumed_coded resumes coded) (same.symm ▸ inv) nextFrm
-      exact ⟨rulesOver_cons_step (MoveOK.of_words reads agree) later, atEnd⟩
-    | @callDone _ f pending pc result state _ stepped entered returned tail =>
-      obtain rfl := Option.some.inj resumes
-      let site : Frame.Run.Node := ⟨r, out, .callDone stepped entered returned tail⟩
-      let c : DoneAt site 0 :=
-        ⟨r, f, pending, pc, result, state, out, stepped, entered, returned, tail, spine_zero _⟩
-      have call := rules.done c rfl frm other coded inv
-      have entry := words_eq_of_sload (callDone_entry_words (n := site) (a := B.token.addr) rfl)
-      have kept := parentNext_done_keeps (n := site) rfl resumes (protected_of_code coded)
-      have same := words_eq_of_storage kept.storage
-      obtain ⟨later, atEnd⟩ := ih (start := state.world) rfl
-        (resumed_coded resumes coded) (same.symm ▸ inv) nextFrm
-      exact ⟨rulesOver_cons_step (MoveOK.of_words reads agree)
-        (rulesOver_cons_call (MoveOK.of_words reads entry) call later), atEnd⟩
-    | @callRan _ f pending pc cr raw state _ stepped entered child returned tail =>
-      obtain rfl := Option.some.inj resumes
-      let site : Frame.Run.Node := ⟨r, out, .callRan stepped entered child returned tail⟩
-      let c : RanAt site 0 :=
-        ⟨r, f, pending, pc, cr, raw, state, out, stepped, entered, child, returned, tail, spine_zero _⟩
-      obtain ⟨call, nextInv⟩ := rules.ran c rfl frm other coded inv
-      have entry := words_eq_of_sload (spawn_entry_words stepped entered coded).1
-      obtain ⟨later, atEnd⟩ := ih (start := state.world) rfl
-        (resumed_coded resumes coded) nextInv nextFrm
-      exact ⟨rulesOver_cons_step (MoveOK.of_words reads agree)
-        (rulesOver_cons_call (MoveOK.of_words reads entry) call later), atEnd⟩
-  | @enter site callee _ before other enters rest ih =>
-    obtain ⟨same, childCoded⟩ := enteredNode_words enters coded
-    obtain ⟨later, atEnd⟩ := ih same childCoded (same.symm ▸ inv) (rules.enter frm other enters)
-    exact ⟨rulesOver_cons_step (MoveOK.of_words reads agree) later, atEnd⟩
+      H n :=
+  (rules.withItems reads reached agree coded inv frm (fun _ => True) before (fun _ h => h)
+    (fun _ => trivial) (fun _ _ _ _ _ _ _ _ _ => trivial)
+    (fun _ _ _ _ _ _ _ _ _ => trivial)).1
 
 end Blanc.V4.Headline
