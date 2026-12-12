@@ -1,10 +1,30 @@
 import Blanc.Uniswap.V4.Exec.WidenedRequestCheck
 
-/-! # Signed minima for the observed removal of position 484266 -/
+/-! # Pricing, fee readings and signed minima for the observed removal of position 484266 -/
 
 namespace Blanc.V4.Witness.Acceptance
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
+
+/-- The position and ticks used for pricing, in the state before the transaction. -/
+def LandingReads (w : World) : Prop :=
+  let p := Lp.position w WidenedRequest.held.t
+  p.key.currency0 = 0 ∧ p.lo.val = -200824 ∧ p.hi.val = -197312 ∧
+    tick w p.key = -201777 ∧
+    tickLiquidityGrossAt w.state p.key p.lo.val = 3259719039773903867 ∧
+    tickLiquidityGrossAt w.state p.key p.hi.val = 2150416333532927
+
+/-- The range, price and six growth readings at entry to the manager's removal. -/
+def RemovalReads (w : World) : Prop :=
+  let p := Lp.position w WidenedRequest.held.t
+  (p.lo.val = -200824 ∧ p.hi.val = -197312 ∧
+    sqrtPrice w p.key = 3292892235306196220391531 ∧ tick w p.key = -201777) ∧
+    (tickInfo w p.key (-200824)).outside 0 = 20428010232718107424821822702052514208752 ∧
+    (tickInfo w p.key (-197312)).outside 0 = 1381183702755356671245282964947963801180 ∧
+    positionLast w p 0 = 1828166686068283292014856746410710664112 ∧
+    (tickInfo w p.key (-200824)).outside 1 = 45170581250532803647125556716655 ∧
+    (tickInfo w p.key (-197312)).outside 1 = 2403475675621029602784026927904 ∧
+    positionLast w p 1 = 4249518049739031956435655422632
 
 /-- The two amounts from the principal formula at the recorded range, price and tick.
 Both equal the corresponding field of the owner's signed request. -/
