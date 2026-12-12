@@ -6628,9 +6628,10 @@ every shared module with its own summary and the branches that cite it.
   to start at an indexed run of an existing history. `fromBlock_first`
   identifies the first retained run and `fromBlock_time` bounds all the
   retained timestamps from below.
-- [VisitNodes](../Blanc/Chain/VisitNodes.lean) gives
-  `PlaceCarry.VisitIn.rawNodes`. It locates any node in a visited frame
-  within the enclosing run, including calls whose effects roll back.
+- [`Blanc/Chain/VisitNodes.lean`](../Blanc/Chain/VisitNodes.lean) gives
+  `PlaceCarry.VisitIn.rawNodes` to locate any node in a visited frame within the
+  enclosing run. Use `PlaceCarry.VisitIn.everywhere_tried` to transport
+  membership of attempted items, including calls whose effects roll back.
 - To track a positive nonce through a call tree, use
   [NonceRun](../Blanc/Chain/NonceRun.lean) for `NonceAtLeast` at frame
   exits and attempted calls, including reverted paths. Use
