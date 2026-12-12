@@ -1,12 +1,13 @@
 import Blanc.ProofRecipeTactic
-import Blanc.CompiledStackSafety
+import Blanc.Lift.Check
+import Blanc.Lift.CallDataTrack
 
 /-! Actual leaf discovery controls. Elaborate this script with current imports;
 the pure Python registry gate does not execute these checks. -/
 
 namespace Blanc
 
-open Jaune Lean.Elab.Tactic CompiledStackSafety
+open Jaune Lean.Elab.Tactic Lift Lift.CallDataTrack
 
 -- These checks intentionally observe the goal without changing it.
 set_option linter.unusedTactic false
@@ -26,56 +27,51 @@ private def checkTrigger (trigger : String) (leaf legacy : Bool) : TacticM Unit 
   unless (← proofRecipeTriggerMatches target trigger) == legacy do
     throwError "wrong legacy result for {trigger}"
 
-private def checkOneDevm : TacticM Unit := do
-  unless (← proofRecipeLocalTypeCount `Jaune.Devm) == 1 do
-    throwError "new-head control must use exactly one actual Devm local"
+private def checkOneRuleset : TacticM Unit := do
+  unless (← proofRecipeLocalTypeCount `Jaune.ForkRules) == 1 do
+    throwError "expected exactly one fork ruleset"
 
--- Actual positive StepSafe goal, with no assumed safety proposition.
-example (pre : Devm) : StepSafe (fun _ _ => True) (.halt (.ok pre)) := by
-  run_tac checkOneDevm
-  run_tac checkTrigger "goal-head:CompiledStackSafety.StepSafe" false true
-  run_tac checkTrigger "goal-head:CompiledStackSafety.ResumeSafe" false false
+-- Both goals are proved for an arbitrary fork, without assuming a stack law.
+example (rules : ForkRules) : MessageStackLaw rules .call := by
+  run_tac checkOneRuleset
+  run_tac checkTrigger "goal-head:Lift.MessageStackLaw" false true
+  run_tac checkTrigger "goal-head:Lift.ProgMessageLaw" false false
   run_tac checkTrigger "goal-head:Unregistered.StackSafety" false false
-  run_tac checkRecipe "same-frame-stack-certificate" true
+  run_tac checkRecipe "message-stack-law" true
   blanc_suggest
-  intro err post impossible
-  cases impossible
+  exact messageStackLaw_all rules .call
 
--- Actual positive ResumeSafe goal; room constructs the resume, not an assumed run.
-example (parent : Devm) (room : parent.stack.length < 1024) :
-    ResumeSafe (fun _ _ => True) 0 (.call parent 0 0) := by
-  run_tac checkOneDevm
-  run_tac checkTrigger "goal-head:CompiledStackSafety.ResumeSafe" true false
-  run_tac checkTrigger "goal-head:CompiledStackSafety.StepSafe" false false
-  run_tac checkRecipe "same-frame-stack-certificate" true
+example (rules : ForkRules) (fs : List SFunc) : ProgMessageLaw rules fs := by
+  run_tac checkOneRuleset
+  run_tac checkTrigger "goal-head:Lift.ProgMessageLaw" true false
+  run_tac checkTrigger "goal-head:Lift.MessageStackLaw" false false
+  run_tac checkRecipe "message-stack-law" true
   blanc_suggest
-  exact resume_call_safe parent 0 0 room (by intros; trivial)
+  exact ProgMessageLaw.of_all
 
--- A representative old goal head still dispatches to the original matcher.
-example (sevm : Sevm) (pre : Devm) :
-    Func.RunCompiled [] sevm pre (.last .stop) pre := by
-  run_tac checkTrigger "goal-head:Func.RunCompiled" false true
-  run_tac checkRecipe "runcompiled-construction" true
-  run_tac checkRecipe "same-frame-stack-certificate" false
+-- The two core routes discriminate the goal from the premise of an implication.
+example (fp : U256) (s : Storage) (ws : List U256) : StackMatches fp s [] ws := by
+  run_tac checkTrigger "goal-head:Lift.CallDataTrack.StackMatches" false true
+  run_tac checkTrigger "implication-premise:Lift.CallDataTrack.StackMatches" false false
+  run_tac checkRecipe "calldata-stack-match" true
+  run_tac checkRecipe "message-stack-law" false
   blanc_suggest
-  exact .last rfl
+  exact StackMatches.empty fp s ws
 
--- An old implication-premise matcher is preserved too.
-example (sevm : Sevm) (pre post : Devm) (line : Line) :
-    Line.Run sevm pre line post → True := by
-  run_tac checkTrigger "implication-premise:Line.Run" false true
-  run_tac checkRecipe "line-run-split" true
-  run_tac checkRecipe "same-frame-stack-certificate" false
+example (fp : U256) (s : Storage) (xs : List Value) (ws : List U256) (n : Nat) :
+    StackMatches fp s xs ws → StackMatches fp s (xs.drop n) (ws.drop n) := by
+  run_tac checkTrigger "implication-premise:Lift.CallDataTrack.StackMatches" false true
+  run_tac checkTrigger "goal-head:Lift.CallDataTrack.StackMatches" false false
+  run_tac checkRecipe "calldata-stack-match" true
+  run_tac checkRecipe "message-stack-law" false
   blanc_suggest
-  intro _
-  trivial
+  exact fun h => h.drop n
 
--- False target head and unknown trigger stay false through both dispatchers.
 example : True := by
-  run_tac checkTrigger "goal-head:CompiledStackSafety.StepSafe" false false
-  run_tac checkTrigger "goal-head:CompiledStackSafety.ResumeSafe" false false
+  run_tac checkTrigger "goal-head:Lift.MessageStackLaw" false false
+  run_tac checkTrigger "goal-head:Lift.ProgMessageLaw" false false
   run_tac checkTrigger "goal-head:Unregistered.StackSafety" false false
-  run_tac checkRecipe "same-frame-stack-certificate" false
+  run_tac checkRecipe "message-stack-law" false
   blanc_suggest
   trivial
 
@@ -85,10 +81,10 @@ example : True := by
   run_tac checkTrigger "goal-head:Unregistered.StackSafety" true false
   trivial
 
-/-- error: recipe same-frame-stack-certificate: expected true, got false -/
+/-- error: recipe message-stack-law: expected true, got false -/
 #guard_msgs in
 example : True := by
-  run_tac checkRecipe "same-frame-stack-certificate" true
+  run_tac checkRecipe "message-stack-law" true
   trivial
 
 end Blanc

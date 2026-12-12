@@ -77,10 +77,10 @@ SCHEMA_VERSION = 1
 # The watched paths below are fixed literals, never derived from input, so
 # they need no traversal policy beyond the fail-closed read.
 DISCOVERY_RECIPE_ID = "memory-window-transport"
-DISCOVERY_ROUTE_NAMES = ("List.sliceD_add", "Mem.read_two_word_writes_at")
+DISCOVERY_ROUTE_NAMES = ("Memory.read_append", "Memory.read_positionKey_58")
 DISCOVERY_ROUTE_SOURCES = (
-    ("Blanc/BytesWrite.lean", "List.sliceD_add"),
-    ("Blanc/CommonProofs/MemImage.lean", "Mem.read_two_word_writes_at"),
+    ("Blanc/Lift/MemFacts.lean", "Memory.read_append"),
+    ("Blanc/Lift/MemFacts.lean", "Memory.read_positionKey_58"),
 )
 DECL_KINDS = {
     "abbrev", "axiom", "class", "def", "inductive", "instance", "lemma",
@@ -2720,12 +2720,12 @@ def self_test(root: pathlib.Path, registry: RegistryInfo) -> None:
     print("OK — proof recipe source index: 1/1 out-and-back control live")
     discovery_fixture = (
         "namespace Blanc\n"
-        "theorem List.sliceD_add (xs : List Nat) : True := by trivial\n"
+        "theorem Memory.read_append (xs : List Nat) : True := by trivial\n"
         "end Blanc\n"
     )
-    if not _discovery_declared(discovery_fixture, "List.sliceD_add"):
+    if not _discovery_declared(discovery_fixture, "Memory.read_append"):
         raise GateError("self-test: live discovery declaration was not recognized")
-    if _discovery_declared("/-\n" + discovery_fixture + "-/\n", "List.sliceD_add"):
+    if _discovery_declared("/-\n" + discovery_fixture + "-/\n", "Memory.read_append"):
         raise GateError("self-test: block-comment discovery declaration was accepted")
     print("OK — proof recipe discovery parser: 2/2 live/comment controls passed")
     mutual_scope_self_test()

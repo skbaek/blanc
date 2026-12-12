@@ -592,7 +592,7 @@ DISPATCH_NAME_RE = re.compile(r"``?(Blanc\.[A-Za-z_][A-Za-z0-9_'!?]*(?:\.[A-Za-z
 ANY_DISPATCH_NAME_RE = re.compile(r"``?([A-Za-z_][A-Za-z0-9_'!?]*(?:\.[A-Za-z_][A-Za-z0-9_'!?]*)*)")
 
 # A call to one of this module's own trigger helper predicates. Several arms
-# state their whole condition as `proofRecipeIsCompileShapePrependCongruence target` and
+# state their whole condition as `proofRecipeStackPremise target` and
 # name nothing themselves; the names they dispatch on live one level down, in
 # the helper. Following the call is what makes those arms checkable at all.
 DISPATCH_HELPER_RE = re.compile(r"\b(proofRecipe[A-Za-z0-9_']*[?!]?)")
@@ -609,25 +609,7 @@ TRIGGER_MATCHER = "proofRecipeTriggerMatches"
 # quietly contributing nothing; and the entries are themselves checked, so one
 # that becomes checkable, or stops matching its stated reason, fails.
 UNCHECKED_DISPATCH_ARMS: Dict[str, str] = {
-    "goal-shape:machine-state-debit":
-        "names Jaune.State.subBal only; checked by the pinned Jaune surface",
-    "goal-shape:word-exponentiation":
-        "names Jaune.B256.bexp only; checked by the pinned Jaune surface",
-    "context-shape:intermediate-devm":
-        "counts local hypotheses headed by Jaune.Devm",
-    "goal-shape:devm-common-update-law":
-        "names Jaune.Devm and Jaune state updaters only",
-    "goal-shape:full-length-slice":
-        "names Jaune.List.sliceD only",
-    "goal-shape:message-execution-settlement":
-        "names Jaune.processMessage, Jaune.exec and Jaune.initEvm only",
-    "goal-shape:touch-preserving-message-settlement":
-        "matches direct Eq and Except.ok with Jaune message drivers and "
-        "recordTouch/setCode payload heads only; foreign names are checked "
-        "by the core inventory and pinned Jaune surface",
-    "goal-shape:successor-projection":
-        "names Jaune.Devm updaters and reuses the same Jaune-only projection "
-        "bridge",
+    "goal-shape:memory-read": "only Jaune.Memory.read, checked on the pinned dependency",
 }
 
 # The reasons above divide in two, and the division is checkable: a foreign arm
@@ -655,44 +637,8 @@ STRUCTURAL_DISPATCH_ARMS = frozenset()
 # When ``.lake/packages/jaune`` is materialized at that exact rev, every name is
 # additionally resolved against the pinned source. See ``validate_jaune_dispatch``
 # for what that verification does and does not establish.
-JAUNE_DISPATCH_PIN = "730aae6533a986edcc02910ca33216bf3da37f3f"
-JAUNE_DISPATCH_SURFACE = frozenset({
-    "Jaune.State.subBal",
-    "Jaune.Sevm",
-    "Jaune.Sevm.code",
-    "Jaune.B256.bexp",
-    "Jaune.Devm",
-    "Jaune.Devm.accessedAddresses",
-    "Jaune.Devm.accessedStorageKeys",
-    "Jaune.Devm.accountsToDelete",
-    "Jaune.Devm.createdAccounts",
-    "Jaune.Devm.error",
-    "Jaune.Devm.gasLeft",
-    "Jaune.Devm.logs",
-    "Jaune.Devm.mach",
-    "Jaune.Devm.memWrite",
-    "Jaune.Devm.memory",
-    "Jaune.Devm.meta",
-    "Jaune.Devm.output",
-    "Jaune.Devm.refundCounter",
-    "Jaune.Devm.recordTouch",
-    "Jaune.Devm.returnData",
-    "Jaune.Devm.setMach",
-    "Jaune.Devm.setMeta",
-    "Jaune.Devm.setCode",
-    "Jaune.Devm.setStorVal",
-    "Jaune.Devm.setWorld",
-    "Jaune.Devm.stack",
-    "Jaune.Devm.state",
-    "Jaune.Devm.transientStorage",
-    "Jaune.Devm.world",
-    "Jaune.List.sliceD",
-    "Jaune.addAccessedStorageKey",
-    "Jaune.exec",
-    "Jaune.initEvm",
-    "Jaune.processMessage",
-    "Jaune.processCreateMessage",
-})
+JAUNE_DISPATCH_PIN = "24bc10cb51dc5e878aea7cf39bc63a32f04aa4a9"
+JAUNE_DISPATCH_SURFACE = frozenset({"Jaune.Memory.read"})
 
 # Names outside both namespaces that an arm may dispatch on. These are Lean core
 # and are not pinned by this repository at all, so they are stated here rather
@@ -712,12 +658,7 @@ CORE_DISPATCH_NAMES = frozenset({"Eq", "Except.ok"})
 # that the *next* recipe added without a harness case fails instead of joining
 # them silently. It is checked in both directions: a listed recipe that gains a
 # case, or that leaves the registry, fails.
-UNWITNESSED_RECIPES: Dict[str, str] = {
-    # Recipes with no case in the suggestions harness, each with what a case
-    # would have to exhibit. Checked in both directions by
-    # validate_harness_coverage, so a listed recipe that gains a case, or that
-    # leaves the registry, fails here instead of joining a silent gap.
-}
+UNWITNESSED_RECIPES: Dict[str, str] = {}
 
 # Triggers whose reachability is *proved*: the harness states a real goal and
 # ``expect_recipe_trigger`` makes the elaborator decide the arm's own predicate
@@ -727,57 +668,13 @@ UNWITNESSED_RECIPES: Dict[str, str] = {
 # The set is pinned by name rather than counted so that losing a witness and
 # gaining an unrelated one cannot cancel out.
 REACHABILITY_WITNESSED_TRIGGERS = frozenset({
-    "goal-head:ExecutionTrace.StagedBodyTrace.SystemStagesDisabled",
-    "goal-head:ExecutionTrace.ConfiguredHistoryTraceIn.SystemStagesDisabled",
-    "goal-head:Lift.KeccakPairBefore",
-    "goal-head:StaticcallObservation",
-    "goal-head:StaticcallRouting",
-    "goal-head:Lift.EcrecoverCall.ReturnChecks",
-    "goal-head:ExecutionTrace.ApplyTransactionsTrace.NoSenderAt",
-    "goal-head:ExecutionTrace.ConfiguredHistoryTrace.NoSenderAt",
-    "goal-head:ExecutionTrace.ConfiguredHistoryTraceIn.NoSenderAt",
-    "goal-head:Lift.WriteSite.ZeroSlots",
-    "goal-head:CreateRunMeta",
-    "goal-head:Blanc.Lift.NodeClaimNoStateGas",
-    "goal-head:Blanc.Lift.NodeClaim0NoStateGas",
-    "goal-head:Blanc.Xinst.ShapeCovered",
-    "goal-head:HistFork",
-    "goal-head:NeutralFork",
-    "goal-head:Devm.EqModGas",
-    "goal-head:Lift.StaticWordChild",
-    "goal-shape:machine-state-debit",
-    "goal-shape:changed-frame-projection",
-    "goal-shape:word-exponentiation",
-    "context-shape:intermediate-devm",
-    "goal-head:CompiledStackSafety.StepSafe",
-    "goal-head:CompiledStackSafety.ResumeSafe",
-    "goal-head:ContractSpec.PreservesAdmitted",
-    "goal-head:Func.ExecSat",
-    "goal-head:Func.Inv",
-    "goal-head:Func.RunCompiled",
-    "goal-head:Func.RunCompiledTo",
-    "goal-head:Line.Inv",
-    "goal-head:Linst.Inv",
-    "goal-head:MemWordAt",
-    "goal-head:ReturnsWord",
-    "goal-head:StateReplay",
-    "goal-shape:compile-shape-prepend-congruence",
-    "goal-shape:constant-error-guard",
-    "goal-shape:devm-common-update-law",
-    "goal-shape:extcodesize-compiled-step",
-    "goal-shape:solc-runtime-return",
-    "goal-shape:finite-coalition-ledger",
-    "goal-shape:fixed-byte-offset",
-    "goal-shape:full-length-slice",
-    "goal-shape:message-execution-settlement",
-    "goal-shape:touch-preserving-message-settlement",
-    "goal-shape:retained-wrapper-trace",
-    "goal-shape:retained-write-noninterference",
-    "goal-shape:stack-prefix-line-run",
-    "goal-shape:successor-projection",
-    "goal-shape:trace-local-frame-admission",
-    "implication-premise:Func.Run",
-    "implication-premise:Line.Run",
+    "goal-head:Lift.MessageStackLaw",
+    "goal-head:Lift.ProgMessageLaw",
+    "goal-head:Lift.CallDataTrack.StackMatches",
+    "implication-premise:Lift.CallDataTrack.StackMatches",
+    "goal-shape:memory-read",
+    "goal-shape:memory-word",
+    "context-shape:memory-agreement",
 })
 
 EXPECT_COMMENT_RE = re.compile(r"^-- EXPECT: ([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*$", re.MULTILINE)
@@ -845,7 +742,7 @@ def constructor_inventory(root: Path) -> Set[str]:
 def proof_recipe_helper_bodies(root: Path) -> Dict[str, str]:
     """The source of every ``proofRecipe*`` helper predicate, by name.
 
-    An arm's condition is often a single call -- ``proofRecipeIsCompileShapePrependCongruence
+    An arm's condition is often a single call -- ``proofRecipeStackPremise
     target`` -- and the Lean names it really dispatches on are inside the
     helper. ``blanc_suggest`` stops firing just as silently when one of those is
     renamed, so the closure over these bodies, not the arm's own text, is the
@@ -1213,7 +1110,7 @@ def validate_jaune_dispatch(
     per-arm guard reports as checked. This one binds the whole Jaune dispatch
     surface to the pin it was verified against, and resolves it against the
     pinned source whenever Lake has materialized it. Blanc-owned declarations
-    under the Jaune namespace (such as Sevm.withOrig) are checked against the
+    under the Jaune namespace (such as Memory.wordAt) are checked against the
     exact local inventory by validate_trigger_dispatch, not the dependency.
     A lost local name becomes an unlisted dependency name and fails closed.
 
@@ -1806,7 +1703,8 @@ def make_self_test_jaune_package(target: Path) -> None:
         "import Jaune.Surface\n", encoding="utf-8"
     )
     (package / JAUNE_LIBRARY_DIR / "Surface.lean").write_text(
-        self_test_jaune_source(JAUNE_DISPATCH_SURFACE), encoding="utf-8"
+        self_test_jaune_source(JAUNE_DISPATCH_SURFACE | {"Jaune.Devm.setStorVal"}),
+        encoding="utf-8",
     )
 
 
@@ -1889,6 +1787,15 @@ def self_test(root: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="proof-recipes-") as directory:
         test_root = Path(directory) / "blanc"
         make_self_test_root(root, test_root)
+        # The live trigger may use only a function. Keep the fixture's mutual
+        # declaration, projections, quoted field and constructors exercised too.
+        fixture_names = foreign_declaration_inventory(test_root.joinpath(*JAUNE_PACKAGE_PARTS))
+        fixture_expected = {"Jaune.Devm.setStorVal"}
+        for owner, fields in {**SELF_TEST_JAUNE_STRUCTURES, **SELF_TEST_JAUNE_INDUCTIVES}.items():
+            fixture_expected.add(owner)
+            fixture_expected.update(f"{owner}.{field}" for field in fields)
+        if not fixture_expected <= fixture_names:
+            raise RecipeError(f"self-test: missing fixture names {sorted(fixture_expected - fixture_names)}")
         registry = load_and_validate(test_root)
         surfaces = generated_surfaces(registry)
         for relative, text in surfaces.items():
@@ -1925,8 +1832,8 @@ def self_test(root: Path) -> None:
             "duplicate-id",
             replace_once(
                 original,
-                'id = "line-run-split"',
-                'id = "runcompiled-construction"',
+                'id = "calldata-stack-match"',
+                'id = "message-stack-law"',
                 "duplicate-id",
             ),
             "duplicate recipe id",
@@ -1935,8 +1842,8 @@ def self_test(root: Path) -> None:
             "bad-status",
             replace_once(
                 original,
-                'id = "runcompiled-construction"\nstatus = "active"',
-                'id = "runcompiled-construction"\nstatus = "retired"',
+                'id = "message-stack-law"\nstatus = "active"',
+                'id = "message-stack-law"\nstatus = "retired"',
                 "bad-status",
             ),
             "expected one of",
@@ -1945,8 +1852,8 @@ def self_test(root: Path) -> None:
             "bad-trigger",
             replace_once(
                 original,
-                '"goal-head:Func.RunCompiled",',
-                '"mystery:Func.RunCompiled",',
+                '"goal-head:Lift.MessageStackLaw",',
+                '"mystery:Lift.MessageStackLaw",',
                 "bad-trigger",
             ),
             "controlled vocabulary",
@@ -1955,8 +1862,8 @@ def self_test(root: Path) -> None:
             "unimplemented-trigger",
             replace_once(
                 original,
-                '"goal-head:Func.RunCompiled",',
-                '"goal-head:Func.UnimplementedTrigger",',
+                '"goal-head:Lift.MessageStackLaw",',
+                '"goal-head:Lift.UnimplementedTrigger",',
                 "unimplemented-trigger",
             ),
             "is not implemented by Blanc/Tactics.lean",
@@ -1970,8 +1877,8 @@ def self_test(root: Path) -> None:
         rejected(
             "root-qualified-symbol-typo",
             replace_once(
-                original, "declaration:_root_.Jaune.Sevm.withOrig_code",
-                "declaration:_root_.Jaune.Sevm.withOrig_codeTypo",
+                original, "declaration:_root_.Jaune.Memory.read_append",
+                "declaration:_root_.Jaune.Memory.read_appendTypo",
                 "root-qualified-symbol-typo",
             ),
             "was not found",
@@ -2007,8 +1914,8 @@ def self_test(root: Path) -> None:
             "dead-trigger-dispatch",
             replace_once(
                 tactics_original,
-                "`Blanc.Func.RunCompiled\n",
-                "`Blanc.Func.DepartedRunCompiled\n",
+                "`Blanc.Lift.MessageStackLaw\n",
+                "`Blanc.Lift.DepartedMessageStackLaw\n",
                 "dead-trigger-dispatch",
             ),
             "can never fire",
@@ -2033,15 +1940,15 @@ def self_test(root: Path) -> None:
         finally:
             leaf_dispatch_path.write_text(leaf_dispatch_original, encoding="utf-8")
         # ... and the guard is per arm, not per table.  One arm reworded out of
-        # sight leaves forty-five neighbours dispatching on live names, which is
+        # sight leaves other arms dispatching on live names, which is
         # everything a table-wide guard asks for, while the arm nobody is
         # checking any more is exactly the arm most likely to have gone quiet.
         rejected_tactics(
             "vacuous-trigger-arm",
             replace_once(
                 tactics_original,
-                '| "goal-head:MemImage" => return head == some `Blanc.MemImage',
-                '| "goal-head:MemImage" => return head == some `Departed.MemImage',
+                '| "goal-head:Lift.CallDataTrack.StackMatches" => return head == some `Blanc.Lift.CallDataTrack.StackMatches',
+                '| "goal-head:Lift.CallDataTrack.StackMatches" => return head == some `Departed.Lift.CallDataTrack.StackMatches',
                 "vacuous-trigger-arm",
             ),
             "outside this check entirely",
@@ -2053,8 +1960,8 @@ def self_test(root: Path) -> None:
             "dead-helper-dispatch",
             replace_once(
                 tactics_original,
-                "prependName == `Blanc.prepend",
-                "prependName == `Blanc.departedPrepend",
+                "proofRecipeHasPremiseHead `Blanc.Lift.CallDataTrack.StackMatches",
+                "proofRecipeHasPremiseHead `Blanc.Lift.CallDataTrack.Departed",
                 "dead-helper-dispatch",
             ),
             "can never fire",
@@ -2066,8 +1973,8 @@ def self_test(root: Path) -> None:
             "stale-unchecked-dispatch-listing",
             replace_once(
                 tactics_original,
-                "`Jaune.List.sliceD",
-                "`Blanc.Line.Run",
+                "`Jaune.Memory.read",
+                "`Blanc.Lift.MessageStackLaw",
                 "stale-unchecked-dispatch-listing",
             ),
             "remove it from UNCHECKED_DISPATCH_ARMS",
@@ -2082,7 +1989,7 @@ def self_test(root: Path) -> None:
             "lakefile": test_root / LAKEFILE_PATH,
             "tactics": tactics_path,
             "leaf": leaf_dispatch_path,
-            "local-jaune-source": test_root / "Blanc/Lift/NodeWalkOrig.lean",
+            "local-jaune-source": test_root / "Blanc/Lift/MemFacts.lean",
             "jaune-source": package_root / JAUNE_LIBRARY_DIR / "Surface.lean",
             "jaune-head": package_root / ".git" / "HEAD",
         }
@@ -2121,14 +2028,14 @@ def self_test(root: Path) -> None:
         rejected_files(
             "local-jaune-name-misspelled",
             {"leaf": replace_once(
-                originals["leaf"], "`Jaune.Sevm.withOrig",
-                "`Jaune.Sevm.withOrigTypo", "local-jaune-name-misspelled",
+                originals["leaf"], "`Jaune.Memory.byteAt",
+                "`Jaune.Memory.byteAtTypo", "local-jaune-name-misspelled",
             )},
             "is dispatched on but unlisted",
         )
         renamed_local = replace_once(
             originals["local-jaune-source"],
-            "def Sevm.withOrig (s : Sevm)", "def Sevm.withOrigRenamed (s : Sevm)",
+            "def Memory.byteAt (m : Memory)", "def Memory.byteAtRenamed (m : Memory)",
             "local-jaune-owner-departed",
         )
         rejected_files(
@@ -2140,7 +2047,7 @@ def self_test(root: Path) -> None:
             {
                 "local-jaune-source": renamed_local,
                 "jaune-source": originals["jaune-source"] +
-                    "\ndef Jaune.Sevm.withOrig : Nat := 0\n",
+                    "\ndef Jaune.Memory.byteAt : Nat := 0\n",
             },
             "is dispatched on but unlisted",
         )
@@ -2155,8 +2062,8 @@ def self_test(root: Path) -> None:
             "jaune-surface-name-departed",
             {"tactics": replace_once(
                 originals["tactics"],
-                "`Jaune.List.sliceD",
-                "`Jaune.List.renamedSliceD",
+                "`Jaune.Memory.read",
+                "`Jaune.Memory.renamedRead",
                 "jaune-surface-name-departed",
             )},
             "no arm dispatches on",
@@ -2165,9 +2072,9 @@ def self_test(root: Path) -> None:
             "jaune-surface-name-unlisted",
             {"tactics": replace_once(
                 originals["tactics"],
-                "return proofRecipeContainsName `Jaune.List.sliceD target",
-                "return proofRecipeContainsName `Jaune.List.sliceD target ||\n"
-                "        proofRecipeContainsName `Jaune.List.unlistedSliceD target",
+                "return proofRecipeContainsName `Jaune.Memory.read target",
+                "return proofRecipeContainsName `Jaune.Memory.read target ||\n"
+                "        proofRecipeContainsName `Jaune.Memory.unlistedRead target",
                 "jaune-surface-name-unlisted",
             )},
             "is dispatched on but unlisted",
@@ -2198,7 +2105,7 @@ def self_test(root: Path) -> None:
             "jaune-dead-dispatch",
             {"jaune-source": replace_once(
                 originals["jaune-source"],
-                "def Devm.setStorVal (devm : Devm) : Nat := 0\n",
+                "def Memory.read : Nat := 0\n",
                 "",
                 "jaune-dead-dispatch",
             )},
@@ -2215,7 +2122,7 @@ def self_test(root: Path) -> None:
             "unwitnessed-recipe-unlisted",
             {"harness": replace_once(
                 originals["harness"],
-                "-- EXPECT: full-length-slice\n",
+                "-- EXPECT: message-stack-law\n",
                 "",
                 "unwitnessed-recipe-unlisted",
             )},
@@ -2227,12 +2134,12 @@ def self_test(root: Path) -> None:
         # adding only a temporary allowance makes the next mutation genuinely
         # stale, so the control cannot pass vacuously by naming a recipe that
         # already has another EXPECT case.
-        stale_recipe = "full-length-slice"
+        stale_recipe = "message-stack-law"
         stale_previous = UNWITNESSED_RECIPES.get(stale_recipe)
         UNWITNESSED_RECIPES[stale_recipe] = "self-test fixture allowance"
         fixture_harness = replace_once(
             originals["harness"],
-            "-- EXPECT: full-length-slice\n",
+            "-- EXPECT: message-stack-law\n",
             "",
             "stale-unwitnessed-listing setup",
         )
@@ -2244,8 +2151,8 @@ def self_test(root: Path) -> None:
                 "stale-unwitnessed-listing",
                 {"harness": replace_once(
                     originals["harness"],
-                    "-- EXPECT: full-length-slice\n",
-                    "-- EXPECT: full-length-slice\n-- EXPECT: full-length-slice\n",
+                    "-- EXPECT: message-stack-law\n",
+                    "-- EXPECT: message-stack-law\n-- EXPECT: message-stack-law\n",
                     "stale-unwitnessed-listing",
                 )},
                 "now has a harness case or is no longer registered",
@@ -2273,8 +2180,8 @@ def self_test(root: Path) -> None:
             "vacuous-negative-control",
             {"harness": replace_once(
                 originals["harness"],
-                'expect_no_recipe_trigger "goal-head:MemImage"',
-                'expect_no_recipe_trigger "goal-head:MemImageTypo"',
+                'expect_no_recipe_trigger "goal-head:Lift.CallDataTrack.StackMatches"',
+                'expect_no_recipe_trigger "goal-head:Lift.CallDataTrack.StackMatchesTypo"',
                 "vacuous-negative-control",
             )},
             "is not an arm of",
@@ -2283,8 +2190,8 @@ def self_test(root: Path) -> None:
             "reachability-witness-drift",
             {"harness": replace_once(
                 originals["harness"],
-                'expect_recipe_trigger "goal-head:MemWordAt"',
-                'expect_recipe_trigger "goal-head:MemImage"',
+                'expect_recipe_trigger "goal-shape:memory-word"',
+                'expect_recipe_trigger "goal-head:Lift.CallDataTrack.StackMatches"',
                 "reachability-witness-drift",
             )},
             "reachability-witness population drifted",
@@ -2293,15 +2200,15 @@ def self_test(root: Path) -> None:
             raise RecipeError("self-test: dispatch/harness restoration failed")
         rejected(
             "missing-tactic",
-            replace_once(original, "tactic:func_run", "tactic:no_such_tactic", "missing-tactic"),
+            replace_once(original, "tactic:blanc_suggest", "tactic:no_such_tactic", "missing-tactic"),
             "was not found in Blanc Lean sources",
         )
         rejected(
             "missing-declaration",
             replace_once(
                 original,
-                "declaration:Func.RunCompiledTo",
-                "declaration:Func.NoSuchDeclaration",
+                "declaration:Lift.ProgMessageLaw.of_all",
+                "declaration:Lift.NoSuchDeclaration",
                 "missing-declaration",
             ),
             "was not found",
@@ -2310,7 +2217,7 @@ def self_test(root: Path) -> None:
             "missing-module",
             replace_once(
                 original,
-                "module:Blanc/ForwardCall.lean",
+                "module:Blanc/Lift/Transfer.lean",
                 "module:Blanc/NoSuchModule.lean",
                 "missing-module",
             ),
@@ -2338,7 +2245,7 @@ def self_test(root: Path) -> None:
             load_and_validate(test_root)
             controls += 1
 
-        coalition_trigger = '"goal-shape:finite-coalition-ledger"'
+        word_trigger = '"goal-shape:memory-word"'
         rejected_matcher("missing-leaf-definition", replace_once(
             leaf_original,
             "def proofRecipeLeafTriggerMatches",
@@ -2347,15 +2254,15 @@ def self_test(root: Path) -> None:
         ), "expected exactly one proofRecipeLeafTriggerMatches definition")
         rejected_matcher("unimplemented-leaf-trigger", replace_once(
             leaf_original,
-            coalition_trigger,
-            '"goal-shape:finite-coalition-ledger-absent"',
+            word_trigger,
+            '"goal-shape:memory-word-absent"',
             "unimplemented-leaf-trigger",
         ), "is not implemented by")
-        resume_trigger = '"goal-head:CompiledStackSafety.ResumeSafe"'
+        program_trigger = '"goal-head:Lift.ProgMessageLaw"'
         rejected_matcher("unimplemented-leaf-head", replace_once(
             leaf_original,
-            resume_trigger,
-            '"goal-head:CompiledStackSafety.Absent"',
+            program_trigger,
+            '"goal-head:Lift.Absent"',
             "unimplemented-leaf-head",
         ), "is not implemented by")
         rejected_matcher("leaf-open-fallback", replace_once(
@@ -2367,8 +2274,8 @@ def self_test(root: Path) -> None:
         rejected_matcher("duplicate-leaf-trigger", replace_once(
             leaf_original,
             "\n  | _ => return false\n",
-            '\n  | "goal-shape:finite-coalition-ledger" =>\n'
-            '      return proofRecipeContainsName `Blanc.ledgerSumOn target\n'
+            '\n  | "goal-shape:memory-word" =>\n'
+            '      return proofRecipeContainsName `Jaune.Memory.wordAt target\n'
             "  | _ => return false\n",
             "duplicate-leaf-trigger",
         ), "duplicate proofRecipeLeafTriggerMatches arm")
@@ -2377,7 +2284,7 @@ def self_test(root: Path) -> None:
         ))[0]
         rejected_matcher("duplicate-trigger-ownership", replace_once(
             leaf_original,
-            coalition_trigger,
+            word_trigger,
             json.dumps(core_trigger),
             "duplicate-trigger-ownership",
         ), "duplicate trigger ownership across core and leaf matchers")
@@ -2387,7 +2294,7 @@ def self_test(root: Path) -> None:
         (test_root / "Blanc" / "Out").symlink_to(
             outside, target_is_directory=True
         )
-        out_and_back = "Blanc/Out/Back/Forward.lean"
+        out_and_back = "Blanc/Out/Back/Tactics.lean"
         explicit_controls = (
             ("symbol", lambda: symbol_module_file(
                 test_root, out_and_back, "self-test.symbol"

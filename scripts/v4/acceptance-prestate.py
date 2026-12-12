@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write Blanc/Uniswap/V4/Exec/AcceptancePrestate.lean from the chain data of the acceptance example.
+"""Write Blanc/Composition/Uniswap/V4/Exec/AcceptancePrestate.lean from the chain data of the acceptance example.
 
 The acceptance example is mainnet transaction
 0x877164026c3076153a0966ac5dca9396dc29c4a06adaf270470593e093360275 (block 26,505,970, index 115):
@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "Blanc/Uniswap/V4/Exec/AcceptancePrestate.lean"
+OUT = ROOT / "Blanc/Composition/Uniswap/V4/Exec/AcceptancePrestate.lean"
 LIFT = ROOT / "scripts/lift/inputs"
 
 TX = "484266-26505970-tx115"
@@ -126,7 +126,7 @@ def render(inputs):
     lift = {f.name: f.read_text().strip().lower().removeprefix("0x") for f in LIFT.glob("*.hex")}
     L = []
     w = L.append
-    w("import Blanc.Uniswap.V4.Withdrawal")
+    w("import Blanc.Composition.Uniswap.V4.Withdrawal")
     w("import Blanc.Uniswap.V4.Code")
     w("import Blanc.Lift.Usdc.Proxy.Cert")
     w("import Blanc.Lift.Usdc.Impl.Cert")
