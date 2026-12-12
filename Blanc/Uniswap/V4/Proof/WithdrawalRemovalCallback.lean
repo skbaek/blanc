@@ -89,6 +89,54 @@ theorem Lp.posm_takesAfterRemoval {site : Frame.Running} {v : Vals} {before : Wo
   exact Req.ownerTakes req reached notStatic depth size free (.inl rfl) budget
     (by dsimp only [G, child]; omega)
 
+/-- The owner's first call removes liquidity. The call-free prefix leaves
+the books as received. The owner continues for any permitted manager reply. -/
+def Lp.OwnerRemoves (start : Frame.Running) (before : World) (v : Vals)
+    (data : Bytes) (gas T0 g0 g1 d0 d1 : Nat) : Prop :=
+  Reach start fun site =>
+    site.pc = 0x5791 ∧ site.context = start.context ∧
+    gas - 21371 ≤ site.state.gasLeft ∧ site.state.gasLeft ≤ gas ∧
+    ∃ access, access ≤ 100 ∧
+      let child := modifyChild site.context before site.state v site.state.machine.gasLeft access
+      step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) ∧
+      except64th (gas - 21471) ≤ child.message.gas ∧
+      child.message.context.recipient = manager ∧
+      child.message.context.calldata = data ∧ child.checkpoint.world = before ∧
+      Lp.TakesAfterRemoval site v child T0 g0 g1 d0 d1
+
+/-- The deployed position manager opens this removal and continues after
+the manager's reply. The subscription has already been cleared. -/
+theorem Lp.posm_ownerRemoves {ctx : CallContext} {s : Frame.State} {g : Nat} {W : World}
+    (a : Address) (t : U256) (x : Nat) (r : Address) {min0 min1 T0 g0 g1 d0 d1 : Nat}
+    (code : ctx.code = Posm.code) (fork : ctx.block.fork ∈ managerForks)
+    (packet : ctx.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) r)
+    (value : ctx.value = 0) (notStatic : ctx.isStatic = false)
+    (depth : 2 + max d0 d1 ≤ ctx.depthLeft) (rec : ctx.recipient = Posm.addr)
+    (caller : ctx.caller = manager) (side : Lp.ApprovedOrOwner W a t)
+    (part : x ≤ Lp.liquidity W t) (installed : W.state.getCode manager = managerCode)
+    (fresh : Sh (Lp.callbackWorld W a) s [] Memory.empty g 0)
+    (warm : manager ∈ s.accessedAddresses) (floor : 21471 ≤ g) (width : g < 2 ^ 256)
+    (flag : U256.and 0xff (Lp.valsWith W a t x min0 min1).info = 0) :
+    Lp.OwnerRemoves ⟨0, ctx, s⟩ (Lp.callbackWorld W a) (Lp.valsWith W a t x min0 min1)
+      (Lp.modifyCalldata W t x) g T0 g0 g1 d0 d1 := by
+  obtain ⟨site, walk, atCall, context, lo, hi, child, pending, _, spawned,
+      grant, _, _, _, recipient, _, _, _, _, _, data, world, _, _, _, _,
+      paid, access, bound, model, pendingEq⟩ :=
+    Lp.callback_opens_modify (W := W) a t x _ _ r code fork packet value (by omega)
+      rec caller side part installed fresh warm floor width
+  change site.context = ctx at context
+  rw [← context] at model
+  rw [model, pendingEq] at spawned
+  rw [model] at grant recipient data world
+  refine ⟨site, walk, atCall, context, lo, hi, access, bound, spawned, grant,
+    recipient, data, world, ?_⟩
+  have request : Req site.context (Lp.valsWith W a t x min0 min1) := by
+    rw [context]
+    exact Lp.callback_reqWith W a t x min0 min1 _ _ r code fork packet value caller
+  exact Lp.posm_takesAfterRemoval request flag paid (by rw [context]; exact notStatic)
+    (by rw [context]; exact depth)
+
 /-- After the bundled unsubscribe, the removal has no subscriber to notify. Its actual
 two-word result drives the next action. The removal's checkpoint supplies token coverage
 and zero allowances, and its posted credits determine the two payments in the call list.

@@ -17,6 +17,7 @@ finish, the per-site funded runs and the request's funded exact runs) and for th
 #expect_axioms Blanc.V4.Lp.pair_finishTakePairKeptAt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.pair_finishTakePairKept [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.posm_takesAfterRemoval [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.posm_ownerRemoves [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.pair_finishRemovalKept [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.pair_finishZeroRemovalKept [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.negativeRemoval_fundedAtKept [propext, Classical.choice, Quot.sound]

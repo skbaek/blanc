@@ -70,9 +70,10 @@ theorem Lp.zeroRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword : A
     (siteHi : site.state.machine.gasLeft ≤ cbGas) (accessBound : access ≤ 100)
     (packet : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) rword)
-    (req : Req site.context (Lp.vals W a t 0)) (flag : U256.and 0xff (Lp.vals W a t 0).info = 0)
-    (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
-    (depth : 2 + max d0 d1 ≤ site.context.depthLeft)
+    (fork : WalkRules site.context.block.fork) (notStatic : site.context.isStatic = false)
+    (script : Lp.TakesAfterRemoval site (Lp.vals W a t 0)
+      (modifyChild site.context (Lp.callbackWorld W a) site.state
+        (Lp.vals W a t 0) site.state.machine.gasLeft access) T0 g0 g1 d0 d1)
     (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
     (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
@@ -115,8 +116,8 @@ theorem Lp.zeroRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword : A
   have enough : 75573 ≤ child.message.gas := by
     have grant := (Lp.removalGrant within hgas callbackFloor).trans childFloor
     omega
-  obtain ⟨receipt, _, _, _⟩ := Lp.callback_zeroModify_settleQuiet (access := access) hmgr quiet
-    notStatic packet req.fork (quiet.caller_ne childCaller) childRec childPacket childWorld spawned enough books
+  obtain ⟨receipt, noCalls, same, bounded⟩ := Lp.callback_zeroModify_settleQuiet (access := access) hmgr quiet
+    notStatic packet fork (quiet.caller_ne childCaller) childRec childPacket childWorld spawned enough books
   obtain ⟨⟨siteGas, tracked, stage0, stage1, sites⟩, tariffs⟩ := payments _ ⟨_, _, _, receipt⟩
   have keeps := keepsAt _ ⟨_, _, _, receipt⟩
   have split := except64th_le (site.state.machine.gasLeft - access)
@@ -130,9 +131,11 @@ theorem Lp.zeroRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword : A
   have width : child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 := by
     rw [sum]
     omega
-  exact Lp.pair_finishZeroRemovalKept packet token paid notStatic depth siteGas apart
-    member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules hmgr quiet posted
-    req flag childCaller childRec childPacket childWorld spawned enough books reserve width tracked
+  obtain ⟨upperFits, lowerFits, upperOK, lowerOK⟩ := zeroModifyReply_checks same
+  exact Lp.pair_finishRemovalKept packet token fork siteGas apart
+    member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted
+    script receipt noCalls upperFits lowerFits upperOK lowerOK (lanesMeet_zero _)
+    ((Nat.add_le_add_left bounded _).trans reserve) width tracked
     (by rw [childWorld]; exact layout) (by rw [childWorld]; exact covered)
     (by rw [childWorld]; exact zero) (by rw [childWorld]; exact code) (by rw [childWorld]; exact firstAt)
     stage0 stage1 sites keeps tariffs
@@ -185,8 +188,8 @@ theorem Lp.zeroRemoval_fundedAt {root : CallMade} {W : World} {a r rword : Addre
         PoolManager.countSlotU256 = 0 := by
   intro child childCaller childRec childPacket childWorld spawned childFloor books payments
   obtain ⟨out, run, countZero⟩ := Lp.zeroRemoval_fundedAtKept (carry := fun _ => True) hmgr quiet
-    within hgas hG callbackFloor callbackLe siteLo siteHi accessBound packet req flag paid notStatic depth
-    token apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules
+    within hgas hG callbackFloor callbackLe siteLo siteHi accessBound packet req.fork notStatic
+    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) token apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules
     layout covered zero code firstAt (fun _ _ _ => trivial) childCaller childRec childPacket childWorld spawned
     childFloor books payments (fun after _ => Lp.EtherTokenKeepSites.trivial site 0x280 after)
   exact ⟨out, run.mono fun _ kept => kept.funded, countZero⟩
@@ -291,37 +294,32 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooksKept {ctx : CallContext} {s : 
       callbackLe width fresh mgrWarm actual
     have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
     have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
-    obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending', _, spawned,
-        childFloor, _, _, childCaller, childRec, _, _, _, _, _, childPacket, childWorld, _, _, _, _,
-        paid, access, accessBound, modeled, pendingEq⟩ :=
-      Lp.callback_opens_modify (W := W) ctx.caller t 0 (Lp.currency W t 0) (Lp.currency W t 1)
-        rword code' cbFork packet value (by omega) rec caller hside (Nat.zero_le _) hmgr fresh mgrWarm
-        cbMin width
-    have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
-        (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access := by
-      simpa only [context] using modeled
-    rw [model, pendingEq] at spawned
-    rw [model] at childFloor childCaller childRec childPacket childWorld
+    obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, access, accessBound,
+        spawned, childFloor, childRec, childPacket, childWorld, script⟩ :=
+      Lp.posm_ownerRemoves (W := W) (T0 := T0) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
+        ctx.caller t 0 rword code' cbFork packet value static (by omega) rec caller hside (Nat.zero_le _)
+        hmgr fresh mgrWarm cbMin width flag
+    change site.context = callback.message.context at context
     have sitePacket : site.context.calldata =
         Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) rword := by
       rw [context]
       exact packet
-    have request : PositionManager.GasCallback.Req site.context (Lp.vals W ctx.caller t 0) := by
+    have fork : WalkRules site.context.block.fork := by
       rw [context]
-      exact Lp.callback_req W ctx.caller t 0 _ _ rword code' cbFork packet value caller
+      exact managerForks_walkRules cbFork
     have siteRec : site.context.recipient = Posm.addr := by rw [context]; exact rec
     have books := Lp.zeroModifyBooks_of_books (a := ctx.caller) (access := access) holds related
       positionListed feesFit facts hlocked preApart tracked0 tracked1 sitePacket
-      childCaller childRec childPacket childWorld
+      siteRec childRec childPacket childWorld
     have atSite : Lp.NegativeRemovalSite W ctx G t 0 0 0 rword callback state site access :=
       ⟨rec, code', caller, value, static, depth, block, packet, saved, callbackFloor, callbackLe, fresh,
         callbackWalk.map Subtype.val, atCall, context, siteLo, siteHi.trans callbackLe, accessBound,
         spawned, childWorld⟩
     obtain ⟨out, tail, countZero⟩ := Lp.zeroRemoval_fundedAtKept hmgr quiet within hgas hG callbackFloor
-      callbackLe siteLo siteHi accessBound sitePacket request flag paid (by rw [context]; exact static)
-      (by rw [context, depth]; omega) token seedsApart (by rw [siteRec]; exact member0)
+      callbackLe siteLo siteHi accessBound sitePacket fork (by rw [context]; exact static)
+      script token seedsApart (by rw [siteRec]; exact member0)
       (by rw [siteRec]; exact tokenMember) pending pending0 ours admitted tokenOutside firstPays tokenPays
-      rules layout covered zero code firstAt posted childCaller childRec childPacket childWorld spawned
+      rules layout covered zero code firstAt posted siteRec childRec childPacket childWorld spawned
       childFloor books (fun after receipt => payments callback state site access after atSite actual receipt)
       (fun after receipt => kept callback state site access after atSite actual receipt)
     obtain ⟨walk⟩ := callbackWalk
