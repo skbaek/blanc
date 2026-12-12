@@ -4,8 +4,9 @@ import Blanc.Uniswap.V4.Exec.AdditionsCheck
 /-!
 # Computable checks of the withdrawal statements' definitions, proved sound
 
-`v4_withdraws_headline` (`Headline/Withdrawal.lean`) and `v4_withdraws_in_call_headline`
-(`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `ownCalls` and
+The withdrawal statements (`v4_withdrawal_pays_headline`, `Headline/WithdrawalPays.lean`, whose
+`Withdrawn` the deleted `v4_withdraws_headline` concluded, and `v4_withdraws_in_call_headline`,
+`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `ownCalls` and
 `callsTried`, which are noncomputable (a classical `if`). This module gives computable mirrors of
 them, each proved equal to the definition (`keepingC_eq`, `callsTriedC_eq`, `takesInC_eq`,
 `paymentsInC_eq`; `ownCallsC` and `liquidityCallsC` are `Exec/AdditionsCheck.lean`'s), and Boolean

@@ -124,7 +124,8 @@ theorem withdrawal_join_of_call_frame {f : Frame} {s : Frame.State} {root : Call
         access after)
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [root.attempt]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
-    WithdrawnIn books held ask root.call.result root.kept := by
+    WithdrawnIn books held ask root.call.result root.kept ∧
+      ∃ out, Nonempty (Frame.Run ⟨0, f.message.context, s⟩ (.exit (.ok (.finished [] out)))) := by
   have hfresh : Sh s.world s [] Memory.empty s.machine.gasLeft 0 :=
     ⟨entered.stack, entered.memory, (Nat.sub_zero _).symm, Nat.zero_le _, rfl⟩
   have hG : s.machine.gasLeft + 351900 < 2 ^ 256 := by
@@ -150,10 +151,10 @@ theorem withdrawal_join_of_call_frame {f : Frame} {s : Frame.State} {root : Call
   have minima := minima_of_minimaMet minimaMet mem startAt
   have owedFits := owed (Lp.balance_lt_of_belowLimit ours opens (attemptEq ▸ below1))
     fun token0 => Lp.balance_lt_of_belowLimit ours opens (attemptEq ▸ below0 token0)
-  refine withdrawal_join_of_frame_books_any deadline message back hcode hfork hcd hlive hdl hstatic
+  refine And.imp (fun h => h.1) id (withdrawal_join_of_frame_books_any deadline message back hcode hfork hcd hlive hdl hstatic
     hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hwarm hG within
     hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
-    seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments ?_
+    seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments ?_)
   intro removal w' only startAt' removed kept relatedAfter returns
   have payout := withdrawal_payout_samePosition_any deadline message back hcode hfork hcd hlive hdl
     hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hwarm hG

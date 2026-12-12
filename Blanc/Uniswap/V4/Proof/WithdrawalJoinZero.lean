@@ -509,7 +509,8 @@ theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : F
       (∃ G, Proof.RelOn (seeds ++ [deltaPre Posm.addr held.pool.currency0,
         deltaPre Posm.addr books.forCurrency1.token.addr]) removal.after G) →
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
-    WithdrawnIn books held ask root.call.result root.kept := by
+    (WithdrawnIn books held ask root.call.result root.kept ∧ Lp.RemovalCallIs held ask W root.kept) ∧
+      ∃ out, Nonempty (Frame.Run ⟨0, f.message.context, s⟩ (.exit (.ok (.finished [] out)))) := by
   rcases ask with ⟨amount, recipient, payGas⟩
   dsimp only at hzero
   subst hzero
@@ -537,6 +538,8 @@ theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : F
     change (W.state.getCode Posm.addr).size ≠ 0
     rw [hposm]
     decide +kernel
+  -- Keep the exact exit so a forwarding caller can resume with the actual reply.
+  refine ⟨?_, out, ⟨run⟩⟩
   obtain ⟨returns, inside⟩ := back out run cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   rw [pool] at recorded
@@ -632,7 +635,8 @@ theorem withdrawal_join_of_frame_books_any {min0 min1 : Nat} {f : Frame} {root :
       (∃ G, Proof.RelOn (seeds ++ [deltaPre Posm.addr held.pool.currency0,
         deltaPre Posm.addr books.forCurrency1.token.addr]) removal.after G) →
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
-    WithdrawnIn books held ask root.call.result root.kept := by
+    (WithdrawnIn books held ask root.call.result root.kept ∧ Lp.RemovalCallIs held ask W root.kept) ∧
+      ∃ out, Nonempty (Frame.Run ⟨0, f.message.context, s⟩ (.exit (.ok (.finished [] out)))) := by
   rcases Nat.eq_zero_or_pos ask.amount with hzero | hx
   · obtain ⟨rfl, rfl⟩ := Lp.minima_zero hzero minima
     refine withdrawal_join_of_frame_books_zero deadline message back hcode hfork hcd

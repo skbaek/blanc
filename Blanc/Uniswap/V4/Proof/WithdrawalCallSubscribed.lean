@@ -155,7 +155,8 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     (minimaMet : MinimaMet held ask c.made.attempt)
     (certain : CertainInside hist landing held c)
     (subscribed : held.subscribed = true) :
-    WithdrawnIn books held ask c.made.call.result c.made.kept := by
+    WithdrawnIn books held ask c.made.call.result c.made.kept ∧
+      Lp.WithdrawalReply c.made.call.result bundleResults := by
   have outsideKept := outsideCall_samePosition_inCall readFor triedIn asks ready kept certain
   obtain ⟨f, s, G, startG, message, startW, -, result, insideG, gasG,
     ⟨triedG, warm, heldG, blockG, codesG⟩, reached⟩ := withdrawalCall_frame readFor triedIn asks ready
@@ -270,7 +271,9 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
       (P : Frame.Run.Prefix ⟨0, f.message.context, s⟩ ⟨0x1be1, f.message.context, st2⟩),
       Lp.FirstLeg f.message.context s (Lp.unsubscribeVals s.world f.message.context held.t) st2 P →
       Lp.LegJoinPremises books held ask s.world st2.world (Lp.callSeeds landing c st2.world held.t) ∧
-        (held.pool.currency0 = 0 → EtherState (Lp.callSeeds landing c st2.world held.t) 0 st2.world 0) := by
+        (held.pool.currency0 = 0 → EtherState (Lp.callSeeds landing c st2.world held.t) 0 st2.world 0) ∧
+        Lp.position st2.world held.t = Lp.position s.world held.t ∧
+        Lp.liquidity st2.world held.t = Lp.liquidity s.world held.t := by
     intro st2 P leg
     -- The leg's place, reached through the call's frame.
     have hm : Frame.run ⟨0x1be1, f.message.context, st2⟩ = ex :=
@@ -326,7 +329,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
       (by rw [pool1]; exact covered.1) (ownerKept.trans ownerEq) ownerNZ
       (by rw [liquidityKept, liqEq]; exact hpartHeld) (by rw [liquidityKept]; exact holds) unsub1 noReq1
       (fun x member => List.mem_append_right _ member) pool1 rel listed lockFacts preApart locked
-      ordered owedFits tokenAt codeAt1, etherW⟩
+      ordered owedFits tokenAt codeAt1, etherW, positionKept, liquidityKept⟩
   -- The bundle, in the call's frame.
   obtain ⟨out, outcome, done⟩ := Lp.bundle_withdrawn (c := c) grun rfl insideG (by rw [message])
     facts behave etherPays recipFits minimaMet outsideKept (fun w => Lp.callSeeds landing c w held.t)
@@ -335,9 +338,12 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     entered bundled hwarm fun a => spawnedChildReturns a
   obtain ⟨meter, sub, trail, settles⟩ :=
     settle_finished_call (f := f) (output := bundleResults) (out := out) kindCall
-  refine done _ ⟨out.machine.gasLeft, meter, sub, trail, ?_⟩
-  rw [result, outcome]
-  exact settles
+  have returned : c.made.call.result =
+      .ok (.success bundleResults out.machine.gasLeft meter out.world sub trail) := by
+    rw [result, outcome]
+    exact settles
+  have coded := (spine_keep_code grun Posm.code_size_ne hposm).2 _ outcome
+  exact ⟨(done _ ⟨out.machine.gasLeft, meter, sub, trail, returned⟩).1, _, _, _, _, _, returned, coded⟩
 
 /-! ### The statement -/
 
@@ -347,9 +353,9 @@ theorem v4_withdraws_in_call : v4_withdraws_in_call_headline Lp.walkFigure := by
   intro hist freshAt posmFreshAt held ask depth landing tx admitted execution c readFor triedIn asks
     ready books kept behave minimaMet certain
   cases subscribed : held.subscribed
-  · exact withdrawnIn_call_unsubscribed readFor triedIn asks ready kept behave minimaMet certain
-      subscribed
-  · exact withdrawnIn_call_subscribed readFor triedIn asks ready kept behave minimaMet certain
-      subscribed
+  · exact (withdrawnIn_call_unsubscribed readFor triedIn asks ready kept behave minimaMet certain
+      subscribed).1
+  · exact (withdrawnIn_call_subscribed readFor triedIn asks ready kept behave minimaMet certain
+      subscribed).1
 
 end Blanc.V4.Headline
