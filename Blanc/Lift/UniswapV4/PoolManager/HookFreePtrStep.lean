@@ -1,3 +1,4 @@
+import Blanc.Lift.MemoryWindows
 import Blanc.Lift.UniswapV4.PoolManager.HookFreePtrData3
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketRead
 import Blanc.Lift.Transfer
@@ -313,20 +314,6 @@ private theorem step_safeNoMemWrite_memory {ctx : CallContext} {s s' : Frame.Sta
           obtain ⟨_, _, _, _, _, _, _, rfl, _⟩ := TstoreRow.step_ok hstep
           simp only [Frame.State.memory, Frame.State.applyStoreTouch_machine,
             Frame.State.withMachine_machine]
-
-private theorem step_staticcall_memory {ctx : CallContext} {s s' : Frame.State}
-    {gas target ii size oi os : U256} {rest : List U256}
-    (hs : s.stack = gas :: target :: ii :: size :: oi :: os :: rest)
-    (hrun : NextOp.Run ctx s (.message .staticcall) s') :
-    (∃ flag, s'.stack = flag :: rest) ∧
-      s'.memory.AgreeOn 0 oi.toNat s.memory ∧
-      (∀ j, oi.toNat + os.toNat ≤ j → s'.memory.byteAt j = s.memory.byteAt j) := by
-  obtain ⟨hstack, bytes, hlen, hmem⟩ := NextOp.staticcall_run_effects hs hrun
-  refine ⟨hstack, ?_, ?_⟩
-  · intro j _ hj2
-    rw [hmem, Memory.byteAt_write_of_lt hj2, Memory.byteAt_extends]
-  · intro j hj
-    rw [hmem, Memory.byteAt_write_of_ge (by omega), Memory.byteAt_extends]
 
 theorem stepFVal_sound {curIdx pc : Nat} {n : NextOp} {st st' : List FVal}
     {ptr ptr' : PtrMode} {nextId nextId' : Nat} {env : Nat → U256}

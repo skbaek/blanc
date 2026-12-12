@@ -1,3 +1,4 @@
+import Blanc.Lift.MemoryWindows
 import Blanc.Lift.FreePtrFacts
 import Blanc.Lift.ReturnDataStep
 import Blanc.Lift.FreePtr.StaticReturnData
@@ -33,17 +34,6 @@ open Jaune Blanc.Lift
 theorem wordAt_of_byteEq {m₁ m₂ : Memory} (h : m₁.ByteEq m₂) (i : Nat) :
     m₁.wordAt i = m₂.wordAt i :=
   Memory.wordAt_eq_of_agreeOn (fun j _ _ => h j)
-
-theorem memory_size_write_ge' (m : Memory) (index : Nat) {bs : Bytes} (h : bs ≠ []) :
-    index + bs.length ≤ (m.write index bs).size := by
-  cases bs with
-  | nil => exact absurd rfl h
-  | cons b bs =>
-    simp only [Memory.write]
-    split
-    · split <;> assumption
-    · simp only [ceil32]
-      split <;> omega
 
 /-- Memory whose price is below `2 ^ 256` is shorter than `memCap` bytes. -/
 theorem memory_size_lt_memCap {m : Machine} (h : Machine.memoryPotential m < 2 ^ 256) :
@@ -381,7 +371,7 @@ theorem write_keeps_word64 {μ : Nat → U256} {fs : List Fact} {m : Memory} {d 
     (m.write d.toNat bs).wordAt 64 = m.wordAt 64 := by
   have hl := le_hi hfa lsym
   rcases Bool.or_eq_true_iff.mp hk with h0 | ha
-  · have h0' : hi fs lsym = 0 := by simpa using h0
+  · have h0' : hi fs lsym = 0 := of_decide_eq_true h0
     have : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst this
     rfl
@@ -400,7 +390,7 @@ theorem window_keeps_word64 {μ : Nat → U256} {fs : List Fact} {m m' : Memory}
   apply Memory.wordAt_eq_of_agreeOn
   intro j hj1 hj2
   rcases Bool.or_eq_true_iff.mp hk with h0 | ha
-  · have h0' : hi fs lsym = 0 := by simpa using h0
+  · have h0' : hi fs lsym = 0 := of_decide_eq_true h0
     by_cases hj : j < oi.toNat
     · exact hlo j (Nat.zero_le _) hj
     · exact hhi j (by rw [← hl]; omega)
@@ -409,20 +399,6 @@ theorem window_keeps_word64 {μ : Nat → U256} {fs : List Fact} {m m' : Memory}
     rcases this with h | h
     · exact hhi j (by omega)
     · exact hlo j (Nat.zero_le _) (by omega)
-
-private theorem step_staticcall_memory' {ctx : CallContext} {s s' : Frame.State}
-    {gas target ii size oi os : U256} {rest : List U256}
-    (hs : s.stack = gas :: target :: ii :: size :: oi :: os :: rest)
-    (hrun : NextOp.Run ctx s (.message .staticcall) s') :
-    (∃ flag, s'.stack = flag :: rest) ∧
-      s'.memory.AgreeOn 0 oi.toNat s.memory ∧
-      (∀ j, oi.toNat + os.toNat ≤ j → s'.memory.byteAt j = s.memory.byteAt j) := by
-  obtain ⟨hstack, bytes, hlen, hmem⟩ := NextOp.staticcall_run_effects hs hrun
-  refine ⟨hstack, ?_, ?_⟩
-  · intro j _ hj2
-    rw [hmem, Memory.byteAt_write_of_lt hj2, Memory.byteAt_extends]
-  · intro j hj
-    rw [hmem, Memory.byteAt_write_of_ge (by omega), Memory.byteAt_extends]
 
 /-- **Soundness of `memEff`**: the potential facts hold, the new pointer symbol names the word
 after the step, no potential fact is a return-data fact, and an `MLOAD` of `0x40` reads a good
@@ -482,7 +458,7 @@ theorem memEff_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {μ :
     obtain ⟨_, hmem, _⟩ := step_mstore hst run
     have hsz : (μ a).toNat + 32 ≤ s'.memory.size := by
       rw [hmem]
-      exact memory_size_write_ge' (bs := (μ v).toBytes) _ _ (List.ne_nil_of_length_pos (by rw [U256.length_toBytes]; decide))
+      exact memory_size_write_ge (bs := (μ v).toBytes) _ _ (List.ne_nil_of_length_pos (by rw [U256.length_toBytes]; decide))
     split at he
     · rename_i h64
       simp only [Option.some.injEq, Prod.mk.injEq] at he
@@ -520,7 +496,7 @@ theorem memEff_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {μ :
         have := lo_le hfa l
         have hsz : (μ d).toNat + (μ l).toNat ≤ s'.memory.size := by
           rw [hmem]
-          have hw := memory_size_write_ge' s.memory (μ d).toNat
+          have hw := memory_size_write_ge s.memory (μ d).toNat
             (List.ne_nil_of_length_pos (by rw [hlen]; omega))
           rwa [hlen] at hw
         exact touched_holds hfa (by omega)
@@ -549,7 +525,7 @@ theorem memEff_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {μ :
         have := lo_le hfa l
         have hsz : (μ d).toNat + (μ l).toNat ≤ s'.memory.size := by
           rw [hmem]
-          have hw := memory_size_write_ge' s.memory (μ d).toNat
+          have hw := memory_size_write_ge s.memory (μ d).toNat
             (List.ne_nil_of_length_pos (by rw [hlen]; omega))
           rwa [hlen] at hw
         exact touched_holds hfa (by omega)
@@ -580,7 +556,7 @@ theorem memEff_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {μ :
   · -- STATICCALL
     rename_i g t ii isz o l kt
     simp only [List.map_cons, List.cons_append] at hst
-    obtain ⟨_, hlo, hhi⟩ := step_staticcall_memory' hst run
+    obtain ⟨_, hlo, hhi⟩ := step_staticcall_memory hst run
     simp only [Option.some.injEq, Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
     refine ⟨fun _ hf => absurd hf List.not_mem_nil, ?_, fun _ => List.not_mem_nil, (fun h => by cases h)⟩
@@ -617,17 +593,18 @@ theorem memEff_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {μ :
 
 /-- The non-push arm of `fstep`, unfolded: the result symbol `r'` is the fresh symbol, except at
 the free-pointer `MLOAD`, where it is the pointer's own symbol. -/
-theorem fstep_nonpush {n : NextOp} {σ σ' : FSt}
+theorem fstep_nonpush {bounds : StorageBounds} {n : NextOp} {σ σ' : FSt}
     (hn : ∀ (bs : Bytes) (fits : bs.length ≤ 32), n ≠ .push bs fits)
-    (h : fstep n σ = some σ') :
+    (h : fstep n σ bounds = some σ') :
     ∃ sh fp' gas kv' r', nextShape n = some sh ∧ memEff σ.facts σ.fp n σ.kv = some (fp', gas) ∧
       kvShape r' sh σ.kv = some kv' ∧
       (r' = freshSym σ.kv σ.facts σ.fp ∨
         (n = .plain .mload ∧ ∃ x kt, σ.kv = x :: kt ∧ constOf σ.facts x = some 64 ∧
           r' = fp'.getD (freshSym σ.kv σ.facts σ.fp))) ∧
       σ' = ⟨kv', closeLive kv' fp' (opFacts σ.facts n σ.kv (freshSym σ.kv σ.facts σ.fp) ++
-        rdsEff σ.facts n (freshSym σ.kv σ.facts σ.fp) ++ gas ++ rdsKeep n σ.facts), fp'⟩ := by
-  have e : fstep n σ = (do
+        rdsEff σ.facts n (freshSym σ.kv σ.facts σ.fp) ++
+        storageEff bounds σ.facts n σ.kv (freshSym σ.kv σ.facts σ.fp) ++ gas ++ rdsKeep n σ.facts), fp'⟩ := by
+  have e : fstep n σ bounds = (do
       let sh ← nextShape n
       let r := freshSym σ.kv σ.facts σ.fp
       let (fp', gas) ← memEff σ.facts σ.fp n σ.kv
@@ -636,7 +613,8 @@ theorem fstep_nonpush {n : NextOp} {σ σ' : FSt}
         | _, _ => r
       let kv' ← kvShape r' sh σ.kv
       some (⟨kv', closeLive kv' fp'
-        (opFacts σ.facts n σ.kv r ++ rdsEff σ.facts n r ++ gas ++ rdsKeep n σ.facts), fp'⟩ : FSt)) := by
+        (opFacts σ.facts n σ.kv r ++ rdsEff σ.facts n r ++
+          storageEff bounds σ.facts n σ.kv r ++ gas ++ rdsKeep n σ.facts), fp'⟩ : FSt)) := by
     cases n with
     | push bs fits => exact (hn bs fits rfl).elim
     | _ => rfl
@@ -674,12 +652,45 @@ theorem fstep_nonpush {n : NextOp} {σ σ' : FSt}
 theorem rdsLe_not_mem_opFacts {fs : List Fact} {n : NextOp} {kv : List Nat} {r h : Nat} :
     Fact.rdsLe h ∉ opFacts fs n kv r := by
   unfold opFacts
-  split <;> (try split) <;> simp
+  split <;> (try split) <;> simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_self, not_false_eq_true]
 
 theorem rdsLe_not_mem_rdsEff {fs : List Fact} {n : NextOp} {r h : Nat} :
     Fact.rdsLe h ∉ rdsEff fs n r := by
   unfold rdsEff
-  split <;> simp
+  split <;> simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_self, not_false_eq_true]
+
+/-- The table describes the recipient's storage at the current step, even after a call. -/
+def StorageOk (bounds : StorageBounds) (ctx : CallContext) (s : Frame.State) : Prop :=
+  ∀ (k : U256) h, bounds.lookup k.toNat = some h →
+    ((Jaune.State.get s.world.state ctx.recipient).storage.get k).toNat ≤ h
+
+theorem storageEff_holds {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {fs : List Fact}
+    {ν : Nat → U256} {r : Nat} {kv : List Nat} {rest : List U256} {bounds : StorageBounds}
+    (hb : StorageOk bounds ctx s) (hfa : AllHold ν fs) (hst : s.stack = kv.map ν ++ rest)
+    (run : NextOp.Run ctx s n s') (hν : ν r = s'.stack.headD 0) :
+    AllHold ν (storageEff bounds fs n kv r) := by
+  intro f hf
+  unfold storageEff at hf
+  split at hf
+  · rename_i x xs
+    split at hf
+    · rename_i k hk
+      split at hf
+      · rename_i h hh
+        simp only [List.mem_singleton] at hf
+        subst hf
+        simp only [List.map_cons, List.cons_append] at hst
+        refine ⟨Nat.zero_le _, ?_⟩
+        rw [hν, (step_sload hst run).1, List.headD_cons]
+        exact hb (ν x) h (by rw [constOf_sound hfa hk]; exact hh)
+      · cases hf
+    · cases hf
+  · cases hf
+
+theorem rdsLe_not_mem_storageEff {fs : List Fact} {n : NextOp} {kv : List Nat} {r h : Nat}
+    {bounds : StorageBounds} : Fact.rdsLe h ∉ storageEff bounds fs n kv r := by
+  unfold storageEff
+  split <;> (try split) <;> (try split) <;> simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_self, not_false_eq_true]
 
 theorem rdsOf_mem {fs : List Fact} {h : Nat} (hs : rdsOf fs = some h) : Fact.rdsLe h ∈ fs := by
   unfold rdsOf at hs
@@ -740,15 +751,15 @@ theorem rdsKeep_rds {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {fs : 
         step_call_returnData_lt_of_potential hn hpot run
       unfold memCap
       omega
-    · simp [Fact.isRds] at hm
+    · exact Bool.noConfusion (List.mem_filter.mp hm).2
   · rcases List.mem_cons.mp hm with he | hm
     · cases he
       have : s'.machine.returnData.length < 2 ^ 160 :=
         step_staticcall_returnData_lt hn hpot run
       unfold memCap
       omega
-    · simp [Fact.isRds] at hm
-  · simp [Fact.isRds] at hm
+    · exact Bool.noConfusion (List.mem_filter.mp hm).2
+  · exact Bool.noConfusion (List.mem_filter.mp hm).2
   · rename_i hnm
     rw [NextOp.Run.returnData_eq (fun x hx => hnm x hx) run]
     exact hrd h hm
@@ -756,11 +767,12 @@ theorem rdsKeep_rds {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {fs : 
 /-! ## One step -/
 
 /-- **One accepted step of the free-pointer walk is sound.** -/
-theorem fstep_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {σ σ' : FSt}
+theorem fstep_sound {bounds : StorageBounds} {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {σ σ' : FSt}
     {ν : Nat → U256} (hn : ctx.block.rules.stateGas = none)
     (hpot : Machine.memoryPotential s.machine < 2 ^ 256)
     (hpot' : Machine.memoryPotential s'.machine < 2 ^ 256)
-    (habs : Abstracts ν σ s) (hf : fstep n σ = some σ') (run : NextOp.Run ctx s n s') :
+    (hb : StorageOk bounds ctx s) (habs : Abstracts ν σ s)
+    (hf : fstep n σ bounds = some σ') (run : NextOp.Run ctx s n s') :
     FpObs s n ∧ ∃ ν', Abstracts ν' σ' s' := by
   obtain ⟨⟨rest, hst⟩, hfa, hfp, hrd⟩ := habs
   have hkv : ∀ x ∈ σ.kv, x ≠ freshSym σ.kv σ.facts σ.fp :=
@@ -770,7 +782,7 @@ theorem fstep_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {σ σ
   have hmsg : ∀ x, n = .message x → x = .call ∨ x = .staticcall := by
     intro x hx
     subst hx
-    cases x <;> simp_all [fstep, memEff, nextShape]
+    cases x <;> first | exact Or.inl rfl | exact Or.inr rfl | cases hf
   by_cases hpush : ∃ bs fits, n = .push bs fits
   · obtain ⟨bs, fits, rfl⟩ := hpush
     simp only [fstep, Option.some.injEq] at hf
@@ -803,9 +815,9 @@ theorem fstep_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {σ σ
       | plain op => exact Or.inl ⟨op, rfl⟩
       | message x => exact Or.inr ⟨x, rfl⟩
       | push bs fits => exact absurd rfl (hn' bs fits)
-      | dupn _ => simp [memEff] at he
-      | swapn _ => simp [memEff] at he
-      | exchange _ => simp [memEff] at he
+      | dupn _ => cases he
+      | swapn _ => cases he
+      | exchange _ => cases he
     let r := freshSym σ.kv σ.facts σ.fp
     let w := s'.stack.headD 0
     let ν' := Function.update ν r w
@@ -839,7 +851,7 @@ theorem fstep_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {σ σ
           exact byteEq_word64 hbe
     refine ⟨hobs, ν', hstk, ?_, hfp', ?_⟩
     · apply AllHold.closeLive
-      refine AllHold.append (AllHold.append (AllHold.append ?_ ?_) hgas) (rdsKeep_holds hfa₁)
+      refine AllHold.append (AllHold.append (AllHold.append (AllHold.append ?_ ?_) ?_) hgas) (rdsKeep_holds hfa₁)
       · by_cases hne : opFacts σ.facts n σ.kv r = []
         · rw [hne]
           intro f hf
@@ -863,12 +875,14 @@ theorem fstep_sound {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {σ σ
           rw [← hw0] at this
           exact this
       · exact rdsEff_holds hrd run (Function.update_self _ _ _)
+      · exact storageEff_holds hb hfa₁ hst₁ run (Function.update_self _ _ _)
     · intro h hm
       have hm := closeLive_sub hm
       simp only [List.mem_append] at hm
-      rcases hm with ((hm | hm) | hm) | hm
+      rcases hm with (((hm | hm) | hm) | hm) | hm
       · exact absurd hm rdsLe_not_mem_opFacts
       · exact absurd hm rdsLe_not_mem_rdsEff
+      · exact absurd hm rdsLe_not_mem_storageEff
       · exact absurd hm (hgasrd h)
       · exact rdsKeep_rds hn hpot hrd run hm
 

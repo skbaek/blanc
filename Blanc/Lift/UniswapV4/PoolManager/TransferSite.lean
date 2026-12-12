@@ -1,3 +1,4 @@
+import Blanc.Lift.MemoryWindows
 import Blanc.Lift.UniswapV4.PoolManager.CallSites
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 
@@ -27,18 +28,6 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Chain
 
 /-! ### Memory facts -/
-
-/-- A nonempty write covers its bytes. -/
-theorem memory_size_write_ge (m : Memory) (index : Nat) {bs : Bytes} (h : bs ≠ []) :
-    index + bs.length ≤ (m.write index bs).size := by
-  cases bs with
-  | nil => exact absurd rfl h
-  | cons b bs =>
-    simp only [Memory.write]
-    split
-    · split <;> assumption
-    · simp only [ceil32]
-      split <;> omega
 
 /-- Memory whose price is below `2 ^ 63` is shorter than `2 ^ 63` bytes. -/
 theorem memory_size_lt_of_potential {m : Machine} (h : Machine.memoryPotential m < 2 ^ 63) :

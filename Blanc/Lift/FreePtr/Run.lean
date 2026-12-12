@@ -62,8 +62,14 @@ theorem mem_spine_next {nd nx : Frame.Run.Node} (h : nd.parentNext = some nx) :
   rw [spine_of_parentNext_some h]
   exact List.mem_cons_of_mem _ (spine_self_mem nx)
 
+/-- Obligations at each visited state, including bounds after any reentrant call. -/
+def BoundedNode (bounds : StorageBounds) (z : Frame.Run.Node) : Prop :=
+  NodeOk z ∧ StorageOk bounds z.start.context z.start.state
+
+variable {bounds : StorageBounds}
+
 theorem ok_tail {nd nx : Frame.Run.Node} (h : nd.parentNext = some nx)
-    (hok : ∀ z ∈ Frame.Run.spine nd.run, NodeOk z) : ∀ z ∈ Frame.Run.spine nx.run, NodeOk z :=
+    (hok : ∀ z ∈ Frame.Run.spine nd.run, BoundedNode bounds z) : ∀ z ∈ Frame.Run.spine nx.run, BoundedNode bounds z :=
   fun z hz => hok z (spine_mem_spine_trans (mem_spine_next h) hz)
 
 /-! ## Abstract states across jumps, joins and returns -/
@@ -126,13 +132,13 @@ theorem Abstracts.join {ν : Nat → U256} {σ A : FSt} {s : Frame.State} (hc : 
     unfold compat at hc
     simp only [Bool.and_eq_true, List.all_eq_true] at hc
     have := hc.2 _ hm
-    simpa [Fact.rename, entails] using this
+    simpa only [Fact.rename, entails, List.contains_iff_mem] using this
 
 /-! ## Reading the checker's verdicts -/
 
 theorem fpCert_entry {c : Cert} {ann : List Ann} {k : Nat} {e : Entry} {g : SFunc} {A : Ann}
-    (hc : fpCert c ann = true) (he : c.entries[k]? = some e) (hg : c.prog[k]? = some g)
-    (hA : ann[k]? = some A) : fpNode c.entries ann A.ret e.frame A.entry g = true := by
+    (hc : fpCert c ann bounds = true) (he : c.entries[k]? = some e) (hg : c.prog[k]? = some g)
+    (hA : ann[k]? = some A) : fpNode bounds c.entries ann A.ret e.frame A.entry g = true := by
   unfold fpCert at hc
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
   have hck : c[k]? = some (e, g) := by
@@ -154,12 +160,13 @@ theorem gotoCompat_ret {a e : List AVal} (hg : gotoCompat a e = true) (h : .ret 
   | nil => cases h
   | cons y e ih =>
     cases a with
-    | nil => simp [gotoCompat] at hg
+    | nil => cases hg
     | cons x a =>
       rcases List.mem_cons.mp h with rfl | h
-      · cases x <;> simp [gotoCompat] at hg ⊢
+      · cases x <;> first | exact List.mem_cons_self | cases hg
       · have hg' : gotoCompat a e = true := by
-          cases x <;> cases y <;> simp_all [gotoCompat]
+          cases x <;> cases y <;> simp only [gotoCompat, Bool.and_eq_true,
+            Bool.false_eq_true] at hg <;> first | exact hg | exact hg.2
         exact List.mem_cons_of_mem _ (ih hg' h)
 
 
@@ -183,7 +190,7 @@ theorem absShape_ret {sh : Shape} {a a' : List AVal} (h : absShape sh a = some a
     split at h
     · cases h
       rcases List.mem_append.mp hr with hr | hr
-      · cases push <;> simp at hr
+      · cases push <;> simp only [Bool.false_eq_true, ↓reduceIte, List.mem_singleton, reduceCtorEq, List.not_mem_nil] at hr
       · exact List.mem_of_mem_drop hr
     · cases h
   | shuffle sh =>
@@ -237,19 +244,19 @@ section Inv
 
 variable {es : List Entry} {ann : List Ann} {R σ : FSt} {a : List AVal}
 
-theorem fpNode_branch_inv {f g : SFunc} (h : fpNode es ann R a σ (.branch f g) = true) :
+theorem fpNode_branch_inv {f g : SFunc} (h : fpNode bounds es ann R a σ (.branch f g) = true) :
     ∃ a' x c kv, (∃ a0 a1, a = a0 :: a1 :: a') ∧ σ.kv = x :: c :: kv ∧
-      fpNode es ann R a' (refine σ c kv true) f = true ∧
-      fpNode es ann R a' (refine σ c kv false) g = true := by
+      fpNode bounds es ann R a' (refine σ c kv true) f = true ∧
+      fpNode bounds es ann R a' (refine σ c kv false) g = true := by
   rcases a with _ | ⟨a0, _ | ⟨a1, a'⟩⟩ <;> rcases hk : σ.kv with _ | ⟨x, _ | ⟨c, kv⟩⟩ <;>
     simp only [fpNode, hk, Bool.and_eq_true, Bool.false_eq_true] at h
   exact ⟨a', x, c, kv, ⟨a0, a1, rfl⟩, rfl, h.1, h.2⟩
 
 theorem fpNode_branchTo_inv {f : SFunc} {k : Nat}
-    (h : fpNode es ann R a σ (.branchTo f k) = true) :
+    (h : fpNode bounds es ann R a σ (.branchTo f k) = true) :
     ∃ a' x c kv e A, (∃ a0 a1, a = a0 :: a1 :: a') ∧ σ.kv = x :: c :: kv ∧ es[k]? = some e ∧
       ann[k]? = some A ∧ gotoCompat a' e.frame = true ∧
-      fpNode es ann R a' (refine σ c kv true) f = true ∧
+      fpNode bounds es ann R a' (refine σ c kv true) f = true ∧
       compat (refine σ c kv false) A.entry = true ∧ A.ret = R := by
   rcases a with _ | ⟨a0, _ | ⟨a1, a'⟩⟩ <;> rcases hk : σ.kv with _ | ⟨x, _ | ⟨c, kv⟩⟩ <;>
     cases he : es[k]? <;> cases hA : ann[k]? <;>
@@ -257,7 +264,7 @@ theorem fpNode_branchTo_inv {f : SFunc} {k : Nat}
   rename_i e A
   exact ⟨a', x, c, kv, e, A, ⟨a0, a1, rfl⟩, rfl, rfl, rfl, h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-theorem fpNode_jump_inv {k : Nat} (h : fpNode es ann R a σ (.jump k) = true) :
+theorem fpNode_jump_inv {k : Nat} (h : fpNode bounds es ann R a σ (.jump k) = true) :
     ∃ a' x kv e A, (∃ a0, a = a0 :: a') ∧ σ.kv = x :: kv ∧ es[k]? = some e ∧
       ann[k]? = some A ∧ gotoCompat a' e.frame = true ∧
       compat (popped σ kv) A.entry = true ∧ A.ret = R := by
@@ -267,26 +274,26 @@ theorem fpNode_jump_inv {k : Nat} (h : fpNode es ann R a σ (.jump k) = true) :
   rename_i e A
   exact ⟨a', x, kv, e, A, ⟨a0, rfl⟩, rfl, rfl, rfl, h.1.1, h.1.2, h.2⟩
 
-theorem fpNode_ret_inv (h : fpNode es ann R a σ .ret = true) :
+theorem fpNode_ret_inv (h : fpNode bounds es ann R a σ .ret = true) :
     ∃ x kv, AVal.ret ∈ a ∧ σ.kv = x :: kv ∧ compat (popped σ kv) R = true := by
   rcases a with _ | ⟨a0, a'⟩ <;> rcases hk : σ.kv with _ | ⟨x, kv⟩ <;>
     (try cases a0) <;> simp only [fpNode, hk, Bool.false_eq_true] at h
   exact ⟨x, kv, List.mem_cons_self, rfl, h⟩
 
-theorem fpNode_next_inv {n : NextOp} {f : SFunc} (h : fpNode es ann R a σ (.next n f) = true) :
-    ∃ a' σ', absNext n a = some a' ∧ fstep n σ = some σ' ∧ fpNode es ann R a' σ' f = true := by
+theorem fpNode_next_inv {n : NextOp} {f : SFunc} (h : fpNode bounds es ann R a σ (.next n f) = true) :
+    ∃ a' σ', absNext n a = some a' ∧ fstep n σ bounds = some σ' ∧ fpNode bounds es ann R a' σ' f = true := by
   simp only [fpNode] at h
   split at h
   · rename_i a' σ' ha hs
     exact ⟨a', σ', ha, hs, h⟩
   · cases h
 
-theorem fpNode_callNext_inv {k : Nat} {f : SFunc} (h : fpNode es ann R a σ (.callNext k f) = true) :
+theorem fpNode_callNext_inv {k : Nat} {f : SFunc} (h : fpNode bounds es ann R a σ (.callNext k f) = true) :
     ∃ t a' x kv e A, a = .const t :: a' ∧ σ.kv = x :: kv ∧ es[k]? = some e ∧ ann[k]? = some A ∧
       compat (popped σ (kv.take e.frame.length)) A.entry = true ∧ A.ret.kv.length = e.rets ∧
       (∀ i, e.frame.findIdx? (· == .ret) = some i →
         (∃ t', a'[i]? = some (.const t')) ∧
-        fpNode es ann R (List.replicate e.rets .unk ++ a'.drop e.frame.length)
+        fpNode bounds es ann R (List.replicate e.rets .unk ++ a'.drop e.frame.length)
           (resume σ (kv.drop e.frame.length) A.ret) f = true) := by
   rcases a with _ | ⟨a0, a'⟩ <;> rcases hk : σ.kv with _ | ⟨x, kv⟩ <;>
     cases he : es[k]? <;> cases hA : ann[k]? <;> (try cases a0) <;>
@@ -331,7 +338,7 @@ theorem Abstracts.resumed {ν μ : Nat → U256} {σ R : FSt} {x : Nat} {kv : Li
   · intro h hm
     have hm := closeLive_sub hm
     have := (List.mem_filter.mp hm).2
-    simp [Fact.isRds] at this
+    cases this
 
 /-- An `MLOAD` the checker accepts with `0x40` on top reads a good pointer: the pre-state half
 of `memEff_sound`, for a node whose step does not complete. -/
@@ -341,7 +348,7 @@ theorem memEff_mload_good {μ : Nat → U256} {fs : List Fact} {fp : Option Nat}
     (he : memEff fs fp (.plain .mload) kv = some p) (h64 : s.stack.head? = some 64) :
     FpGood (s.memory.wordAt 64) := by
   cases kv with
-  | nil => simp [memEff] at he
+  | nil => cases he
   | cons a kt =>
     rw [hst] at h64
     simp only [List.map_cons, List.cons_append, List.head?_cons, Option.some.injEq] at h64
@@ -361,7 +368,7 @@ theorem memEff_mload_good {μ : Nat → U256} {fs : List Fact} {fp : Option Nat}
 
 theorem obs_cut {es : List Entry} {ann : List Ann} {R σ : FSt} {a : List AVal} {ν : Nat → U256}
     {nd : Frame.Run.Node} {f : SFunc} (hop : nd.start.context.code.getOp nd.start.pc = f.headOp)
-    (hfp : fpNode es ann R a σ f = true) (habs : Abstracts ν σ nd.start.state) : FpNodeObs nd := by
+    (hfp : fpNode bounds es ann R a σ f = true) (habs : Abstracts ν σ nd.start.state) : FpNodeObs nd := by
   intro hm h64
   rw [hop] at hm
   cases f with
@@ -373,7 +380,7 @@ theorem obs_cut {es : List Entry} {ann : List Ann} {R σ : FSt} {a : List AVal} 
       fstep_nonpush (fun bs fits h => by cases h) hs
     obtain ⟨⟨rest, hst⟩, hfa, hfpw, _⟩ := habs
     exact memEff_mload_good hfa hst hfpw he h64
-  | _ => simp [SFunc.headOp] at hm
+  | _ => cases hm
 
 
 /-! ## The run induction -/
@@ -420,11 +427,11 @@ theorem ret_cons2 {a0 a1 : AVal} {a' : List AVal} (h : AVal.ret ∈ a') :
 theorem jump_ne_mload {j : JumpOp} : Op.jump j ≠ .next (.plain .mload) := fun h => by cases h
 
 /-- **The run induction.** -/
-theorem fpNode_prefix_sound {c : Cert} {ann : List Ann} (hc : fpCert c ann = true)
+theorem fpNode_prefix_sound {c : Cert} {ann : List Ann} (hc : fpCert c ann bounds = true)
     {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     (hs : SFunc.RunPrefix c nd f endN) :
-    ∀ {R σ : FSt} {a : List AVal} {ν : Nat → U256}, fpNode c.entries ann R a σ f = true →
-      Abstracts ν σ nd.start.state → (∀ z ∈ Frame.Run.spine nd.run, NodeOk z) →
+    ∀ {R σ : FSt} {a : List AVal} {ν : Nat → U256}, fpNode bounds c.entries ann R a σ f = true →
+      Abstracts ν σ nd.start.state → (∀ z ∈ Frame.Run.spine nd.run, BoundedNode bounds z) →
       Concl nd endN a R := by
   induction hs with
   | zero d hop hpn pb _ ih =>
@@ -462,7 +469,7 @@ theorem fpNode_prefix_sound {c : Cert} {ann : List Ann} (hc : fpCert c ann = tru
     obtain ⟨a', σ', ha, hs', hf'⟩ := fpNode_next_inv hf
     have hokn := hok _ (spine_self_mem _)
     have hokx := hok _ (mem_spine_next hpn)
-    obtain ⟨hobs, ν', habs'⟩ := fstep_sound hokn.1 hokn.2 hokx.2 habs hs' hrun
+    obtain ⟨hobs, ν', habs'⟩ := fstep_sound hokn.1.1 hokn.1.2 hokx.1.2 hokn.2 habs hs' hrun
     refine Concl.cons hpn ?_ (absNext_ret ha) (ih hf' habs' (ok_tail hpn hok))
     intro hm h64
     have hop' := hop
@@ -506,7 +513,7 @@ theorem fpNode_prefix_sound {c : Cert} {ann : List Ann} (hc : fpCert c ann = tru
       (ok_tail hpn hok)
     obtain ⟨hmem1, hr1, μ, hμ⟩ := hret1 _ rfl
     obtain ⟨i, hi⟩ : ∃ i, e.frame.findIdx? (· == .ret) = some i :=
-      Option.isSome_iff_exists.mp (List.findIdx?_isSome.trans (List.any_eq_true.mpr ⟨_, hr1, by simp⟩))
+      Option.isSome_iff_exists.mp (List.findIdx?_isSome.trans (List.any_eq_true.mpr ⟨_, hr1, rfl⟩))
     obtain ⟨_, hf2⟩ := hcont i hi
     obtain ⟨⟨rest, hst0⟩, hfa, _⟩ := habs
     have hnx : nx.start.state.stack = kv.map ν ++ rest := by
@@ -530,21 +537,21 @@ theorem fpNode_prefix_sound {c : Cert} {ann : List Ann} (hc : fpCert c ann = tru
       · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop hr2)
   | pcAt _ _ _ _ _ _ _ =>
     intro R σ a ν hf _ _
-    simp [fpNode] at hf
+    cases hf
   | cut hop hpn =>
     intro R σ a ν hf habs _
     exact ⟨SpineAll.last hpn (obs_cut hop hf habs), fun _ hm => by cases hm⟩
 
 /-- **The free-pointer checker is sound.** A frame running certified bytes from pc `0`, on a
-fork without state gas and with memory potential below `2 ^ 256` at every node, reads a good
+fork without state gas and with memory potential below `2 ^ 256` and valid storage bounds at every node, reads a good
 free pointer at every `MLOAD` of `0x40`, wherever and however the frame ends. -/
-theorem fpCert_sound {c : Cert} {ann : List Ann} {nd : Frame.Run.Node}
-    (hc : fpCert c ann = true) (hs : SProg.RunPrefix c nd)
-    (hok : ∀ z ∈ Frame.Run.spine nd.run, NodeOk z) : SpineAll FpNodeObs nd := by
+theorem fpCert_sound_of_bounds {c : Cert} {ann : List Ann} {nd : Frame.Run.Node}
+    (hc : fpCert c ann bounds = true) (hs : SProg.RunPrefix c nd)
+    (hok : ∀ z ∈ Frame.Run.spine nd.run, BoundedNode bounds z) : SpineAll FpNodeObs nd := by
   obtain ⟨f, hf, run⟩ := hs
   obtain ⟨p, hp, rfl⟩ : ∃ p, c[0]? = some p ∧ p.2 = f := by
     simpa only [Cert.prog, List.getElem?_map, Option.map_eq_some_iff] using hf
-  have he : c.entries[0]? = some p.1 := by simp [Cert.entries, List.getElem?_map, hp]
+  have he : c.entries[0]? = some p.1 := by rw [Cert.entries, List.getElem?_map, hp]; rfl
   have hc' := hc
   unfold fpCert at hc'
   simp only [Bool.and_eq_true, beq_iff_eq] at hc'
@@ -555,5 +562,11 @@ theorem fpCert_sound {c : Cert} {ann : List Ann} {nd : Frame.Run.Node}
     ⟨⟨nd.start.state.stack, rfl⟩, (fun _ h => by cases h), (fun _ h => by cases h),
       (fun _ h => by cases h)⟩
   exact (fpNode_prefix_sound hc run hgf habs hok).1
+
+/-- With no storage bounds, no information about storage is needed. -/
+theorem fpCert_sound {c : Cert} {ann : List Ann} {nd : Frame.Run.Node}
+    (hc : fpCert c ann = true) (hs : SProg.RunPrefix c nd)
+    (hok : ∀ z ∈ Frame.Run.spine nd.run, NodeOk z) : SpineAll FpNodeObs nd :=
+  fpCert_sound_of_bounds hc hs fun z hz => ⟨hok z hz, fun _ _ h => by cases h⟩
 
 end Blanc.Lift.FreePtr
