@@ -6369,6 +6369,15 @@ every shared module with its own summary and the branches that cite it.
   an invariant across non-store steps and `.callNextEdge` also supplies the
   parent edge into the helper. `LocatedStores`
   carries this position through the steps of a prefix walk.
+- [SpineReturn](../Blanc/Lift/SpineReturn.lean) supplies `AtReturn Q`
+  for walking a helper with a postcondition on the actual return node.
+  Use `SFunc.RunSpine.noRet_some_false` with `entriesNoRet` and `noRet` when
+  a reverting alternative contains a back edge to another program entry.
+- [SolcCheckedMath](../Blanc/Lift/SolcCheckedMath.lean) proves exact natural
+  results and world preservation at returns from Solidity arithmetic helpers.
+  Use `credit_run` for local or shared epilogues, `debit_run` for direct
+  subtraction and `debitViaMessage_run` with `debitMessage_run` for helpers
+  that construct the error string before calling a second routine.
 - [StorePrefixStack](../Blanc/Lift/StorePrefixStack.lean) adds
   `StoresToReturn.callStack` and `.storeStack` for proofs using the actual
   callee input and the stack remaining after a persistent write.

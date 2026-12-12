@@ -1,23 +1,12 @@
+import Blanc.Lift.SolcCheckedMath
 import Blanc.Lift.SpineStoreWalk
 import Blanc.Lift.Usdc.ImplV1.Lift
-import Jaune.WordFacts
 
 /-! Exact natural arithmetic at the return of V1's certified SafeMath helpers. -/
 
 namespace Blanc.Lift.Usdc.ImplV1
 
 open Jaune Blanc.Lift
-
-/-- Postcondition on the actual point where a certified internal helper returns. -/
-private def AtReturn (Q : Frame.Run.Node → Prop) (_ : Frame.Run.Node)
-    (endN : Option Frame.Run.Node) : Prop :=
-  ∀ mid, endN = some mid → Q mid
-
-private instance {Q : Frame.Run.Node → Prop} : SpineStep (AtReturn Q) where
-  step _ _ _ _ returned := returned
-
-private instance {Q : Frame.Run.Node → Prop} : SpineCut (AtReturn Q) where
-  cut _ _ _ _ := fun _ eq => by cases eq
 
 /-- V1 subtracts the exact natural amount on a return from the debit helper. -/
 theorem transfer_debit_return {nd mid : Frame.Run.Node} {ctx : CallContext}
@@ -49,13 +38,7 @@ theorem transfer_debit_return {nd mid : Frame.Run.Node} {ctx : CallContext}
     have checked : amount.gtCheck balance = 0 := by
       change (((amount.gtCheck balance).eqCheck 0).eqCheck 0).eqCheck 0 ≠ 0 at passed
       simpa only [U256.eqCheck_ne_zero_iff, U256.eqCheck_eq_zero_iff] using passed
-    have bounded : amount ≤ balance := by
-      rw [U256.le_iff_toNat_le_toNat]
-      exact Nat.le_of_not_gt (fun h =>
-        U256.gtCheck_eq_zero_iff.mp checked (U256.lt_of_toNat_lt_toNat h))
-    have natural : (balance - amount).toNat + amount.toNat = balance.toNat := by
-      rw [U256.toNat_sub_eq_of_le _ _ bounded, Nat.sub_add_cancel (U256.toNat_le_toNat bounded)]
-    exact ⟨natural, hst, hm, hw⟩
+    exact ⟨SolcCheckedMath.sub_exact checked, hst, hm, hw⟩
 
 /-- V1 adds the exact natural amount on a return from the credit helper. -/
 theorem transfer_credit_return {nd mid : Frame.Run.Node} {ctx : CallContext}
@@ -87,16 +70,6 @@ theorem transfer_credit_return {nd mid : Frame.Run.Node} {ctx : CallContext}
     have checked : (balance + amount).ltCheck balance = 0 := by
       change ((((balance + amount).ltCheck balance).eqCheck 0).eqCheck 0).eqCheck 0 ≠ 0 at passed
       simpa only [U256.eqCheck_ne_zero_iff, U256.eqCheck_eq_zero_iff] using passed
-    have valid := U256.ltCheck_eq_zero_iff.mp checked
-    rw [U256.lt_iff_toNat_lt_toNat, U256.toNat_add, Nat.lowBits] at valid
-    have balanceLt := U256.toNat_lt balance
-    have amountLt := U256.toNat_lt amount
-    have fits : balance.toNat + amount.toNat < 2 ^ 256 := by
-      by_contra over
-      rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at valid
-      omega
-    have natural : (balance + amount).toNat = balance.toNat + amount.toNat := by
-      rw [U256.toNat_add, Nat.lowBits, Nat.mod_eq_of_lt fits]
-    exact ⟨natural, hst, hm, hw⟩
+    exact ⟨SolcCheckedMath.add_exact checked, hst, hm, hw⟩
 
 end Blanc.Lift.Usdc.ImplV1
