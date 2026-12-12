@@ -593,6 +593,101 @@ theorem Lp.ownerRemoval_funded {ctx : CallContext} {callback : Frame} {state : F
       firstPays tokenPays scope tail
     exact ⟨out, RunKeeps.prefix walk paid, by simpa only [managerWord_toAddress] using countZero⟩
 
+/-- **Manager withdrawal for the owner who called unlock.** At actual entry the
+owner offers the removal and follows the two conditional takes. The manager
+executes that callback and returns locked, retaining its ordered payments.
+Any liquidity change after the removal is outside this conclusion. -/
+theorem Lp.manager_withdrawal {ctx : CallContext} {f : Frame}
+    {ownerCode : ByteArray} {o : Address} {seenAt : CallMade → Prop}
+    {G : Nat} {W : World} {t : U256} {x : Nat} {recipient rword : Address}
+    {min0 min1 g0 g1 d0 d1 : Nat}
+    {S : List Bytes} {Gh : Proof.Ghost} {B0 B : RuleBook} {seeds listed : List Bytes}
+    {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
+    (hfork : ctx.block.fork ∈ managerForks) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode) (separate : o ≠ manager)
+    (holds : 0 < positionLiquidity W (Lp.positionFor W t o))
+    (hpart : x ≤ positionLiquidity W (Lp.positionFor W t o))
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t)) (notHook : o ≠ (Lp.poolKey W t).hooks)
+    (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
+    (hG : G + 351900 < 2 ^ 256)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W ctx.caller t x M o)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
+    (related : Proof.RelOn S W Gh) (positionListed : ∀ pre ∈ (Lp.positionFor W t o).readPre, pre ∈ S)
+    (owedFits : ∀ i : Fin 2, Lp.owedFor W t o x i < 2 ^ 127) (facts : Headline.LockFactsOn S W)
+    (preApart : Proof.PreApart (S ++ constantPres))
+    (tracked0 : deltaPre o (Lp.poolKey W t).currency0 ∈ S)
+    (tracked1 : deltaPre o (Lp.poolKey W t).currency1 ∈ S)
+    (apart : Lp.WordsApart W t o)
+    (token : (Lp.poolKey W t).currency1 = B.token.addr)
+    (seedsApart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (member0 : deltaPre o (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
+    (tokenMember : deltaPre o B.token.addr ∈ seeds ++ listed)
+    (pending : 0 ≤ U) (pending0 : 0 ≤ U0) (admitted : Lp.Admits recipient)
+    (tokenOutside : ∀ c : CallContext, c.recipient = B.token.addr → ¬ Lp.Ours c)
+    (firstPays : Lp.FirstAnswersAt seenAt (Lp.poolKey W t).currency0 B0 B recipient g0 d0)
+    (tokenPays : ∀ c, seenAt c → ¬ Lp.Ours c.call.message.context → TransferAnswers B recipient g1 d1 c)
+    (rules : Lp.PaymentRulesAt seenAt B)
+    (layout : ∀ b ∈ B.token.reads ++ B.allowanceReads,
+      manager ≠ b ∧ (Lp.callbackWorld W ctx.caller o).state.Protected b)
+    (covered : TokenState (seeds ++ listed) B.token U (Lp.callbackWorld W ctx.caller o) K)
+    (zero : ∀ s, B.allowance (Lp.callbackWorld W ctx.caller o) manager s = 0)
+    (code : ((Lp.callbackWorld W ctx.caller o).state.get B.token.addr).code.size ≠ 0)
+    (firstAt : Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 (Lp.callbackWorld W ctx.caller o))
+    (unlock : Lp.OwnerUnlock f ctx G W o ownerCode t x min0 min1
+      (Lp.currency W t 0) (Lp.currency W t 1) rword)
+    (owner : ∀ (callback : Frame) (state : Frame.State),
+      callback.message.context.recipient = o →
+      callback.message.context.code = ownerCode →
+      callback.message.context.caller = manager →
+      callback.message.context.value = 0 →
+      callback.message.context.isStatic = false →
+      callback.message.context.depthLeft = ctx.depthLeft - 2 →
+      callback.message.context.block = ctx.block →
+      callback.message.context.calldata =
+        Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword →
+      callback.checkpoint.world = Lp.callbackWorld W ctx.caller o →
+      except64th (except64th (G - 4258) - 1190) ≤ callback.message.gas →
+      callback.message.gas ≤ G →
+      callback.message.gas < 2 ^ 256 →
+      Sh (Lp.callbackWorld W ctx.caller o) state [] Memory.empty callback.message.gas 0 →
+      manager ∈ state.accessedAddresses →
+      Lp.OwnerEntry f callback state →
+      Lp.OwnerRemoves ⟨0, callback.message.context, state⟩ (Lp.callbackWorld W ctx.caller o)
+        (Lp.valsWith W ctx.caller t x min0 min1) (Lp.modifyCalldata W t x)
+        callback.message.gas T0 g0 g1 d0 d1)
+    (payments : ∀ callback state, Lp.OwnerEntry f callback state → ∀ site access after,
+      Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access o ownerCode →
+      (∃ delta fees charge, NegativeModifyCallbackReceipt site
+        (modifyChild site.context (Lp.callbackWorld W ctx.caller o) site.state
+          (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) delta fees after charge) →
+      Lp.OwnerPaymentSiteAt T0 seenAt o W ctx.caller t x min0 min1 recipient B0 B seeds site access after)
+    (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
+    (kept : ∀ callback state, Lp.OwnerEntry f callback state → ∀ site access after,
+      Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access o ownerCode →
+      (∃ delta fees charge, NegativeModifyCallbackReceipt site
+        (modifyChild site.context (Lp.callbackWorld W ctx.caller o) site.state
+          (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) delta fees after charge) →
+      Lp.EtherTokenKeepSites site 0x280 after carry) :
+    ∃ running out, enter f = .run running ∧
+      RunKeeps running (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
+        (Lp.OwnerCallbackKept (fun wc items => Lp.OwnerFundedCallsKept o carry (Lp.CreditedTo W t o recipient x
+        (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 o))
+        (fun w => TokenState (seeds ++ listed) B.token U w K ∧ deltaCount w ≤ 1)
+        g0 d0 g1 d1 W ctx.caller t x min0 min1 rword wc items ∧
+        OwnerPaid ⟨B0, B⟩ (Lp.poolKey W t) recipient (Lp.owedFor W t o x) items) out.world) ∧
+      Locked out.world := by
+  refine unlock.finish ?_
+  intro callback state rec installed caller value static depth block packet saved lower upper width
+    fresh warm actual
+  have script := owner callback state rec installed caller value static depth block packet saved lower upper
+    width fresh warm actual
+  exact Lp.ownerRemoval_funded (ctx := ctx) (callback := callback) (state := state)
+    hfork hlocked hmgr separate holds hpart quiet notHook minima hG within hgas related positionListed
+    owedFits facts preApart tracked0 tracked1 apart token seedsApart member0 tokenMember pending pending0
+    admitted tokenOutside firstPays tokenPays rules layout covered zero code firstAt rec installed caller
+    value static depth block packet saved lower upper fresh script (payments callback state actual) posted
+    (kept callback state actual)
+
 /-- **The funded, exact run of a removal of a positive amount, from the books.** As
 `Lp.withdrawalUntil_negative_fundedExact`, with its per-site `core` produced by
 `Lp.negativeModifyCore_of_books`, its hash premise `Lp.WordsApart` by `Lp.wordsApart_of_books`,
@@ -686,29 +781,32 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
         rword wc items)) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world := by
-    refine Lp.withdrawalUntil_finishesWithCallbackKeepsTo W t x rword deadline
+    refine Lp.withdrawalUntil_finishesWithUnlock W t x rword deadline
       hcode hfork hcd hlive hdl hstatic (by omega) hrec hlock hlocked hmgr hposm hfresh hwarm outerMinimum
       (by omega) ?_
-    intro callback state rec code' caller value static depth block packet saved callbackFloor
-      callbackLe width fresh mgrWarm actual
-    have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
-    have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
-    have owner := Lp.posm_ownerRemoves (W := W) (T0 := T0) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
-        ctx.caller t x rword code' cbFork packet value static (by omega) rec caller hside hpart
-        hmgr fresh mgrWarm cbMin width flag
+    intro f unlock reached
     have holds := Nat.lt_of_lt_of_le hx hpart
     have fits : ∀ i, Lp.owedFor W t Posm.addr x i < 2 ^ 127 := owedFits
-    obtain ⟨out, run, clear⟩ := Lp.ownerRemoval_funded (ctx := ctx) (callback := callback)
-      (state := state) hfork hlocked hmgr (by decide +kernel : Posm.addr ≠ manager)
+    obtain ⟨entered, out, entry, run, locked⟩ := Lp.manager_withdrawal
+      hfork hlocked hmgr (by decide +kernel : Posm.addr ≠ manager)
       holds hpart quiet (quiet.caller_ne rfl) minima hG within hgas related positionListed
       fits facts preApart tracked0 tracked1 apart token seedsApart member0 tokenMember
       pending pending0 admitted tokenOutside (firstPays.answersAt ours)
       (fun _ found outside => tokenPays.at_raw_payment ours outside found)
-      (rules.at_payment ours) layout covered zero code firstAt rec code' caller value static depth
-      block packet saved callbackFloor callbackLe fresh owner
-      (fun site access after here => payments callback state site access after here actual) posted
-      (fun site access after here => kept callback state site access after here actual)
-    exact ⟨out, run.mono fun _ record => record.1.posm, clear⟩
+      (rules.at_payment ours) layout covered zero code firstAt unlock (by
+      intro callback state rec code' caller value static depth block packet saved callbackFloor
+        callbackLe width fresh mgrWarm actual
+      have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
+      have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
+      exact Lp.posm_ownerRemoves (W := W) (T0 := T0) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
+          ctx.caller t x rword code' cbFork packet value static (by omega) rec caller hside hpart
+          hmgr fresh mgrWarm cbMin width flag)
+      (fun cb st actual site access after here => payments cb st site access after here (reached.actual actual))
+      posted (fun cb st actual site access after here => kept cb st site access after here (reached.actual actual))
+    refine ⟨entered, out, entry, run.mono ?_, locked⟩
+    intro items records
+    exact CallView.CallsAre.mono (.cons (fun _ _ ⟨ran, ok, witness, wc, state, record⟩ =>
+      ⟨ran, ok, witness, wc, state, record.1.posm⟩) .nil) records
   obtain ⟨out, ⟨run, calls⟩, size, cleared, locked⟩ := keeps
   have hg : 32744 ≤ G := by
     have floor := (within.floor_bounds hgas).1

@@ -4,6 +4,7 @@ import AxiomAudit
 /-! # Axiom audit for the withdrawal join with the per-site premises discharged -/
 
 #expect_axioms Blanc.V4.Lp.OwnerFundedCallsKept.posm [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.manager_withdrawal [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.ownerRemoval_funded [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.negativeRemoval_fundedAt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.RemovalPaymentSite.worst [propext, Classical.choice, Quot.sound]

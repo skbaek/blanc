@@ -180,16 +180,10 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooksKept {ctx : CallContext} {s : 
         rword wc items)) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world := by
-    refine Lp.withdrawalUntil_finishesWithCallbackKeepsTo W t 0 rword deadline
+    refine Lp.withdrawalUntil_finishesWithUnlock W t 0 rword deadline
       hcode hfork hcd hlive hdl hstatic (by omega) hrec hlock hlocked hmgr hposm hfresh hwarm outerMinimum
       (by omega) ?_
-    intro callback state rec code' caller value static depth block packet saved callbackFloor
-      callbackLe width fresh mgrWarm actual
-    have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
-    have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
-    have owner := Lp.posm_ownerRemoves (W := W) (T0 := T0) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
-        ctx.caller t 0 rword code' cbFork packet value static (by omega) rec caller hside (Nat.zero_le _)
-        hmgr fresh mgrWarm cbMin width flag
+    intro f unlock reached
     have hpart : 0 ≤ Lp.liquidity W t := Nat.zero_le _
     have minima : 0 ≤ Lp.principal W t 0 0 ∧ 0 ≤ Lp.principal W t 0 1 :=
       ⟨Nat.zero_le _, Nat.zero_le _⟩
@@ -197,17 +191,26 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooksKept {ctx : CallContext} {s : 
       intro i
       rw [Lp.owedFor, Lp.principal_zero, Nat.zero_add]
       exact feesFit i
-    obtain ⟨out, run, clear⟩ := Lp.ownerRemoval_funded (ctx := ctx) (callback := callback)
-      (state := state) hfork hlocked hmgr (by decide +kernel : Posm.addr ≠ manager)
+    obtain ⟨entered, out, entry, run, locked⟩ := Lp.manager_withdrawal
+      hfork hlocked hmgr (by decide +kernel : Posm.addr ≠ manager)
       holds hpart quiet (quiet.caller_ne rfl) minima hG within hgas related positionListed
       fits facts preApart tracked0 tracked1 apart token seedsApart member0 tokenMember
       pending pending0 admitted tokenOutside (firstPays.answersAt ours)
       (fun _ found outside => tokenPays.at_raw_payment ours outside found)
-      (rules.at_payment ours) layout covered zero code firstAt rec code' caller value static depth
-      block packet saved callbackFloor callbackLe fresh owner
-      (fun site access after here => payments callback state site access after here actual) posted
-      (fun site access after here => kept callback state site access after here actual)
-    exact ⟨out, run.mono fun _ record => record.1.posm, clear⟩
+      (rules.at_payment ours) layout covered zero code firstAt unlock (by
+      intro callback state rec code' caller value static depth block packet saved callbackFloor
+        callbackLe width fresh mgrWarm actual
+      have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
+      have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
+      exact Lp.posm_ownerRemoves (W := W) (T0 := T0) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
+          ctx.caller t 0 rword code' cbFork packet value static (by omega) rec caller hside (Nat.zero_le _)
+          hmgr fresh mgrWarm cbMin width flag)
+      (fun cb st actual site access after here => payments cb st site access after here (reached.actual actual))
+      posted (fun cb st actual site access after here => kept cb st site access after here (reached.actual actual))
+    refine ⟨entered, out, entry, run.mono ?_, locked⟩
+    intro items records
+    exact CallView.CallsAre.mono (.cons (fun _ _ ⟨ran, ok, witness, wc, state, record⟩ =>
+      ⟨ran, ok, witness, wc, state, record.1.posm⟩) .nil) records
   obtain ⟨out, ⟨run, calls⟩, size, cleared, locked⟩ := keeps
   have hg : 32744 ≤ G := by
     have floor := (within.floor_bounds hgas).1
