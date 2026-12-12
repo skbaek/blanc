@@ -211,9 +211,9 @@ def Lp.walkFigureOf (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (tariff am
 `ask.recipient`: warm if the recipient is the owner (the sender), cold otherwise; the recipient's
 code and emptiness as `w` has them. -/
 def Lp.etherTariffIn (w : World) (held : Holding) (ask : Ask) : Nat :=
+  let recipient := w.state.get ask.recipient
   Lp.etherTariff (decide (ask.recipient = held.owner))
-    ((getDelegatedCodeAddress (w.state.get ask.recipient).code).isSome)
-    (decide (w.state.get ask.recipient).isEmpty)
+    (getDelegatedCodeAddress recipient.code).isSome (decide recipient.isEmpty)
 
 /-- **The withdrawal's gas figure**: `Lp.walkFigureOf` with its inputs read off the world `w` the
 transaction lands in, the position as `w` has it (its pool, range and ticks) and the ask. -/
@@ -222,6 +222,6 @@ def Lp.walkFigure : Lp.GasFigure := fun _fork w held ask =>
   Lp.walkFigureOf held.subscribed ask.gas.forCurrency0 ask.gas.forCurrency1
     (decide (pos.key.currency0 = 0)) (Lp.etherTariffIn w held ask) ask.amount
     (tick w pos.key) pos.lo.val pos.hi.val
-    (tickInfo w pos.key pos.lo.val).liquidityGross (tickInfo w pos.key pos.hi.val).liquidityGross
+    (tickLiquidityGrossAt w.state pos.key pos.lo.val) (tickLiquidityGrossAt w.state pos.key pos.hi.val)
 
 end Blanc.V4

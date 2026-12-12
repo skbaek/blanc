@@ -113,11 +113,19 @@ per unit of liquidity, scaled by `2^128`. -/
 def accruedGrowth (w : World) (x : Pos) (side : Side) : U256 :=
   (feeGrowthInsideAt w x.key side.idx x.lo x.hi).toU256 - (positionLast w x side.idx).toU256
 
+/-- The position's accrued growth on a side, read from persistent state. -/
+def accruedGrowthInState (s : State) (x : Pos) (side : Side) : U256 :=
+  (feeGrowthInsideInState s x.key side.idx x.lo x.hi).toU256 - (positionLastAt s x side.idx).toU256
+
 /-- **The fees owed to a position** on a side: the gross fees a successful liquidity update of the
 position reports, by `Position.update`'s formula: its accrued growth times its liquidity, over
 `2^128`, rounded down. -/
 def feesOwed (w : World) (x : Pos) (side : Side) : Nat :=
   (accruedGrowth w x side).toNat * positionLiquidity w x / 2 ^ 128
+
+/-- The gross fees owed on a side, read from persistent state. -/
+def feesOwedInState (s : State) (x : Pos) (side : Side) : Nat :=
+  (accruedGrowthInState s x side).toNat * positionLiquidityAt s x / 2 ^ 128
 
 /-! ## 2. The operations on a pool, and the moments -/
 
@@ -143,10 +151,7 @@ def positionNamed (made : Call) : Pos :=
 
 /-- **An operation on a pool**: a swap, a donation or a liquidity call to the manager, with what
 its code did and the world its caller resumed in. -/
-structure PoolOp where
-  call : Call
-  inside : List Item
-  after : World
+abbrev PoolOp := CallMade
 
 /-- **A call is an operation on the pool with key `key`**: a call to the manager that ran its
 code and succeeded, selecting `swap`, `donate` or `modifyLiquidity`, on a key with the pool's id. -/
@@ -163,29 +168,34 @@ returned, if its code made that callback first, and otherwise the world it start
 (`readsPoolIn`). -/
 def PoolOp.reads (op : PoolOp) : World := readsPoolIn op.call op.inside
 
-/-- **The operations on a pool in one block**, in the order they took effect. -/
-def opsIn {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) : List PoolOp :=
-  (inEffectOrder (blockDid block)).filterMap fun
+/-- **The operations on a pool among what code did**, in the order they took effect. `opsIn` is
+this for what a block did. -/
+def opsAmong (items : List Item) (key : PoolKey) : List PoolOp :=
+  (inEffectOrder items).filterMap fun
     | .call made inside after => if isOpOn key made then some ⟨made, inside, after⟩ else none
     | .step _ => none
+
+/-- **The operations on a pool in one block**, in the order they took effect. -/
+def opsIn {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) : List PoolOp :=
+  opsAmong (blockDid block) key
 
 /-- **A moment at which the pool is looked at**: an operation on it, at the moment it reads the
 pool; or the end of a block. -/
 inductive Moment where
   | op (op : PoolOp)
-  | blockEnd (world : World)
+  | blockEnd (state : State)
 
-/-- The world at a moment. -/
-def Moment.world : Moment → World
-  | .op operation => operation.reads
-  | .blockEnd world => world
+/-- The persistent state at a moment. -/
+def Moment.state : Moment → State
+  | .op operation => operation.reads.state
+  | .blockEnd state => state
 
 /-- **The moments of a pool from the end of block `k`**, in order: the end of block `k`, then,
 block by block, the operations on the pool in the order they took effect and the block's end. -/
 def momentsOnPool (hist : History) (key : PoolKey) (k : Nat) : List Moment :=
-  let start := hist.runs[k]?.toList.map fun block => Moment.blockEnd (stateWorld block.post.state)
+  let start := hist.runs[k]?.toList.map fun block => Moment.blockEnd block.post.state
   start ++ (hist.runs.drop (k + 1)).flatMap fun block =>
-    (opsIn block key).map .op ++ [.blockEnd (stateWorld block.post.state)]
+    (opsIn block key).map .op ++ [.blockEnd block.post.state]
 
 /-! ## 3. Liquidity calls, and the pool as its positions make it -/
 
@@ -303,7 +313,7 @@ How each premise is accepted:
 * `UnderManagerForks hist`: anyone can check it (a block's fork follows from its timestamp).
 * `FreshAtBlockEnd hist freshAt`: anyone can check it (an account proof against the block's
   header).
-* `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
+* `ManagerHashesApart`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
 **Proved** by `v4_fees_owed_headline_native` in `Proof/FeesOwedProof.lean`: see the file header. -/
@@ -317,13 +327,13 @@ def v4_fees_owed_headline : Prop :=
       -- The block at whose end the manager is read fresh.
       (freshAt : Nat),
       FreshAtBlockEnd hist freshAt →
-      NoSlotCollision hist position.readPre.toFinset →
+      ManagerHashesApart hist position.readPre →
       -- The moments of the position's pool from the end of that block; `place` below counts them.
       let moments := momentsOnPool hist position.key freshAt
       -- 1. At every moment, the liquidity the manager records for the position is exactly the
       --    sum of the changes its own successful liquidity calls before that moment asked for.
       (∀ (place : Nat) (moment : Moment), moments[place]? = some moment →
-          (positionLiquidity moment.world position : Int) =
+          (positionLiquidityAt moment.state position : Int) =
             replayedLiquidity moments position place) ∧
       -- 2. Every successful liquidity call on the position reports, as the position's gross fees
       --    on this side, exactly the fees owed to it at the moment the call reads the pool: the
@@ -331,7 +341,7 @@ def v4_fees_owed_headline : Prop :=
       --    rounded down.
       (∀ (place : Nat) (call : PoolOp), moments[place]? = some (Moment.op call) →
           call.IsLiquidityCallOn position →
-          call.feesReported side = some (feesOwed call.reads position side : Int)) ∧
+          call.feesReported side = some (feesOwedInState call.reads.state position side : Int)) ∧
       -- 3. From each moment to the next, while the position holds liquidity, the growth it has
       --    accrued since its last update changes exactly as that moment says: a liquidity call on
       --    the position restarts it from zero; a swap or a donation adds what it credits in the
@@ -339,10 +349,10 @@ def v4_fees_owed_headline : Prop :=
       --    in range; a block end, or any other operation, leaves it unchanged.
       (∀ (place : Nat) (moment next : Moment), moments[place]? = some moment →
           moments[place + 1]? = some next →
-          0 < positionLiquidity next.world position →
+          0 < positionLiquidityAt next.state position →
           accruedGrowthAfter moments place position side moment
-              (accruedGrowth moment.world position side) =
-            .ok (accruedGrowth next.world position side))
+              (accruedGrowthInState moment.state position side) =
+            .ok (accruedGrowthInState next.state position side))
 
 /-! ## 6. From a block's end to any later moment
 
@@ -401,7 +411,7 @@ The statement, part by part, with how a reader standing at the end of block `rea
    the blocks so far.
 2. `FreshAtBlockEnd`, and `freshAt ≤ readAt`: the manager is fresh at the end of a block no later
    than the reading. Read.
-3. `NoSlotCollision`: the hash premise. Virtually certain.
+3. `ManagerHashesApart`: the hash premise. Virtually certain.
 4. The position holds liquidity at the end of block `readAt`. Read.
 5. `later` is the moment `count` moments after that block's end. It names the moment; nothing is
    asked.
@@ -426,21 +436,21 @@ def v4_fees_accrue_undisturbed : Prop :=
       -- provider reads the position.
       (freshAt readAt : Nat) (inHist : readAt < hist.runs.length),
       FreshAtBlockEnd hist freshAt → freshAt ≤ readAt →
-      NoSlotCollision hist position.readPre.toFinset →
+      ManagerHashesApart hist position.readPre →
       -- The moments of the pool from the end of block `freshAt`, the place among them of the end
-      -- of block `readAt`, and the world there.
+      -- of block `readAt`, and the state there.
       let moments := momentsOnPool hist position.key freshAt
       let place := blockEndPlace hist position.key freshAt readAt
-      let read := stateWorld hist.runs[readAt].post.state
-      0 < positionLiquidity read position →
+      let read := hist.runs[readAt].post.state
+      0 < positionLiquidityAt read position →
       ∀ -- A later moment: the one `count` moments after the end of block `readAt`.
         (count : Nat) (later : Moment),
         moments[place + count]? = some later →
         Undisturbed moments position place count →
-        positionLiquidity later.world position = positionLiquidity read position ∧
+        positionLiquidityAt later.state position = positionLiquidityAt read position ∧
           ∃ credited, creditedFrom moments position side place count = .ok credited ∧
-            accruedGrowth later.world position side =
-              accruedGrowth read position side + credited
+            accruedGrowthInState later.state position side =
+              accruedGrowthInState read position side + credited
 
 end Blanc.V4.Headline
 

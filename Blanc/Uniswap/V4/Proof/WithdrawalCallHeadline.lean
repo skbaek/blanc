@@ -45,7 +45,7 @@ theorem Lp.ordered_of_call {hist : History} {freshAt : Nat}
   let S := Lp.callSeeds landing c G.start.state.world held.t
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
-    · unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apart
+    · unfold WithdrawalSlotsApart WithdrawalSlotsApartState ManagerSlotsApartState AccountSlotsApart at apart
       have list : S ++ constantPres =
           (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
             hashedBy manager (callHashed landing c) ++
@@ -107,11 +107,7 @@ theorem Lp.ordered_of_call {hist : History} {freshAt : Nat}
   obtain ⟨-, Gh, related, -⟩ := etherState.coveredAt
   have listedPos : ∀ pre ∈ (Lp.position (G.start.state.world) held.t).readPre, pre ∈ S := by
     intro pre member
-    refine List.mem_append_right _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))
-    refine Finset.mem_union_left _ ?_
-    unfold listedPre
-    exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-      ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
+    exact List.mem_append_right _ (Lp.read_mem_positionWords member)
   have order := currencies_ordered_of_relOn related listedPos holds
   change (Lp.poolKey (G.start.state.world) held.t).currency0.toU256.toNat <
     (Lp.poolKey (G.start.state.world) held.t).currency1.toU256.toNat at order
@@ -136,7 +132,7 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
     (ready : ReadyAt c held (sentBy c.made.call))
     (kept : KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt)
     (behave : CurrenciesBehave books hist freshAt landing c held ask depth
-      (PlainAt c.made.call.start ask.recipient))
+      (PlainAt c.made.call.start.state ask.recipient))
     (minimaMet : MinimaMet held ask c.made.attempt)
     (certain : CertainInside hist landing held c)
     (unsubscribed : held.subscribed = false) :

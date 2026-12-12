@@ -224,9 +224,11 @@ theorem keptThroughout_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
     fun c inA out =>
       have callMem : Item.call c.call c.inside c.after ∈ everywhere [attempt execution] :=
         mem_everywhere_of_ownCalls _ (mem_of_callsAmong inA)
-      ⟨quiet.2.2 c inA out, apart.2.2.2 c inA out,
+      have hit : c ∈ contractCalls [attempt execution] := by rwa [contractCalls_eq]
+      ⟨quiet.2.2 c hit out, apart.2.2.2 c hit out,
         fun m i a mem => noZero.2 m i a (everywhere_inside _ callMem _ mem)⟩
-  exact ⟨⟨blocksKept, landed.kept, fun c member out => (good c member out).2⟩,
+  exact ⟨⟨blocksKept, landed.kept, fun c member out =>
+    (good c (by rwa [contractCalls_eq] at member) out).2⟩,
     ⟨fun blk member => noPermitAccepted_of_ownersSideSendsNothing (quiet.1 blk member),
       noPermitAccepted_of_ownersSideSendsNothing quiet.2.1,
       fun c member out => noPermitAccepted_of_ownersSideSendsNothing (quiet.2.2 c member out)⟩⟩
@@ -241,9 +243,11 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Proof
 `Sends` and `IsRun` speak of one admission (`Sends.isRunAs`), and `keptThroughout_of_conduct`
 gives the conclusion. -/
 theorem v4_conduct_gives_kept_throughout_proved : v4_conduct_gives_kept_throughout := by
-  intro gasFigure hist freshAt posmFreshAt readAt held ask landing tx execution read forks readEnds atRead
-    sends' isRun' quiet noZero apart
+  intro gasFigure hist freshAt posmFreshAt readAt held ask landing tx execution inHist read
+    forks readEnds sends' isRun' quiet noZero apart
   obtain ⟨_, sends, isRun⟩ := Sends.isRunAs sends' isRun'
-  exact keptThroughout_of_conduct forks readEnds atRead sends isRun quiet noZero apart
+  have atRead : AtBlockEnd hist readAt (stateWorld read) := ⟨inHist, rfl⟩
+  exact keptThroughout_of_conduct (execution := execution) (read := stateWorld read)
+    forks readEnds atRead sends isRun quiet noZero apart
 
 end Blanc.V4.Headline

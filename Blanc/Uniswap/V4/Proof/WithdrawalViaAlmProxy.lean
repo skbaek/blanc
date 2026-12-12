@@ -28,7 +28,7 @@ private theorem proxy_request_withdraws {hist : History} {freshAt posmFreshAt : 
       KeptAsReadInside hist inner.made.call.start held.t (callHashed landing inner) inner.made.attempt))
     (behave : ForEachRequest c almProxy held ask (fun inner =>
       CurrenciesBehave books hist freshAt landing inner held ask depth
-        (PlainAt inner.made.call.start ask.recipient)))
+        (PlainAt inner.made.call.start.state ask.recipient)))
     (minima : ForEachRequest c almProxy held ask (fun inner => MinimaMet held ask inner.made.attempt))
     (certain : ForEachRequest c almProxy held ask (fun inner => CertainInside hist landing held inner))
     (inner : CallTried) (req : RequestBy c almProxy held ask inner)

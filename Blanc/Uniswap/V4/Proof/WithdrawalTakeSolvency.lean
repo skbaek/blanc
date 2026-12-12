@@ -246,7 +246,7 @@ theorem firstPayment_keeps_secondToken {S₀ listed : List Bytes} {B : RuleBook}
     (keeps : KeepsRulesInside B attempted) (zero : ∀ spender, B.allowance made.start manager spender = 0)
     (covered : TokenState (S₀ ++ listed) B.token U made.start K) :
     TokenState (S₀ ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0 := by
-  have rules := keeps _ listedCall outside
+  have rules := keeps _ (by rw [contractCalls_eq]; exact listedCall) outside
   change RulesOver B made.start [.call made (keeping (fun _ => False) inside) w] w at rules
   rcases item with ⟨immediate, done, start, rfl⟩ |
     ⟨ran, running, raw, t, entered, start, result, rfl⟩

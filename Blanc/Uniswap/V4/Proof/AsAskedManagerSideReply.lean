@@ -181,7 +181,7 @@ theorem netOfFees_exact_frame {S₀ listed : List Bytes}
     (initial : RelOn (S₀ ++ listed) F.start.state.world G₀) (noShare : ¬ hookMayAdjust F)
     {out : Bytes} (replied : replyBytes? liq.call.result = some out) (side : Side) :
     netOfFees out side = Blanc.CL.principalSigned side.idx
-      (⟨liq.call, liq.inside, liq.after⟩ : PoolOp).liquidityAsked
+      (PoolOp.liquidityAsked liq)
       (positionNamed liq.call).lo.val (positionNamed liq.call).hi.val
       (sqrtPrice (readsPoolIn liq.call liq.inside) (positionNamed liq.call).key)
       (tick (readsPoolIn liq.call liq.inside) (positionNamed liq.call).key) := by
@@ -249,7 +249,7 @@ theorem netOfFees_exact_frame {S₀ listed : List Bytes}
     have reads : readsPoolIn liq.call liq.inside = nodeWorldN u := by
       rw [inside]; exact readsPoolIn_eq_liquidityUpdateNode view hsel hu
     rw [positionNamed_eq_liquidityPos ctxEq, reads,
-      show (⟨liq.call, liq.inside, liq.after⟩ : PoolOp).liquidityAsked = liquidityAsked F from
+      show PoolOp.liquidityAsked liq = liquidityAsked F from
         liquidityAsked_eq view.calldata]
     unfold netOfFees
     unfold liquidityReturned at e0 e1
@@ -273,7 +273,7 @@ theorem netOfFees_exact_add {S₀ listed : List Bytes}
     (seeded : HashedAmong S₀ (did F.run))
     (hsel : calldataSelector F.start.context.calldata = selModifyLiquidity)
     (initial : RelOn (S₀ ++ listed) F.start.state.world G₀) {figure : Nat}
-    (asked : (⟨liq.call, liq.inside, liq.after⟩ : PoolOp).liquidityAsked = (figure : Int))
+    (asked : PoolOp.liquidityAsked liq = (figure : Int))
     (noShare : HookTakesNoShare (positionNamed liq.call).key figure)
     {out : Bytes} (replied : replyBytes? liq.call.result = some out) (side : Side) :
     netOfFees out side = -(Blanc.CL.principalUp side.idx figure (positionNamed liq.call).lo
@@ -298,7 +298,7 @@ theorem netOfFees_exact_remove {S₀ listed : List Bytes}
     (seeded : HashedAmong S₀ (did F.run))
     (hsel : calldataSelector F.start.context.calldata = selModifyLiquidity)
     (initial : RelOn (S₀ ++ listed) F.start.state.world G₀) {figure : Nat}
-    (asked : (⟨liq.call, liq.inside, liq.after⟩ : PoolOp).liquidityAsked = -(figure : Int))
+    (asked : PoolOp.liquidityAsked liq = -(figure : Int))
     (noShare : hookHas (positionNamed liq.call).key.hooks 0 = false)
     {out : Bytes} (replied : replyBytes? liq.call.result = some out) (side : Side) :
     netOfFees out side = (Blanc.CL.principalDown side.idx figure (positionNamed liq.call).lo

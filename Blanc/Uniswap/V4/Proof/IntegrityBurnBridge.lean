@@ -182,14 +182,14 @@ private theorem not_operator {F w : Frame.Run.Node} {ref : World} {t : U256} {a 
   let h := Lp.owner ref t
   have watchedInner : pairPre h.toU256 5 ∈ watchedPre ref t a := by
     change Posm.operatorInnerPre h ∈ watchedPre ref t a
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
   have preEq : Posm.operatorPre h a = pairPre a.toU256 (keccakTwoWords h.toU256 5) := by
     unfold Posm.operatorPre Posm.operatorInnerPre mapPre addrWord pairPre keccakN keccakTwoWords keccakBytes
     rw [Blanc.Lift.UniswapV4.PoolManager.wordOf_toNat]
     rfl
   have watchedOuter : pairPre a.toU256 (keccakTwoWords h.toU256 5) ∈ watchedPre ref t a := by
     rw [← preEq]
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
   change StoreTo F w (hashSlot (Posm.operatorPre h a) 0) at store
   rw [preEq] at store
   have same := (alignWrite apart zeroOffset seen key watchedOuter store).2
@@ -206,7 +206,7 @@ private theorem not_filed {F w : Frame.Run.Node} {ref : World} {t : U256} {a : A
   let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
   have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
   have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   unfold filedSlot at store
   rw [preEq] at mem store
   have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
@@ -230,16 +230,16 @@ section
 variable {F : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
 
 private theorem mem_owner : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
-  simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+  simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]
 
 private theorem mem_approved : Posm.tokenPre t Posm.approvedBase ∈ watchedPre ref t a := by
-  simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+  simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
 
 private theorem mem_subscriber : Posm.tokenPre t Posm.subscriberBase ∈ watchedPre ref t a := by
-  simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+  simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
 
 private theorem mem_info : Posm.tokenPre t Posm.infoBase ∈ watchedPre ref t a := by
-  simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+  simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
 
 /-- The clauses for a store keyed by a pair hashed with a base the burn does not clear in the
 word asked (`b` small, not `10`, and none of the four token bases the clause names but `keep`). -/

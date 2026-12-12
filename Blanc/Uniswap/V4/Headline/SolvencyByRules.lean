@@ -271,12 +271,17 @@ world it starts in to the world it ends in. -/
 def RulesInBlock (B : RuleBook) {cfg : ChainConfig} (r : Block.Run cfg) : Prop :=
   RulesOver B (stateWorld r.parent.state) (blockDid r) (stateWorld r.post.state)
 
+/-- **At the end of block `freshAt` the token records no allowance from the manager** to any spender
+(rule 1 of the seven). -/
+def NoAllowanceAt (B : RuleBook) (hist : History) (freshAt : Nat) : Prop :=
+  ∀ (kIn : freshAt < hist.runs.length) (spender : Address),
+    B.allowance (stateWorld hist.runs[freshAt].post.state) manager spender = 0
+
 /-- **The token obeys the seven rules on the manager's account from the end of block `k`
 through block `n`**: at the end of block `k` the manager has given no spender an allowance
 (rule 1), and rules 2 to 7 hold in every block after `k` through `n`. -/
 def ObeysRules (B : RuleBook) (hist : History) (k n : Nat) : Prop :=
-  (∀ (kIn : k < hist.runs.length) (spender : Address),
-      B.allowance (stateWorld hist.runs[k].post.state) manager spender = 0) ∧
+  NoAllowanceAt B hist k ∧
     ∀ (i : Nat) (_ : i < hist.runs.length), k < i → i ≤ n → RulesInBlock B hist.runs[i]
 
 /-! ## 4. The statement -/

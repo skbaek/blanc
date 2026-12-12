@@ -167,10 +167,7 @@ theorem Pos.keyPre_inj {p q : Pos} (h : p.keyPre = q.keyPre) :
   · have e := U256.eq_of_toBytes_drop (n := 12) (by simpa only using Address.toU256_toNat_lt _)
       (by simpa only using Address.toU256_toNat_lt _) hown
     exact Address.toU256_inj e
-  · have e := congrArg (fun b => (Bytes.toU256 b).toNat) hsalt
-    simp only [wordOf, U256.toU256_toBytes, U256.toNat_toU256_of_lt (U256.toNat_lt _)] at e
-    apply U256.toNat_inj
-    exact e
+  · simpa only [U256.toU256_toBytes] using congrArg Bytes.toU256 hsalt
 
 /-- **Listed position records name one position**: two positions whose record preimages agree,
 with their packed keys, pool bases and pool ids listed, are equal. -/

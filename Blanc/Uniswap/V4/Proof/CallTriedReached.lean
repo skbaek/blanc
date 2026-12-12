@@ -188,21 +188,16 @@ private theorem callsTried_reached_or_done {a : Address} {P : Frame.Run.Node →
       w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
       P ⟨cr, out, run⟩)
     {execution : TopLevel.Execution} (hP : P (rootNode execution)) {c : CallTried}
-    (member : c ∈ callsTried [] [allTried execution]) (outside : NoFrameInProgress a c) :
+    (member : c ∈ ownCall execution :: callsTried [] (tried execution.run)) (outside : NoFrameInProgress a c) :
     c = ownCall execution ∨ (∃ G, ReachedCall a P (rootNode execution) c.before c.made G) ∨
       (∃ site, ReachedDone a P (rootNode execution) c.before c.made site) := by
-  unfold allTried at member
-  rw [callsTried] at member
   rcases List.mem_cons.mp member with rfl | member
   · exact .inl rfl
-  rcases List.mem_append.mp member with member | member
   · obtain ⟨extra, before, reached⟩ := callsTried_reached_or_done_aux child (rootNode execution) hP
       execution.run (Blanc.Lift.spine_self_mem (rootNode execution)) [] member outside
     rw [List.nil_append] at before
     rw [before]
     exact .inr reached
-  · rw [callsTried] at member
-    cases member
 
 /-- A call tried in the next transaction outside account `a`'s frames is the transaction's own
 call, a call reached at the start of its callee's run, or an immediate call reached at its caller's
@@ -271,7 +266,7 @@ theorem callsTried_reached {a : Address} {P : Frame.Run.Node → Prop}
       {res : Except Fault Frame.Result}, P F → w ∈ Frame.Run.spine F.run →
       step w.start = .ok (.spawn f p pc) → enter f = .done res → Q f.message → False)
     {execution : TopLevel.Execution} (hP : P (rootNode execution)) {c : CallTried}
-    (member : c ∈ callsTried [] [allTried execution])
+    (member : c ∈ ownCall execution :: callsTried [] (tried execution.run))
     (ran : c.made.call.ranCode = true ∨ Q c.made.call.message)
     (outside : NoFrameInProgress a c) :
     c = ownCall execution ∨ ∃ G, ReachedCall a P (rootNode execution) c.before c.made G := by

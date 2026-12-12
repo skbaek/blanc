@@ -30,11 +30,11 @@ theorem owner_tx115 {hist : History} {readAt : Nat} (landing : BlockInProgress h
     (fork : landing.block.fork = .bpo2)
     (baseFee : landing.block.baseFeePerGas = blockBaseFee)
     (limit : landing.block.gasLimit = blockGasLimit)
-    (used : landing.txs.final.toBlockOutput.blockGasUsed = receiptCumulativeGasUsed - receiptGasUsed)
+    (used : landing.txs.final.executionGasUsed = receiptCumulativeGasUsed - receiptGasUsed)
     (signature : signatureInputs = true) :
     (landing.state.get WidenedRequest.held.owner).nonce = 368 ∧
       (landing.state.get WidenedRequest.held.owner).code.size = 0 ∧
-      Lp.CanPay landing WidenedRequest.held pricedAsk txChoice ∧
+      Lp.CanPay landing WidenedRequest.held pricedAsk txChoice txSignature ∧
       AllocationChecked ∧ PlainRecipient hist readAt landing pricedAsk.recipient := by
   have nonzero : ((hist.runs[readAt]'(by omega)).post.state.get WidenedRequest.held.owner).nonce ≠ 0 := by
     rw [nonceRead]
@@ -59,15 +59,19 @@ theorem owner_tx115 {hist : History} {readAt : Nat} (landing : BlockInProgress h
   simp only [signatureInputs, Bool.and_eq_true, decide_eq_true_eq] at signature
   have same : Lp.withdrawalTx landing WidenedRequest.held pricedAsk txChoice txSignature = tx :=
     withdrawalTx_eq_tx115 landing pricedAsk.gas chain nonce signature.1
-  have gas : Lp.withdrawalIntrinsic landing WidenedRequest.held pricedAsk txChoice = (24436, 29590) := by
-    rewrite [Lp.withdrawalIntrinsic_eq _ _ _ _ txSignature, same, BlockContext.rules, fork]
+  have gas :
+      Lp.withdrawalIntrinsic landing WidenedRequest.held pricedAsk txChoice txSignature =
+        (24436, 29590) := by
+    unfold Lp.withdrawalIntrinsic
+    rewrite [same, BlockContext.rules, fork]
     exact intrinsic
   have allocation : AllocationChecked := by
     unfold AllocationChecked
     rewrite [intrinsic]
     decide
   refine ⟨nonce, code, ?_, allocation, recipient⟩
-  refine canPay_of_read landing last _ _ _ plain sendsNone noDelegation fits ?_ ?_ ?_ ?_ ?_ ?_
+  refine canPay_of_read landing last _ _ _ txSignature plain sendsNone noDelegation fits
+    ?_ ?_ ?_ ?_ ?_ ?_
   · rw [baseFee]
     decide
   · rw [limit, used]

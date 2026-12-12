@@ -125,23 +125,6 @@ def selSubscribe : Nat := selector "subscribe(uint256,address,bytes)"
 /-- `setApprovalForAll(address,bool)`. -/
 def selSetApprovalForAll : Nat := selector "setApprovalForAll(address,bool)"
 
-/-- **A request that runs a list of actions**, as the input of the entry point named:
-`modifyLiquidities` with a deadline, or `modifyLiquiditiesWithoutUnlock`. -/
-def actionsRequest (entry : Entry) (acts : List PosmAction) : Bytes :=
-  match entry with
-  | .unlocking deadline =>
-    (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf deadline ++
-      Lp.abiBytes (encodeActions acts)
-  | .withoutUnlock => (wordOf selModifyLiquiditiesWithoutUnlock).drop 28 ++ encodeActions acts
-
-/-- The addition request of `Headline/IntegrityAdditions.lean` is the request that runs its
-actions. -/
-theorem additionRequest_eq_actionsRequest (entry : Entry) (move : Addition) (ask : AddAsk)
-    (pay : Payment) :
-    additionRequest entry move ask pay =
-      actionsRequest entry (pay.before ++ move.action ask :: pay.after) := by
-  cases entry <;> rfl
-
 /-- **The action is about position `t`**, as far as its bytes show. An action that only settles
 is about no position, and neither is a minting (`MINT_POSITION`, `0x02`;
 `MINT_POSITION_FROM_DELTAS`, `0x05`), which makes a position with a new number. Any other action
@@ -149,7 +132,7 @@ is about the position whose number is the first word of its parameters; one whos
 shorter than a word is counted as about every position. -/
 def _root_.Blanc.V4.PosmAction.About (a : PosmAction) (t : U256) : Prop :=
   ¬ a.Settles ∧ a.code ≠ 0x02 ∧ a.code ≠ 0x05 ∧
-    (a.params.length < 32 ∨ a.params.take 32 = wordOf t.toNat)
+    (a.params.length < 32 ∨ a.params.take 32 = t.toBytes)
 
 /-- **The call's data names position `t`.**
 
@@ -181,7 +164,7 @@ def SetsOperator (cd : Bytes) : Prop :=
 /-! ## 2. The one conduct premise -/
 
 /-- **The owner's side sends nothing about position `t`, and gives nobody leave to act on it**,
-in what code did. The owner's side is the accounts that may act on `t` in world `read`: its owner
+in what code did. The owner's side is the accounts that may act on `t` in state `read`: its owner
 there, the address approved for it there, the operators of its owner there. Of every call to the
 position manager:
 
@@ -201,14 +184,19 @@ certain.) Whether a given account is one of the owner's side is read (`ownerOf`,
 
 Requests about other positions, mintings, settling actions, and anything sent to other contracts
 are free. A request that fails is not counted in parts 1 and 2: nothing it did is kept. -/
-def OwnersSideSendsNothing (read : World) (t : U256) (items : List Item) : Prop :=
+def OwnersSideSendsNothingAt (read : State) (t : U256) (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context →
-    (succeeded made.result = true → Lp.ApprovedOrOwner read (sentBy made) t →
+    (succeeded made.result = true → Lp.ApprovedOrOwnerAt read (sentBy made) t →
         ¬ NamesPosition t made.message.context.calldata) ∧
-      (succeeded made.result = true → sentBy made = Lp.owner read t →
+      (succeeded made.result = true → sentBy made = Lp.ownerAt read t →
         ¬ SetsOperator made.message.context.calldata) ∧
-      ¬ PermitAccepted (Lp.owner read t) t made
+      ¬ PermitAccepted (Lp.ownerAt read t) t made
+
+/-- The owner's side sends nothing about the position, with its authority read in an execution
+world. -/
+def OwnersSideSendsNothing (read : World) (t : U256) (items : List Item) : Prop :=
+  OwnersSideSendsNothingAt read.state t items
 
 /-- **The signature part of the one premise is integrity's signature premise**, as it is written:
 if the owner's side sends nothing about position `t`, the position manager accepts no permit for
@@ -224,8 +212,13 @@ theorem noPermitAccepted_of_ownersSideSendsNothing {read : World} {t : U256} {it
 
 /-- **In every block after `readAt`, the owner's side sends nothing about position `t`.** The span
 integrity and the summed fee statement read. -/
+def OwnersSideQuietAfterAt (hist : History) (readAt : Nat) (read : State) (t : U256) : Prop :=
+  ∀ blk ∈ hist.runs.drop (readAt + 1), OwnersSideSendsNothingAt read t (blockDid blk)
+
+/-- The owner's side sends nothing after the reading, with its authority read in an execution
+world. -/
 def OwnersSideQuietAfter (hist : History) (readAt : Nat) (read : World) (t : U256) : Prop :=
-  ∀ blk ∈ hist.runs.drop (readAt + 1), OwnersSideSendsNothing read t (blockDid blk)
+  OwnersSideQuietAfterAt hist readAt read.state t
 
 /-! ## 3. The span the withdrawal's conduct premises read
 
@@ -239,9 +232,15 @@ span (`KeptThroughout`); its earlier one was `LeftAlone` over the same span
 /-- **From the reading to the withdrawal and inside it, the owner's side sends nothing about
 position `t`.** How it is settled: conduct, as `OwnersSideSendsNothing` says. The withdrawal
 itself is not in the span, so sending it does not break this. -/
+def OwnersSideQuietThroughoutAt (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (read : State) (t : U256) : Prop :=
+  OverWithdrawalSpan hist readAt landing execution (OwnersSideSendsNothingAt read t)
+
+/-- The owner's side sends nothing about the position over the span, with its authority read in
+an execution world. -/
 def OwnersSideQuietThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (read : World) (t : U256) : Prop :=
-  OverWithdrawalSpan hist readAt landing execution (OwnersSideSendsNothing read t)
+  OwnersSideQuietThroughoutAt hist readAt landing execution read.state t
 
 /-! ## 4. The one premise gives each statement's own -/
 
@@ -256,7 +255,8 @@ The statement, part by part:
 
 1. `UnderManagerForks`. Read, for the blocks so far.
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read.
-3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists, in world `read`. Read.
+3. The indexed block-end state has an owner for the position and a nonzero tick spacing for
+   its pool key. Read.
 4. `OwnersSideQuietAfter`: afterwards the owner's side sends nothing about the position. Conduct.
 5. No call reaches the position manager from the zero address after block `readAt`. Virtually
    certain.
@@ -286,13 +286,14 @@ def v4_conduct_gives_kept : Prop :=
     -- Three blocks of it: the two at whose ends the manager and the position manager are read
     -- fresh, and the one at whose end the owner reads the position.
     (freshAt posmFreshAt readAt : Nat)
-    -- The position, and the world it is read in.
-    (t : U256) (read : World),
+    (t : U256) (inHist : readAt < hist.runs.length),
+    let read := hist.runs[readAt].post.state
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
-    ExistsAtBlockEnd hist readAt t read →
-    OwnersSideQuietAfter hist readAt read t →
+    (Lp.ownerAt read t ≠ 0 ∧ (Lp.poolKeyAt read t).tickSpacing.val ≠ 0) →
+    OwnersSideQuietAfterAt hist readAt read t →
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) →
-    PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
+    WithdrawalSlotsApartState hist read t (Lp.ownerAt read t) [] →
+    CallersSlotsApartState hist readAt read t →
     KeptAfter hist readAt t read
 
 /-- **The one conduct premise gives the withdrawal's.** If the owner's side sends nothing about
@@ -309,11 +310,11 @@ The statement, part by part:
 1. `UnderManagerForks`. Read, for the blocks so far.
 2. `ReadAtBlockEnds`: the two contracts fresh, and the position at the end of block `readAt`.
    Read.
-3. `read` is the world at the end of block `readAt`. It names the world; nothing is asked.
+3. `read` names the state at the end of block `readAt`.
 4. `Sends`: the owner sends the withdrawal as the next transaction of the block in progress.
    Chosen.
 5. `IsRun`: `execution` is the run of that transaction's call.
-6. `OwnersSideQuietThroughout`: over the span, the owner's side sends nothing about the position.
+6. `OwnersSideQuietThroughoutAt`: over the span, the owner's side sends nothing about the position.
    Conduct.
 7. `NoCallFromZeroThroughout`, from the reading on. Virtually certain.
 8. `SpanSlotsApart`: the hash premises over the span. Virtually certain.
@@ -350,28 +351,25 @@ def v4_conduct_gives_kept_throughout : Prop :=
     (held : Holding) (ask : Ask)
     -- The block the withdrawal lands in, her transaction, and the run of its call.
     (landing : BlockInProgress hist) (tx : Jaune.Transaction)
-    (execution : TopLevel.Execution)
-    -- The world the position is read in.
-    (read : World),
+    (execution : TopLevel.Execution) (inHist : readAt < hist.runs.length),
+    let read := hist.runs[readAt].post.state
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    AtBlockEnd hist readAt read →
     Sends gasFigure landing tx held ask → IsRun landing tx execution →
-    OwnersSideQuietThroughout hist readAt landing execution read held.t →
+    OwnersSideQuietThroughoutAt hist readAt landing execution read held.t →
     NoCallFromZeroThroughout hist readAt landing execution →
-    SpanSlotsApart hist readAt landing execution held read →
-    KeptThroughout hist readAt landing execution read held.t
+    SpanSlotsApartAt hist readAt landing execution held read →
+    KeptThroughoutAt hist readAt landing execution read held.t
 
-/-- **Integrity's conduct premise over the span, for the world at the reading, is the withdrawal
-statement's** (`KeptAsReadThroughout`): the world at the end of a block is one world. -/
+/-- **Integrity's conduct premise over the span, at the indexed reading, is the withdrawal
+statement's** (`KeptAsReadThroughout`). -/
 theorem keptAsReadThroughout_of_keptThroughout {hist : History} {readAt : Nat}
     {landing : BlockInProgress hist} {execution : TopLevel.Execution} {held : Holding}
     {read : World} (atRead : AtBlockEnd hist readAt read)
     (kept : KeptThroughout hist readAt landing execution read held.t) :
     KeptAsReadThroughout hist readAt landing execution held := by
-  intro other atOther
-  obtain ⟨inHist, readEq⟩ := atRead
-  obtain ⟨inHist', otherEq⟩ := atOther
-  rw [otherEq, ← readEq]
+  intro inHist
+  obtain ⟨_, readEq⟩ := atRead
+  rw [readEq] at kept
   exact kept
 
 /-- **The one conduct premise gives the call statement's** (the call-rooted form of
@@ -420,7 +418,7 @@ def v4_conduct_gives_kept_inside : Prop :=
     TriedInNext landing tx admitted execution c →
     Asks gasFigure held ask depth c.made.call →
     ReadyAt c held (sentBy c.made.call) →
-    InsideOutsideCode c.made.attempt (OwnersSideSendsNothing c.made.call.start held.t) →
+    InsideOutsideCode c.made.attempt (OwnersSideSendsNothingAt c.made.call.start.state held.t) →
     CertainInside hist landing held c →
     KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt
 
@@ -447,16 +445,17 @@ def v4_conduct_gives_undisturbed : Prop :=
     (hist : History)
     -- Three blocks of it, as in `v4_conduct_gives_kept`.
     (freshAt posmFreshAt readAt : Nat)
-    -- The position, and the world it is read in.
-    (t : U256) (read : World),
+    (t : U256) (inHist : readAt < hist.runs.length),
+    let read := hist.runs[readAt].post.state
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
-    ExistsAtBlockEnd hist readAt t read →
-    OwnersSideQuietAfter hist readAt read t →
+    (Lp.ownerAt read t ≠ 0 ∧ (Lp.poolKeyAt read t).tickSpacing.val ≠ 0) →
+    OwnersSideQuietAfterAt hist readAt read t →
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) →
-    PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
+    WithdrawalSlotsApartState hist read t (Lp.ownerAt read t) [] →
+    CallersSlotsApartState hist readAt read t →
     -- The position in the manager's books, the moments of its pool, and the place among them of
     -- the end of block `readAt`, as the summed fee statement names them.
-    let position := Lp.position read t
+    let position := Lp.positionAt read t
     let moments := momentsOnPool hist position.key freshAt
     let place := blockEndPlace hist position.key freshAt readAt
     ∀ count : Nat, Undisturbed moments position place count
@@ -497,16 +496,15 @@ def v4_kept_gives_left_alone : Prop :=
     (hist : History) (readAt : Nat)
     -- The block the withdrawal lands in, and the run of the withdrawal's call.
     (landing : BlockInProgress hist) (execution : TopLevel.Execution)
-    -- The world the position is read in, and the position.
-    (read : World) (t : U256),
-    ClosedAndSameThroughout hist readAt landing execution read t →
+    (read : State) (t : U256),
+    ClosedAndSameThroughoutAt hist readAt landing execution read t →
     LeftAloneBefore hist readAt landing t ∧ LeftAloneInside t (attempt execution)
 
 /-- The joining lemma holds. Only part 4 of integrity's conclusion is used. -/
 theorem v4_kept_gives_left_alone_proved : v4_kept_gives_left_alone := by
   unfold v4_kept_gives_left_alone
   intro hist readAt landing execution read t closed
-  unfold ClosedAndSameThroughout OverWithdrawalSpan at closed
+  unfold ClosedAndSameThroughoutAt OverWithdrawalSpan at closed
   unfold LeftAloneBefore LeftAloneInside
   have same := closed.2.2.2
   exact And.intro

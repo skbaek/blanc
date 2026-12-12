@@ -193,7 +193,7 @@ private theorem initial {s : State} (fresh : FreshPosm s)
     (apart : PosmSlotsApart hist ref t a []) :
     WordsHold (Clear (Lp.owner ref t) a) (s.get Posm.addr).storage := by
   have watched : Posm.operatorPre (Lp.owner ref t) a ∈ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have outside : ∀ n < Posm.plainSlots, operatorSlot (Lp.owner ref t) a ≠ n :=
     (hashSlotsApart_of_spacing apart.1 apart.2
       (fun x (hx : x ∈ watchedPre ref t a) => List.mem_append_right _ hx)).2 _ watched 0 (by decide)

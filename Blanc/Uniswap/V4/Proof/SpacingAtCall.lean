@@ -49,7 +49,7 @@ theorem relOn_at_callTried {hist : History} {freshAt : Nat} {landing : BlockInPr
   have seedsEq : Lp.callSeeds landing c W t = S₀ ++ listed := rfl
   -- The seeds, apart.
   have all : SlotsApart plainSlots (S₀ ++ listed ++ constantPres) := by
-    unfold ManagerSlotsApart AccountSlotsApart at apart
+    unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords AccountSlotsApart at apart
     have list : S₀ ++ listed ++ constantPres =
         (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
           hashedBy manager (callHashed landing c) ++ (Lp.positionWords W t ++ constantPres) := by
@@ -63,8 +63,7 @@ theorem relOn_at_callTried {hist : History} {freshAt : Nat} {landing : BlockInPr
   -- The position's reads are among the seeds.
   have listedOnly : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ listed := by
     intro pre member
-    refine List.mem_append_left _ (Finset.mem_toList.mpr ?_)
-    exact Finset.mem_union_left _ (readPre_mem_listedPre member)
+    exact List.mem_append_left _ (List.mem_append_left _ member)
   have listedPos : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S₀ ++ listed :=
     fun pre member => List.mem_append_right _ (listedOnly pre member)
   refine ⟨?_, listedPos⟩

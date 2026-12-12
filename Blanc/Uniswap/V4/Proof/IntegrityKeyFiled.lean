@@ -45,16 +45,14 @@ run gives `NoSlotCollision` over the preimages of the words that hold the positi
 theorem noSlotCollision_of_managerSlotsApart {hist : History} {w : World} {t : U256} {run : List Item}
     (apart : ManagerSlotsApart hist w t run) :
     NoSlotCollision hist (Lp.position w t).readPre.toFinset := by
-  unfold ManagerSlotsApart AccountSlotsApart at apart
+  unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords AccountSlotsApart at apart
   unfold NoSlotCollision
-  refine slotsApart_mono apart fun x hx => ?_
+  refine Headline.SlotsApart.mono apart fun x hx => ?_
   rw [List.mem_append, List.mem_append] at hx
   rcases hx with (hist' | read) | const
   · exact List.mem_append_left _ (List.mem_append_left _ (by rw [← managerHashed_eq]; exact hist'))
   · refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ ?_))
-    rw [Finset.mem_toList]
-    exact Finset.mem_union_left _
-      (readPre_mem_listedPre (List.mem_toFinset.mp (Finset.mem_toList.mp read)))
+    exact List.mem_append_left _ (List.mem_toFinset.mp (Finset.mem_toList.mp read))
   · exact List.mem_append_right _ (List.mem_append_right _ const)
 
 /-- **The pool of a position read at a block's end has a nonzero tick spacing.** The position holds

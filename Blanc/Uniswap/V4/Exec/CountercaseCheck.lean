@@ -39,11 +39,11 @@ position is as read, `caller` may act on it (its owner, the address approved for
 of its owner), and both contracts are at rest. The old call statement read it at
 `c.made.call.start` with `caller = sentBy c.made.call`. -/
 def ReadyAtOld (w : World) (held : Holding) (caller : Address) : Prop :=
-  HeldAs w held ∧ Lp.ApprovedOrOwner w caller held.t ∧ Locked w ∧ Lp.NoRequest w
+  HeldAs w.state held ∧ Lp.ApprovedOrOwner w caller held.t ∧ Locked w ∧ Lp.NoRequest w
 
 /-- `ReadyAtOld`, decided. -/
 def readyAtOldB (w : World) (held : Holding) (caller : Address) : Bool :=
-  heldAsB w held && approvedOrOwnerB w caller held.t && lockedB w && noRequestB w
+  heldAsB w.state held && approvedOrOwnerB w caller held.t && lockedB w && noRequestB w
 
 theorem readyAtOldB_iff (w : World) (held : Holding) (caller : Address) :
     readyAtOldB w held caller = true ↔ ReadyAtOld w held caller := by
@@ -53,8 +53,8 @@ theorem readyAtOldB_iff (w : World) (held : Holding) (caller : Address) :
 
 /-- The parts of the repaired `ReadyAt` (`readyAtB`), named, for the verdict lines. -/
 def readyAtParts (c : CallTried) (held : Holding) (caller : Address) : List (String × Bool) :=
-  [("1 HeldAs", heldAsB c.made.call.start held),
-    ("2 SubscriberSetAt", subscriberSetAtB c.made.call.start held),
+  [("1 HeldAs", heldAsB c.made.call.start.state held),
+    ("2 SubscriberSetAt", subscriberSetAtB c.made.call.start.state held),
     ("3 caller owns", decide (caller = held.owner)),
     ("4 Locked", lockedB c.made.call.start), ("5 NoRequest", noRequestB c.made.call.start),
     ("6 NoFrameInProgress", noFrameInProgressB manager c)]

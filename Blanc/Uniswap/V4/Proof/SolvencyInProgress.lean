@@ -61,7 +61,7 @@ theorem SlotsApart.preApart (hist : History) {P : List Bytes} (apart : SlotsApar
       · exact List.mem_toFinset.mp (Finset.mem_toList.mp member)
     · exact constants x member
   have empty : NoSlotCollision (History.empty hist.cfg hist.start) P.toFinset := by
-    unfold NoSlotCollision SlotsApart
+    unfold NoSlotCollision ManagerHashesApart SlotsApart
     exact ⟨fun x hx y hy ne => apart.1 x (inP x hx) y (inP y hy) ne, fun x hx => apart.2 x (inP x hx)⟩
   exact empty.preApart fun p member =>
     List.mem_append_left _ (List.mem_append_right _

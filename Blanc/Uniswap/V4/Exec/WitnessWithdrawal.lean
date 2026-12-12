@@ -6,7 +6,7 @@ import Blanc.Uniswap.V4.Exec.IntegrityCheckSpan
 
 Goal rule 4.1.14 for the definitions of `v4_withdraws_headline` (deleted on 2026-12-12; the
 pays form `v4_withdrawal_pays_headline` concludes its `Withdrawn`, and its conduct premise
-`OwnersSideQuietThroughout` is not evaluated here) and `v4_withdraws_in_call_headline` (`Headline/WithdrawalCall.lean`). Jaune runs the deployed position
+`OwnersSideQuietThroughoutAt` is not evaluated here) and `v4_withdraws_in_call_headline` (`Headline/WithdrawalCall.lean`). Jaune runs the deployed position
 manager (`Posm.code` at `Posm.addr`) against the deployed manager in a constructed world
 (`Exec/WitnessAdditions.lean`'s `withPosm`, the harness's token and router), and this module
 evaluates the statements' definitions on what ran, through the checks of
@@ -74,7 +74,7 @@ transaction used is printed); `CurrenciesBehave` but `BelowLimit` (the token rul
 namespace Blanc.V4.Witness.Withdrawal
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.Headline
-open Blanc.V4.Witness.Additions (liquidityCallsC ownCallsC)
+open Blanc.V4.Witness.Additions (liquidityCallsC contractCallsC)
 
 /-! ### Accounts -/
 
@@ -129,7 +129,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
     (subscriber : Option (Address × Bool) := none) : IO State := do
   IO.println s!"== {name}: position {held.t.toNat}, liquidity {held.liquidity}, amount {ask.amount}, subscribed {held.subscribed}"
   let w := stateWorld σ
-  check (heldAsB w held) "HeldAs where the block starts (the reading)"
+  check (heldAsB σ held) "HeldAs where the block starts (the reading)"
   let tx := withdrawalTx σ (requestFor held ask.amount ask.recipient noDeadline)
   let landing ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
@@ -139,7 +139,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
   let att := attemptC c.made
   check (asksB held ask payDepth c.made.call) "Asks (but its gas part), at payDepth"
   check (readyAtB c held (sentBy c.made.call)) "ReadyAt where the call starts (the sender owns the position)"
-  check (plainAtB c.made.call.start ask.recipient) "PlainAt the recipient where the call starts"
+  check (plainAtB c.made.call.start.state ask.recipient) "PlainAt the recipient where the call starts"
   -- the transaction statement's conduct, `KeptAsReadThroughout`, with `w` as the reading: the
   -- stretches of its span that exist here (no block after the reading's; the block so far; inside
   -- the attempt)
@@ -166,7 +166,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
   match subscriber with
   | none => pure ()
   | some (sub, answers) =>
-    let told := (callsAmong (ownCallsC [att])).filter fun c =>
+    let told := (contractCallsC [att]).filter fun c =>
       c.call.message.context.recipient == sub &&
         calldataSelector c.call.message.context.calldata == selNotifyUnsubscribe
     check (told.length == 1 && told.all fun c => succeeded c.call.result == answers)
@@ -194,7 +194,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
     check (gotEther == Lp.owed w0 held.t ask.amount 0 && gotToken == Lp.owed w0 held.t ask.amount 1)
       s!"the recipient received ({gotEther}, {gotToken}) = Lp.owed where the removal starts"
   if controls then
-    let other := holdingAt w ((held.t.toNat + 1).toU256)
+    let other := holdingAt σ ((held.t.toNat + 1).toU256)
     for (what, held', ask') in [("the amount one higher", held, { ask with amount := ask.amount + 1 }),
         ("another recipient", held, { ask with recipient := otherR }),
         ("another position", { held with t := other.t }, ask)] do
@@ -286,31 +286,31 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let w ← swapOn w false
   let σ := w.state
   let ask (x : Nat) (r : Address := recipientR) : Ask := Ask.canonical x r ⟨0, 0⟩
-  let h1 := holdingAt (stateWorld σ) 1
+  let h1 := holdingAt σ 1
   check (h1.owner == testEOA && h1.pool == Additions.keyA && h1.liquidity == L && !h1.subscribed)
     "position 1 read: owner, pool, 10^18, no subscriber"
   let σ ← evalTx "W1: amount 0 (fee collection)" σ h1 (ask 0)
-  let h1 := holdingAt (stateWorld σ) 1
+  let h1 := holdingAt σ 1
   let σ ← evalTx "W2: partial (4 * 10^17)" σ h1 (ask (4 * 10 ^ 17)) (controls := true)
-  let h1 := holdingAt (stateWorld σ) 1
+  let h1 := holdingAt σ 1
   check (h1.liquidity == 6 * 10 ^ 17) "position 1 then holds 6 * 10^17"
   let σ ← evalTx "W3: full" σ h1 (ask h1.liquidity)
-  check (Lp.liquidity (stateWorld σ) 1 == 0) "position 1 then holds nothing"
-  let h2 := holdingAt (stateWorld σ) 2
+  check (Lp.liquidityAt σ 1 == 0) "position 1 then holds nothing"
+  let h2 := holdingAt σ 2
   check h2.subscribed "position 2 read with a subscriber"
   let σ ← evalTx "W4: subscribed (accepting), bundled, partial" σ h2 (ask (L / 3))
     (subscriber := some (subOk, true))
-  check (!Lp.hasSubscriber (stateWorld σ) 2 && Lp.subscriber (stateWorld σ) 2 == 0) "position 2 then has no subscriber"
-  let h6 := holdingAt (stateWorld σ) 6
+  check (!Lp.hasSubscriberAt σ 2 && Lp.subscriberAt σ 2 == 0) "position 2 then has no subscriber"
+  let h6 := holdingAt σ 6
   check h6.subscribed "position 6 read with a subscriber"
   let σ ← evalTx "W5: subscribed (burns its gas on notifyUnsubscribe), bundled, full" σ h6 (ask L)
     (subscriber := some (subBurn, false))
-  let h3 := holdingAt (stateWorld σ) 3
+  let h3 := holdingAt σ 3
   let σ ← evalTx "W6: above the price, full: ether only" σ h3 (ask L)
-  let h4 := holdingAt (stateWorld σ) 4
+  let h4 := holdingAt σ 4
   let σ ← evalTx "W7: below the price, partial: the token only" σ h4 (ask (L / 2))
   -- C1: a call made by a contract (the call statement)
-  let h5 := holdingAt (stateWorld σ) 5
+  let h5 := holdingAt σ 5
   check (h5.owner == relay) "position 5 is held by the relay"
   let ts := txBlock.timestamp.toNat
   let mut σc := σ
@@ -321,7 +321,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
     let tx := withdrawalTx σc (script [{ target := Posm.addr, data := req }] false) relay
     let landing ← IO.ofExcept ((landingOf (histOf σc)).mapError IO.userError)
     let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
-    let found := (callsTriedC [] [allTried r.execution]).attach.filter fun c =>
+    let found := (ownCall r.execution :: callsTriedC [] (tried r.execution.run)).attach.filter fun c =>
       decide (c.1.made.call.message.context.calldata = req)
     check (found.length == 1) s!"one call tried in the transaction carries the request ({found.length})"
     match found with
@@ -331,7 +331,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
         ⟨r.admittedNext, r.isRun, by rw [← callsTriedC_eq]; exact hc⟩
       check (sentBy c.made.call == relay && c.before.length > 0) "TriedInNext: sent by the relay, inside the transaction"
       check (readyAtB c h5 (sentBy c.made.call)) "ReadyAt where the call starts (the relay owns the position; no manager frame in progress)"
-      check (plainAtB c.made.call.start a5.recipient) "PlainAt the recipient"
+      check (plainAtB c.made.call.start.state a5.recipient) "PlainAt the recipient"
       check (Blanc.V4.Witness.IntegritySpan.keptAsReadInsideB c.made.call.start h5.t (attemptC c.made) &&
           noCallFromZeroB [attemptC c.made])
         "KeptAsReadInside where the call starts, and CertainInside part 1 (NoCallFromZero), on attempt (keptAsReadInside_of_check)"
@@ -362,7 +362,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let domain ← match runCall w stranger Posm.addr 0 (sel4 "DOMAIN_SEPARATOR()") with
     | .success out .. => pure (wordAt out 0)
     | _ => throw (IO.userError "DOMAIN_SEPARATOR failed")
-  let h7 := holdingAt w 7
+  let h7 := holdingAt σc 7
   check (h7.owner == testEOA) "position 7 is the owner's"
   let data := bundle (permitData domain stranger 7 0 (ts + 3600)) (transferFromData testEOA stranger 7)
   let s ← IO.ofExcept ((Additions.ran? w stranger Posm.addr 0 data).mapError IO.userError)
@@ -401,7 +401,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let landing ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
   let c := ownCall r.execution
-  check (!heldAsB (stateWorld σ) h7) "S: HeldAs false at the reading taken before the stranger's run"
+  check (!heldAsB σ h7) "S: HeldAs false at the reading taken before the stranger's run"
   check (!readyAtB c h7 testEOA) "S: ReadyAt false for the owner's withdrawal"
   check (!succeeded r.execution.settled) s!"S: the owner's withdrawal fails ({Additions.describe r.execution.settled})"
   check (!withdrawnInB books h7 a7 r.execution.settled (executionDid r.execution)) "S: WithdrawnIn is false"

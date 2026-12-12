@@ -123,7 +123,8 @@ theorem keptAsReadInside_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
         have inA := (attempt_outside_iff rootOurs out).mpr member
         have callMem : Item.call c'.call c'.inside c'.after ∈ everywhere [c.made.attempt] :=
           mem_everywhere_of_ownCalls _ (mem_of_callsAmong inA)
-        exact ⟨quiet c' inA out, callers c' inA out,
+        have hit : c' ∈ contractCalls [c.made.attempt] := by rwa [contractCalls_eq]
+        exact ⟨quiet c' hit out, callers c' hit out,
           fun m i a mem => noZero m i a (everywhere_inside _ callMem _ mem)⟩
     have core : ReqCore hist (callHashed landing c) c.made.call.start held.t ask.deadline
         (removalActions held.pool held.t ask) (OutPremW hist c.made.call.start held.t (callHashed landing c)) :=
@@ -142,7 +143,8 @@ theorem keptAsReadInside_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
     intro c' member out
     rw [insideEq] at member
     exact (carried c' member out).2
-  exact ⟨fun c' member out => kept c' ((attempt_outside_iff rootOurs out).mp member) out,
+  exact ⟨fun c' member out => kept c' ((attempt_outside_iff rootOurs out).mp
+      (by rwa [contractCalls_eq] at member)) out,
     fun c' member out => noPermitAccepted_of_ownersSideSendsNothing (quiet c' member out)⟩
 
 end Blanc.V4.Proof

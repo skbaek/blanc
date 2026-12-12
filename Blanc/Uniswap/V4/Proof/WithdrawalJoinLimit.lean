@@ -127,7 +127,7 @@ theorem Lp.removal_mem_liquidityCallsIn {root : Call} {items : List Item} {after
     have viaUnlock := Lp.ownCalls_sub_of_ours unlockOurs inRoot _ viaCallback
     exact Lp.ownCalls_sub_of_ours ours List.mem_cons_self _ viaUnlock
   refine ⟨⟨removal, keeping Lp.Ours inside'', removalAfter⟩, ?_, removalStart⟩
-  unfold liquidityCallsIn
+  rw [liquidityCallsIn, contractCalls_eq]
   refine List.mem_filter.mpr ⟨List.mem_filterMap.mpr ⟨_, removalSeen, rfl⟩, ?_⟩
   refine decide_eq_true ⟨⟨_, removalCaller, callbackTarget, callbackCode⟩, removalTarget, ?_⟩
   rw [removalPacket]

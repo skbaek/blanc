@@ -166,7 +166,7 @@ def mintParams (key : PoolKey) (lo hi : TickIndex) (owner : Address) (ask : AddA
 
 /-- The parameters of an increase: the position, the figure, the two maxima and the hook data. -/
 def increaseParams (t : U256) (ask : AddAsk) : Bytes :=
-  wordOf t.toNat ++ wordOf ask.liquidity.val ++ wordOf ask.max0.val ++ wordOf ask.max1.val ++
+  t.toBytes ++ wordOf ask.liquidity.val ++ wordOf ask.max0.val ++ wordOf ask.max1.val ++
     wordOf 160 ++ Lp.abiBytes ask.hookData
 
 /-- **The addition as an action**: `MINT_POSITION` (`0x02`) or `INCREASE_LIQUIDITY` (`0x00`), with
@@ -176,14 +176,19 @@ def Addition.action (move : Addition) (ask : AddAsk) : PosmAction :=
   | .mint key lo hi owner => ⟨0x02, mintParams key lo hi owner ask⟩
   | .increase t => ⟨0x00, increaseParams t ask⟩
 
+/-- **A request that runs a list of actions**, as the input of the entry point named:
+`modifyLiquidities` with a deadline, or `modifyLiquiditiesWithoutUnlock`. -/
+def actionsRequest (entry : Entry) (acts : List PosmAction) : Bytes :=
+  match entry with
+  | .unlocking deadline =>
+    (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf deadline ++
+      Lp.abiBytes (encodeActions acts)
+  | .withoutUnlock => (wordOf selModifyLiquiditiesWithoutUnlock).drop 28 ++ encodeActions acts
+
 /-- **The addition request**: the settling actions before, the addition, the settling actions
 after, as the input of the entry point named. -/
 def additionRequest (entry : Entry) (move : Addition) (ask : AddAsk) (pay : Payment) : Bytes :=
-  let acts := encodeActions (pay.before ++ move.action ask :: pay.after)
-  match entry with
-  | .unlocking deadline =>
-    (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf deadline ++ Lp.abiBytes acts
-  | .withoutUnlock => (wordOf selModifyLiquiditiesWithoutUnlock).drop 28 ++ acts
+  actionsRequest entry (pay.before ++ move.action ask :: pay.after)
 
 /-- **The call carries the addition request**: (1) it runs the position manager's code as the
 position manager, (2) its input is the request, and (3) it succeeded. -/
@@ -195,7 +200,8 @@ def CarriesAddition (entry : Entry) (move : Addition) (ask : AddAsk) (pay : Paym
 /-! ## 3. The position an addition is about -/
 
 /-- **The number the position manager gives its next position** (`nextTokenId`). -/
-def nextPositionNumber (w : World) : U256 := (sload Posm.addr w Posm.nextTokenIdSlot).toU256
+def nextPositionNumber (w : World) : U256 :=
+  (w.state.getStorage Posm.addr).get Posm.nextTokenIdSlot.toU256
 
 /-- **The number of the position an addition is about**, where its call starts: for a minting, the
 next number; for an increase, the one named. -/
@@ -255,7 +261,7 @@ def Addition.KeyFiledAsNamed (move : Addition) (w : World) : Prop :=
 its range, the figure as a positive change, its salt, and the hook data. -/
 def addCalldata (p : Pos) (ask : AddAsk) : Bytes :=
   (wordOf selModifyLiquidity).drop 28 ++ p.key.idPre ++ intWord p.lo ++ intWord p.hi ++
-    wordOf ask.liquidity.val ++ wordOf p.salt.toNat ++ wordOf 0x140 ++ Lp.abiBytes ask.hookData
+    wordOf ask.liquidity.val ++ p.salt.toBytes ++ wordOf 0x140 ++ Lp.abiBytes ask.hookData
 
 /-- **What the manager's reply says the caller owes on a side, net of fees**:
 `callerDelta - feesAccrued`, the reply's first word less its second, each read on the side. A
@@ -298,16 +304,22 @@ def Charged (ask : AddAsk) (p : Pos) (poolRead : World) (out : Bytes) : Prop :=
       netOfFees out side = -(Blanc.CL.principalUp side.idx ask.liquidity.val p.lo p.hi
         (sqrtPrice poolRead p.key) (tick poolRead p.key) : Int))
 
+/-- The last call made directly in this frame. -/
+def lastCall? (items : List Item) : Option Call :=
+  items.findSomeRev? fun
+    | .call made _ _ => some made
+    | .step _ => none
+
 /-- **Where the manager took the position's fee snapshot**, in its liquidity call `liq`: the world
 the hook's after-callback (`afterAddLiquidity` or `afterRemoveLiquidity`) starts in, when the
 manager's code made one as its last call; otherwise the world `liq` returns to. The manager updates
 the range's ticks, takes the growth inside the range and writes the snapshot, and then calls
 nothing but that callback. -/
 def snapshotWorld (liq : CallMade) : World :=
-  match (callsAmong liq.inside).getLast? with
+  match lastCall? liq.inside with
   | some last =>
-    if calldataSelector last.call.message.context.calldata = selAfterAdd ∨
-        calldataSelector last.call.message.context.calldata = selAfterRemove then last.call.start
+    if calldataSelector last.message.context.calldata = selAfterAdd ∨
+        calldataSelector last.message.context.calldata = selAfterRemove then last.start
     else liq.after
   | none => liq.after
 

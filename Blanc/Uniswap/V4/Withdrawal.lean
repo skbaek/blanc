@@ -80,7 +80,7 @@ def Posm.symbolSlot : Nat := 1
 def Posm.nextTokenIdSlot : Nat := 8
 
 /-- The preimage of a token-keyed mapping entry at `base`. -/
-def Posm.tokenPre (t : U256) (base : Nat) : Bytes := mapPre (wordOf t.toNat) base
+def Posm.tokenPre (t : U256) (base : Nat) : Bytes := mapPre (t.toBytes) base
 
 /-- The preimage of `isApprovedForAll[h]`. -/
 def Posm.operatorInnerPre (h : Address) : Bytes := mapPre (addrWord h) Posm.operatorBase
@@ -104,38 +104,66 @@ not exist. -/
 def Lp.owner (w : World) (t : U256) : Address :=
   wordAddr (sload Posm.addr w (hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0))
 
+/-- The recorded owner, or zero for a nonexistent token. -/
+def Lp.ownerAt (s : State) (t : U256) : Address :=
+  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0))
+
 /-- The address approved for the token (`getApproved[t]`). -/
+def Lp.approvedAt (s : State) (t : U256) : Address :=
+  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.approvedBase) 0))
+
+/-- The address approved for the token in an execution world. -/
 def Lp.approved (w : World) (t : U256) : Address :=
-  wordAddr (sload Posm.addr w (hashSlot (Posm.tokenPre t Posm.approvedBase) 0))
+  Lp.approvedAt w.state t
 
 /-- `a` is an operator of `h` (`isApprovedForAll[h][a]`, a `bool`). -/
+def Lp.IsOperatorAt (s : State) (h a : Address) : Prop :=
+  bits (storageWord Posm.addr s (hashSlot (Posm.operatorPre h a) 0)) 0 8 ≠ 0
+
+/-- `a` is an operator of `h` in an execution world. -/
 def Lp.IsOperator (w : World) (h a : Address) : Prop :=
-  bits (sload Posm.addr w (hashSlot (Posm.operatorPre h a) 0)) 0 8 ≠ 0
+  Lp.IsOperatorAt w.state h a
 
 /-- **`a` may act on position token `t`**, by the position manager's own check
 (`_isApprovedOrOwner`): the token exists (it has an owner), `a` is not the zero address, and `a` is
 the token's owner, the address approved for the token (`getApproved(t)`), or an operator the owner
 approved for all its tokens (`isApprovedForAll(owner, a)`). (`a` is asked not to be zero because a
 token with no approval has the zero address as its approved address.) -/
+def Lp.ApprovedOrOwnerAt (s : State) (a : Address) (t : U256) : Prop :=
+  Lp.ownerAt s t ≠ 0 ∧ a ≠ 0 ∧
+    (a = Lp.ownerAt s t ∨ a = Lp.approvedAt s t ∨ Lp.IsOperatorAt s (Lp.ownerAt s t) a)
+
+/-- `a` may act on position token `t` in an execution world. -/
 def Lp.ApprovedOrOwner (w : World) (a : Address) (t : U256) : Prop :=
-  Lp.owner w t ≠ 0 ∧ a ≠ 0 ∧
-    (a = Lp.owner w t ∨ a = Lp.approved w t ∨ Lp.IsOperator w (Lp.owner w t) a)
+  Lp.ApprovedOrOwnerAt w.state a t
 
 /-- **No request is in progress**: the position manager's lock is clear, read as its bytecode reads
 it (the low 160 bits of the lock word). -/
 def Lp.NoRequest (w : World) : Prop := bits (tload Posm.addr w Posm.lockSlot) 0 160 = 0
+
+/-- Decode the three words filed for a pool key. -/
+def Posm.decodeKey (w0 w1 w2 : Nat) : PoolKey :=
+  { currency0 := wordAddr w0
+    currency1 := wordAddr w1
+    fee := ⟨bits w1 160 24, Nat.mod_lt _ (Nat.two_pow_pos 24)⟩
+    tickSpacing := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits w1 184 24))
+    hooks := wordAddr w2 }
+
+/-- The position specified by a pool key and the token's packed record. -/
+def Posm.decodePosition (key : PoolKey) (info : Nat) (t : U256) : Pos where
+  key := key
+  owner := Posm.addr
+  lo := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits info 8 24))
+  hi := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits info 32 24))
+  salt := t
 
 /-- **The pool key the position manager has filed under a 200-bit id prefix**: the key it keeps
 under the first 25 bytes of a pool's id (`poolKeys[bytes25]`), in three words (`| currency0 |`,
 `| tickSpacing | fee | currency1 |`, `| hooks |`). -/
 def filedUnder (w : World) (idPrefix : Nat) : PoolKey :=
   let s := hashSlot (mapPre (wordOf (idPrefix * 2 ^ 56)) Posm.poolKeysBase) 0
-  let w1 := sload Posm.addr w ((s + 1) % 2 ^ 256)
-  { currency0 := wordAddr (sload Posm.addr w s)
-    currency1 := wordAddr w1
-    fee := ⟨bits w1 160 24, Nat.mod_lt _ (Nat.two_pow_pos 24)⟩
-    tickSpacing := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits w1 184 24))
-    hooks := wordAddr (sload Posm.addr w ((s + 2) % 2 ^ 256)) }
+  Posm.decodeKey (sload Posm.addr w s) (sload Posm.addr w ((s + 1) % 2 ^ 256))
+    (sload Posm.addr w ((s + 2) % 2 ^ 256))
 
 /-- The pool the token's record names: the key filed under its id's first 25 bytes, the prefix its
 record holds. -/
@@ -143,12 +171,8 @@ def Lp.poolKey (w : World) (t : U256) : PoolKey := filedUnder w (bits (Posm.info
 
 /-- The position the token's record names: in that pool, owned by the position manager, at the
 record's range, with the token id as salt. -/
-def Lp.position (w : World) (t : U256) : Pos where
-  key := Lp.poolKey w t
-  owner := Posm.addr
-  lo := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits (Posm.info w t) 8 24))
-  hi := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits (Posm.info w t) 32 24))
-  salt := t
+def Lp.position (w : World) (t : U256) : Pos :=
+  Posm.decodePosition (Lp.poolKey w t) (Posm.info w t) t
 
 /-- The token's currency on side `i` (`0` is native ether). -/
 def Lp.currency (w : World) (t : U256) (i : Fin 2) : Address :=
@@ -188,6 +212,40 @@ def Lp.hasSubscriber (w : World) (t : U256) : Bool := bits (Posm.info w t) 0 8 �
 /-- The token's subscriber. -/
 def Lp.subscriber (w : World) (t : U256) : Address :=
   wordAddr (sload Posm.addr w (hashSlot (Posm.tokenPre t Posm.subscriberBase) 0))
+
+/-! ### Account-proof reads
+
+These reads take a persistent state. The pool and position decoders are shared with
+the execution reads above. -/
+
+/-- The position manager's packed record at a state. -/
+def Posm.infoAt (s : State) (t : U256) : Nat :=
+  storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.infoBase) 0)
+
+/-- The preimage of the filed key named by a token's record. -/
+def Posm.poolKeyPreAt (s : State) (t : U256) : Bytes :=
+  mapPre (wordOf (bits (Posm.infoAt s t) 56 200 * 2 ^ 56)) Posm.poolKeysBase
+
+/-- The key filed under the leading 200 bits of the record. -/
+def Lp.poolKeyAt (s : State) (t : U256) : PoolKey :=
+  let base := hashSlot (Posm.poolKeyPreAt s t) 0
+  let word := storageWord Posm.addr s
+  Posm.decodeKey (word base) (word ((base + 1) % 2 ^ 256)) (word ((base + 2) % 2 ^ 256))
+
+/-- The pool manager position that backs the token. -/
+def Lp.positionAt (s : State) (t : U256) : Pos :=
+  Posm.decodePosition (Lp.poolKeyAt s t) (Posm.infoAt s t) t
+
+/-- The liquidity recorded for that position. -/
+def Lp.liquidityAt (s : State) (t : U256) : Nat :=
+  positionLiquidityAt s (Lp.positionAt s t)
+
+/-- The low byte of the record indicates whether a subscriber is present. -/
+def Lp.hasSubscriberAt (s : State) (t : U256) : Bool := bits (Posm.infoAt s t) 0 8 ≠ 0
+
+/-- The address recorded separately for the subscriber. -/
+def Lp.subscriberAt (s : State) (t : U256) : Address :=
+  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.subscriberBase) 0))
 
 /-- A recipient the statement admits: neither contract, nor the two values the position manager
 rewrites (`1`, the caller; `2`, itself). -/
@@ -239,7 +297,7 @@ def encodeActions (acts : List PosmAction) : Bytes :=
 
 /-- The parameters of a decrease: the token, the amount, minima `0` and `0`, no hook data. -/
 def Lp.decreaseParams (t : U256) (x : Nat) : Bytes :=
-  wordOf t.toNat ++ wordOf x ++ wordOf 0 ++ wordOf 0 ++ wordOf 160 ++ wordOf 0
+  t.toBytes ++ wordOf x ++ wordOf 0 ++ wordOf 0 ++ wordOf 160 ++ wordOf 0
 
 /-- The parameters of a take of the pair. -/
 def Lp.takePairParams (c0 c1 r : Address) : Bytes := addrWord c0 ++ addrWord c1 ++ addrWord r
@@ -265,7 +323,7 @@ def Lp.withdrawal (w : World) (t : U256) (x : Nat) (r : Address) : Bytes :=
 /-- The parameters of a decrease with minima: the token, the amount, the least principal of
 currency 0 and of currency 1, no hook data. -/
 def Lp.decreaseParamsWith (t : U256) (x min0 min1 : Nat) : Bytes :=
-  wordOf t.toNat ++ wordOf x ++ wordOf min0 ++ wordOf min1 ++ wordOf 160 ++ wordOf 0
+  t.toBytes ++ wordOf x ++ wordOf min0 ++ wordOf min1 ++ wordOf 160 ++ wordOf 0
 
 /-- `abi.encode(actions, [decrease, takePair])`, the decrease with minima. -/
 def Lp.unlockDataWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) : Bytes :=
@@ -346,12 +404,19 @@ def Lp.transferCalldata (r : Address) (x : Nat) : Bytes := (wordOf selTransfer).
 
 /-! ### The words a withdrawal reads -/
 
-/-- The position manager's words a withdrawal reads, by their preimages: the token's owner,
-approval, subscriber and record, the owner's operator entries for `a`, and the pool's key. -/
-def Posm.listedPre (w : World) (t : U256) (a : Address) : List Bytes :=
+/-- The position manager's watched slots, with the owner and the filed key's preimage
+taken from the reading. -/
+def Posm.tokenPreimages (t : U256) (owner a : Address) (filed : Bytes) : List Bytes :=
   [Posm.tokenPre t Posm.ownerOfBase, Posm.tokenPre t Posm.approvedBase, Posm.tokenPre t Posm.subscriberBase,
-    Posm.tokenPre t Posm.infoBase, Posm.operatorInnerPre (Lp.owner w t), Posm.operatorPre (Lp.owner w t) a,
-    Posm.poolKeyPre w t]
+    Posm.tokenPre t Posm.infoBase, Posm.operatorInnerPre owner, Posm.operatorPre owner a, filed]
+
+/-- The preimages at a point in the execution. -/
+def Posm.listedPre (w : World) (t : U256) (a : Address) : List Bytes :=
+  Posm.tokenPreimages t (Lp.owner w t) a (Posm.poolKeyPre w t)
+
+/-- The preimages read from the state in an account proof. -/
+def Posm.listedPreAt (s : State) (t : U256) (a : Address) : List Bytes :=
+  Posm.tokenPreimages t (Lp.ownerAt s t) a (Posm.poolKeyPreAt s t)
 
 /-! ### A transaction that carries the request -/
 

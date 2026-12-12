@@ -1,3 +1,4 @@
+import Blanc.Chain.AddrWords
 import Blanc.Uniswap.V4.Proof.F7SkipCore
 import Blanc.Lift.UniswapV4.PoolManager.CallSites
 
@@ -179,7 +180,7 @@ theorem beforeHook_ran {F site resumed : Frame.Run.Node} {sp : Spawn} (frame : M
     rw [recipient] at small
     have bit := runs.2
     unfold hookHas at bit
-    rw [small_no_bits small _ (by split <;> decide)] at bit
+    rw [← addressWord_toNat, small_no_bits small _ (by split <;> decide)] at bit
     cases bit
 
 /-! ## The core from the resumed node -/

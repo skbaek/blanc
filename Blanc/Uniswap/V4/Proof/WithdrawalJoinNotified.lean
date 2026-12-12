@@ -107,10 +107,11 @@ theorem Lp.joinBooks_at_reached_ether {hist : History} {freshAt readAt : Nat}
   -- The seeds and their apartness.
   have wordsEq : Lp.positionWords W held.t =
       Lp.positionWords (stateWorld hist.runs[readAt].post.state) held.t := Lp.positionWords_congr same
-  have apartRead := apart inHist
+  have apartRead : WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state)
+      held.t held.owner (didSoFar landing ++ [attempt execution]) := apart inHist
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
-    · unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apartRead
+    · unfold WithdrawalSlotsApart WithdrawalSlotsApartState ManagerSlotsApartState AccountSlotsApart at apartRead
       have list : S ++ constantPres =
           (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
             hashedBy manager (didSoFar landing ++ [attempt execution]) ++
@@ -190,18 +191,10 @@ theorem Lp.joinBooks_at_reached_ether {hist : History} {freshAt readAt : Nat}
       exact ⟨state0, zero0⟩
   have listedS : ∀ i : Fin 2, ∀ pre ∈ listedPre (Lp.currency W held.t i) ∅ {Lp.position W held.t},
       pre ∈ S := by
-    intro i pre member
-    refine List.mem_append_right _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))
-    fin_cases i
-    · exact Finset.mem_union_left _ member
-    · exact Finset.mem_union_right _ member
+    exact fun _ _ member => List.mem_append_right _ (Lp.listed_mem_positionWords member)
   obtain ⟨facts, Gh, related, -⟩ := tokenState.coveredAt
   have listedPos : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S := by
-    intro pre member
-    refine listedS 0 pre ?_
-    unfold listedPre
-    exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-      ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
+    exact fun _ member => List.mem_append_right _ (Lp.read_mem_positionWords member)
   have ordered (holds : 0 < Lp.liquidity W held.t) :
       held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat := by
     have order := currencies_ordered_of_relOn related listedPos holds

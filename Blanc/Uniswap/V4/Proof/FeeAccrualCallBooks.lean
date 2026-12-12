@@ -319,7 +319,7 @@ theorem liquidityOnlyInOrder_of_poolBooks
         ∃ G, RelOn (managerHashed hist ++ listed) (stateWorld hist.runs[m].post.state) G) :
     LiquidityOnlyInOrder := by
   intro hist forks x k m mIn fresh later separated positive
-  obtain ⟨G, books⟩ := carried hist forks x.readPre k m mIn fresh later separated
+  obtain ⟨G, books⟩ := carried hist forks x.readPre k m mIn fresh later (managerHashesApart_iff.mp separated)
   exact (position_ticks_of_relOn books (fun _ member => List.mem_append_right _ member) positive).1
 
 end Blanc.V4.Headline
@@ -514,12 +514,11 @@ private theorem beforeCallback_reply {F u : Frame.Run.Node} {sel : Nat}
         (firstSpineReply F).bind selected := by
     rw [← firstCall_did_eq_spine F finished]
     unfold beforeCallback
-    split
-    · rename_i call after atCall
-      simp only [atCall, Option.map_some, Option.bind_some, selected]
+    cases firstCall (did F.run) with
+    | none => rfl
+    | some hit =>
+      simp only [Option.filter, Option.map_some, Option.bind_some, selected, decide_eq_true_eq]
       split <;> rfl
-    · rename_i noCall
-      simp only [noCall, Option.map_none, Option.bind_none]
   rw [view]
   unfold firstSpineReply beforeSpawn
   unfold updateNode at update
@@ -3126,7 +3125,7 @@ private theorem recordedOperation_feeSpan {key : PoolKey} {side : Side} {r : Tic
 theorem v4_fees_accrue_by_range_native : v4_fees_accrue_by_range := by
   intro hist forks key r side k m n ordered nIn fresh before live separated
   let listed := [key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi]
-  have spare : NoSlotCollision hist listed.toFinset := by simpa only [listed, List.toFinset_cons, List.toFinset_nil, Finset.insert_empty] using separated
+  have spare : NoSlotCollision hist listed.toFinset := managerHashesApart_iff.mp separated
   have books := poolBooks_fromFresh forks spare fresh
   have idListed : key.idPre ∈ listed := List.mem_cons_self
   have poolListed : poolPre key ∈ listed := List.mem_cons_of_mem _ List.mem_cons_self
@@ -3531,7 +3530,8 @@ private theorem retainedFrame_positionTicksLive
 approved fee-accrual statement, through the native recorded call view. -/
 theorem heldLiquidityKeepsTicks_of_modifyGross (modifyGross : ModifyLiquidityTickGrossLaw) :
     HeldLiquidityKeepsTicks := by
-  intro hist forks x ordered k m n mn nIn fresh km held separated item inInterval w observed
+  intro hist forks x ordered k m n mn nIn fresh km held apart item inInterval w observed
+  have separated := managerHashesApart_iff.mp apart
   obtain ⟨j, jIn, after, within, inBlock⟩ := mem_didAfter inInterval
   let block := hist.runs[j]
   have blockMem : block ∈ hist.runs := List.getElem_mem _

@@ -53,7 +53,7 @@ def BurnRemovesAll (hist : History) (start : Nat) : Prop :=
     calldataSelector c.f.message.context.calldata = selModifyLiquidity →
     (nodeWorldN c.node).state.getCode manager = managerCode →
     NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
-    (∀ inside after, (PoolOp.mk c.made inside after).liquidityAsked =
+    (∀ inside after, (⟨c.made, inside, after⟩ : PoolOp).liquidityAsked =
       -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
     positionLiquidity c.state.world (positionNamed c.made) = 0
 
@@ -279,9 +279,9 @@ theorem infoSlot_ne_ownerSlot {P : List Bytes} {ref : World} {t : U256} {a : Add
     have := congrArg U256.toNat h
     rwa [U256.toNat_toU256_of_lt (lt _), U256.toNat_toU256_of_lt (lt _)] at this
   have memI : Posm.tokenPre t Posm.infoBase ∈ P ++ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have memO : Posm.tokenPre t Posm.ownerOfBase ∈ P ++ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have zero : (0 : Nat) ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by decide))
   have same := (apart.1 _ memI _ memO 0 zero 0 zero e).1
   unfold Posm.tokenPre mapPre at same
@@ -300,7 +300,7 @@ whose filed key's preimage the position manager hashed in the history. -/
 theorem posmSlotsApart_of_ref {hist : History} {read ref : World} {t : U256} {a : Address}
     (apart : PosmSlotsApart hist read t a []) (owner : Lp.owner ref t = Lp.owner read t)
     (hashed : Posm.poolKeyPre ref t ∈ posmHashed hist) : PosmSlotsApart hist ref t a [] := by
-  unfold PosmSlotsApart AccountSlotsApart at *
+  unfold PosmSlotsApart PosmSlotsApartState AccountSlotsApart at *
   refine ⟨fun x hx y hy ne => apart.1 x (sub x hx) y (sub y hy) ne, fun x hx => apart.2 x (sub x hx)⟩
 where
   sub : ∀ x ∈ (hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)) ++ hashedBy Posm.addr [] ++
@@ -314,7 +314,7 @@ where
       · rw [e]
         exact List.mem_append_left _ (List.mem_append_left _ hashed)
       · refine List.mem_append_right _ ?_
-        unfold Posm.listedPre at hw ⊢
+        unfold Posm.listedPre Posm.tokenPreimages at hw ⊢
         rw [owner] at hw
         simp only [List.cons_append, List.mem_cons] at hw ⊢
         rcases hw with h | h | h | h | h | h | h | h

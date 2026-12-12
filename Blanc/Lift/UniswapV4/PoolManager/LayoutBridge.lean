@@ -281,7 +281,7 @@ theorem positionKeyBytes_eq (k : V4.PoolKey) (owner : Address) (tickLower tickUp
       Nat.mod_mod]
   rw [positionKeyBytes, V4.Pos.keyPre]
   simp only [toPos]
-  rw [hb, hb, wordOf_toNat]; rfl
+  rw [hb, hb]; rfl
 
 theorem positionKey_eq (k : V4.PoolKey) (owner : Address) (tickLower tickUpper salt : U256) :
     (positionKey owner tickLower tickUpper salt).toNat =
@@ -328,7 +328,7 @@ theorem claimSlot_eq (c h : Address) :
     rw [← hashSlot_mapPre_zero]
     simp only [hashSlot, Nat.add_zero]
     exact (Nat.mod_eq_of_lt (U256.toNat_lt _)).symm
-  rw [V4.claimOuterPre, hin, V4.currencyId, wordOf_toNat, hashSlot_mapPre_zero]
+  rw [V4.claimOuterPre, hin, addrWord, hashSlot_mapPre_zero]
 
 /-! ### Readers -/
 

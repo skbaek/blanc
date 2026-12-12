@@ -33,7 +33,9 @@ termination_by xs => sizeOf xs
 
 private theorem liquidity_mem {kept : Item} {liq : CallMade} (h : liq ∈ liquidityCallsC kept) :
     Item.call liq.call liq.inside liq.after ∈ everywhere [kept] := by
-  obtain ⟨item, hm, hv⟩ := List.mem_filterMap.mp (List.mem_filter.mp h).1
+  have hcall := (List.mem_filter.mp h).1
+  rw [contractCallsC_eq, contractCalls_eq, ← ownCallsC_eq] at hcall
+  obtain ⟨item, hm, hv⟩ := List.mem_filterMap.mp hcall
   cases item with
   | step => cases hv
   | call made inside after =>
@@ -62,9 +64,9 @@ termination_by xs => sizeOf xs
 private theorem onlyOp {prior : List Item} {kept : Item} {key : PoolKey} {liq : CallMade}
     (unique : liquidityCallsC kept = [liq]) (early : allEarly (prior ++ [kept]) = true)
     (onPool : isOpOn key liq.call = true) (one : (opsAmong (prior ++ [kept]) key).length = 1) :
-    opsAmong (prior ++ [kept]) key = [⟨liq.call, liq.inside, liq.after⟩] := by
+    opsAmong (prior ++ [kept]) key = [liq] := by
   have hmem := liquidity_mem (unique ▸ List.mem_singleton_self liq)
-  have seen : (⟨liq.call, liq.inside, liq.after⟩ : PoolOp) ∈ opsAmong (prior ++ [kept]) key := by
+  have seen : liq ∈ opsAmong (prior ++ [kept]) key := by
     apply List.mem_filterMap.mpr
     refine ⟨.call liq.call liq.inside liq.after, ?_, ?_⟩
     · rw [inEffectOrder, effectOrder_of_early _ early]
@@ -92,18 +94,18 @@ private theorem undisturbed_of_quiet {moments : List Moment} {x : Pos} {place co
   exact (of_decide_eq_true q).elim (fun hn => hn hl.1) (fun hn => hn hl.2)
 
 private def amountsFromB (moments : List Moment) (place count : Nat) (held : Holding) (ask : Ask)
-    (read start : World) (side : Side) : Bool :=
-  let x := Lp.position read held.t
+    (read : State) (start : World) (side : Side) : Bool :=
+  let x := Lp.positionAt read held.t
   match creditedFrom moments x side place count with
   | .ok credited => decide (Lp.owed start held.t ask.amount side.idx =
       Blanc.CL.principalDown side.idx ask.amount x.lo x.hi (sqrtPrice start x.key) (tick start x.key) +
-        (accruedGrowth read x side + credited).toNat * held.liquidity / 2 ^ 128)
+        (accruedGrowthInState read x side + credited).toNat * held.liquidity / 2 ^ 128)
   | _ => false
 
 /-- Check the conclusion with the unique removal as the first pool operation in the withdrawal's
 block. Completed blocks may contain swaps and other operations between the reading and removal. -/
 def paidAfterHistoryB (before : List Moment) (place : Nat) (held : Holding) (ask : Ask)
-    (read : World) (prior : List Item) (kept : Item) : Bool :=
+    (read : State) (prior : List Item) (kept : Item) : Bool :=
   let items := prior ++ [kept]
   let ops := opsAmong items held.pool
   let moments := before ++ ops.map .op
@@ -111,13 +113,13 @@ def paidAfterHistoryB (before : List Moment) (place : Nat) (held : Holding) (ask
   match liquidityCallsC kept with
   | [liq] =>
     allEarly items && isOpOn held.pool liq.call && decide (ops.length = 1) &&
-      decide (place ≤ before.length) && quietB moments (Lp.position read held.t) place count &&
+      decide (place ≤ before.length) && quietB moments (Lp.positionAt read held.t) place count &&
       decide (Lp.liquidity liq.call.start held.t = held.liquidity) &&
       bothSides (amountsFromB moments place count held ask read liq.call.start)
   | _ => false
 
 theorem paidAfterHistory_of_check {before : List Moment} {place : Nat} {held : Holding}
-    {ask : Ask} {read : World} {prior : List Item} {kept : Item}
+    {ask : Ask} {read : State} {prior : List Item} {kept : Item}
     (h : paidAfterHistoryB before place held ask read prior kept = true) :
     PaidFromReading held ask read (before ++ (opsAmong (prior ++ [kept]) held.pool).map .op)
       place kept := by
@@ -127,7 +129,7 @@ theorem paidAfterHistory_of_check {before : List Moment} {place : Nat} {held : H
   · rename_i liq unique
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨early, onPool⟩, one⟩, bound⟩, quiet⟩, liquidity⟩, sides⟩ := h
-    refine ⟨before.length - place, ⟨liq.call, liq.inside, liq.after⟩,
+    refine ⟨before.length - place, liq,
       ⟨?_, (liquidityCallsC_eq _).symm.trans unique⟩, undisturbed_of_quiet quiet, liquidity, ?_⟩
     · rw [show place + (before.length - place) = before.length by omega,
         List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, onlyOp unique early onPool one]
@@ -143,7 +145,7 @@ theorem paidAfterHistory_of_check {before : List Moment} {place : Nat} {held : H
 
 abbrev paidAtFirstB := paidAfterHistoryB [] 0
 
-theorem paidAtFirst_of_check {held : Holding} {ask : Ask} {read : World} {prior : List Item}
+theorem paidAtFirst_of_check {held : Holding} {ask : Ask} {read : State} {prior : List Item}
     {kept : Item} (h : paidAtFirstB held ask read prior kept = true) :
     PaidFromReading held ask read ((opsAmong (prior ++ [kept]) held.pool).map .op) 0 kept :=
   paidAfterHistory_of_check h

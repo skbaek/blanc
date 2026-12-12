@@ -158,7 +158,7 @@ theorem hook_of_prefix {cd A d : Bytes} {p w : U256} {n : Nat}
 /-- **The increase's and the decrease's arguments from the headline's parameters**: the token, the
 liquidity word and the hook data. -/
 theorem incDec_of_params {cd d : Bytes} {p t : U256} {l m0 m1 : Nat}
-    (pre : wordOf t.toNat ++ wordOf l ++ wordOf m0 ++ wordOf m1 ++ wordOf 160 ++ Lp.abiBytes d <+:
+    (pre : t.toBytes ++ wordOf l ++ wordOf m0 ++ wordOf m1 ++ wordOf 160 ++ Lp.abiBytes d <+:
       cd.drop p.toNat)
     (short : cd.length < 2 ^ 32) (hd : d.length < 2 ^ 32) :
     Bytes.toU256 (cd.sliceD p.toNat 32 0) = t ∧
@@ -166,13 +166,13 @@ theorem incDec_of_params {cd d : Bytes} {p t : U256} {l m0 m1 : Nat}
       cd.sliceD (hookOff cd p (Bytes.toU256 [128])).toNat
         (hookLen cd p (Bytes.toU256 [128])).toNat 0 = d := by
   have w0 : Bytes.toU256 (cd.sliceD p.toNat 32 0) = t := by
-    rw [← U256.length_toBytes (Nat.toU256 t.toNat),
+    rw [← U256.length_toBytes t,
       sliceD_split pre (X := []) (by simp only [List.nil_append, List.append_assoc]; rfl) (q := p.toNat) rfl]
-    rw [U256.toU256_toBytes, toU256_toNat]
+    rw [U256.toU256_toBytes]
   have w1 : Bytes.toU256 (cd.sliceD (p + Bytes.toU256 [32]).toNat 32 0) = Nat.toU256 l := by
-    rw [word_at pre short (X := wordOf t.toNat) (W := wordOf l)
+    rw [word_at pre short (X := t.toBytes) (W := wordOf l)
       (by simp only [List.append_assoc]; rfl) (U256.length_toBytes _)
-      (by rw [wordOf, U256.length_toBytes]; decide)]
+      (by rw [U256.length_toBytes]; decide)]
     unfold wordOf
     rw [U256.toU256_toBytes]
   refine ⟨w0, w1, hook_of_prefix pre short rfl ?_ hd⟩
@@ -284,7 +284,6 @@ theorem mint_join {cd : Bytes} {p I L T : U256} {key : PoolKey} {lo hi : TickInd
   rw [k0, k1, k2, k3, k4, m, and_mask160_addr, and_mask160_addr, and_mask160_addr, f24,
     signextend_intW, tick8, tick32, hL, w7, hook, hsel, off]
   unfold PoolKey.idPre Lp.abiBytes intWord addrWord wordOf
-  rw [toU256_toNat]
   simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.flatten_cons,
     List.flatten_nil, List.append_nil, List.append_assoc]
   rfl

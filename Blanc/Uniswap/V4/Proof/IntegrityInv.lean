@@ -137,8 +137,7 @@ theorem SameBooks.owner {w w' : World} (same : SameBooks w w') (t : U256) :
 
 theorem SameBooks.approved {w w' : World} (same : SameBooks w w') (t : U256) :
     Lp.approved w' t = Lp.approved w t := by
-  unfold Lp.approved
-  rw [same.1]
+  exact congrArg wordAddr (same.1 (tokenSlot t Posm.approvedBase))
 
 theorem SameBooks.subscriber {w w' : World} (same : SameBooks w w') (t : U256) :
     Lp.subscriber w' t = Lp.subscriber w t := by
@@ -147,7 +146,7 @@ theorem SameBooks.subscriber {w w' : World} (same : SameBooks w w') (t : U256) :
 
 theorem SameBooks.isOperator {w w' : World} (same : SameBooks w w') (h a : Address) :
     Lp.IsOperator w' h a ↔ Lp.IsOperator w h a := by
-  unfold Lp.IsOperator
+  simp only [isOperator_iff_slot]
   rw [same.1]
 
 theorem SameBooks.filedUnder {w w' : World} (same : SameBooks w w') (p : Nat) :
@@ -177,7 +176,7 @@ theorem SameBooks.hasSubscriber {w w' : World} (same : SameBooks w w') (t : U256
 
 theorem SameBooks.approvedOrOwner {w w' : World} (same : SameBooks w w') (a : Address) (t : U256) :
     Lp.ApprovedOrOwner w' a t ↔ Lp.ApprovedOrOwner w a t := by
-  unfold Lp.ApprovedOrOwner
+  simp only [approvedOrOwner_iff_passes, Passes]
   rw [same.owner, same.approved, same.isOperator]
 
 theorem SameBooks.samePosition {w w' : World} (same : SameBooks w w') {t : U256} {read : World}
@@ -186,6 +185,7 @@ theorem SameBooks.samePosition {w w' : World} (same : SameBooks w w') {t : U256}
   refine ⟨(same.owner t).trans owner, (same.position t).trans position,
     (same.liquidity t).trans liquidity, fun side => ?_, (same.hasSubscriber t).trans has,
     (same.subscriber t).trans sub, (congrArg (· / 2 ^ 8) (same.info t)).trans info⟩
+  change Blanc.V4.positionLast w' (Lp.position w' t) side.idx = _
   rw [same.position, same.positionLast]
   exact last side
 

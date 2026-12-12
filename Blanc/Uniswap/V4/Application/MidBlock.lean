@@ -136,6 +136,7 @@ theorem tried_start_nonce {hist : History} (landing : BlockInProgress hist) {a :
     (tried : TriedInNext landing tx admitted execution c) :
     (c.made.call.start.state.get a).nonce = (hist.now.state.get a).nonce := by
   obtain ⟨admittedNext, ⟨prep, f, ⟨hprep, refund, htop⟩, hex⟩, member⟩ := tried
+  rw [← callsTried_allTried] at member
   obtain ⟨hnonce, hcode⟩ := landing_plainKept landing plain sendsNone noDelegation
   have hpre : ¬ landing.block.rules.isPrecompile a := plain.2.2.1 _ landing.fork_mem
   have hsender : admitted.sender ≠ a := by
@@ -149,7 +150,7 @@ theorem tried_start_nonce {hist : History} (landing : BlockInProgress hist) {a :
     plain.1 hc hsender (transaction_admitted_sender_nonce admittedNext)
     (noDelegationHere tx List.mem_cons_self) hprep htop hex
   have seen := callsTried_mem [] [allTried execution] c member
-  simp only [allTried, ownCall, everywhere, List.append_nil, List.mem_cons] at seen
+  simp only [allTried, topCall, everywhere, List.append_nil, List.mem_cons] at seen
   rcases seen with same | inner
   · rw [Item.call.injEq] at same
     rw [same.1]

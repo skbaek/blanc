@@ -32,7 +32,10 @@ theorem TriedInNext.inside {hist : History} {landing : BlockInProgress hist}
     {outer inner : CallTried} (tried : TriedInNext landing tx admitted execution outer)
     (nested : inner ∈ callsTried outer.before outer.made.inside) :
     TriedInNext landing tx admitted execution inner :=
-  ⟨tried.1, tried.2.1, callsTried_inside nested _ _ tried.2.2⟩
+  ⟨tried.1, tried.2.1, by
+    rcases List.mem_cons.mp tried.2.2 with rfl | seen
+    · exact List.mem_cons_of_mem _ nested
+    · exact List.mem_cons_of_mem _ (callsTried_inside nested _ _ seen)⟩
 
 /-- Every instruction directly in the trace runs in the parent context. -/
 theorem tried_step_context {r : Frame.Running} {e : Frame.Run.End}

@@ -88,18 +88,31 @@ theorem Headline.TokenState.congr {S S' : List Bytes} (same : ∀ x, x ∈ S ↔
 /-- **The manager's words a withdrawal of a position touches**, at a world: the position manager's
 two delta words in the pool's currencies, and the tick-bitmap words of the range's two ticks. -/
 noncomputable def Lp.withdrawalWords (w : World) (t : U256) : List Bytes :=
-  [deltaPre Posm.addr (Lp.poolKey w t).currency0, deltaPre Posm.addr (Lp.poolKey w t).currency1,
-    bitmapPre (Lp.poolKey w t) (Blanc.CL.TickBitmap.position
-      (Blanc.CL.TickBitmap.compress (Lp.position w t).lo.val (Lp.poolKey w t).tickSpacing.val)).1,
-    bitmapPre (Lp.poolKey w t) (Blanc.CL.TickBitmap.position
-      (Blanc.CL.TickBitmap.compress (Lp.position w t).hi.val (Lp.poolKey w t).tickSpacing.val)).1]
+  withdrawalWordsFor (Lp.position w t)
 
 /-- **The manager's words that hold a position**, at a world: what its pool's two currencies
 record for it (its pool, its ticks, its record, the protocol fees), then the words a withdrawal of
 it touches. `ManagerSlotsApart` lists them at the world the position is read in. -/
 noncomputable def Lp.positionWords (w : World) (t : U256) : List Bytes :=
-  (listedPre (Lp.currency w t 0) ∅ {Lp.position w t} ∪
-    listedPre (Lp.currency w t 1) ∅ {Lp.position w t}).toList ++ Lp.withdrawalWords w t
+  managerPositionWords (Lp.position w t)
+
+theorem Lp.read_mem_positionWords {w : World} {t : U256} {x : Bytes}
+    (member : x ∈ (Lp.position w t).readPre) : x ∈ Lp.positionWords w t :=
+  List.mem_append_left _ (List.mem_append_left _ member)
+
+theorem Lp.listed_mem_positionWords {w : World} {t : U256} {x : Bytes} {i : Fin 2}
+    (member : x ∈ listedPre (Lp.currency w t i) ∅ {Lp.position w t}) :
+    x ∈ Lp.positionWords w t := by
+  simp only [listedPre, Finset.mem_insert, Finset.mem_union, Finset.mem_biUnion,
+    Finset.notMem_empty, false_and, exists_false, false_or, Finset.mem_singleton,
+    exists_eq_left, List.mem_toFinset] at member
+  rcases member with rfl | read
+  · refine List.mem_append_left _ (List.mem_append_right _ ?_)
+    unfold Lp.currency
+    split
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ List.mem_cons_self
+  · exact Lp.read_mem_positionWords read
 
 /-- **The seeds of a withdrawal sent as a transaction**: what the manager hashed in the history,
 in the block so far and in what the transaction's call tried, and the words that hold the
@@ -113,9 +126,7 @@ noncomputable def Lp.landingSeeds {hist : History} (landing : BlockInProgress hi
 the same words. -/
 theorem Lp.positionWords_congr {w w' : World} {t : U256}
     (same : Lp.position w t = Lp.position w' t) : Lp.positionWords w t = Lp.positionWords w' t := by
-  have key : Lp.poolKey w t = Lp.poolKey w' t := congrArg Pos.key same
-  unfold Lp.positionWords Lp.withdrawalWords Lp.currency
-  rw [key, same]
+  exact congrArg managerPositionWords same
 
 /-- **A pool holding a position with liquidity has its currencies in order**, under a related
 ghost whose seeds list the position's words: its pool is not uninitialised (the masked position
@@ -213,10 +224,11 @@ theorem Lp.joinBooks_of_landing {hist : History} {freshAt readAt : Nat}
   -- The seeds and their apartness.
   have wordsEq : Lp.positionWords W held.t =
       Lp.positionWords (stateWorld hist.runs[readAt].post.state) held.t := Lp.positionWords_congr same
-  have apartRead := apart inHist
+  have apartRead : WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state)
+      held.t held.owner (didSoFar landing ++ [attempt execution]) := apart inHist
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
-    · unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apartRead
+    · unfold WithdrawalSlotsApart WithdrawalSlotsApartState ManagerSlotsApartState AccountSlotsApart at apartRead
       have list : S ++ constantPres =
           (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
             hashedBy manager (didSoFar landing ++ [attempt execution]) ++
@@ -284,18 +296,10 @@ theorem Lp.joinBooks_of_landing {hist : History} {freshAt readAt : Nat}
       exact ⟨state0, zero0⟩
   have listedS : ∀ i : Fin 2, ∀ pre ∈ listedPre (Lp.currency W held.t i) ∅ {Lp.position W held.t},
       pre ∈ S := by
-    intro i pre member
-    refine List.mem_append_right _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))
-    fin_cases i
-    · exact Finset.mem_union_left _ member
-    · exact Finset.mem_union_right _ member
+    exact fun _ _ member => List.mem_append_right _ (Lp.listed_mem_positionWords member)
   obtain ⟨facts, Gh, related, -⟩ := tokenState.coveredAt
   have listedPos : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S := by
-    intro pre member
-    refine listedS 0 pre ?_
-    unfold listedPre
-    exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-      ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
+    exact fun _ member => List.mem_append_right _ (Lp.read_mem_positionWords member)
   have ordered (holds : 0 < Lp.liquidity W held.t) :
       held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat := by
     have order := currencies_ordered_of_relOn related listedPos holds

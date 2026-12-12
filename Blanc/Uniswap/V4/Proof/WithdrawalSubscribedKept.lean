@@ -32,9 +32,11 @@ noncomputable def Lp.selectedIn (sel : Nat) (items : List Item) : List CallMade 
   (callsAmong (ownCalls items)).filter fun c => decide (ByPosmToManager sel c.call)
 
 theorem liquidityCallsIn_eq_selectedIn (run : Item) :
-    liquidityCallsIn run = Lp.selectedIn selModifyLiquidity [run] := rfl
+    liquidityCallsIn run = Lp.selectedIn selModifyLiquidity [run] := by
+  rw [liquidityCallsIn, contractCalls_eq, Lp.selectedIn]
 
-theorem takesIn_eq_selectedIn (run : Item) : takesIn run = Lp.selectedIn selTake [run] := rfl
+theorem takesIn_eq_selectedIn (run : Item) : takesIn run = Lp.selectedIn selTake [run] := by
+  rw [takesIn, contractCalls_eq, Lp.selectedIn]
 
 theorem ownCalls_append' (left right : List Item) :
     ownCalls (left ++ right) = ownCalls left ++ ownCalls right := by

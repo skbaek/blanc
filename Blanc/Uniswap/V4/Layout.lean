@@ -3,6 +3,7 @@ import Jaune.MessageCall.KeccakFacts
 import Blanc.CL.Swap
 import Blanc.Chain.Slots
 import Blanc.Chain.Account
+import Blanc.Chain.StorageWord
 import Blanc.Uniswap.V4.Code
 
 /-!
@@ -134,7 +135,7 @@ deriving DecidableEq
 tickUpper, salt)`, the ticks as three-byte two's complement. -/
 def Pos.keyPre (p : Pos) : Bytes :=
   (addrWord p.owner).drop 12 ++ (wordOf (Blanc.CL.wrapU 24 p.lo)).drop 29 ++
-    (wordOf (Blanc.CL.wrapU 24 p.hi)).drop 29 ++ wordOf p.salt.toNat
+    (wordOf (Blanc.CL.wrapU 24 p.hi)).drop 29 ++ p.salt.toBytes
 
 /-- The position key. -/
 def Pos.key32 (p : Pos) : Nat := keccakN p.keyPre
@@ -151,12 +152,12 @@ def feesPre (c : Address) : Bytes := mapPre (addrWord c) 1
 def protocolFeesAccrued (w : World) (c : Address) : Nat := sload manager w (hashSlot (feesPre c) 0)
 
 /-- The ERC-6909 id of a currency: `uint256(uint160(c))`. -/
-def currencyId (c : Address) : Nat := c.toU256.toNat
+def currencyId (c : Address) : Nat := c.toNat
 
 /-- Preimages of `balanceOf[h][id]`: the inner `keccak(h ‖ 4)` and the outer `keccak(id ‖ inner)`. -/
 def claimInnerPre (h : Address) : Bytes := mapPre (addrWord h) 4
 def claimOuterPre (h : Address) (c : Address) : Bytes :=
-  mapPre (wordOf (currencyId c)) (keccakN (claimInnerPre h))
+  mapPre (addrWord c) (keccakN (claimInnerPre h))
 
 /-- The ERC-6909 claim balance of holder `h` in currency `c`. -/
 def claimBalance (w : World) (c : Address) (h : Address) : Nat :=
@@ -193,6 +194,10 @@ def liquidity (w : World) (k : PoolKey) : Nat := bits (sload manager w ((poolBas
 /-- Preimage of the tick record of tick `t`. -/
 def tickPre (k : PoolKey) (t : Int) : Bytes := mapPre (intWord t) ((poolBase k + 4) % 2 ^ 256)
 
+/-- A tick's gross liquidity, the low 128 bits of its first storage word. -/
+def tickLiquidityGrossAt (s : State) (k : PoolKey) (t : Int) : Nat :=
+  bits (storageWord manager s (hashSlot (tickPre k t) 0)) 0 128
+
 /-- A tick record, `ticks[t]`: gross liquidity (low 128 bits), net liquidity (high 128 bits,
 int128), and the two outside growths. -/
 def tickInfo (w : World) (k : PoolKey) (t : Int) : Blanc.CL.TickInfo :=
@@ -210,6 +215,14 @@ def bitmapWord (w : World) (k : PoolKey) (pos : Int) : Nat := sload manager w (h
 
 /-- Preimage of a position's record. -/
 def positionPre (p : Pos) : Bytes := mapPre (wordOf p.key32) ((poolBase p.key + 6) % 2 ^ 256)
+
+/-- A position's liquidity in persistent storage, the low 128 bits of its first word. -/
+def positionLiquidityAt (s : State) (p : Pos) : Nat :=
+  bits (storageWord manager s (hashSlot (positionPre p) 0)) 0 128
+
+/-- A position's fee snapshot in persistent storage, the next word on each side. -/
+def positionLastAt (s : State) (p : Pos) (i : Fin 2) : Nat :=
+  storageWord manager s (hashSlot (positionPre p) (1 + i.val))
 
 /-- A position's liquidity (uint128). -/
 def positionLiquidity (w : World) (p : Pos) : Nat := bits (sload manager w (hashSlot (positionPre p) 0)) 0 128
@@ -230,6 +243,15 @@ def poolView (w : World) (k : PoolKey) : Blanc.CL.PoolView where
   tickSpacing := k.tickSpacing
   bitmap := bitmapWord w k
   ticks := tickInfo w k
+
+/-- The fee growth inside `[lo, hi)` on side `i`, read from persistent state. -/
+def feeGrowthInsideInState (s : State) (k : PoolKey) (i : Fin 2) (lo hi : Int) : Nat :=
+  let read := storageWord manager s
+  let currentTick := Blanc.CL.wrapI 24 (bits (read (poolBase k)) 160 24)
+  let globalGrowth := read ((poolBase k + 1 + i.val) % 2 ^ 256)
+  let outsideGrowth (t : Int) :=
+    if i = 0 then read (hashSlot (tickPre k t) 1) else read (hashSlot (tickPre k t) 2)
+  Blanc.CL.getFeeGrowthInside currentTick lo hi globalGrowth (outsideGrowth lo) (outsideGrowth hi)
 
 /-- The fee growth inside `[lo, hi)` on side `i`, as `Pool.getFeeGrowthInside` computes it from the
 stored tick, the global growth and the two ticks' outside growths, wrapping at 256 bits (the raw
@@ -336,7 +358,7 @@ def balanceDeltaPart (x : Nat) (i : Fin 2) : Int :=
   if i = 0 then Blanc.CL.wrapI 128 (bits x 128 128) else Blanc.CL.wrapI 128 (bits x 0 128)
 
 /-- A hook's permission bit (`Hooks.hasPermission`: the address's low bits). -/
-def hookHas (hooks : Address) (bit : Nat) : Bool := (bits (hooks.toU256.toNat) bit 1) = 1
+def hookHas (hooks : Address) (bit : Nat) : Bool := (bits hooks.toNat bit 1) = 1
 
 /-- `BEFORE_SWAP_RETURNS_DELTA_FLAG = 1 << 3`. -/
 def beforeSwapReturnsDeltaBit : Nat := 3

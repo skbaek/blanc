@@ -22,15 +22,15 @@ open WidenedRequest (held ask)
 Matching those words to the actual block end still uses `HoldingSlotsAgree`. -/
 theorem holding_tx115 : Withdrawal.heldAsB BlockEnd.reading held = true := by
   apply (Withdrawal.heldAsB_iff _ _).mpr
-  have info : Posm.info BlockEnd.reading held.t =
+  have info : Posm.infoAt BlockEnd.reading held.t =
       0x98316e8405502774a5d0a0761276b5d26505a8195c19051698fcfd40fcef8800 := by decide +kernel
-  have pool : Lp.poolKey BlockEnd.reading held.t = held.pool := by
-    rw [Lp.poolKey, info]
+  have pool : Lp.poolKeyAt BlockEnd.reading held.t = held.pool := by
+    rw [Lp.poolKeyAt, Posm.poolKeyPreAt, info]
     decide +kernel
   refine ⟨by decide, by decide +kernel, pool, ?_, ?_⟩
-  · rw [Lp.liquidity, Lp.position, pool, info]
+  · rw [Lp.liquidityAt, Lp.positionAt, pool, info]
     decide +kernel
-  · rw [Lp.hasSubscriber, info]
+  · rw [Lp.hasSubscriberAt, info]
     decide +kernel
 
 private theorem input_hex : txInputHex = WidenedRequest.txData := by

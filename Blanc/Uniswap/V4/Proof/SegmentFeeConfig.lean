@@ -123,7 +123,7 @@ private theorem poolPre_ne_claimOuterPre {P : List Bytes} (apart : PreApart P)
   have hpre := (apart.1 _ houter _ hkey 0 (mem_slotOffsets (by decide)) 0 (mem_slotOffsets (by decide)) heq).1
   have hword := congrArg (fun x => wordAt x 1) hpre
   unfold claimOuterPre poolPre at hword
-  rw [wordAt_mapPre_snd (by unfold wordOf; exact U256.length_toBytes _)
+  rw [wordAt_mapPre_snd (by unfold addrWord; exact U256.length_toBytes _)
       (by unfold keccakN; exact U256.toNat_lt _),
     wordAt_mapPre_snd (by unfold wordOf; exact U256.length_toBytes _) (by decide)] at hword
   rw [keccakN_eq_hashSlot] at hword

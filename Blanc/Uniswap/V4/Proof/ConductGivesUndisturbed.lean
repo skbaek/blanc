@@ -181,16 +181,16 @@ theorem op_mem_opsIn_of_blockEndPlace_le (hist : History) (key : PoolKey) (fresh
     cases at_
   have freshIn : freshAt < hist.runs.length := by omega
   let g : Block.Run hist.cfg → List Moment := fun block =>
-    (opsIn block key).map .op ++ [.blockEnd (stateWorld block.post.state)]
+    (opsIn block key).map .op ++ [.blockEnd block.post.state]
   let D := hist.runs.drop (freshAt + 1)
   have split : momentsOnPool hist key freshAt =
-      ([Moment.blockEnd (stateWorld hist.runs[freshAt].post.state)] ++
+      ([Moment.blockEnd hist.runs[freshAt].post.state] ++
         (D.take (m - freshAt)).flatMap g) ++ (D.drop (m - freshAt)).flatMap g := by
     unfold momentsOnPool
     rw [List.getElem?_eq_getElem freshIn, List.append_assoc, ← List.flatMap_append,
       List.take_append_drop]
     rfl
-  have len : ([Moment.blockEnd (stateWorld hist.runs[freshAt].post.state)] ++
+  have len : ([Moment.blockEnd hist.runs[freshAt].post.state] ++
       (D.take (m - freshAt)).flatMap g).length = blockEndPlace hist key freshAt m + 1 := by
     unfold blockEndPlace
     rw [List.length_append, List.length_singleton, List.length_flatMap, Nat.add_comm]
@@ -223,21 +223,20 @@ position manager sends the manager has the position's number as salt. A moment f
 block `readAt` on that is an operation is a call of a block after it (`mem_opsIn`), and a liquidity
 call on `Lp.position read t` is such a call with that salt. -/
 theorem v4_conduct_gives_undisturbed_proved : v4_conduct_gives_undisturbed := by
-  intro hist freshAt posmFreshAt readAt t read forks placed existing quiet noZero slots callers
+  intro hist freshAt posmFreshAt readAt t readIn readState forks placed observed quiet noZero slots callers
+  let read := stateWorld readState
+  have existing : ExistsAtBlockEnd hist readAt t read := ⟨⟨readIn, rfl⟩, observed⟩
   have runs := codeStaysStatement posmDelegatesToSelf hist freshAt posmFreshAt readAt forks placed
     (posmCodeHeldStatement hist freshAt posmFreshAt readAt forks placed)
   have callsBack := managerCallbackStatement hist freshAt posmFreshAt readAt forks placed
   have forwards := managerForwards hist freshAt posmFreshAt readAt forks placed
   have filed : KeyFiled read t := keyFiled_of_poolKey rfl existing.2.2
-  obtain ⟨readIn, readEq⟩ := existing.1
   have all : ∀ later : Nat, readAt ≤ later → ∀ inHist : later < hist.runs.length,
       IntegrityInvIn hist [] read t (stateWorld hist.runs[later].post.state) := by
     intro later le
     induction later, le using Nat.le_induction with
     | base =>
       intro inHist
-      have atRead : stateWorld (hist.runs[readAt]'inHist).post.state = read := readEq.symm
-      rw [atRead]
       exact integrityInv_read hist read t
     | succ n le ih =>
       intro inHist

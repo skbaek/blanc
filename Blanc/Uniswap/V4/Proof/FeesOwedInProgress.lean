@@ -28,12 +28,6 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof Blanc.Lift
 open Blanc.Lift.UniswapV4.PoolManager
 
-/-- **The hash premise reads its preimages by membership**: preimages kept apart stay apart in any
-list of their members. -/
-theorem SlotsApart.mono {plain : Nat} {P Q : List Bytes} (apart : SlotsApart plain P)
-    (sub : ∀ x ∈ Q, x ∈ P) : SlotsApart plain Q :=
-  ⟨fun x hx y hy ne => apart.1 x (sub x hx) y (sub y hy) ne, fun x hx => apart.2 x (sub x hx)⟩
-
 /-- **The ghost relation where the history ends**: with the manager fresh at the end of block `k`
 and its slots kept apart over the history and `listed`, the manager's code is in place where the
 history ends and the pool books are related there. -/
@@ -146,25 +140,17 @@ theorem didSoFar_opChain_as_read {hist : History} (forks : UnderManagerForks his
       (∃ G, RelOn S (stateWorld hist.now.state) G) ∧ (∃ G', RelOn S landing.world G') ∧
       OpChain S (Lp.poolKey w t) (stateWorld hist.now.state) landing.world
         (opsOf (Lp.poolKey w t) (didSoFar landing)) := by
-  unfold ManagerSlotsApart at apart
+  unfold ManagerSlotsApart ManagerSlotsApartState managerPositionWords at apart
   refine ⟨_, ?_, ?_, didSoFar_opChain_of_slotsApart forks fresh landing rootsOK apart
     (fun x member => List.mem_append_right _ member) ?_⟩
   · intro x member
-    refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
-      (Finset.mem_toList.mpr ?_)))
-    refine Finset.mem_union_left _ ?_
-    unfold listedPre
-    exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-      ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr member⟩))
+    exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ member)))
   · refine SlotsApart.preApart hist (SlotsApart.mono apart fun x member => ?_)
       (fun x member => List.mem_append_right _ member)
     rcases List.mem_append.mp member with inS | inConst
     · exact inS
     · exact List.mem_append_right _ (List.mem_append_right _ inConst)
-  · refine List.mem_append_left _ (List.mem_append_left _ (Finset.mem_toList.mpr ?_))
-    refine Finset.mem_union_left _ ?_
-    unfold listedPre
-    exact Finset.mem_insert_of_mem (Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-      ⟨_, Finset.mem_singleton_self _, List.mem_toFinset.mpr (List.mem_cons_self)⟩))
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ List.mem_cons_self))
 
 end Blanc.V4.Headline

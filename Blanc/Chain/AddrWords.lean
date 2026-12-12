@@ -35,6 +35,11 @@ def WordAddrWord1Statement : Prop :=
 
 /-! ## Proofs -/
 
+/-- Widening an address to an EVM word preserves its numeric value. -/
+theorem addressWord_toNat (a : Address) : a.toU256.toNat = a.toNat := by
+  simp only [Address.toU256, U256.toNat, U128.toNat, Address.toNat, UInt32.toNat_toUInt64,
+    UInt64.toNat_zero, Nat.zero_shiftLeft, Nat.zero_or]
+
 theorem addrWord_length (a : Address) : (addrWord a).length = 32 := U256.length_toBytes _
 
 theorem toU256_addrWord (a : Address) : Bytes.toU256 (addrWord a) = a.toU256 := U256.toU256_toBytes _

@@ -1,3 +1,4 @@
+import Blanc.Chain.StorageWord
 import Blanc.Uniswap.V4.Headline.WithdrawalCall
 
 /-!
@@ -141,17 +142,18 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
 /-! ## 0. What both statements share -/
 
-/-- **At the end of block `freshAt` the token records no allowance from the manager** to any spender
-(rule 1 of the seven). -/
-def NoAllowanceAt (B : RuleBook) (hist : History) (freshAt : Nat) : Prop :=
+private def noAllowanceAt (allowance : State → Address → Address → Nat)
+    (hist : History) (freshAt : Nat) : Prop :=
   ∀ (kIn : freshAt < hist.runs.length) (spender : Address),
-    B.allowance (stateWorld hist.runs[freshAt].post.state) manager spender = 0
+    allowance hist.runs[freshAt].post.state manager spender = 0
+
+private def balancesWithin (balance : Address → Nat) (cap : Nat) : Prop :=
+  ∃ holders : Finset Address, (∀ a, a ∉ holders → balance a = 0) ∧ holders.sum balance ≤ cap
 
 /-- **The balances a token records are covered by `cap`** in a world: finitely many accounts hold
 a balance, and together they hold at most `cap`. -/
 def BalancesWithin (T : Token) (w : World) (cap : Nat) : Prop :=
-  ∃ holders : Finset Address, (∀ a, a ∉ holders → T.balance w a = 0) ∧
-    holders.sum (fun a => T.balance w a) ≤ cap
+  balancesWithin (T.balance w) cap
 
 /-- **At the end of block `j` the code at `a` is `code`.** An account proof against the block's
 state root shows the hash of the code there; the bytes are checked against that hash. -/
@@ -177,27 +179,33 @@ def TriedOutside (tok : Address) {hist : History} (landing : BlockInProgress his
 /-- WETH's address on mainnet. -/
 def weth : Address := 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2
 
+private def wethBalance (s : State) (a : Address) : Nat :=
+  storageWord weth s (hashSlot (mapPre (addrWord a) 3) 0)
+
 /-- **WETH's balances**: `balanceOf`, the mapping at slot 3 of its storage. -/
 def wethToken : Token where
   addr := weth
   addr_ne_zero := by decide +kernel
   reads := [weth]
-  balance w a := sload weth w (hashSlot (mapPre (addrWord a) 3) 0)
+  balance w := wethBalance w.state
   balance_lt _ _ := U256.toNat_lt _
   balance_local w w' same := by
     funext a
-    unfold sload
+    unfold wethBalance storageWord State.getStorage
     rw [same weth (List.mem_singleton_self _)]
+
+private def wethAllowance (s : State) (owner spender : Address) : Nat :=
+  storageWord weth s
+    (hashSlot (mapPre (addrWord spender) (hashSlot (mapPre (addrWord owner) 4) 0)) 0)
 
 /-- **WETH with its allowances**: `allowance`, the mapping of mappings at slot 4. -/
 def wethBook : RuleBook where
   token := wethToken
   allowanceReads := [weth]
-  allowance w owner spender :=
-    sload weth w (hashSlot (mapPre (addrWord spender) (hashSlot (mapPre (addrWord owner) 4) 0)) 0)
+  allowance w := wethAllowance w.state
   allowance_local w w' same := by
     funext owner spender
-    unfold sload
+    unfold wethAllowance storageWord State.getStorage
     rw [same weth (List.mem_singleton_self _)]
 
 /-- The number of WETH's plain storage slots: its name, symbol and decimals, and the bases of its
@@ -208,8 +216,8 @@ def wethPlainSlots : Nat := 5
 creation: it credits a balance only against ether it receives. -/
 def WethBackedAt (hist : History) (freshAt : Nat) : Prop :=
   ∀ kIn : freshAt < hist.runs.length,
-    BalancesWithin wethToken (stateWorld hist.runs[freshAt].post.state)
-      (hist.runs[freshAt].post.state.get weth).balance.toNat
+    let state := hist.runs[freshAt].post.state
+    balancesWithin (wethBalance state) (state.get weth).balance.toNat
 
 /-- **What the WETH statement takes about WETH and the chain.**
 
@@ -222,7 +230,7 @@ def WethBackedAt (hist : History) (freshAt : Nat) : Prop :=
    of it. -/
 def WethGiven (code : ByteArray) (hist : History) (freshAt : Nat) (landing : BlockInProgress hist) :
     Prop :=
-  CodeAtBlockEnd hist freshAt weth code ∧ NoAllowanceAt wethBook hist freshAt ∧
+  CodeAtBlockEnd hist freshAt weth code ∧ noAllowanceAt wethAllowance hist freshAt ∧
     WethBackedAt hist freshAt ∧ EtherFits hist freshAt landing
 
 /-- **WETH's storage slots are kept apart**, for a payment to `r`: what the code at WETH's address
@@ -316,54 +324,88 @@ def usdcPlainSlots : Nat := 19
 
 /-- **The word USDC keeps for an account**: its balance in the low 255 bits and its blacklist
 flag in the top bit (the mapping at slot 9). -/
-def usdcWord (w : World) (a : Address) : Nat := sload usdc w (hashSlot (mapPre (addrWord a) 9) 0)
+def usdcWordAt (s : State) (a : Address) : Nat :=
+  storageWord usdc s (hashSlot (mapPre (addrWord a) 9) 0)
+
+/-- USDC's account word during execution. -/
+def usdcWord (w : World) (a : Address) : Nat := usdcWordAt w.state a
+
+private def usdcBalance (s : State) (a : Address) : Nat :=
+  usdcWordAt s a % 2 ^ 255
 
 /-- **USDC's balances**: the low 255 bits of the account's word. -/
 def usdcToken : Token where
   addr := usdc
   addr_ne_zero := by decide +kernel
   reads := [usdc]
-  balance w a := usdcWord w a % 2 ^ 255
+  balance w := usdcBalance w.state
   balance_lt _ _ := Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos 255))
     (Nat.pow_le_pow_right (by decide) (by decide))
   balance_local w w' same := by
     funext a
-    unfold usdcWord sload
+    unfold usdcBalance usdcWordAt storageWord State.getStorage
     rw [same usdc (List.mem_singleton_self _)]
+
+/-- **What is hashed for the slot of the allowance `owner` has given `spender`** in USDC (the
+mapping of mappings at slot 10). `usdcBook.allowance` reads the word at its hash. -/
+def usdcAllowancePre (owner spender : Address) : Bytes :=
+  mapPre (addrWord spender) (hashSlot (mapPre (addrWord owner) 10) 0)
+
+private def usdcAllowance (s : State) (owner spender : Address) : Nat :=
+  storageWord usdc s (hashSlot (usdcAllowancePre owner spender) 0)
 
 /-- **USDC with its allowances**: the mapping of mappings at slot 10. -/
 def usdcBook : RuleBook where
   token := usdcToken
   allowanceReads := [usdc]
-  allowance w owner spender :=
-    sload usdc w (hashSlot (mapPre (addrWord spender) (hashSlot (mapPre (addrWord owner) 10) 0)) 0)
+  allowance w := usdcAllowance w.state
   allowance_local w w' same := by
     funext owner spender
-    unfold sload
+    unfold usdcAllowance storageWord State.getStorage
     rw [same usdc (List.mem_singleton_self _)]
 
 /-- **USDC is wired as read**: the proxy's implementation is the named one, and its admin the
 named one. -/
-def UsdcWired (w : World) : Prop :=
-  sload usdc w usdcImplSlot = usdcImpl.toNat ∧ sload usdc w usdcAdminSlot = usdcAdmin.toNat
+def UsdcWiredAt (s : State) : Prop :=
+  storageWord usdc s usdcImplSlot = usdcImpl.toNat ∧ storageWord usdc s usdcAdminSlot = usdcAdmin.toNat
+
+/-- USDC's wiring during execution. -/
+def UsdcWired (w : World) : Prop := UsdcWiredAt w.state
 
 /-- **USDC is initialized at version 3**: the `initialized` flag (the byte beside the master
 minter in slot 8) is set, and `_initializedVersion` (the low byte of slot 18) is 3. Each of the
 implementation's four initializers stops at its guard: `initialize` asks that the flag be clear,
 `initializeV2` that the version be 0, `initializeV2_1` that it be 1, and `initializeV2_2` that it
 be 2. -/
-def UsdcInitialized (w : World) : Prop :=
-  sload usdc w 8 / 2 ^ 160 % 2 ^ 8 ≠ 0 ∧ sload usdc w 18 % 2 ^ 8 = 3
+def UsdcInitializedAt (s : State) : Prop :=
+  storageWord usdc s 8 / 2 ^ 160 % 2 ^ 8 ≠ 0 ∧ storageWord usdc s 18 % 2 ^ 8 = 3
+
+/-- USDC's initialization status during execution. -/
+def UsdcInitialized (w : World) : Prop := UsdcInitializedAt w.state
+
+private abbrev usdcOpen (pauseWord managerWord recipientWord : Nat) : Prop :=
+  pauseWord / 2 ^ 160 % 2 ^ 8 = 0 ∧ managerWord < 2 ^ 255 ∧ recipientWord < 2 ^ 255
 
 /-- **USDC is open to the manager and to `r`**: it is not paused (the flag beside the pauser in
 slot 1), and neither account is blacklisted. -/
+def UsdcOpenAt (s : State) (r : Address) : Prop :=
+  usdcOpen (storageWord usdc s 1) (usdcWordAt s manager) (usdcWordAt s r)
+
+/-- USDC's availability during execution. -/
 def UsdcOpen (w : World) (r : Address) : Prop :=
-  sload usdc w 1 / 2 ^ 160 % 2 ^ 8 = 0 ∧ usdcWord w manager < 2 ^ 255 ∧ usdcWord w r < 2 ^ 255
+  usdcOpen (sload usdc w 1) (usdcWord w manager) (usdcWord w r)
+
+private abbrev usdcUsable (openForPayment : Prop) (supply : Nat) : Prop :=
+  openForPayment ∧ supply < 2 ^ 127
 
 /-- **USDC is usable** for a payment to `r`: open to the manager and to `r`, and with a total
 supply (slot 11) below `2^127` base units. -/
+def UsdcUsableAt (s : State) (r : Address) : Prop :=
+  usdcUsable (UsdcOpenAt s r) (storageWord usdc s 11)
+
+/-- USDC's usability during execution. -/
 def UsdcUsable (w : World) (r : Address) : Prop :=
-  UsdcOpen w r ∧ sload usdc w 11 < 2 ^ 127
+  usdcUsable (UsdcOpen w r) (sload usdc w 11)
 
 /-- **USDC's admin sends nothing from block `freshAt` up to the call.** Conduct, of one named
 party: whoever holds the admin's key.
@@ -400,31 +442,30 @@ def UsdcRead (proxyCode implCode checkerCode : ByteArray) (hist : History) (fres
     CodeAtBlockEnd hist freshAt usdcImpl implCode ∧
     CodeAtBlockEnd hist freshAt usdcSignatureChecker checkerCode ∧
     (∃ kIn : freshAt < hist.runs.length,
-      UsdcWired (stateWorld hist.runs[freshAt].post.state) ∧
-        UsdcInitialized (stateWorld hist.runs[freshAt].post.state)) ∧
-    ∃ mIn : readAt < hist.runs.length, UsdcUsable (stateWorld hist.runs[readAt].post.state) r
+      let state := hist.runs[freshAt].post.state
+      UsdcWiredAt state ∧ UsdcInitializedAt state) ∧
+    ∃ mIn : readAt < hist.runs.length, UsdcUsableAt hist.runs[readAt].post.state r
 
 /-- **What is taken of USDC from its creation**, at the end of block `freshAt`: it records no
 allowance from the manager, and its balances are covered by its total supply. -/
 def UsdcFromCreation (hist : History) (freshAt : Nat) : Prop :=
-  NoAllowanceAt usdcBook hist freshAt ∧
+  noAllowanceAt usdcAllowance hist freshAt ∧
     ∀ kIn : freshAt < hist.runs.length,
-      BalancesWithin usdcToken (stateWorld hist.runs[freshAt].post.state)
-        (sload usdc (stateWorld hist.runs[freshAt].post.state) 11)
+      let state := hist.runs[freshAt].post.state
+      balancesWithin (usdcBalance state) (storageWord usdc state 11)
 
 /-! ### USDC's books from one reading of its whole storage (proposed, statement only) -/
 
-/-- **What is hashed for the slot of the allowance `owner` has given `spender`** in USDC (the
-mapping of mappings at slot 10). `usdcBook.allowance` reads the word at its hash. -/
-def usdcAllowancePre (owner spender : Address) : Bytes :=
-  mapPre (addrWord spender) (hashSlot (mapPre (addrWord owner) 10) 0)
-
-/-- **USDC's whole storage is listed**, in a world: every storage word that is not zero sits at one
+/-- **USDC's whole storage is listed**: every storage word that is not zero sits at one
 of USDC's plain slots or at the hash of a listed preimage (the bytes hashed for a slot; the proxy's
 two named slots are listed by their names). -/
-def UsdcStorageListed (w : World) (listed : List Bytes) : Prop :=
-  ∀ slot < 2 ^ 256, sload usdc w slot ≠ 0 →
+def UsdcStorageListedAt (s : State) (listed : List Bytes) : Prop :=
+  ∀ slot < 2 ^ 256, storageWord usdc s slot ≠ 0 →
     slot < usdcPlainSlots ∨ ∃ pre ∈ listed, slot = keccakN pre
+
+/-- USDC's storage listing in an execution world. -/
+def UsdcStorageListed (w : World) (listed : List Bytes) : Prop :=
+  UsdcStorageListedAt w.state listed
 
 /-- **What is read of USDC's whole storage at the end of block `freshAt`.** Read, once: the words
 of USDC's storage that are not zero, each with the bytes hashed for its slot, rebuilt into the
@@ -439,11 +480,11 @@ what shows that nothing is left out.
 def UsdcStorageReadAt (hist : History) (freshAt : Nat) (listed : List Bytes)
     (holders : Finset Address) : Prop :=
   ∃ kIn : freshAt < hist.runs.length,
-    UsdcStorageListed (stateWorld hist.runs[freshAt].post.state) listed ∧
+    let state := hist.runs[freshAt].post.state
+    UsdcStorageListedAt state listed ∧
     (∀ spender : Address, usdcAllowancePre manager spender ∉ listed) ∧
     (∀ a : Address, mapPre (addrWord a) 9 ∈ listed → a ∈ holders) ∧
-    holders.sum (fun a => usdcToken.balance (stateWorld hist.runs[freshAt].post.state) a)
-      ≤ sload usdc (stateWorld hist.runs[freshAt].post.state) 11
+    holders.sum (usdcBalance state) ≤ storageWord usdc state 11
 
 /-- **The listed slots are kept apart from every balance word and from every allowance of the
 manager** (`SlotsApart`), each account and each spender taken on its own against the list. How it
@@ -636,7 +677,7 @@ def usdcTransferGasHeld : Nat := 24232
 /-- **The recipient already holds USDC where each payment to it starts**: in what the call tried,
 its word is not zero in the world each of the manager's `transfer`s of USDC to it starts in. -/
 def RecipientHoldsAtPayment (r : Address) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ∀ amount,
+  ∀ c ∈ contractCalls [run], ∀ amount,
     IsManagerCall (.transfer usdc r amount) c.call → usdcWord c.call.start r ≠ 0
 
 /-- **What is chosen for a payment in USDC**, for the payments in what the call tried (`run`).

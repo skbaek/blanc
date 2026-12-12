@@ -152,18 +152,6 @@ The seven rules, each as its own definition, and their form over any stretch of 
 
 /-! ## 2. The withdrawal's call, and the calls the two contracts made in it -/
 
-/-- A call, with what its callee's code did and the world its caller resumed in. -/
-structure CallMade where
-  call : Call
-  inside : List Item
-  after : World
-
-/-- The calls among a list of items (its own, not those inside them), in order. -/
-def callsAmong (items : List Item) : List CallMade :=
-  items.filterMap fun
-    | .call made inside after => some ⟨made, inside, after⟩
-    | .step _ => none
-
 open Classical in
 /-- **The calls the two contracts made**, in the order they were made: every call in the list,
 and, inside a call whose callee is the manager or the position manager (running its own code),
@@ -174,6 +162,25 @@ noncomputable def ownCalls : List Item → List Item
   | .call made inside after :: rest =>
     .call made inside after ::
       ((if Lp.Ours made.message.context then ownCalls inside else []) ++ ownCalls rest)
+
+open Classical in
+/-- Calls made by the two contracts, in preorder, stopping at outside code. -/
+noncomputable def contractCalls : List Item → List CallMade
+  | [] => []
+  | .step _ :: rest => contractCalls rest
+  | .call made inside after :: rest =>
+    ⟨made, inside, after⟩ ::
+      ((if Lp.Ours made.message.context then contractCalls inside else []) ++ contractCalls rest)
+
+/-- The typed traversal agrees with the original item traversal and projection. -/
+theorem contractCalls_eq (items : List Item) :
+    contractCalls items = callsAmong (ownCalls items) := by
+  induction items using ownCalls.induct with
+  | case1 => simp only [contractCalls, ownCalls, callsAmong, List.filterMap_nil]
+  | case2 _ _ ih => simpa only [contractCalls, ownCalls] using ih
+  | case3 made inside after rest ihInside ihRest =>
+    simp only [contractCalls, ownCalls, callsAmong, List.filterMap_cons, List.filterMap_append]
+    split <;> simp_all only [callsAmong, List.filterMap_nil, List.nil_append]
 
 /-- **A call tried in a transaction, with what had been done before it.** -/
 structure CallTried where
@@ -195,18 +202,18 @@ the payment breaks `TokenPaysOut`. -/
 noncomputable def CallMade.attempt (c : CallMade) : Item :=
   .call c.call (keeping Lp.Ours c.inside) c.after
 
-/-- **The transaction's own call**: its top-level call, with everything its code tried, kept or
-not. Nothing was done before it in the transaction. -/
-def ownCall (execution : TopLevel.Execution) : CallTried where
-  before := []
-  made :=
-    { call := ⟨none, execution.frame.message, true, execution.running.state.world, execution.settled⟩
-      inside := tried execution.run
-      after := settledWorld execution }
+/-- The transaction's top-level call, including everything its code tried. -/
+def topCall (execution : TopLevel.Execution) : CallMade where
+  call := ⟨none, execution.frame.message, true, execution.running.state.world, execution.settled⟩
+  inside := tried execution.run
+  after := settledWorld execution
 
-/-- **What the transaction's call tried** (`CallMade.attempt` of its own call). What the
-withdrawal did, in the conclusion, is read from `executionDid`, which lists what was kept. -/
-noncomputable def attempt (execution : TopLevel.Execution) : Item := (ownCall execution).made.attempt
+/-- The transaction tried its own call first, with nothing done before it. -/
+def ownCall (execution : TopLevel.Execution) : CallTried := ⟨[], topCall execution⟩
+
+/-- What the transaction tried, with outside calls accounted for as in `CallMade.attempt`.
+The conclusion reads what was kept from `executionDid`. -/
+noncomputable def attempt (execution : TopLevel.Execution) : Item := (topCall execution).attempt
 
 /-- **A call the position manager made to the manager**, selecting `sel`. -/
 def ByPosmToManager (sel : Nat) (made : Call) : Prop :=
@@ -216,7 +223,7 @@ def ByPosmToManager (sel : Nat) (made : Call) : Prop :=
 open Classical in
 /-- **The withdrawal's takes**: the position manager's calls of the manager's `take`. -/
 noncomputable def takesIn (run : Item) : List CallMade :=
-  (callsAmong (ownCalls [run])).filter fun c => decide (ByPosmToManager selTake c.call)
+  (contractCalls [run]).filter fun c => decide (ByPosmToManager selTake c.call)
 
 /-- **The withdrawal's payments**: the calls the manager's takes made, in order. -/
 noncomputable def paymentsIn (run : Item) : List CallMade :=
@@ -228,7 +235,7 @@ the calls the two contracts' own code made (`ownCalls`: what outside code did in
 looked at, so a position-manager frame entered from a token, a hook or a subscriber is not
 counted). In a withdrawal they are its removals; in an addition, its additions. -/
 noncomputable def liquidityCallsIn (run : Item) : List CallMade :=
-  (callsAmong (ownCalls [run])).filter fun c => decide (ByPosmToManager selModifyLiquidity c.call)
+  (contractCalls [run]).filter fun c => decide (ByPosmToManager selModifyLiquidity c.call)
 
 /-! ## 3. The payments -/
 
@@ -321,13 +328,13 @@ def EtherPaymentAnswers (r : Address) (gas depth : Nat) (c : CallMade) : Prop :=
 calls the two contracts made answers as asked (`TransferAnswers`). Nothing is asked of any other
 call. The calls are read from what was tried, so a `transfer` that reverts breaks this. -/
 def TokenPaysOut (B : RuleBook) (r : Address) (gas depth : Nat) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), TransferAnswers B r gas depth c
+  ∀ c ∈ contractCalls [run], TransferAnswers B r gas depth c
 
 /-- **The recipient's code takes ether in what a call tried**: every payment of ether to the
 recipient among the calls the two contracts made answers as asked (`EtherPaymentAnswers`). Nothing
 is asked of any other call. -/
 def EtherPaysOut (r : Address) (gas depth : Nat) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), EtherPaymentAnswers r gas depth c
+  ∀ c ∈ contractCalls [run], EtherPaymentAnswers r gas depth c
 
 /-! ## 5. The hash premise of a withdrawal -/
 
@@ -354,38 +361,56 @@ def AccountSlotsApart (acct : Address) (plain : Nat) (hist : History) (run : Lis
   SlotsApart plain
     ((hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct run ++ watched)
 
-/-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
-history and in `run`, with the storage words that hold position `t` of world `w` in the manager
-(its liquidity and fee snapshots, and what its pool's two currencies record), the position
-manager's two delta words in the pool's currencies, the two tick-bitmap words of the position's
-range, and the manager's constants. -/
-def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=
-  let position := Lp.position w t
-  let key := Lp.poolKey w t
-  -- The bitmap word holding a tick's bit: `TickBitmap.position` of the compressed tick.
+/-- The delta and bitmap words a withdrawal touches. -/
+def withdrawalWordsFor (position : Pos) : List Bytes :=
+  let key := position.key
   let bitmapWord (tick : Int) : Bytes :=
     bitmapPre key (Blanc.CL.TickBitmap.position
       (Blanc.CL.TickBitmap.compress tick key.tickSpacing.val)).1
-  let managerWords := (listedPre (Lp.currency w t 0) ∅ {position} ∪
-    listedPre (Lp.currency w t 1) ∅ {position}).toList
-  let withdrawalWords := [deltaPre Posm.addr key.currency0, deltaPre Posm.addr key.currency1,
+  [deltaPre Posm.addr key.currency0, deltaPre Posm.addr key.currency1,
     bitmapWord position.lo.val, bitmapWord position.hi.val]
-  AccountSlotsApart manager plainSlots hist run (managerWords ++ withdrawalWords ++ constantPres)
+
+/-- The manager's position, protocol fee and withdrawal words. Both currencies
+share the same pool, ticks and position record. -/
+def managerPositionWords (position : Pos) : List Bytes :=
+  (position.readPre ++ [feesPre position.key.currency0, feesPre position.key.currency1]) ++
+    withdrawalWordsFor position
+
+/-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
+history and in `run`, with the storage words that hold position `t` at state `s` in the manager
+(its liquidity and fee snapshots, and what its pool's two currencies record), the position
+manager's two delta words in the pool's currencies, the two tick-bitmap words of the position's
+range, and the manager's constants. -/
+def ManagerSlotsApartState (hist : History) (s : State) (t : U256) (run : List Item) : Prop :=
+  AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.positionAt s t) ++ constantPres)
+
+/-- The manager's storage slots are kept apart for the position in an execution world. -/
+def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=
+  ManagerSlotsApartState hist w.state t run
 
 /-- **The position manager's storage slots for a position are kept apart**: what the position
-manager hashed in the history and in `run`, with the storage words that hold position `t` in world
-`w` (its owner, its approved address, its subscriber, its record, its pool's key, and the operator
+manager hashed in the history and in `run`, with the storage words that hold position `t` in state
+`s` (its owner, its approved address, its subscriber, its record, its pool's key, and the operator
 word of its owner for account `a`) and the position manager's lock constant. -/
-def PosmSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) : Prop :=
+def PosmSlotsApartState (hist : History) (s : State) (t : U256) (a : Address) (run : List Item) : Prop :=
   AccountSlotsApart Posm.addr Posm.plainSlots hist run
-    (Posm.listedPre w t a ++ [asciiBytes "LockedBy"])
+    (Posm.listedPreAt s t a ++ [asciiBytes "LockedBy"])
+
+/-- The position manager's storage slots are kept apart for the position in an execution world. -/
+def PosmSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) : Prop :=
+  PosmSlotsApartState hist w.state t a run
 
 /-- **The hash premise of a withdrawal**: for the manager and for the position manager, what it
 hashed in the history and in `run`, the storage words that hold position `t` in world `w` (with
 the operator word of account `a`), and its constants are kept apart. -/
+def WithdrawalSlotsApartState (hist : History) (s : State) (t : U256) (a : Address) (run : List Item) :
+    Prop :=
+  ManagerSlotsApartState hist s t run ∧ PosmSlotsApartState hist s t a run
+
+/-- The hash premise of a withdrawal for a position in an execution world. -/
 def WithdrawalSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) :
     Prop :=
-  ManagerSlotsApart hist w t run ∧ PosmSlotsApart hist w t a run
+  WithdrawalSlotsApartState hist w.state t a run
 
 /-! ## 6. What is read at past blocks' ends -/
 
@@ -440,19 +465,19 @@ structure Holding where
   /-- Whether it has a subscriber. -/
   subscribed : Bool
 
-/-- **In world `w` the position is held as `held` says**: it exists, and its owner, pool, liquidity
+/-- **In state `s` the position is held as `held` says**: it exists, and its owner, pool, liquidity
 and subscriber flag are `held`'s (`ownerOf(t)`, `getPoolAndPositionInfo(t)`,
 `getPositionLiquidity(t)`; the flag is the low byte of the position's info, which
 `getPoolAndPositionInfo(t)` returns with the pool). -/
-def HeldAs (w : World) (held : Holding) : Prop :=
-  held.owner ≠ 0 ∧ Lp.owner w held.t = held.owner ∧ Lp.poolKey w held.t = held.pool ∧
-    Lp.liquidity w held.t = held.liquidity ∧ Lp.hasSubscriber w held.t = held.subscribed
+def HeldAs (s : State) (held : Holding) : Prop :=
+  held.owner ≠ 0 ∧ Lp.ownerAt s held.t = held.owner ∧ Lp.poolKeyAt s held.t = held.pool ∧
+    Lp.liquidityAt s held.t = held.liquidity ∧ Lp.hasSubscriberAt s held.t = held.subscribed
 
 /-- **At the end of block `readAt` the position is held as `held` says.** Anyone can read it there
 and check the reading by account proofs of the two contracts' storage against the block's state
 root. -/
 def HeldAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : Prop :=
-  ∃ inHist : readAt < hist.runs.length, HeldAs (stateWorld hist.runs[readAt].post.state) held
+  ∃ inHist : readAt < hist.runs.length, HeldAs hist.runs[readAt].post.state held
 
 /-- **At the end of block `readAt`, a position with a subscriber has its subscriber's address
 recorded**: if the flag `held` reads is set, the position manager's subscriber word for the
@@ -461,7 +486,7 @@ when that word is zero, and the flag alone does not give it. (Added on 2026-12-1
 decision; a history invariant tying the flag to the word may replace it later.) -/
 def SubscriberSetAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : Prop :=
   held.subscribed = true → ∀ inHist : readAt < hist.runs.length,
-    Lp.subscriber (stateWorld hist.runs[readAt].post.state) held.t ≠ 0
+    Lp.subscriberAt hist.runs[readAt].post.state held.t ≠ 0
 
 /-- **A pool the statement covers**: its hook has no callback at removal time (bits 8 and 9 of
 its address are clear; a hook with one can refuse a removal), and neither of its currencies is one
@@ -546,7 +571,7 @@ def selMulticall : Nat := selector "multicall(bytes[])"
 
 /-- **The unsubscribe call** for position `t`: it removes the position's subscriber. The
 subscriber is told, with a fixed allowance of gas, and cannot stop it: its failure is ignored. -/
-def unsubscribeCall (t : U256) : Bytes := (wordOf selUnsubscribe).drop 28 ++ wordOf t.toNat
+def unsubscribeCall (t : U256) : Bytes := (wordOf selUnsubscribe).drop 28 ++ t.toBytes
 
 /-- **Two calls bundled into one**: `multicall` with the two calls' data. The position manager
 runs them in order, as the sender, and all or nothing. -/
@@ -584,7 +609,7 @@ theorem requestOf_eq_withdrawalWith (w : World) (held : Holding) (ask : Ask)
     (pool : Lp.poolKey w held.t = held.pool) (sub : held.subscribed = false) :
     requestOf held ask = Lp.withdrawalWith w held.t ask.amount ask.deadline ask.min0.val ask.min1.val
       ask.recipientWord := by
-  simp only [requestOf, sub, Bool.false_eq_true, if_false, removalCallWith, Lp.withdrawalWith, ← pool]
+  simp only [requestOf, sub, Bool.false_eq_true, ite_false, removalCallWith, Lp.withdrawalWith, ← pool]
   rfl
 
 /-- **The recipient fits.** Chosen. 1. It is neither contract, nor `1` or `2`. 2. If the request
@@ -711,7 +736,7 @@ def LeftAlone (t : U256) (items : List Item) : Prop :=
 outside code called by the two contracts does (the subscriber being told of its removal, a token,
 the recipient). -/
 def LeftAloneInside (t : U256) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context → LeftAlone t c.inside
+  ∀ c ∈ contractCalls [run], ¬ Lp.Ours c.call.message.context → LeftAlone t c.inside
 
 /-- **No call reaches the position manager from the zero address**, in what code did. The position
 manager's own check lets a caller at the zero address act on any position with no approved
@@ -794,7 +819,7 @@ to outside code in it, from the world that call starts in to the world its calle
 It is asked call by call, not over the whole call, because a call that fails is undone as a whole:
 the balances go back, which no rule about a token's code speaks of. -/
 def KeepsRulesInside (B : RuleBook) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context →
+  ∀ c ∈ contractCalls [run], ¬ Lp.Ours c.call.message.context →
     RulesOver B c.call.start [.call c.call c.inside c.after] c.after
 
 /-- **The token's accounts are where it says, and hold code.** How it is settled: read, at the end
@@ -869,7 +894,7 @@ has no code, and its nonce is not zero. An account proof against the block's sta
 both. -/
 def PlainAtBlockEnd (hist : History) (j : Nat) (a : Address) : Prop :=
   ∃ inHist : j < hist.runs.length, (hist.runs[j].post.state.getCode a).size = 0 ∧
-    (hist.runs[j].post.state.get a).nonce ≠ 0
+    hist.runs[j].post.state.getNonce a ≠ 0
 
 /-- **The recipient is a plain account and stays one**, so a payment of ether to it runs no code
 and cannot fail.
@@ -925,8 +950,8 @@ purpose is a near-collision, about `2^126` hash computations. -/
 def SlotsApartAsRead (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (held : Holding) (attempted : Item) : Prop :=
   ∀ inHist : readAt < hist.runs.length,
-    WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state) held.t held.owner
-      (didSoFar landing ++ [attempted])
+    let s := hist.runs[readAt].post.state
+    WithdrawalSlotsApartState hist s held.t held.owner (didSoFar landing ++ [attempted])
 
 /-- **What is virtually certain from the reading to the withdrawal and inside it.** 1. No call
 reaches the position manager from the zero address. 2. The hash premise, for the position as read. -/

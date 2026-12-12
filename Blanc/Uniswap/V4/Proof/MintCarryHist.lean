@@ -459,7 +459,8 @@ theorem positionLiquidity_freshAt {hist : History} (forks : UnderManagerForks hi
     (fresh : FreshAtBlockEnd hist freshAt) {p : Pos} (noCollision : NoSlotCollision hist p.readPre.toFinset)
     (inHist : freshAt < hist.runs.length) :
     positionLiquidity (stateWorld hist.runs[freshAt].post.state) p = 0 := by
-  obtain ⟨liquidity, -, -⟩ := v4_fees_owed_headline_native hist forks p .token0 freshAt fresh noCollision
+  obtain ⟨liquidity, -, -⟩ := v4_fees_owed_headline_native hist forks p .token0 freshAt fresh
+        (managerHashesApart_iff.mpr noCollision)
   have atBase := liquidity _ _ (momentsOnPool_blockEndPlace hist p.key freshAt freshAt (Nat.le_refl _) inHist)
   have first : blockEndPlace hist p.key freshAt freshAt = 0 := by
     unfold blockEndPlace

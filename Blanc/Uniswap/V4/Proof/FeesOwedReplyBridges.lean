@@ -118,8 +118,9 @@ theorem feesReported_eq_lpFeesOwed {hist : History} (forks : UnderManagerForks h
     feesReported out side = Lp.feesOwed op.reads t side.idx := by
   subst record
   have reported := (v4_fees_owed_headline_native hist forks (Lp.position op.reads t) side freshAt
-    fresh separated).2.1 place op atPlace named
+    fresh (managerHashesApart_iff.mpr separated)).2.1 place op atPlace named
   rw [feesReported_of_poolOp reported reply, Lp.feesOwed_eq_feesOwed side distinct]
+  rfl
 
 /-- **A liquidity call in any chain of moments reports `Lp.feesOwed`**: `feesReported_eq_lpFeesOwed`
 over a chain of moments from a fresh manager (`feesOwed_of_momentChain`), the form a chain through
@@ -138,5 +139,6 @@ theorem feesReported_eq_lpFeesOwed_of_chain {S : List Bytes} {key : PoolKey}
   have reported := (feesOwed_of_momentChain hfresh apart chain keyed listed side).2.1 place op
     atPlace named
   rw [feesReported_of_poolOp reported reply, Lp.feesOwed_eq_feesOwed side distinct]
+  rfl
 
 end Blanc.V4.Headline

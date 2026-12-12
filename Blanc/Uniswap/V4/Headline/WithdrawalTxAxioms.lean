@@ -12,3 +12,5 @@ The check is the pinned Jaune's from-scratch walk (`#expect_axioms`, module `Axi
 #expect_axioms Blanc.V4.Headline.Lp.withdrawalTx_feeMarket [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.Lp.withdrawalTx_carries [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.Lp.withdrawalIntrinsic_eq [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.contractCalls_eq [propext, Classical.choice, Quot.sound]

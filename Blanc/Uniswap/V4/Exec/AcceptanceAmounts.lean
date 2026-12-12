@@ -41,7 +41,7 @@ def BothPayments (execution : TopLevel.Execution) : Prop :=
     PaysToken usdcBook token WidenedRequest.held.owner 36466184
 
 theorem both_payments_tx115 {hist : History} {landing : BlockInProgress hist}
-    {execution : TopLevel.Execution} {unused : RuleBook} {read : World}
+    {execution : TopLevel.Execution} {unused : RuleBook} {read : State}
     {moments : List Moment} {place : Nat}
     (withdrawn : Withdrawn ⟨unused, usdcBook⟩ WidenedRequest.held pricedAsk landing tx execution)
     (paid : PaidFromReading WidenedRequest.held pricedAsk read moments place (executionDid execution))

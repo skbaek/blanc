@@ -173,14 +173,14 @@ private theorem operatorWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a
   let h := Lp.owner ref t
   have watchedInner : pairPre h.toU256 5 ∈ watchedPre ref t a := by
     change Posm.operatorInnerPre h ∈ watchedPre ref t a
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
   have preEq : Posm.operatorPre h a = pairPre a.toU256 (keccakTwoWords h.toU256 5) := by
     unfold Posm.operatorPre Posm.operatorInnerPre mapPre addrWord pairPre keccakN keccakTwoWords keccakBytes
     rw [wordOf_toNat]
     rfl
   have watchedOuter : pairPre a.toU256 (keccakTwoWords h.toU256 5) ∈ watchedPre ref t a := by
     rw [← preEq]
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
   change StoreTo F w (hashSlot (Posm.operatorPre h a) 0) at store
   rw [preEq] at store
   have sameInner {owner base : U256} (seen : pairPre owner base ∈ ownHashes F)
@@ -238,11 +238,11 @@ private theorem approvalStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
   constructor
   · intro w store
     have h := plain w Posm.ownerOfBase (by decide)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]) store
     exact ((by decide : Posm.ownerOfBase.toU256 ≠ 4) h.2.1).elim
   · intro w store
     have h := plain w Posm.approvedBase (by decide)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     refine Or.inl ⟨?_, w, ⟨store.1, spine_self_mem w⟩, ?_, h.2.2⟩
     · rw [h.1]
       exact List.mem_cons_self
@@ -252,17 +252,17 @@ private theorem approvalStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
     exact Or.inl (operatorWrite apart (evidence w store.1 store.2.1) store).1
   · intro w store
     have h := plain w Posm.subscriberBase (by decide)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     exact ((by decide : Posm.subscriberBase.toU256 ≠ 4) h.2.1).elim
   · intro w store
     have h := plain w Posm.infoBase (by decide)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     exact ((by decide : Posm.infoBase.toU256 ≠ 4) h.2.1).elim
   · intro w j bound store
     let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
     have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
     have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     unfold filedSlot at store
     rw [preEq] at mem store
     have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
@@ -344,7 +344,7 @@ theorem approval_entries_sparesOwner : PosmSparesOwnerOn (· ∈ rowB2a) := by
   have preEq : Posm.tokenPre t Posm.ownerOfBase = pairPre t Posm.ownerOfBase.toU256 :=
     Posm.tokenPre_eq t _
   have mem : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]
   rw [preEq] at mem
   unfold tokenSlot at store
   rw [preEq] at store
@@ -366,7 +366,7 @@ theorem approval_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2a) := by
   refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
   · have preEq : Posm.tokenPre t Posm.infoBase = pairPre t Posm.infoBase.toU256 := Posm.tokenPre_eq t _
     have mem : Posm.tokenPre t Posm.infoBase ∈ watchedPre ref t a := by
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     rw [preEq] at mem
     unfold tokenSlot at store
     rw [preEq] at store
@@ -380,7 +380,7 @@ theorem approval_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2a) := by
   · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
     have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
     have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     unfold filedSlot at store
     rw [preEq] at mem store
     have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
@@ -418,7 +418,7 @@ theorem approval_entries_name {F : Frame.Run.Node} (member : entrySelector F ∈
     have mem : Posm.tokenPre t b ∈ watchedPre ref t a := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at which
       rcases which with rfl | rfl | rfl | rfl <;>
-        simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+        simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     have preEq : Posm.tokenPre t b = pairPre t b.toU256 := Posm.tokenPre_eq t b
     rw [preEq] at mem
     unfold tokenSlot at store

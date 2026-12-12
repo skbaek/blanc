@@ -203,7 +203,7 @@ theorem word_ne_of_not_about {act : PosmAction} {t : U256} (about : ¬ act.About
     rcases code with e | e | e | e <;> rw [e] <;> decide
   have n2 : act.code ≠ 0x02 := by rcases code with e | e | e | e <;> rw [e] <;> decide
   have n5 : act.code ≠ 0x05 := by rcases code with e | e | e | e <;> rw [e] <;> decide
-  have named : ¬ (act.params.length < 32 ∨ act.params.take 32 = wordOf t.toNat) :=
+  have named : ¬ (act.params.length < 32 ∨ act.params.take 32 = t.toBytes) :=
     fun h => about ⟨settles, n2, n5, h⟩
   have long : 32 ≤ act.params.length := by
     by_contra lt
@@ -213,7 +213,7 @@ theorem word_ne_of_not_about {act : PosmAction} {t : U256} (about : ¬ act.About
   intro e
   apply named
   refine Or.inr ?_
-  rw [wordOf, toU256_toNat, ← e, Bytes.toBytes_toU256 _ (by rw [List.length_take]; omega)]
+  rw [← e, Bytes.toBytes_toU256 _ (by rw [List.length_take]; omega)]
 
 /-- **The loop's knowledge of a round, from the request**: a round reading the code of an action
 of `acts`, none of which is about `t`, at the offset of its parameters, meets `TokOk`. -/

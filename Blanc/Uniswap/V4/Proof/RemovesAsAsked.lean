@@ -181,7 +181,7 @@ theorem removeCalldata_words (p : Pos) (ask : RemoveAsk) :
       (p.key.hooks.toU256.toBytes ++ ((Nat.toU256 (Blanc.CL.wrapU 256 p.lo.val)).toBytes ++
       ((Nat.toU256 (Blanc.CL.wrapU 256 p.hi.val)).toBytes ++
       ((Nat.toU256 (Blanc.CL.wrapU 256 (-(ask.liquidity.val : Int)))).toBytes ++
-      ((Nat.toU256 p.salt.toNat).toBytes ++ (wordOf 0x140 ++ Lp.abiBytes ask.hookData)))))))))) := by
+      (p.salt.toBytes ++ (wordOf 0x140 ++ Lp.abiBytes ask.hookData)))))))))) := by
   simp only [removeCalldata, PoolKey.idPre, addrWord, intWord, wordOf, List.append_assoc]
 
 /-- **The position a removal call names** is the position, its caller its owner. -/
@@ -199,8 +199,7 @@ theorem positionNamed_removeCalldata {made : Call} {p : Pos} {ask : RemoveAsk}
   refine ⟨Fin.ext ?_, ?_⟩
   · simp only [U256.toNat_toU256_of_lt hfee, bits, pow_zero, Nat.div_one]
     exact Nat.mod_eq_of_lt fee.isLt
-  · rw [U256.toNat_toU256_of_lt salt.toNat_lt]
-    exact Jaune.toU256_toNat salt
+  · exact Jaune.toU256_toNat salt
 
 /-- Both a decrease and a burn encode the negated liquidity in word seven. The trailing
 bytes do not affect that word. -/
@@ -225,29 +224,29 @@ theorem liquidityAsked_removeCalldata {op : PoolOp} {p : Pos} {ask : RemoveAsk}
     (cd : op.call.message.context.calldata = removeCalldata p ask) :
     op.liquidityAsked = -(ask.liquidity.val : Int) := by
   unfold PoolOp.liquidityAsked
-  apply liquidityAsked_negated p ask.liquidity (wordOf p.salt.toNat ++ wordOf 0x140 ++ Lp.abiBytes ask.hookData)
+  apply liquidityAsked_negated p ask.liquidity (p.salt.toBytes ++ wordOf 0x140 ++ Lp.abiBytes ask.hookData)
   simp only [cd, removeCalldata, List.append_assoc]
 
 /-! ## 3. The decrease's parameters -/
 
 theorem decreaseParams_drop (t : U256) (ask : RemoveAsk) (k : Nat) (hk : k < 4) :
     (decreaseParamsFor t ask).drop (32 * k) =
-      ([wordOf t.toNat, wordOf ask.liquidity.val, wordOf ask.min0.val, wordOf ask.min1.val].drop k).flatten ++
+      ([t.toBytes, wordOf ask.liquidity.val, wordOf ask.min0.val, wordOf ask.min1.val].drop k).flatten ++
         (wordOf 160 ++ Lp.abiBytes ask.hookData) := by
   have l : ∀ n : Nat, (wordOf n).length = 32 := fun n => U256.length_toBytes _
   unfold decreaseParamsFor
   simp only [List.append_assoc]
   match k, hk with
   | 0, _ => rfl
-  | 1, _ => rw [show 32 * 1 = 32 from rfl, List.drop_left' (l _)]; rfl
-  | 2, _ => rw [show 32 * 2 = 32 + 32 from rfl, ← List.drop_drop, List.drop_left' (l _), List.drop_left' (l _)]; rfl
+  | 1, _ => rw [show 32 * 1 = 32 from rfl, List.drop_left' (U256.length_toBytes t)]; rfl
+  | 2, _ => rw [show 32 * 2 = 32 + 32 from rfl, ← List.drop_drop, List.drop_left' (U256.length_toBytes t), List.drop_left' (l _)]; rfl
   | 3, _ =>
-    rw [show 32 * 3 = 32 + (32 + 32) from rfl, ← List.drop_drop, ← List.drop_drop, List.drop_left' (l _),
+    rw [show 32 * 3 = 32 + (32 + 32) from rfl, ← List.drop_drop, ← List.drop_drop, List.drop_left' (U256.length_toBytes t),
       List.drop_left' (l _), List.drop_left' (l _)]; rfl
 
 theorem decrease_word {t : U256} {ask : RemoveAsk} {k n : Nat} (hk : k < 4)
-    (hn : [wordOf t.toNat, wordOf ask.liquidity.val, wordOf ask.min0.val, wordOf ask.min1.val].drop k =
-      wordOf n :: ([wordOf t.toNat, wordOf ask.liquidity.val, wordOf ask.min0.val, wordOf ask.min1.val].drop (k + 1)))
+    (hn : [t.toBytes, wordOf ask.liquidity.val, wordOf ask.min0.val, wordOf ask.min1.val].drop k =
+      wordOf n :: ([t.toBytes, wordOf ask.liquidity.val, wordOf ask.min0.val, wordOf ask.min1.val].drop (k + 1)))
     (lt : n < 2 ^ 256) :
     (PosmAction.word ⟨0x01, decreaseParamsFor t ask⟩ k).toNat = n := by
   have e := decreaseParams_drop t ask k hk
@@ -301,7 +300,7 @@ theorem liq_listed {made : Call} {inside : List Item} {after : World} {liq : Cal
     (posm : Lp.RunsPosm made.message.context) (mem : liq ∈ liquidityCallsIn (.call made inside after))
     (toManager : liq.call.message.context.recipient = manager) :
     Item.call liq.call liq.inside liq.after ∈ everywhere inside := by
-  unfold liquidityCallsIn at mem
+  rw [liquidityCallsIn, contractCalls_eq] at mem
   obtain ⟨x, hx, hxe⟩ := List.mem_filterMap.mp (List.mem_filter.mp mem).1
   cases x with
   | step _ => cases hxe

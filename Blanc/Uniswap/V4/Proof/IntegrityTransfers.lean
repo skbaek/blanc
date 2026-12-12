@@ -155,23 +155,23 @@ private theorem transferStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
   constructor
   · intro w store
     exact Or.inl ⟨inTransfers, (tokenWrite (b := Posm.ownerOfBase) frame apart steps (Or.inl rfl)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]) store).1⟩
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]) store).1⟩
   · intro w store
     exact Or.inl ⟨List.mem_cons_of_mem _ inTransfers, (tokenWrite (b := Posm.approvedBase) frame apart steps (Or.inr (Or.inl rfl))
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true])
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true])
       store).1⟩
   · intro w store
     let h := Lp.owner ref t
     have watchedInner : pairPre h.toU256 5 ∈ watchedPre ref t a := by
       change Posm.operatorInnerPre h ∈ watchedPre ref t a
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
     have preEq : Posm.operatorPre h a = pairPre a.toU256 (keccakTwoWords h.toU256 5) := by
       unfold Posm.operatorPre Posm.operatorInnerPre mapPre addrWord pairPre keccakN keccakTwoWords keccakBytes
       rw [wordOf_toNat]
       rfl
     have watchedOuter : pairPre a.toU256 (keccakTwoWords h.toU256 5) ∈ watchedPre ref t a := by
       rw [← preEq]
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
     change StoreTo F w (hashSlot (Posm.operatorPre h a) 0) at store
     rw [preEq] at store
     refine (nestedBase apart zeroOffset watchedOuter store ((steps w store.1).1 store.2.1) ?_).elim
@@ -183,18 +183,18 @@ private theorem transferStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
   · intro w store
     exact Or.inl ⟨List.mem_cons_of_mem _ (List.mem_cons_of_mem _ inTransfers),
       (tokenWrite (b := Posm.subscriberBase) frame apart steps (Or.inr (Or.inr (Or.inl rfl)))
-        (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true])
+        (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true])
         store).1⟩
   · intro w store
     have h := tokenWrite (b := Posm.infoBase) frame apart steps (Or.inr (Or.inr (Or.inr rfl)))
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     exact Or.inl ⟨List.mem_cons_of_mem _ (List.mem_cons_of_mem _ inTransfers), h.1,
       infoValue frame store (h.2 rfl)⟩
   · intro w j bound store
     let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
     have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
     have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     unfold filedSlot at store
     rw [preEq] at mem store
     have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
@@ -245,12 +245,12 @@ theorem transfer_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2c) := by
   have steps := transferSteps entry eq frame
   refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
   · have h := tokenWrite (b := Posm.infoBase) frame apart steps (Or.inr (Or.inr (Or.inr rfl)))
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     exact infoValue frame store (h.2 rfl)
   · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
     have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
     have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     unfold filedSlot at store
     rw [preEq] at mem store
     have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
@@ -291,7 +291,7 @@ theorem transfer_entries_name {F : Frame.Run.Node} (member : entrySelector F ∈
   have mem : Posm.tokenPre t b ∈ watchedPre ref t a := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at which
     rcases which with rfl | rfl | rfl | rfl <;>
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have preEq : Posm.tokenPre t b = pairPre t b.toU256 := Posm.tokenPre_eq t b
   rw [preEq] at mem
   unfold tokenSlot at store

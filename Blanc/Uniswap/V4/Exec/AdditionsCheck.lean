@@ -4,9 +4,9 @@ import Blanc.Uniswap.V4.Headline.IntegrityAdditions
 # A computable check of the additions statement's definitions, proved sound
 
 `v4_adds_as_asked_headline` (`Headline/IntegrityAdditions.lean`) reads the calls the two contracts'
-own code made through `ownCalls`, which is noncomputable (a classical `if`). This module gives a
-computable mirror of it (`ownCallsC`, proved equal: `ownCallsC_eq`) and Boolean checks of the
-statement's parts, each proved to imply the part it checks:
+own code made through `contractCalls`, which is noncomputable (a classical `if`). This module
+gives its computable counterpart (`contractCallsC`, proved equal by `contractCallsC_eq`) and
+Boolean checks of the statement's parts, each proved to imply the part it checks:
 
 * `carriesB` implies `CarriesAddition`; `keyFiledB` implies `Addition.KeyFiledAsNamed`;
   `paySettlesB` implies `Payment.Settles`; `hookTakesNoShareB` is `HookTakesNoShare`
@@ -57,6 +57,22 @@ theorem ownCallsC_eq : ∀ l : List Item, ownCallsC l = ownCalls l
     by_cases h : Lp.Ours made.message.context <;>
       simp only [oursB_iff, h, ↓reduceIte, List.nil_append]
 
+/-- The calls in preorder, descending only into the two contracts' own code. -/
+def contractCallsC : List Item → List CallMade
+  | [] => []
+  | .step _ :: rest => contractCallsC rest
+  | .call made inside after :: rest =>
+    ⟨made, inside, after⟩ ::
+      ((if oursB made.message.context then contractCallsC inside else []) ++ contractCallsC rest)
+
+theorem contractCallsC_eq : ∀ items : List Item, contractCallsC items = contractCalls items
+  | [] => by rw [contractCallsC, contractCalls]
+  | .step _ :: rest => by rw [contractCallsC, contractCalls, contractCallsC_eq rest]
+  | .call made inside after :: rest => by
+    rw [contractCallsC, contractCalls, contractCallsC_eq inside, contractCallsC_eq rest]
+    by_cases h : Lp.Ours made.message.context <;>
+      simp only [oursB_iff, h, ↓reduceIte, List.nil_append]
+
 /-- `ByPosmToManager`, decided. -/
 def byPosmToManagerB (sel : Nat) (made : Call) : Bool :=
   (match made.caller with
@@ -74,11 +90,11 @@ theorem byPosmToManagerB_iff (sel : Nat) (made : Call) :
 
 /-- `liquidityCallsIn`, computably. -/
 def liquidityCallsC (run : Item) : List CallMade :=
-  (callsAmong (ownCallsC [run])).filter fun c => byPosmToManagerB selModifyLiquidity c.call
+  (contractCallsC [run]).filter fun c => byPosmToManagerB selModifyLiquidity c.call
 
 theorem liquidityCallsC_eq (run : Item) : liquidityCallsC run = liquidityCallsIn run := by
   unfold liquidityCallsC liquidityCallsIn
-  rw [ownCallsC_eq]
+  rw [contractCallsC_eq]
   apply List.filter_congr
   intro c _
   rw [Bool.eq_iff_iff, byPosmToManagerB_iff]

@@ -48,7 +48,7 @@ credits wraps by its type, as the contract's counter does.
 
 * **The same vocabulary as the solvency headlines.** The history is taken up at a block's end at
   which the manager is fresh (`FreshAtBlockEnd`), under the manager's forks
-  (`UnderManagerForks`), with the hash premise over what the manager hashed (`NoSlotCollision`).
+  (`UnderManagerForks`), with the hash premise over what the manager hashed (`ManagerHashesApart`).
   Swaps and donations are found among the calls of what a block did (`Call`, `Item`, `blockDid`,
   `everywhere`).
 * **Read at block ends only.** The statement compares the ends of two blocks. A block's end is
@@ -90,10 +90,7 @@ def firstCall : List Item → Option (Call × World)
 /-- **The before-callback** among what a manager call's code did: its first call, if that call's
 calldata selects `sel` (the hook's `beforeSwap` or `beforeDonate`). -/
 def beforeCallback (inside : List Item) (sel : Nat) : Option (Call × World) :=
-  match firstCall inside with
-  | some (call, after) =>
-    if calldataSelector call.message.context.calldata = sel then some (call, after) else none
-  | none => none
+  (firstCall inside).filter fun hit => calldataSelector hit.1.message.context.calldata = sel
 
 /-- **The world in which a swap or a donation reads the pool**: the one the manager finds after
 its before-callback, if it makes one, and otherwise the one the call starts in. The manager makes
@@ -199,7 +196,7 @@ positive gross liquidity in every world of what those blocks did. So neither is 
 initialised again in between, which would reset the counters the growth inside is read from. -/
 def TicksStayInitialised (hist : History) (key : PoolKey) (r : TickRange) (m n : Nat) : Prop :=
   ∀ item ∈ didAfter hist m n, ∀ w ∈ item.worlds,
-    0 < (tickInfo w key r.lo).liquidityGross ∧ 0 < (tickInfo w key r.hi).liquidityGross
+    0 < tickLiquidityGrossAt w.state key r.lo ∧ 0 < tickLiquidityGrossAt w.state key r.hi
 
 /-! ## 3. The precursor: by range -/
 
@@ -222,10 +219,10 @@ def v4_fees_accrue_by_range : Prop :=
       (mn : m ≤ n) (nIn : n < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
       TicksStayInitialised hist key r m n →
-      NoSlotCollision hist {key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi} →
+      ManagerHashesApart hist [key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi] →
       ∃ cs, creditsAfter hist key side m n = .ok cs ∧
-        feeGrowthInside (stateWorld hist.runs[n].post.state) key side r =
-          feeGrowthInside (stateWorld hist.runs[m].post.state) key side r +
+        (feeGrowthInsideInState hist.runs[n].post.state key side.idx r.lo r.hi).toU256 =
+          (feeGrowthInsideInState hist.runs[m].post.state key side.idx r.lo r.hi).toU256 +
             totalGrowth (cs.filter fun c => decide (r.Contains c.tick))
 
 /-! ## 4. The statement -/
@@ -234,7 +231,7 @@ def v4_fees_accrue_by_range : Prop :=
 `Pool.getFeeGrowthInside` computes from the state the block leaves, a `uint256`. It is the
 counter the position's fees are computed from. -/
 def growthInsideAfter {cfg : ChainConfig} (r : Block.Run cfg) (x : Pos) (side : Side) : U256 :=
-  (feeGrowthInsideAt (stateWorld r.post.state) x.key side.idx x.lo x.hi).toU256
+  (feeGrowthInsideInState r.post.state x.key side.idx x.lo x.hi).toU256
 
 /-- **A credit was earned in the position's range**: the tick it was earned at lies from the
 position's lower tick up to, not including, its upper. -/
@@ -246,7 +243,7 @@ liquidity is positive at the end of block `m` and in every world of what the blo
 through `n` did. -/
 def HoldsLiquidity (hist : History) (x : Pos) (m n : Nat)
     (mIn : m < hist.runs.length := by omega) : Prop :=
-  0 < positionLiquidity (stateWorld hist.runs[m].post.state) x ∧
+  0 < positionLiquidityAt hist.runs[m].post.state x ∧
     ∀ item ∈ didAfter hist m n, ∀ w ∈ item.worlds, 0 < positionLiquidity w x
 
 /-- **Uniswap v4 fee accrual** (an internal step since 2026-12-05; see the file header). In every history under the manager's forks at the end of whose
@@ -271,7 +268,7 @@ How each premise is accepted:
 * `FreshAtBlockEnd hist k`: anyone can check it (an account proof against the block's header).
 * `HoldsLiquidity hist x m n`: the position's holder makes it true, by keeping liquidity in the
   position. That nobody else can take it out is a different guarantee (integrity).
-* `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
+* `ManagerHashesApart`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
 **Proved** as `v4_fee_growth_accrues_native` in `Proof/FeeAccrualProof.lean`. -/
@@ -280,7 +277,7 @@ def v4_fee_growth_accrues : Prop :=
     ∀ (x : Pos) (side : Side) (k m n : Nat) (mn : m ≤ n) (nIn : n < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
       HoldsLiquidity hist x m n →
-      NoSlotCollision hist x.readPre.toFinset →
+      ManagerHashesApart hist x.readPre →
       ∃ cs, creditsAfter hist x.key side m n = .ok cs ∧
         growthInsideAfter hist.runs[n] x side =
           growthInsideAfter hist.runs[m] x side +
@@ -297,8 +294,8 @@ def LiquidityOnlyInOrder : Prop :=
   ∀ (hist : History), UnderManagerForks hist →
     ∀ (x : Pos) (k m : Nat) (mIn : m < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
-      NoSlotCollision hist x.readPre.toFinset →
-      0 < positionLiquidity (stateWorld hist.runs[m].post.state) x → x.lo < x.hi
+      ManagerHashesApart hist x.readPre →
+      0 < positionLiquidityAt hist.runs[m].post.state x → x.lo < x.hi
 
 /-- **Owed by the headline's proof: a position that holds liquidity keeps its two ticks
 initialised.** The manager counts a position's liquidity in the gross liquidity of both its ticks,
@@ -311,22 +308,15 @@ def HeldLiquidityKeepsTicks : Prop :=
     ∀ (x : Pos) (ordered : x.lo < x.hi) (k m n : Nat) (mn : m ≤ n) (nIn : n < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
       HoldsLiquidity hist x m n →
-      NoSlotCollision hist x.readPre.toFinset →
+      ManagerHashesApart hist x.readPre →
       TicksStayInitialised hist x.key ⟨x.lo, x.hi, ordered⟩ m n
 
-/-- The hash premise over a set of listed preimages gives it over any smaller set. -/
-theorem NoSlotCollision.mono {hist : History} {a b : Finset Bytes} (sub : a ⊆ b)
-    (h : NoSlotCollision hist b) : NoSlotCollision hist a := by
-  have mem : ∀ x, x ∈ managerHashed hist ++ a.toList ++ constantPres →
-      x ∈ managerHashed hist ++ b.toList ++ constantPres := by
-    intro x hx
-    simp only [List.mem_append, Finset.mem_toList] at hx ⊢
-    rcases hx with (hx | hx) | hx
-    · exact .inl (.inl hx)
-    · exact .inl (.inr (sub hx))
-    · exact .inr hx
-  exact ⟨fun x hx y hy ne => h.1 x (mem x hx) y (mem y hy) ne,
-    fun x hx => h.2 x (mem x hx)⟩
+/-- The hash premise restricts to the words of a smaller reading. -/
+theorem ManagerHashesApart.mono {hist : History} {a b : List Bytes} (sub : a ⊆ b)
+    (h : ManagerHashesApart hist b) : ManagerHashesApart hist a := by
+  refine SlotsApart.mono h fun x hx => ?_
+  simp only [List.mem_append] at hx ⊢
+  exact hx.imp_left (Or.imp_right (fun mem => sub mem))
 
 /-- **The statement follows from the precursor and the two owed facts.** -/
 theorem growth_accrues_of_by_range (byRange : v4_fees_accrue_by_range)
@@ -339,13 +329,8 @@ theorem growth_accrues_of_by_range (byRange : v4_fees_accrue_by_range)
       (keeps hist forks x ordered k m n mn nIn fresh km holds apart)
       (apart.mono (by
         intro b hb
-        simp only [Finset.mem_insert, Finset.mem_singleton] at hb
-        simp only [List.mem_toFinset, Pos.readPre, List.mem_cons, List.not_mem_nil, or_false]
-        rcases hb with rfl | rfl | rfl | rfl
-        · exact .inl rfl
-        · exact .inr (.inl rfl)
-        · exact .inr (.inr (.inl rfl))
-        · exact .inr (.inr (.inr (.inl rfl)))))
+        simp only [Pos.readPre, List.mem_cons, List.not_mem_nil, or_false] at hb ⊢
+        exact hb.imp_right (Or.imp_right (Or.imp_right Or.inl))))
   refine ⟨cs, credits, ?_⟩
   have same : cs.filter (isInRange x) =
       cs.filter fun c => decide ((⟨x.lo, x.hi, ordered⟩ : TickRange).Contains c.tick) :=

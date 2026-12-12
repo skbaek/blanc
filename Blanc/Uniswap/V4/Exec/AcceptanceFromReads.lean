@@ -17,7 +17,7 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
     (last : readAt + 1 = hist.runs.length)
     (forks : UnderManagerForks hist)
     (contracts : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
-    (slots : BlockEnd.HoldingSlotsAgree (stateWorld (hist.runs[readAt]'(by omega)).post.state))
+    (slots : BlockEnd.HoldingSlotsAgree (hist.runs[readAt]'(by omega)).post.state)
     (timestamp : landing.block.timestamp.toNat = 1795775627)
     (nonceRead : ((hist.runs[readAt]'(by omega)).post.state.get WidenedRequest.held.owner).nonce = 368)
     (codeRead : ((hist.runs[readAt]'(by omega)).post.state.getCode WidenedRequest.held.owner).size = 0)
@@ -34,7 +34,7 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
     (beacon : hist.now.state.getCode beaconRootsAddress = beaconRootsCode)
     (history : hist.now.state.getCode historyStorageAddress = historyStorageCode)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = WidenedRequest.held.owner ∨ sentBy made = manager)
@@ -52,7 +52,7 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
       p.lo.val = -200824 ∧ p.hi.val = -197312 ∧
         sqrtPrice w p.key = 3292892235306196220391531 ∧ tick w p.key = -201777) :
     Withdrawn ⟨unused, usdcBook⟩ WidenedRequest.held pricedAsk landing tx execution ∧
-      PaidFromReading WidenedRequest.held pricedAsk (stateWorld (hist.runs[readAt]'(by omega)).post.state)
+      PaidFromReading WidenedRequest.held pricedAsk (hist.runs[readAt]'(by omega)).post.state
         (momentsThrough hist WidenedRequest.held.pool freshAt landing execution)
         (blockEndPlace hist WidenedRequest.held.pool freshAt readAt) (executionDid execution) ∧
       ∃ c ∈ paymentsIn (executionDid execution), ∃ wei,

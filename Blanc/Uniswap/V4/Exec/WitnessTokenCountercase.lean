@@ -166,7 +166,7 @@ def stBook : RuleBook where
   let landing ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let r ← IO.ofExcept ((runTx landing (withdrawalTx σ data payerP)).mapError IO.userError)
   let e := r.execution
-  let cs := callsTriedC [] [allTried e]
+  let cs := ownCall e :: callsTriedC [] (tried e.run)
   -- a CALL transfers value and a DELEGATECALL does not; `codeAddress` names the code that ran
   let payFound := cs.attach.filter fun ⟨c, _⟩ =>
     decide (c.made.call.message.target = some usdc) && c.made.call.message.transfersValue &&
@@ -201,7 +201,7 @@ def stBook : RuleBook where
   let data2 := payData recipientR amt
   let landing2 ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let r2 ← IO.ofExcept ((runTx landing2 (withdrawalTx σ data2 payerQ)).mapError IO.userError)
-  let cs2 := callsTriedC [] [allTried r2.execution]
+  let cs2 := ownCall r2.execution :: callsTriedC [] (tried r2.execution.run)
   let payQ := cs2.filter fun c =>
     decide (c.made.call.message.target = some usdc) && c.made.call.message.transfersValue &&
       decide (sentBy c.made.call = payerQ)
@@ -233,7 +233,7 @@ def usdcWorld (admin : Address) : World :=
   let upg := sel4 "upgradeToAndCall(address,bytes)" ++ a32 evilImpl ++ w32 0
   let r ← IO.ofExcept ((runTx landing (withdrawalTx σ upg usdc)).mapError IO.userError)
   let e := r.execution
-  let cs := callsTriedC [] [allTried e]
+  let cs := ownCall e :: callsTriedC [] (tried e.run)
   let outer := ownCall e
   let selfCalls := cs.filter fun c =>
     decide (c.made.call.message.target = some usdc) && c.made.call.message.transfersValue &&

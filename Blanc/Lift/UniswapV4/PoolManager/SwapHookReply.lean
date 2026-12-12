@@ -1,3 +1,4 @@
+import Blanc.Chain.AddrWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapBeforeHook
 
 /-! # The signed amount returned by the beforeSwap hook decoder -/
@@ -249,7 +250,7 @@ theorem HookReplyImage.word {M : Memory} {p : Nat} {out : Bytes} (image : HookRe
 private theorem hookDeltaBit (a : Address) :
     (Bytes.toU256 [8]).and a.toU256 = 0 ↔ V4.hookHas a V4.beforeSwapReturnsDeltaBit = false := by
   have bit : a.toU256.toNat.testBit 3 = V4.hookHas a V4.beforeSwapReturnsDeltaBit := by
-    rw [Nat.testBit_eq_decide_div_mod_eq]
+    rw [Blanc.Chain.addressWord_toNat, Nat.testBit_eq_decide_div_mod_eq]
     rfl
   have value : ((Bytes.toU256 [8]).and a.toU256).toNat =
       8 * (V4.hookHas a V4.beforeSwapReturnsDeltaBit).toNat := by

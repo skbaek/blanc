@@ -22,12 +22,12 @@ private theorem conductFromTrace {hist : History} {readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
     (owner : held.owner ≠ 0) :
-    (∀ read, OwnersSideQuietThroughout hist readAt landing execution read held.t) ∧
+    (∀ read, OwnersSideQuietThroughoutAt hist readAt landing execution read held.t) ∧
       KeptAsReadThroughout hist readAt landing execution held ∧
       CallersApartThroughout hist readAt landing execution held ∧
       NoCallFromZeroThroughout hist readAt landing execution := by
@@ -43,11 +43,11 @@ private theorem conductFromTrace {hist : History} {readAt : Nat}
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro read
     exact span fun _ absent made inside after member posm => (absent made inside after member posm).elim
-  · intro read _
+  · intro inHist
     constructor
     · exact span fun _ absent made inside after member posm => (absent made inside after member posm).elim
     · exact span fun _ absent made inside after member permit => absent made inside after member permit.1
-  · intro read _
+  · intro inHist
     exact span fun _ absent made inside after member posm => (absent made inside after member posm).elim
   · refine ⟨⟨?_, fun made inside after member posm => (before made inside after member posm).elim⟩, ?_⟩
     · intro blk member
@@ -66,7 +66,7 @@ theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
@@ -82,13 +82,13 @@ theorem withdrawalPaysConduct_of_call_trace {hist : History} {readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
-    (owner : held.owner ≠ 0) (read : World)
+    (owner : held.owner ≠ 0) (read : State)
     (apart : SlotsApartAsRead hist readAt landing held (attempt execution)) :
-    OwnersSideQuietThroughout hist readAt landing execution read held.t ∧
+    OwnersSideQuietThroughoutAt hist readAt landing execution read held.t ∧
       SpanVirtuallyCertain hist readAt landing execution held := by
   obtain ⟨span, _, callers, zero⟩ :=
     conductFromTrace landing execution held last quiet earlier outside senders owner

@@ -68,7 +68,7 @@ theorem payment_tx115_of_creation (R : CreationReadings full n0)
     (height : n0 + full.runs.length = 26505970)
     (landing : BlockInProgress (managerRuns R)) (execution : TopLevel.Execution)
     (contracts : ContractsInPlace full (21688329 - n0) (21689089 - n0))
-    (slots : BlockEnd.HoldingSlotsAgree (stateWorld (managerTip R height)))
+    (slots : BlockEnd.HoldingSlotsAgree (managerTip R height))
     (timestamp : landing.block.timestamp.toNat = 1795775627)
     (nonceRead : ((managerTip R height).get WidenedRequest.held.owner).nonce = 368)
     (codeRead : ((managerTip R height).getCode WidenedRequest.held.owner).size = 0)
@@ -85,7 +85,7 @@ theorem payment_tx115_of_creation (R : CreationReadings full n0)
     (beacon : (managerRuns R).now.state.getCode beaconRootsAddress = beaconRootsCode)
     (history : (managerRuns R).now.state.getCode historyStorageAddress = historyStorageCode)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = WidenedRequest.held.owner ∨ sentBy made = manager)
@@ -100,7 +100,7 @@ theorem payment_tx115_of_creation (R : CreationReadings full n0)
     (storage : UsdcSlotsApart (managerRuns R) (didSoFar landing ++ [allTried execution]) pricedAsk.recipient)
     (removal : ∀ c ∈ liquidityCallsIn (attempt execution), RemovalReads c.call.start) :
     Withdrawn ⟨usdcBook, usdcBook⟩ WidenedRequest.held pricedAsk landing tx execution ∧
-      PaidFromReading WidenedRequest.held pricedAsk (stateWorld (managerTip R height))
+      PaidFromReading WidenedRequest.held pricedAsk (managerTip R height)
         (momentsThrough (managerRuns R) WidenedRequest.held.pool 0 landing execution)
         (blockEndPlace (managerRuns R) WidenedRequest.held.pool 0 4817640) (executionDid execution) ∧
       BothPayments execution := by

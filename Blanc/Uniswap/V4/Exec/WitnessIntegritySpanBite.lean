@@ -83,7 +83,7 @@ def subStrangerCode : ByteArray :=
 transaction makes to the position manager), and the run. -/
 def spanRun (σ : State) (t : U256) (amount : Nat) :
     IO (CallTried × TopLevel.Execution × State) := do
-  let held := holdingAt (stateWorld σ) t
+  let held := holdingAt σ t
   let landing ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let tx := withdrawalTx σ (requestFor held amount recipientR noDeadline)
   let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)

@@ -39,6 +39,23 @@ cannot establish how that state arose.
 | Over a token's whole life, an allowance from an owner arises only by that owner's call or signature, and its balances are covered | `usdc_behaves` (`UsdcFromCreation`), `weth_behaves` (`WethGiven`) | not stated; for USDC it spans four implementations |
 | An operator at the reading was granted authority by the owner’s `setApprovalForAll` or by a `permitForAll` the position manager accepted for that owner and operator. | Who may act on a position at a reading (`v4_position_kept_headline`) | [`operator_granted_since_deployment`](../Proof/OperatorHistory.lean) proves a matching grant occurs in the committed calls since the fresh reading. The grant can predate the mint or a change of owner. |
 
+## Reading a position and following the withdrawal
+
+A block boundary supplies a persistent `State`. Both `Moment.blockEnd` and the initial
+reading of `PaidFromReading` take that state directly. At a pool operation, `Moment.state`
+selects the state where the operation reads the pool. Only operations that took effect
+contribute to the interval. At a rollback the accounting proof uses the restored state.
+
+`contractCalls` lists calls in execution order, including calls out to other code. It stops
+at each such call. The theorem `contractCalls_eq` identifies this list with the calls
+selected by `callsAmong (ownCalls items)`. For example, `attempted_removal_of_kept`
+uses the identity to find the original call and starting state of a retained removal.
+
+`Lp.SignsFor`, `Lp.CanPay` and `Lp.CoversGasFor` use the same signature for the chosen
+transaction. In the example for position 484266, `payment_tx115_of_creation` uses one
+numbered history for USDC and both deployments. Its conclusion includes both payments
+in order. The historical readings and USDC behavior are premises of that proof.
+
 ## What the independent review of 2026-12-10 changed
 
 The review is in the goal store (`reports/v4-independent-review-20261210.md`), with the verdict the
@@ -64,8 +81,14 @@ chose as the integrity statement. The two integrity statements drafted before it
 
 1. The binders of the two solvency statements are named and commented (`freshAt`, `later`, `seen`,
    `book`).
-2. `NoSlotCollision` is defined by `SlotsApart` (`Solvency.lean`), which the other hash premises
-   share. A proof that takes `NoSlotCollision` apart must unfold `SlotsApart` first.
+2. The position fee statements use `ManagerHashesApart hist position.readPre`. In `Solvency.lean`,
+   `managerHashesApart_iff` proves equivalence to `NoSlotCollision hist position.readPre.toFinset`.
+   Both check the manager's hashes, the listed reads and the constants with `SlotsApart`.
+   For withdrawal, `managerPositionWords` starts from the same position reads and adds both
+   currencies' fee slots, the position manager's delta slots and the two bitmap words.
+   `ManagerSlotsApartState` includes the constants and the hashes from the history and the run.
+   For `v4_fees_accrue_by_range`, the four listed preimages are the pool identifier,
+   the pool storage key and the lower and upper tick keys.
 3. `SolvencyByRules.lean` uses the vocabulary's `RuleBook` in place of a copy.
 4. The binders of `v4_fees_owed_headline` are named and commented (`position`, `freshAt`, `place`,
    `moment`, `call`).

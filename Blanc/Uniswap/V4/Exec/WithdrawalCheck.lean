@@ -6,10 +6,10 @@ import Blanc.Uniswap.V4.Exec.AdditionsCheck
 
 The withdrawal statements (`v4_withdrawal_pays_headline`, `Headline/WithdrawalPays.lean`, whose
 `Withdrawn` the deleted `v4_withdraws_headline` concluded, and `v4_withdraws_in_call_headline`,
-`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `ownCalls` and
+`Headline/WithdrawalCall.lean`) read what code tried and kept through `keeping`, `contractCalls` and
 `callsTried`, which are noncomputable (a classical `if`). This module gives computable mirrors of
 them, each proved equal to the definition (`keepingC_eq`, `callsTriedC_eq`, `takesInC_eq`,
-`paymentsInC_eq`; `ownCallsC` and `liquidityCallsC` are `Exec/AdditionsCheck.lean`'s), and Boolean
+`paymentsInC_eq`; `contractCallsC` and `liquidityCallsC` are `Exec/AdditionsCheck.lean`'s), and Boolean
 checks of the statements' parts:
 
 * decided both ways (`…_iff`), so a check that says no shows the definition false:
@@ -28,7 +28,7 @@ deployed position manager and manager in Jaune.
 namespace Blanc.V4.Witness.Withdrawal
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
-open Blanc.V4.Witness.Additions (oursB oursB_iff runsPosmB runsPosmB_iff ownCallsC ownCallsC_eq
+open Blanc.V4.Witness.Additions (oursB oursB_iff runsPosmB runsPosmB_iff contractCallsC contractCallsC_eq
   byPosmToManagerB byPosmToManagerB_iff liquidityCallsC liquidityCallsC_eq bothSides of_bothSides)
 
 /-! ### What was tried and kept, computably -/
@@ -84,11 +84,11 @@ theorem callsTriedC_eq : ∀ (l done : List Item), callsTriedC done l = callsTri
 
 /-- `takesIn`, computably. -/
 def takesInC (run : Item) : List CallMade :=
-  (callsAmong (ownCallsC [run])).filter fun c => byPosmToManagerB selTake c.call
+  (contractCallsC [run]).filter fun c => byPosmToManagerB selTake c.call
 
 theorem takesInC_eq (run : Item) : takesInC run = takesIn run := by
   unfold takesInC takesIn
-  rw [ownCallsC_eq]
+  rw [contractCallsC_eq]
   apply List.filter_congr
   intro c _
   rw [Bool.eq_iff_iff, byPosmToManagerB_iff]
@@ -136,9 +136,10 @@ def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
 
 theorem approvedOrOwnerB_iff (w : World) (a : Address) (t : U256) :
     approvedOrOwnerB w a t = true ↔ Lp.ApprovedOrOwner w a t := by
-  unfold approvedOrOwnerB Lp.ApprovedOrOwner Lp.IsOperator
+  unfold approvedOrOwnerB Lp.ApprovedOrOwner Lp.ApprovedOrOwnerAt Lp.IsOperatorAt
   simp only [ne_eq, decide_not, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
     decide_eq_false_iff_not, Bool.or_eq_true, decide_eq_true_eq, or_assoc, and_assoc]
+  rfl
 
 /-- `Lp.Admits`, decided. -/
 def admitsB (r : Address) : Bool := decide (r ≠ manager ∧ r ≠ Posm.addr ∧ r ≠ 1 ∧ r ≠ 2)
@@ -324,12 +325,12 @@ theorem withdrawnInB_iff (books : RuleBooks) (held : Holding) (ask : Ask)
 /-! ### The position where a call starts -/
 
 /-- `HeldAs`, decided. -/
-def heldAsB (w : World) (held : Holding) : Bool :=
-  decide (held.owner ≠ 0) && decide (Lp.owner w held.t = held.owner) &&
-    decide (Lp.poolKey w held.t = held.pool) && decide (Lp.liquidity w held.t = held.liquidity) &&
-    decide (Lp.hasSubscriber w held.t = held.subscribed)
+def heldAsB (s : State) (held : Holding) : Bool :=
+  decide (held.owner ≠ 0) && decide (Lp.ownerAt s held.t = held.owner) &&
+    decide (Lp.poolKeyAt s held.t = held.pool) && decide (Lp.liquidityAt s held.t = held.liquidity) &&
+    decide (Lp.hasSubscriberAt s held.t = held.subscribed)
 
-theorem heldAsB_iff (w : World) (held : Holding) : heldAsB w held = true ↔ HeldAs w held := by
+theorem heldAsB_iff (s : State) (held : Holding) : heldAsB s held = true ↔ HeldAs s held := by
   unfold heldAsB HeldAs
   simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
@@ -355,17 +356,17 @@ theorem noFrameInProgressB_iff (a : Address) (c : CallTried) :
     | call => rfl
 
 /-- `SubscriberSetAt`, decided. -/
-def subscriberSetAtB (w : World) (held : Holding) : Bool :=
-  decide (held.subscribed = true → Lp.subscriber w held.t ≠ 0)
+def subscriberSetAtB (s : State) (held : Holding) : Bool :=
+  decide (held.subscribed = true → Lp.subscriberAt s held.t ≠ 0)
 
-theorem subscriberSetAtB_iff (w : World) (held : Holding) :
-    subscriberSetAtB w held = true ↔ SubscriberSetAt w held := by
+theorem subscriberSetAtB_iff (s : State) (held : Holding) :
+    subscriberSetAtB s held = true ↔ SubscriberSetAt s held := by
   unfold subscriberSetAtB SubscriberSetAt
   exact decide_eq_true_iff
 
 /-- `ReadyAt`, decided. -/
 def readyAtB (c : CallTried) (held : Holding) (caller : Address) : Bool :=
-  heldAsB c.made.call.start held && subscriberSetAtB c.made.call.start held &&
+  heldAsB c.made.call.start.state held && subscriberSetAtB c.made.call.start.state held &&
     decide (caller = held.owner) && lockedB c.made.call.start &&
     noRequestB c.made.call.start && noFrameInProgressB manager c
 
@@ -376,12 +377,13 @@ theorem readyAtB_iff (c : CallTried) (held : Holding) (caller : Address) :
     noRequestB_iff, noFrameInProgressB_iff, and_assoc]
 
 /-- `PlainAt`, decided. -/
-def plainAtB (w : World) (r : Address) : Bool :=
-  decide ((w.state.getCode r).size = 0 ∧ (w.state.get r).nonce ≠ 0 ∧
+def plainAtB (s : State) (r : Address) : Bool :=
+  decide ((s.getCode r).size = 0 ∧ s.getNonce r ≠ 0 ∧
     ∀ f ∈ managerForks, r ∉ f.ruleSet.precompiles)
 
-theorem plainAt_of_check {w : World} {r : Address} (h : plainAtB w r = true) : PlainAt w r := by
-  unfold PlainAt; exact of_decide_eq_true h
+theorem plainAt_of_check {s : State} {r : Address} (h : plainAtB s r = true) : PlainAt s r := by
+  unfold PlainAt
+  exact of_decide_eq_true h
 
 /-! ### The conduct -/
 
@@ -468,13 +470,13 @@ theorem noCallFromZeroB_iff (items : List Item) : noCallFromZeroB items = true �
 
 /-- `LeftAloneInside`, decided. -/
 def leftAloneInsideB (t : U256) (run : Item) : Bool :=
-  (callsAmong (ownCallsC [run])).all fun c => oursB c.call.message.context || leftAloneB t c.inside
+  (contractCallsC [run]).all fun c => oursB c.call.message.context || leftAloneB t c.inside
 
 theorem leftAloneInside_of_check {t : U256} {run : Item} (h : leftAloneInsideB t run = true) :
     LeftAloneInside t run := by
   intro c hc hn
   unfold leftAloneInsideB at h
-  rw [ownCallsC_eq, List.all_eq_true] at h
+  rw [contractCallsC_eq, List.all_eq_true] at h
   have := h c hc
   simp only [Bool.or_eq_true] at this
   rcases this with h1 | h1

@@ -159,26 +159,26 @@ private theorem subscriptionStores {F : Frame.Run.Node} {ref : World} {t : U256}
   constructor
   · intro w store
     obtain ⟨W, -, -, ⟨base, -⟩ | ⟨base, -⟩⟩ := plainStore apart (evidence w store.1 store.2.1)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]) store
     · exact ((by decide : Posm.ownerOfBase.toU256 ≠ 9) base).elim
     · exact ((by decide : Posm.ownerOfBase.toU256 ≠ 7) base).elim
   · intro w store
     obtain ⟨W, -, -, ⟨base, -⟩ | ⟨base, -⟩⟩ := plainStore apart (evidence w store.1 store.2.1)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     · exact ((by decide : Posm.approvedBase.toU256 ≠ 9) base).elim
     · exact ((by decide : Posm.approvedBase.toU256 ≠ 7) base).elim
   · intro w store
     let h := Lp.owner ref t
     have watchedInner : pairPre h.toU256 5 ∈ watchedPre ref t a := by
       change Posm.operatorInnerPre h ∈ watchedPre ref t a
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
     have preEq : Posm.operatorPre h a = pairPre a.toU256 (keccakTwoWords h.toU256 5) := by
       unfold Posm.operatorPre Posm.operatorInnerPre mapPre addrWord pairPre keccakN keccakTwoWords keccakBytes
       rw [Blanc.Lift.UniswapV4.PoolManager.wordOf_toNat]
       rfl
     have watchedOuter : pairPre a.toU256 (keccakTwoWords h.toU256 5) ∈ watchedPre ref t a := by
       rw [← preEq]
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, h, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, h, true_or, or_true]
     change StoreTo F w (hashSlot (Posm.operatorPre h a) 0) at store
     rw [preEq] at store
     obtain ⟨tok, base, small, observed, key⟩ := subKey (evidence w store.1 store.2.1)
@@ -188,14 +188,14 @@ private theorem subscriptionStores {F : Frame.Run.Node} {ref : World} {t : U256}
     · exact (notPlain (n := 7) apart (Or.inl watchedInner) (by decide) same.symm).elim
   · intro w store
     obtain ⟨W, guard, h9, ⟨base, -⟩ | ⟨-, keep⟩⟩ := plainStore apart (evidence w store.1 store.2.1)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     · exact ((by decide : Posm.subscriberBase.toU256 ≠ 9) base).elim
     refine Or.inl ⟨selected, checkedHere store.1 (guardPasses frame guard ?_ ne9)⟩
     intro x b hx hb
     exact keep _ (keyApart apart hx h9 hb)
   · intro w store
     obtain ⟨W, guard, -, ⟨-, world, value⟩ | ⟨base, -⟩⟩ := plainStore apart (evidence w store.1 store.2.1)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     · have passes : SenderPasses F t (nodeWorldN w) := by
         unfold nodeWorldN
         rw [world]
@@ -213,7 +213,7 @@ private theorem subscriptionStores {F : Frame.Run.Node} {ref : World} {t : U256}
     let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
     have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
     have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     unfold filedSlot at store
     rw [preEq] at mem store
     have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
@@ -258,7 +258,7 @@ theorem subscribe_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2d) := b
     fun w hw st => (walk w hw).1 st
   refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
   · obtain ⟨W, -, -, ⟨-, world, value⟩ | ⟨base, -⟩⟩ := plainStore apart (evidence w store.1 store.2.1)
-      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+      (by simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]) store
     · have slot : sload Posm.addr (nodeWorldN w) (tokenSlot t Posm.infoBase) =
           (word F.start.context W (keccakTwoWords t 9)).toNat := by
         unfold tokenSlot nodeWorldN
@@ -270,7 +270,7 @@ theorem subscribe_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2d) := b
   · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
     have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
     have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
     unfold filedSlot at store
     rw [preEq] at mem store
     have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
@@ -290,7 +290,7 @@ theorem subscribe_entries_sparesOwner : PosmSparesOwnerOn (· ∈ rowB2d) := by
   have preEq : Posm.tokenPre t Posm.ownerOfBase = pairPre t Posm.ownerOfBase.toU256 :=
     Posm.tokenPre_eq t _
   have mem : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]
   unfold tokenSlot at store
   rw [preEq] at mem store
   have same := (alignWrite apart zeroOffset observed key mem store).2
@@ -336,7 +336,7 @@ theorem subscribe_entries_name {F : Frame.Run.Node} (member : entrySelector F �
   have mem : Posm.tokenPre t b ∈ watchedPre ref t a := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at which
     rcases which with rfl | rfl | rfl | rfl <;>
-      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+      simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have preEq : Posm.tokenPre t b = pairPre t b.toU256 := Posm.tokenPre_eq t b
   rw [preEq] at mem
   unfold tokenSlot at store

@@ -78,7 +78,7 @@ def BurnRemovesIn (hist : History) (A : Frame.Run.Node) : Prop :=
     c.f.message.context.recipient = manager → c.f.message.context.caller = Posm.addr →
     calldataSelector c.f.message.context.calldata = selModifyLiquidity →
     NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
-    (∀ inside after, (PoolOp.mk c.made inside after).liquidityAsked =
+    (∀ inside after, (⟨c.made, inside, after⟩ : PoolOp).liquidityAsked =
       -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
     positionLiquidity c.state.world (positionNamed c.made) = 0
 
@@ -490,13 +490,13 @@ namespace ActHyps
 variable {hist : History} {read : World} {t : U256} {p : Pos} {A : Frame.Run.Node}
 
 theorem mem_owner : Posm.tokenPre t Posm.ownerOfBase ∈ bigPre hist read t :=
-  mem_listed (by simp only [Posm.listedPre, List.mem_cons, true_or])
+  mem_listed (by simp only [Posm.listedPre, Posm.tokenPreimages, List.mem_cons, true_or])
 
 theorem mem_info : Posm.tokenPre t Posm.infoBase ∈ bigPre hist read t :=
-  mem_listed (by simp only [Posm.listedPre, List.mem_cons, true_or, or_true])
+  mem_listed (by simp only [Posm.listedPre, Posm.tokenPreimages, List.mem_cons, true_or, or_true])
 
 theorem mem_read : Posm.poolKeyPre read t ∈ bigPre hist read t :=
-  mem_listed (by simp only [Posm.listedPre, List.mem_cons, List.not_mem_nil, or_true, true_or])
+  mem_listed (by simp only [Posm.listedPre, Posm.tokenPreimages, List.mem_cons, List.not_mem_nil, or_true, true_or])
 
 /-- A store to a token word of base `b` (not `10`) is no store to a filed word. -/
 theorem tok_not_filed (h : ActHyps hist read t p A) {b : Nat} (hb : Posm.tokenPre t b ∈ bigPre hist read t)
@@ -526,14 +526,14 @@ theorem balance_not_filed (h : ActHyps hist read t p A) {z : Frame.Run.Node} (ba
   have preEq : Posm.poolKeyPre read t = pairPre ix 10 := rfl
   have mem : pairPre ix 10 ∈ watchedPre read t (Lp.owner read t) := by
     rw [← preEq]
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
   unfold filedSlot at st
   rw [preEq] at st
   exact absurd (alignWrite h.preRead offset seen key mem st).2 (by decide)
 
 theorem mem_approved : Posm.tokenPre t Posm.approvedBase ∈ bigPre hist read t :=
-  mem_listed (by simp only [Posm.listedPre, List.mem_cons, true_or, or_true])
+  mem_listed (by simp only [Posm.listedPre, Posm.tokenPreimages, List.mem_cons, true_or, or_true])
 
 /-- **An approval word is not a filed word**: a store to `t`'s approval word is no store to a word
 filed under the reading's prefix. -/
@@ -565,8 +565,8 @@ theorem preRef (h : ActHyps hist read t p A) {w : World}
   · rw [e, poolKeyPre_recordRef]
     exact mem_hashed hashedW
   refine List.mem_append_right _ ?_
-  unfold watchedPre Posm.listedPre at watched
-  unfold Posm.listedPre
+  unfold watchedPre Posm.listedPre Posm.tokenPreimages at watched
+  unfold Posm.listedPre Posm.tokenPreimages
   rw [ownerRef] at watched
   simp only [List.cons_append, List.mem_cons] at watched ⊢
   rcases watched with h | h | h | h | h | h | h | h

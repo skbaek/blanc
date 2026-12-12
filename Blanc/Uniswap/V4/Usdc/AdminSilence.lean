@@ -24,7 +24,7 @@ private theorem nonce_at_tried_call {execution : TopLevel.Execution} {c : CallTr
       NonceAtLeast a n made.start.state) :
     NonceAtLeast a n c.made.call.start.state := by
   have seen := Proof.mem_everywhere_of_callsTried [] [allTried execution] member
-  simp only [allTried, ownCall, everywhere, List.append_nil, List.mem_cons] at seen
+  simp only [allTried, topCall, everywhere, List.append_nil, List.mem_cons] at seen
   rcases seen with own | inner
   · obtain ⟨eq, -, -⟩ := Item.call.inj own
     rw [eq]
@@ -54,6 +54,7 @@ theorem usdc_admin_silent_callers {hist : History} {freshAt : Nat}
     rw [sameNonce] at increased
     exact Nat.not_succ_le_self _ increased
   obtain ⟨admits, ⟨prep, f, ⟨hprep, refund, htop⟩, hex⟩, member⟩ := triedOutside.1
+  rw [← callsTried_allTried] at member
   have hmax := transaction_admitted_sender_nonce admits
   have rules := codePersistsFork_of_mem landing.fork_mem
   have notPre := admin_not_precompile _ landing.fork_mem

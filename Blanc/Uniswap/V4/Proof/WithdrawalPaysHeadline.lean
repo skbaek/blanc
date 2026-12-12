@@ -42,9 +42,12 @@ the removal (`undisturbed_before_removal`, from the same conduct premise), and t
 are in order (`Lp.joinPremises_of_headline'`), so apart. A subscriber's notification returns at
 every address (`spawnedChildReturns`). -/
 theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
-  intro hist freshAt posmFreshAt readAt held ask landing choice sig read forks readWorld sendsWith
-  obtain ⟨readEnds, subscriberSet, atRead⟩ := readWorld
-  obtain ⟨inHist, rfl⟩ := id atRead
+  intro hist freshAt posmFreshAt readAt held ask landing choice sig forks reading
+  dsimp only
+  intro sendsWith
+  obtain ⟨readEnds, subscriberSet⟩ := reading
+  obtain ⟨inHist, _⟩ := readEnds.2.1
+  have atRead : AtBlockEnd hist readAt (stateWorld hist.runs[readAt].post.state) := ⟨inHist, rfl⟩
   obtain ⟨admitted, admits, -, -⟩ :=
     Lp.withdrawalTx_admitted landing held ask choice sig sendsWith.2.2.2.1 sendsWith.2.2.2.2.1
   have sends := Lp.sendsAs_of_sendsWith sendsWith admits
@@ -52,7 +55,7 @@ theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
   refine ⟨execution, ⟨admitted, admits, run⟩, fun books quiet behave minimaMet virtually => ?_⟩
   obtain ⟨certain, callersApart⟩ := virtually
   have apart : SpanSlotsApart hist readAt landing execution held (stateWorld hist.runs[readAt].post.state) :=
-    ⟨certain.2, callersApart _ atRead⟩
+    ⟨certain.2, callersApart inHist⟩
   have kept := keptThroughout_of_conduct forks readEnds atRead sends run quiet certain.1 apart
   obtain ⟨runs, runsSpan, callsBack, callsBackSpan⟩ := spanCodeFacts forks readEnds sends run
   have filed := keyFiled_of_read forks readEnds inHist (certain.2 inHist).1
@@ -73,7 +76,7 @@ theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
   have distinct : held.pool.currency0 ≠ held.pool.currency1 := fun eq => by
     rw [eq] at ordered
     exact Nat.lt_irrefl _ ordered
-  refine ⟨withdrawn, paidFromReading_of_undisturbed forks ⟨readEnds, subscriberSet, atRead⟩ certain
+  refine ⟨withdrawn, paidFromReading_of_undisturbed forks readEnds atRead certain
     admits run same distinct withdrawn.2 is ?_⟩
   intro count removal _ first only
   exact undisturbed_before_removal forks readEnds atRead sends run quiet certain.1 apart only first

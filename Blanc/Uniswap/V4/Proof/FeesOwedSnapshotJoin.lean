@@ -35,6 +35,15 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof Blanc.Lift
 open Blanc.Lift.UniswapV4.PoolManager
 
+/-- Looking up the last call agrees with the frame's ordered list of calls. -/
+theorem lastCall?_eq (items : List Item) :
+    lastCall? items = (callsAmong items).getLast?.map CallMade.call := by
+  rw [lastCall?, callsAmong, List.getLast?_filterMap, List.map_findSome?,
+    List.findSomeRev?_eq_findSome?_reverse]
+  congr 1
+  funext item
+  cases item <;> rfl
+
 /-- The calls among a concatenation are those of each part. -/
 theorem callsAmong_append (a b : List Item) : callsAmong (a ++ b) = callsAmong a ++ callsAmong b :=
   List.filterMap_append
@@ -265,7 +274,7 @@ theorem snapshotWorld_sload_updated {liq : CallMade} {F m : Frame.Run.Node}
       · exact Or.inr rfl
     intro k
     unfold snapshotWorld
-    rw [lastCall]
+    rw [lastCall?_eq, lastCall]
     dsimp only
     rw [ite_eq_left isAfter]
     exact words k
@@ -299,6 +308,7 @@ theorem snapshotWorld_sload_updated {liq : CallMade} {F m : Frame.Run.Node}
       · exact (liquidityBeforeSel_ne_afterSels F).2 h
     have snap : snapshotWorld liq = liq.after := by
       unfold snapshotWorld
+      rw [lastCall?_eq]
       cases h : (callsAmong liq.inside).getLast? with
       | none => rfl
       | some last =>

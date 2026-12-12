@@ -141,7 +141,8 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 /-- **Everything the transaction's call tried**, kept or not: the call itself, with what its code
 did and what the code of every call in it did, whether or not the call succeeded. -/
 def allTried (execution : TopLevel.Execution) : Item :=
-  .call (ownCall execution).made.call (ownCall execution).made.inside (ownCall execution).made.after
+  let c := topCall execution
+  .call c.call c.inside c.after
 
 /-- **The calls tried in a list of items**, each with what had been done before it, given what had
 been done before the list (`done`). -/
@@ -162,7 +163,7 @@ noncomputable def callsTried : List Item → List Item → List CallTried
 def TriedInNext {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution) (c : CallTried) : Prop :=
   AdmittedNext landing tx admitted ∧ IsRunAs landing tx admitted execution ∧
-    c ∈ callsTried [] [allTried execution]
+    c ∈ ownCall execution :: callsTried [] (tried execution.run)
 
 /-- **No frame of account `a` is in progress where the call is made**: every instruction that a
 call still running had executed when the call was made ran as another account.
@@ -178,10 +179,14 @@ def NoFrameInProgress (a : Address) (c : CallTried) : Prop :=
 /-- The transaction's own call is one of the calls tried in it. So what holds of every call tried in
 a transaction holds of the call a withdrawal sent as a transaction is made by. -/
 theorem ownCall_tried (execution : TopLevel.Execution) :
-    ownCall execution ∈ callsTried [] [allTried execution] := by
-  unfold allTried
-  rw [callsTried]
-  exact List.mem_cons_self
+    ownCall execution ∈ ownCall execution :: callsTried [] (tried execution.run) :=
+  List.mem_cons_self
+
+/-- Enumerating the full trace gives the top-level call followed by its nested attempts. -/
+theorem callsTried_allTried (execution : TopLevel.Execution) :
+    callsTried [] [allTried execution] = ownCall execution :: callsTried [] (tried execution.run) := by
+  rw [allTried, callsTried, callsTried, List.append_nil]
+  rfl
 
 /-- **What a call did**, as far as it was kept when the call returned. -/
 noncomputable def CallMade.kept (c : CallMade) : Item :=
@@ -247,8 +252,8 @@ flag alone does not give it.
 It is `SubscriberSetAtBlockEnd` read where a call starts, in the same form: a read, phrased as the
 conclusion a history invariant tying the flag to the word would give, so that such an invariant
 can discharge it. -/
-def SubscriberSetAt (w : World) (held : Holding) : Prop :=
-  held.subscribed = true → Lp.subscriber w held.t ≠ 0
+def SubscriberSetAt (s : State) (held : Holding) : Prop :=
+  held.subscribed = true → Lp.subscriberAt s held.t ≠ 0
 
 /-- **Where call `c` starts the position is as read, `caller` owns it, both contracts are at
 rest, and no frame of the manager is in progress.** How it is settled: the caller, by a theorem
@@ -268,14 +273,15 @@ where the call starts.
    is not made from a hook that `initialize` calls, or from a token that `collectProtocolFees`
    calls or that `sync` reads, where the manager is locked too. -/
 def ReadyAt (c : CallTried) (held : Holding) (caller : Address) : Prop :=
-  HeldAs c.made.call.start held ∧ SubscriberSetAt c.made.call.start held ∧ caller = held.owner ∧
+  HeldAs c.made.call.start.state held ∧ SubscriberSetAt c.made.call.start.state held ∧
+    caller = held.owner ∧
     Locked c.made.call.start ∧ Lp.NoRequest c.made.call.start ∧ NoFrameInProgress manager c
 
-/-- **In world `w` account `r` is a plain account that has sent a transaction**: it has no code,
+/-- **In state `s` account `r` is a plain account that has sent a transaction**: it has no code,
 its nonce is not zero, and it is not a precompile under any of the manager's forks. Nothing can
 give such an account code before the transaction ends. -/
-def PlainAt (w : World) (r : Address) : Prop :=
-  (w.state.getCode r).size = 0 ∧ (w.state.get r).nonce ≠ 0 ∧
+def PlainAt (s : State) (r : Address) : Prop :=
+  (s.getCode r).size = 0 ∧ s.getNonce r ≠ 0 ∧
     ∀ f ∈ managerForks, r ∉ f.ruleSet.precompiles
 
 /-! ## 4. The conduct asked inside the call -/
@@ -300,7 +306,7 @@ token, the recipient). The call's own calls to the two contracts are not among t
 
 It is the third stretch of `OverWithdrawalSpan`, for a call in place of the transaction's own. -/
 def InsideOutsideCode (run : Item) (P : List Item → Prop) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context → P c.inside
+  ∀ c ∈ contractCalls [run], ¬ Lp.Ours c.call.message.context → P c.inside
 
 /-- **Inside the call, the position is kept as read where the call starts**: the transaction
 statement's `KeptAsReadThroughout`, read over the call's inside, for the world `read` the call
@@ -498,7 +504,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
       KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt →
       -- Each of the pool's currencies behaves in this call, at the depth the caller leaves.
       CurrenciesBehave books hist freshAt landing c held ask depth
-        (PlainAt c.made.call.start ask.recipient) →
+        (PlainAt c.made.call.start.state ask.recipient) →
       -- Where the removal starts, the principal meets the request's minima. Chosen.
       MinimaMet held ask c.made.attempt →
       -- No call from the zero address, and the hash premises. Virtually certain.
