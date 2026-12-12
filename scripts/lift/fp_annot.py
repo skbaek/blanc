@@ -141,33 +141,24 @@ def mem_eff(fs, fp, kind, xs, pc: int):
             # (fp := none); it does not reject.
             return (v if good(fs, v) else None), touched(fs, a, 32)
         return (fp if apart_w(fs, a, 32) else None), touched(fs, a, 32)
-    if kind == ('reg', 'mstore8'):
-        if len(xs) < 2:
-            return fp, set()
-        a = xs[0]
-        return (fp if apart_w(fs, a, 1) else None), touched(fs, a, 1)
-    if kind in (('reg', 'calldatacopy'), ('reg', 'codecopy'),
-                ('reg', 'returndatacopy'), ('reg', 'mcopy')):
+    if kind in (('reg', 'mstore8'), ('reg', 'calldatacopy'), ('reg', 'mcopy'),
+                ('reg', 'extcodecopy'), ('exec', 'callcode'), ('exec', 'delegatecall'),
+                ('exec', 'create'), ('exec', 'create2')):
+        raise Reject(f"unsupported memory writer or message at {pc:#x}: {kind}")
+    if kind in (('reg', 'codecopy'), ('reg', 'returndatacopy')):
         if len(xs) < 3:
             return fp, set()
         d, l = xs[0], xs[2]
         hi, lo = bnd2(fs, l)[1], bnd2(fs, l)[0]
         keep = hi == 0 or apart_w(fs, d, hi)
         return (fp if keep else None), (touched(fs, d, lo) if 1 <= lo else set())
-    if kind == ('reg', 'extcodecopy'):
-        if len(xs) < 4:
-            return fp, set()
-        d, l = xs[1], xs[3]
-        hi, lo = bnd2(fs, l)[1], bnd2(fs, l)[0]
-        keep = hi == 0 or apart_w(fs, d, hi)
-        return (fp if keep else None), (touched(fs, d, lo) if 1 <= lo else set())
-    if kind in (('exec', 'call'), ('exec', 'callcode')):
+    if kind == ('exec', 'call'):
         if len(xs) < 7:
             return fp, set()
         o, l = xs[5], xs[6]
         hi = bnd2(fs, l)[1]
         return (fp if (hi == 0 or apart_w(fs, o, hi)) else None), set()
-    if kind in (('exec', 'delegatecall'), ('exec', 'staticcall')):
+    if kind == ('exec', 'staticcall'):
         if len(xs) < 6:
             return fp, set()
         o, l = xs[4], xs[5]
@@ -176,7 +167,7 @@ def mem_eff(fs, fp, kind, xs, pc: int):
     return fp, set()
 
 
-def fstep(op: int, data: bytes, st: FSt, effects, lean_reg, pc: int) -> FSt:
+def fstep(op: int, data: bytes, st: FSt, effects, lean_reg, pc: int, bounds) -> FSt:
     """One non-jump instruction on the abstract state (FreePtr.fstep)."""
     if 0x5f <= op <= 0x7f:
         r = fresh(st.kv, st.facts, st.fp)
@@ -205,8 +196,13 @@ def fstep(op: int, data: bytes, st: FSt, effects, lean_reg, pc: int) -> FSt:
                 raise Reject(f"transfer label {l} out of range at {pc:#x}")
             kv2.append(st.kv[l])
     kv2 = tuple(kv2)
+    storage = set()
+    if bounds and kind == ('reg', 'sload') and st.kv:
+        key = const_of(st.facts, st.kv[0])
+        if key in bounds:
+            storage = {('bnd', r, 0, bounds[key])}
     return FSt(kv2, close_live(kv2, fp2, op_facts(st.facts, kind, list(st.kv), r)
-                               | rds_eff(st.facts, kind, r) | gas
+                               | rds_eff(st.facts, kind, r) | storage | gas
                                | rds_keep(kind, st.facts)), fp2)
 
 
@@ -265,7 +261,8 @@ def resume(sig: FSt, below, R: FSt) -> FSt:
 class Checker:
     """Fixpoint inference plus self-check for free-pointer annotations."""
 
-    def __init__(self, entries, trees, effects, lean_reg, step_inst):
+    def __init__(self, entries, trees, effects, lean_reg, step_inst, bounds):
+        self.bounds = bounds
         # entries: list of (pc, aval-frame, rets); trees: entry index -> json tree
         self.entries = entries
         self.trees = trees
@@ -382,7 +379,7 @@ class Checker:
             op = int(t['op'], 16)
             data = bytes.fromhex(t['data'])
             a2 = self.astep(pc, op, data, a)
-            st2 = fstep(op, data, st, self.effects, self.lean_reg, pc)
+            st2 = fstep(op, data, st, self.effects, self.lean_reg, pc, self.bounds)
             self.walk(t['sub'], a2, st2, R, k)
             return
         if kind == 'dest':
@@ -787,6 +784,7 @@ def emit_checks(checker: Checker, parts: int, namespace: str, cert_ref: str,
     n = len(checker.entries)
     costs = [checker.cost.get(k, 1) for k in range(n)]
     files: Dict[str, str] = {}
+    bounds = f" {list(checker.bounds.items())}" if checker.bounds else ""
     ranges = split_parts(costs, parts)
     groups: List[Tuple[int, int]] = []
     for i, (a, b) in enumerate(ranges):
@@ -808,7 +806,7 @@ def emit_checks(checker: Checker, parts: int, namespace: str, cert_ref: str,
         for k, e in range_groups(costs, a, b, budget):
             groups.append((k, e))
             lines += [
-                f"theorem fp_range_{k} : fpRange {cert_ref} implFpAnn {k} {e - k} = true := by",
+                f"theorem fp_range_{k} : fpRange {cert_ref} implFpAnn {k} {e - k}{bounds} = true := by",
                 "  decide +kernel",
                 "",
             ]
@@ -826,7 +824,7 @@ def emit_checks(checker: Checker, parts: int, namespace: str, cert_ref: str,
         "",
         "open Blanc.Lift.FreePtr",
         "",
-        f"theorem fp_rest_0 : fpFrom {cert_ref} implFpAnn 0 = true :=",
+        f"theorem fp_rest_0 : fpFrom {cert_ref} implFpAnn 0{bounds} = true :=",
     ]
     lines += [f"  fpFrom_range {k} {e - k} fp_range_{k} <|" for k, e in groups]
     lines += [
@@ -879,7 +877,8 @@ def main() -> int:
     print(f"fp_annot: aligned with committed {row['cert']}", file=sys.stderr)
 
     sys.setrecursionlimit(50000)
-    checker = Checker(entries, trees, effects, lean_reg, step_inst)
+    bounds = dict(row.get("fp", {}).get("storage_bounds", []))
+    checker = Checker(entries, trees, effects, lean_reg, step_inst, bounds)
     ncomp = len(set(checker.comp.values()))
     print(f"fp_annot: {ncomp} function components", file=sys.stderr)
     try:
