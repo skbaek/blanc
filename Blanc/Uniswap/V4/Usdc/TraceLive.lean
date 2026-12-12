@@ -25,7 +25,7 @@ abbrev observed (landing : BlockInProgress hist) (root : TopLevel.Execution) :=
 
 theorem CodeState.checkpoint (code : CodeState landing.state)
     (tried : TriedInNext landing tx admitted root c) :
-    wordsOf usdc root.frame.checkpoint.world = wordsOf usdc landing.world := by
+    wordsOf usdc root.frame.checkpoint.world = (landing.state.getStorage usdc).get := by
   obtain ⟨prep, f, ⟨hp, refund, framed⟩, entry⟩ := tried.2.1
   obtain ⟨_, atBlock, stored⟩ :=
     transaction_prepare_code ProxyCarry.code_size_ne code.proxy hp
@@ -42,7 +42,7 @@ theorem CodeState.checkpoint (code : CodeState landing.state)
     (by rw [show landing.state.getCode usdc = PlacePoints.proxyCode from code.proxy]
         exact ProxyCarry.code_size_ne) hp
   obtain ⟨_, _, rfl⟩ := Frame.topLevelExecution?_eq_some entry
-  exact words_eq_of_storage (prepared.storage.trans before)
+  exact congrArg (fun storage => storage.get) (prepared.storage.trans before)
 
 theorem noAdmin_of_callers {execution : TopLevel.Execution}
     (silent : ∀ v ∈ execution.run.visits, v.frameStart = true →
@@ -56,7 +56,7 @@ structure Live (landing : BlockInProgress hist) (root : TopLevel.Execution)
   earlier : ∀ e ∈ landing.pre.executions ++ landing.txs.executions, NoAdmin (rootNode e)
   silent : NoAdmin (rootNode root)
   current : Current hist (observed landing root) root
-  same : wordsOf usdc root.running.state.world = wordsOf usdc landing.world
+  same : wordsOf usdc root.running.state.world = (landing.state.getStorage usdc).get
   stored : Stored hist (observed landing root) freshAt r (wordsOf usdc root.running.state.world)
 
 theorem Live.of_read (forks : UnderManagerForks hist)

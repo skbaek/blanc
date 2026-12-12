@@ -12,8 +12,6 @@ open Blanc.V4.Headline Blanc.V4.Proof ProxyWindows
 
 variable {hist : History} {root : TopLevel.Execution} {freshAt readAt : Nat} {r : Address}
 
-abbrev CodeState (s : State) := Codes (stateWorld s)
-
 structure RootCodes (root : TopLevel.Execution) : Prop where
   fresh : root.running.Entered
   proxy : RootCodeAt root usdc PlacePoints.proxyCode

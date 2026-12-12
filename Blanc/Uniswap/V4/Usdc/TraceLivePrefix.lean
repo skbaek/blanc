@@ -69,9 +69,9 @@ theorem Live.prefix (live : Live landing root freshAt readAt r)
     Available r (wordsOf usdc site.start.state.world) := by
   have coded : ((rootNode root).start.state.world.state.get usdc).code.size ≠ 0 :=
     live.current.routed.coded (spine_self_mem _)
-  refine (live.prefixRules recent).withItems reads_proxy reached live.same coded live.stored
-    (OpenSite.root live.current) (Keeps r)
-    known (Available r) available seen (fun _ => trivial) ?_ ?_
+  refine (live.prefixRules recent).withItems (start := landing.world) reads_proxy reached
+    live.same coded live.stored (OpenSite.root live.current) (Keeps r) known (Available r)
+    available seen (fun _ => trivial) ?_ ?_
   · rintro node c atNode ⟨F, _, frm, mem⟩ _ _ _ _ x member
     rw [← atNode] at mem
     obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem

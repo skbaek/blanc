@@ -21,7 +21,7 @@ theorem Routed.directSpawn (frm : Routed F) {x : Frame.Run.Node}
   have gas : x.start.context.block.rules.stateGas = none := by rw [ctx]; exact frm.legacy
   have code : (x.start.state.world.state.get usdc).code.size ≠ 0 := by
     change (x.start.state.world.state.getCode usdc).size ≠ 0
-    have atSite : Codes x.start.state.world := frm.codes.spine mem
+    have atSite : CodeState x.start.state.world.state := frm.codes.spine mem
     rw [atSite.proxy]
     exact ProxyCarry.code_size_ne
   have kind := (create_recipient_ne spawn code).resolve_right (fun h => h who)
