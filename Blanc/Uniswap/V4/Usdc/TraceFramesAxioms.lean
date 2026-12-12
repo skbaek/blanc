@@ -12,3 +12,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.Trace.nested_ne [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Trace.approval [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Trace.signed [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.Trace.adminSpared [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.Trace.approvalSpared [propext, Classical.choice, Quot.sound]

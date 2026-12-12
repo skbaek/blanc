@@ -43,7 +43,7 @@ include scope frame exit
 theorem signedCovered (checked : Guard F .v22 act) (noPay : act ≠ .pay)
     (h : Covered hist run r F.start.state.world) : Covered hist run r w :=
   h.of_keys fun k hk => checked.keeps scope frame exit k hk.bound
-    (fun _ path => signed apart t noPay path k hk)
+    (fun _ path => (signed apart t noPay path).1 k hk)
 
 include init
 

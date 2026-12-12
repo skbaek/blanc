@@ -56,9 +56,15 @@ include t
 
 theorem mapping {key : U256} {base : Nat} (bound : base < 2 ^ 256) (ne : base ≠ 9)
     (seen : (mapPre key.toBytes base, 0) ∈ usdcFrameRefs F)
-    (eq : (SStoreKey x).toNat = hashSlot (mapPre key.toBytes base) 0) : Spared hist run r x := by
+    (eq : (SStoreKey x).toNat = hashSlot (mapPre key.toBytes base) 0) :
+    Spared hist run r x ∧ (SStoreKey x).toNat ≠ 1 := by
   have used := t.seen (by rw [mapPre, List.length_append, U256.length_toBytes, wordOf,
     U256.length_toBytes]) seen
+  constructor
+  case right =>
+    rw [eq]
+    exact outside (x := mapPre key.toBytes base) (spender := manager) apart
+      (List.mem_append_left _ used) (by decide)
   intro k hk
   rw [eq]
   cases hk with
@@ -67,17 +73,20 @@ theorem mapping {key : U256} {base : Nat} (bound : base < 2 ^ 256) (ne : base �
       (List.mem_append_left _ used) (by decide))
   | balance ha => exact base_ne_balance apart used (U256.length_toBytes _) bound ne ha
 
-theorem admin (writes : AdminFrame F) (frame : UsdcFrame codes .v22 fork F)
-    (exit : exitWorld? F.exit = some w) (h : Covered hist run r F.start.state.world) :
-    Covered hist run r w := by
-  refine local_covered frame writes.internal exit ?_ h
+theorem adminSpared (writes : AdminFrame F) :
+    SpineSStoreP F (Spared hist run r) := by
   intro x mem st
   rcases writes.stores x mem st with key | ⟨small, ne⟩
   · cases key with
     | plain below => exact plain apart (lt_trans below (by decide)) (by omega)
     | mapping a base small ne seen eq =>
-      exact mapping apart t (lt_trans small (by decide)) ne seen eq
+      exact (mapping apart t (lt_trans small (by decide)) ne seen eq).1
   · exact plain apart small ne
+
+theorem admin (writes : AdminFrame F) (frame : UsdcFrame codes .v22 fork F)
+    (exit : exitWorld? F.exit = some w) (h : Covered hist run r F.start.state.world) :
+    Covered hist run r w :=
+  local_covered frame writes.internal exit (adminSpared apart t writes) h
 
 theorem nested_ne {key : U256} {base : Nat} (seen : (mapPre key.toBytes base, 0) ∈ usdcFrameRefs F) :
     hashSlot (mapPre key.toBytes base) 0 ≠ 9 :=
@@ -85,16 +94,21 @@ theorem nested_ne {key : U256} {base : Nat} (seen : (mapPre key.toBytes base, 0)
     (List.mem_append_left _ (t.seen (by rw [mapPre, List.length_append, U256.length_toBytes, wordOf,
       U256.length_toBytes]) seen)) (by decide)
 
-theorem approval (writes : DirectApproval F) (frame : UsdcFrame codes .v22 fork F)
-    (exit : exitWorld? F.exit = some w) (h : Covered hist run r F.start.state.world) :
-    Covered hist run r w := by
-  refine local_covered frame writes.internal exit ?_ h
+theorem approvalSpared (writes : DirectApproval F) (frame : UsdcFrame codes .v22 fork F) :
+    SpineSStoreP F (fun x => Spared hist run r x ∧ (SStoreKey x).toNat ≠ 1) := by
   intro x mem st
   obtain ⟨sp, path, key⟩ := writes.owner frame.toUsdcRuns x mem st
   exact mapping (key := sp.toU256) apart t (Nat.mod_lt _ (by decide))
     (nested_ne (key := F.start.context.caller.toU256) apart t path.ownerSeen) path.slotSeen key
 
-theorem signed (noPay : act ≠ .pay) (path : Authorization.Path F x act) : Spared hist run r x := by
+theorem approval (writes : DirectApproval F) (frame : UsdcFrame codes .v22 fork F)
+    (exit : exitWorld? F.exit = some w) (h : Covered hist run r F.start.state.world) :
+    Covered hist run r w :=
+  local_covered frame writes.internal exit
+    (fun x mem st => (approvalSpared apart t writes frame x mem st).1) h
+
+theorem signed (noPay : act ≠ .pay) (path : Authorization.Path F x act) :
+    Spared hist run r x ∧ (SStoreKey x).toNat ≠ 1 := by
   obtain ⟨key, base, bound, seen, eq, which⟩ := path
   refine mapping apart t bound ?_ seen eq
   rcases which with ⟨pay, _⟩ | ⟨_, rfl⟩ | ⟨_, _, _, inner, rfl⟩
