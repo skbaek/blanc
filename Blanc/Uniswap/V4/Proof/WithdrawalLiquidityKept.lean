@@ -103,7 +103,7 @@ theorem Lp.position_eq_of_recordKept {ref w : World} {t : U256} (kept : RecordKe
           (bits (sload Posm.addr ref ((filedSlot ref t 0 + 1) % 2 ^ 256)) 184 24))
         hooks := wordAddr (sload Posm.addr ref ((filedSlot ref t 0 + 2) % 2 ^ 256)) }
     rw [word0, word 1 (by decide), word 2 (by decide)]
-  unfold Lp.position
+  unfold Lp.position Posm.decodePosition
   rw [key, lo, hi]
 
 /-! ## The preorders -/

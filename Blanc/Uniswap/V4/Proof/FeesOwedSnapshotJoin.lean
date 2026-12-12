@@ -275,8 +275,7 @@ theorem snapshotWorld_sload_updated {liq : CallMade} {F m : Frame.Run.Node}
     intro k
     unfold snapshotWorld
     rw [lastCall?_eq, lastCall]
-    dsimp only
-    rw [ite_eq_left isAfter]
+    simp only [Option.map_some, ite_eq_left isAfter]
     exact words k
   | false =>
     have fin : IsFinishNode m = true := by rw [mCall, Bool.false_or] at bound; exact bound
@@ -312,8 +311,7 @@ theorem snapshotWorld_sload_updated {liq : CallMade} {F m : Frame.Run.Node}
       cases h : (callsAmong liq.inside).getLast? with
       | none => rfl
       | some last =>
-        dsimp only
-        rw [ite_eq_right (notAfter last (List.mem_of_getLast? h))]
+        simp only [Option.map_some, ite_eq_right (notAfter last (List.mem_of_getLast? h))]
     intro k
     rw [snap, afterWords e exited k]
     exact (finishNode_managerKept' facts mF fin exited).sload_eq k
