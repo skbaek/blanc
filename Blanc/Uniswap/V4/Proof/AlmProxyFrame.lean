@@ -144,13 +144,13 @@ theorem almControllerRole_word : almControllerRole.toU256 = roleW := by decide +
 
 /-- **`HasControllerRole` is the role byte the walk branches on.** -/
 theorem roleBits_of {ctx : CallContext} {W : World} (hr : ctx.recipient = almProxy)
-    (h : HasControllerRole W ctx.caller) : roleBits W ctx ≠ 0 := by
+    (h : HasControllerRole W.state ctx.caller) : roleBits W ctx ≠ 0 := by
   unfold HasControllerRole at h
   have inner : hashSlot (mapPre (wordOf almControllerRole) 0) 0 =
       (keccakTwoWords roleW 0).toNat := by
     rw [wordOf, almControllerRole_word]
     exact Blanc.Lift.UniswapV4.PoolManager.hashSlot_mapPre_zero roleW 0
-  rw [inner, addrWord, Blanc.Lift.UniswapV4.PoolManager.hashSlot_mapPre_zero, sload, toU256_toNat, bits, Nat.pow_zero,
+  rw [inner, addrWord, Blanc.Lift.UniswapV4.PoolManager.hashSlot_mapPre_zero, storageWord, toU256_toNat, bits, Nat.pow_zero,
     Nat.div_one] at h
   unfold roleBits roleWord
   rw [hr]
