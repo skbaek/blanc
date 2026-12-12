@@ -365,13 +365,14 @@ proved) takes the invariant from each block's end to the next and keeps every ca
 relative to its own start, which is `KeptBy`; the signature part is the one premise's part 3, and
 the zero-address part is a premise. -/
 theorem v4_conduct_gives_kept_proved : v4_conduct_gives_kept := by
-  intro hist freshAt posmFreshAt readAt t read forks placed existing quiet noZero slots callers
+  intro hist freshAt posmFreshAt readAt t readIn readState forks placed observed quiet noZero slots callers
+  let read := stateWorld readState
+  have existing : ExistsAtBlockEnd hist readAt t read := ⟨⟨readIn, rfl⟩, observed⟩
   have runs := codeStaysStatement posmDelegatesToSelf hist freshAt posmFreshAt readAt forks placed
     (posmCodeHeldStatement hist freshAt posmFreshAt readAt forks placed)
   have callsBack := managerCallbackStatement hist freshAt posmFreshAt readAt forks placed
   have forwards := managerForwards hist freshAt posmFreshAt readAt forks placed
   have filed : KeyFiled read t := keyFiled_of_poolKey rfl existing.2.2
-  obtain ⟨_, readEq⟩ := existing.1
   have step : ∀ (n : Nat) (inHist : n + 1 < hist.runs.length), readAt ≤ n →
       IntegrityInv hist read t (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
       IntegrityInv hist read t (stateWorld hist.runs[n + 1].post.state) ∧
@@ -388,14 +389,12 @@ theorem v4_conduct_gives_kept_proved : v4_conduct_gives_kept := by
     induction later, le using Nat.le_induction with
     | base =>
       intro inHist
-      have atRead : stateWorld (hist.runs[readAt]'inHist).post.state = read := readEq.symm
-      rw [atRead]
       exact integrityInv_read hist read t
     | succ n le ih =>
       intro inHist
       exact (step n inHist le (ih (Nat.lt_of_succ_lt inHist))).1
-  refine ⟨fun blk member => ?_, fun blk member => noPermitAccepted_of_ownersSideSendsNothing (quiet blk member),
-    noZero⟩
+  refine ⟨fun blk member => ?_,
+    fun blk member => noPermitAccepted_of_ownersSideSendsNothing (read := read) (quiet blk member), noZero⟩
   obtain ⟨j, inHist, le, rfl⟩ := exists_getElem_of_mem_drop member
   obtain ⟨n, rfl⟩ : ∃ n, j = n + 1 := ⟨j - 1, by omega⟩
   exact keptBy_of_kSeen (step n inHist (by omega) (all n (by omega) (Nat.lt_of_succ_lt inHist))).2

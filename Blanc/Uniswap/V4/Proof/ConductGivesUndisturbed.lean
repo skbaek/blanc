@@ -223,21 +223,20 @@ position manager sends the manager has the position's number as salt. A moment f
 block `readAt` on that is an operation is a call of a block after it (`mem_opsIn`), and a liquidity
 call on `Lp.position read t` is such a call with that salt. -/
 theorem v4_conduct_gives_undisturbed_proved : v4_conduct_gives_undisturbed := by
-  intro hist freshAt posmFreshAt readAt t read forks placed existing quiet noZero slots callers
+  intro hist freshAt posmFreshAt readAt t readIn readState forks placed observed quiet noZero slots callers
+  let read := stateWorld readState
+  have existing : ExistsAtBlockEnd hist readAt t read := ⟨⟨readIn, rfl⟩, observed⟩
   have runs := codeStaysStatement posmDelegatesToSelf hist freshAt posmFreshAt readAt forks placed
     (posmCodeHeldStatement hist freshAt posmFreshAt readAt forks placed)
   have callsBack := managerCallbackStatement hist freshAt posmFreshAt readAt forks placed
   have forwards := managerForwards hist freshAt posmFreshAt readAt forks placed
   have filed : KeyFiled read t := keyFiled_of_poolKey rfl existing.2.2
-  obtain ⟨readIn, readEq⟩ := existing.1
   have all : ∀ later : Nat, readAt ≤ later → ∀ inHist : later < hist.runs.length,
       IntegrityInvIn hist [] read t (stateWorld hist.runs[later].post.state) := by
     intro later le
     induction later, le using Nat.le_induction with
     | base =>
       intro inHist
-      have atRead : stateWorld (hist.runs[readAt]'inHist).post.state = read := readEq.symm
-      rw [atRead]
       exact integrityInv_read hist read t
     | succ n le ih =>
       intro inHist

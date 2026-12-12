@@ -104,22 +104,38 @@ not exist. -/
 def Lp.owner (w : World) (t : U256) : Address :=
   wordAddr (sload Posm.addr w (hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0))
 
+/-- The recorded owner, or zero for a nonexistent token. -/
+def Lp.ownerAt (s : State) (t : U256) : Address :=
+  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0))
+
 /-- The address approved for the token (`getApproved[t]`). -/
+def Lp.approvedAt (s : State) (t : U256) : Address :=
+  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.approvedBase) 0))
+
+/-- The address approved for the token in an execution world. -/
 def Lp.approved (w : World) (t : U256) : Address :=
-  wordAddr (sload Posm.addr w (hashSlot (Posm.tokenPre t Posm.approvedBase) 0))
+  Lp.approvedAt w.state t
 
 /-- `a` is an operator of `h` (`isApprovedForAll[h][a]`, a `bool`). -/
+def Lp.IsOperatorAt (s : State) (h a : Address) : Prop :=
+  bits (storageWord Posm.addr s (hashSlot (Posm.operatorPre h a) 0)) 0 8 ≠ 0
+
+/-- `a` is an operator of `h` in an execution world. -/
 def Lp.IsOperator (w : World) (h a : Address) : Prop :=
-  bits (sload Posm.addr w (hashSlot (Posm.operatorPre h a) 0)) 0 8 ≠ 0
+  Lp.IsOperatorAt w.state h a
 
 /-- **`a` may act on position token `t`**, by the position manager's own check
 (`_isApprovedOrOwner`): the token exists (it has an owner), `a` is not the zero address, and `a` is
 the token's owner, the address approved for the token (`getApproved(t)`), or an operator the owner
 approved for all its tokens (`isApprovedForAll(owner, a)`). (`a` is asked not to be zero because a
 token with no approval has the zero address as its approved address.) -/
+def Lp.ApprovedOrOwnerAt (s : State) (a : Address) (t : U256) : Prop :=
+  Lp.ownerAt s t ≠ 0 ∧ a ≠ 0 ∧
+    (a = Lp.ownerAt s t ∨ a = Lp.approvedAt s t ∨ Lp.IsOperatorAt s (Lp.ownerAt s t) a)
+
+/-- `a` may act on position token `t` in an execution world. -/
 def Lp.ApprovedOrOwner (w : World) (a : Address) (t : U256) : Prop :=
-  Lp.owner w t ≠ 0 ∧ a ≠ 0 ∧
-    (a = Lp.owner w t ∨ a = Lp.approved w t ∨ Lp.IsOperator w (Lp.owner w t) a)
+  Lp.ApprovedOrOwnerAt w.state a t
 
 /-- **No request is in progress**: the position manager's lock is clear, read as its bytecode reads
 it (the low 160 bits of the lock word). -/
@@ -205,10 +221,6 @@ the execution reads above. -/
 /-- The position manager's packed record at a state. -/
 def Posm.infoAt (s : State) (t : U256) : Nat :=
   storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.infoBase) 0)
-
-/-- The recorded owner, or zero for a nonexistent token. -/
-def Lp.ownerAt (s : State) (t : U256) : Address :=
-  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0))
 
 /-- The preimage of the filed key named by a token's record. -/
 def Posm.poolKeyPreAt (s : State) (t : U256) : Bytes :=

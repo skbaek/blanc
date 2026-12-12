@@ -375,27 +375,40 @@ noncomputable def managerPositionWords (position : Pos) : List Bytes :=
   managerWords ++ withdrawalWords ++ constantPres
 
 /-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
-history and in `run`, with the storage words that hold position `t` of world `w` in the manager
+history and in `run`, with the storage words that hold position `t` at state `s` in the manager
 (its liquidity and fee snapshots, and what its pool's two currencies record), the position
 manager's two delta words in the pool's currencies, the two tick-bitmap words of the position's
 range, and the manager's constants. -/
+def ManagerSlotsApartState (hist : History) (s : State) (t : U256) (run : List Item) : Prop :=
+  AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.positionAt s t))
+
+/-- The manager's storage slots are kept apart for the position in an execution world. -/
 def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=
-  AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.position w t))
+  ManagerSlotsApartState hist w.state t run
 
 /-- **The position manager's storage slots for a position are kept apart**: what the position
-manager hashed in the history and in `run`, with the storage words that hold position `t` in world
-`w` (its owner, its approved address, its subscriber, its record, its pool's key, and the operator
+manager hashed in the history and in `run`, with the storage words that hold position `t` in state
+`s` (its owner, its approved address, its subscriber, its record, its pool's key, and the operator
 word of its owner for account `a`) and the position manager's lock constant. -/
-def PosmSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) : Prop :=
+def PosmSlotsApartState (hist : History) (s : State) (t : U256) (a : Address) (run : List Item) : Prop :=
   AccountSlotsApart Posm.addr Posm.plainSlots hist run
-    (Posm.listedPre w t a ++ [asciiBytes "LockedBy"])
+    (Posm.listedPreAt s t a ++ [asciiBytes "LockedBy"])
+
+/-- The position manager's storage slots are kept apart for the position in an execution world. -/
+def PosmSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) : Prop :=
+  PosmSlotsApartState hist w.state t a run
 
 /-- **The hash premise of a withdrawal**: for the manager and for the position manager, what it
 hashed in the history and in `run`, the storage words that hold position `t` in world `w` (with
 the operator word of account `a`), and its constants are kept apart. -/
+def WithdrawalSlotsApartState (hist : History) (s : State) (t : U256) (a : Address) (run : List Item) :
+    Prop :=
+  ManagerSlotsApartState hist s t run ∧ PosmSlotsApartState hist s t a run
+
+/-- The hash premise of a withdrawal for a position in an execution world. -/
 def WithdrawalSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) :
     Prop :=
-  ManagerSlotsApart hist w t run ∧ PosmSlotsApart hist w t a run
+  WithdrawalSlotsApartState hist w.state t a run
 
 /-! ## 6. What is read at past blocks' ends -/
 
@@ -936,10 +949,7 @@ def SlotsApartAsRead (hist : History) (readAt : Nat) (landing : BlockInProgress 
     (held : Holding) (attempted : Item) : Prop :=
   ∀ inHist : readAt < hist.runs.length,
     let s := hist.runs[readAt].post.state
-    let run := didSoFar landing ++ [attempted]
-    AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.positionAt s held.t)) ∧
-      AccountSlotsApart Posm.addr Posm.plainSlots hist run
-        (Posm.listedPreAt s held.t held.owner ++ [asciiBytes "LockedBy"])
+    WithdrawalSlotsApartState hist s held.t held.owner (didSoFar landing ++ [attempted])
 
 /-- **What is virtually certain from the reading to the withdrawal and inside it.** 1. No call
 reaches the position manager from the zero address. 2. The hash premise, for the position as read. -/

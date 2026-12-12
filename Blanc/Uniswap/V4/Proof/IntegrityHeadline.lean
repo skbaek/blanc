@@ -50,13 +50,14 @@ call starts. -/
 theorem v4_position_kept_of_pieces (delegates : PosmDelegatesToSelf) (rules : PosmFrameRules)
     (held : PosmCodeHeldStatement) (code : CodeStaysStatement) (callback : ManagerCallbackStatement)
     (carry : BlockCarryStatement) : v4_position_kept_headline := by
-  intro hist freshAt posmFreshAt readAt t read forks placed existing kept slots callers
+  intro hist freshAt posmFreshAt readAt t readIn readState forks placed observed kept slots callers
+  let read := stateWorld readState
+  have existing : ExistsAtBlockEnd hist readAt t read := ⟨⟨readIn, rfl⟩, observed⟩
   obtain ⟨keptBy, noPermit, noZero⟩ := kept
   have runs := code delegates hist freshAt posmFreshAt readAt forks placed
     (held hist freshAt posmFreshAt readAt forks placed)
   have callsBack := callback hist freshAt posmFreshAt readAt forks placed
   have filed : KeyFiled read t := keyFiled_of_poolKey rfl existing.2.2
-  obtain ⟨_, readEq⟩ := existing.1
   have step : ∀ (n : Nat) (inHist : n + 1 < hist.runs.length), readAt ≤ n →
       KeptAt hist read t (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
       KeptAt hist read t (stateWorld hist.runs[n + 1].post.state) ∧
@@ -73,24 +74,15 @@ theorem v4_position_kept_of_pieces (delegates : PosmDelegatesToSelf) (rules : Po
     induction later, le using Nat.le_induction with
     | base =>
       intro inHist
-      have atRead : stateWorld (hist.runs[readAt]'inHist).post.state = read := readEq.symm
-      rw [atRead]
       exact keptAt_read hist read t
     | succ n le ih =>
       intro inHist
       exact (step n inHist le (ih (Nat.lt_of_succ_lt inHist))).1
-  refine ⟨?_, ?_⟩
-  · intro later atEnd le atBlockEnd
-    obtain ⟨inHist, isEnd⟩ := atBlockEnd
-    rw [isEnd]
-    exact (all later le inHist).1
-  · intro seen account seenAfter apart mayAct
-    cases seenAfter with
-    | blockEnd later notBefore inHist => exact (all later notBefore inHist).2.2 account apart mayAct
-    | callStart later isLater inHist made inside after inBlock =>
-      obtain ⟨n, rfl⟩ : ∃ n, later = n + 1 := ⟨later - 1, by omega⟩
-      exact (step n inHist (by omega) (all n (by omega) (Nat.lt_of_succ_lt inHist))).2 made inside after
-        inBlock account apart mayAct
+  refine ⟨fun later le laterInHist => (all later le laterInHist).1,
+    fun later le laterInHist => (all later le laterInHist).2.2, ?_⟩
+  intro later isLater laterInHist
+  obtain ⟨n, rfl⟩ : ∃ n, later = n + 1 := ⟨later - 1, by omega⟩
+  exact (step n laterInHist (by omega) (all n (by omega) (Nat.lt_of_succ_lt laterInHist))).2
 
 /-! ## The companion -/
 
@@ -160,9 +152,11 @@ theorem v4_position_kept : v4_position_kept_headline :=
 it.** `v4_position_kept_throughout`: `Sends` and `IsRun` speak of one admission
 (`Sends.isRunAs`), and `closedAndSame_of_pieces` gives the conclusion. -/
 theorem v4_position_kept_throughout_proved : v4_position_kept_throughout := by
-  intro gasFigure hist freshAt posmFreshAt readAt held ask landing tx execution read forks readEnds atRead
-    sends' isRun' kept noZero apart
+  intro gasFigure hist freshAt posmFreshAt readAt held ask landing tx execution inHist read
+    forks readEnds sends' isRun' kept noZero apart
   obtain ⟨_, sends, isRun⟩ := Sends.isRunAs sends' isRun'
-  exact closedAndSame_of_pieces forks readEnds atRead sends isRun kept noZero apart
+  have atRead : AtBlockEnd hist readAt (stateWorld read) := ⟨inHist, rfl⟩
+  exact closedAndSame_of_pieces (execution := execution) (read := stateWorld read)
+    forks readEnds atRead sends isRun kept noZero apart
 
 end Blanc.V4.Headline

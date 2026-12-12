@@ -65,9 +65,10 @@ theorem conduct_gives_undisturbed_through (hist : History) (freshAt posmFreshAt 
     (within : blockEndPlace hist (Lp.position read t).key freshAt readAt + count ≤
       (momentsOnPool hist (Lp.position read t).key freshAt).length) :
     Undisturbed (momentsThrough hist (Lp.position read t).key freshAt landing execution)
-      (Lp.position read t) (blockEndPlace hist (Lp.position read t).key freshAt readAt) count :=
-  undisturbed_append_left
-    (v4_conduct_gives_undisturbed_proved hist freshAt posmFreshAt readAt t read forks placed existing
+      (Lp.position read t) (blockEndPlace hist (Lp.position read t).key freshAt readAt) count := by
+  obtain ⟨⟨inHist, rfl⟩, observed⟩ := existing
+  exact undisturbed_append_left
+    (v4_conduct_gives_undisturbed_proved hist freshAt posmFreshAt readAt t inHist forks placed observed
       quiet noZero slots callers count)
     within
 
