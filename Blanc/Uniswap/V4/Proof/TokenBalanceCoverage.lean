@@ -37,4 +37,35 @@ theorem BalancesWithin.of_changed {T : Token} {pre post : World} {oldSupply newS
     change support.sum (T.balance post) ≤ newSupply
     omega
 
+/-- A debit followed by an equal credit preserves balance coverage. The
+recipient may be the source, so the credit uses the intermediate state. -/
+theorem BalancesWithin.transfer {T : Token} {before mid after : World} {source target : Address}
+    {cap amount : Nat} (covered : BalancesWithin T before cap)
+    (less : T.balance mid source + amount = T.balance before source)
+    (more : T.balance after target = T.balance mid target + amount)
+    (balanceFirst : ∀ a, a ≠ source → T.balance mid a = T.balance before a)
+    (balanceSecond : ∀ a, a ≠ target → T.balance after a = T.balance mid a) :
+    BalancesWithin T after cap := by
+  by_cases same : source = target
+  · subst target
+    refine covered.of_changed {source} ?_ ?_
+    · intro a absent
+      have different : a ≠ source := by simpa only [Finset.mem_singleton] using absent
+      exact (balanceSecond a different).trans (balanceFirst a different)
+    · simp only [Finset.sum_singleton]
+      rw [more, less]
+  · refine covered.of_changed {source, target} ?_ ?_
+    · intro a absent
+      have notSource : a ≠ source := fun eq => absent (eq.symm ▸ Finset.mem_insert_self source {target})
+      have notTarget : a ≠ target := fun eq => absent (eq.symm ▸ Finset.mem_insert_of_mem (Finset.mem_singleton_self target))
+      exact (balanceSecond a notTarget).trans (balanceFirst a notSource)
+    · have absent : source ∉ ({target} : Finset Address) := by simpa only [Finset.mem_singleton] using same
+      rw [Finset.sum_insert absent, Finset.sum_insert absent, Finset.sum_singleton,
+        Finset.sum_singleton]
+      change T.balance after source + T.balance after target + cap ≤
+        T.balance before source + T.balance before target + cap
+      rw [balanceSecond source same, more,
+        balanceFirst target (Ne.symm same)]
+      omega
+
 end Blanc.V4.Headline

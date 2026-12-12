@@ -69,28 +69,7 @@ theorem v1Transfer_preserves_balances {before mid after : World} {source target 
       usdcWord after a = usdcWord mid a :=
     second.other _ (v1BalanceSlot_lt a) (apartTarget a different)
   rw [supply]
-  by_cases same : source = target
-  · subst target
-    refine covered.of_changed {source} ?_ ?_
-    · intro a absent
-      have different : a ≠ source := by simpa only [Finset.mem_singleton] using absent
-      exact (balanceSecond a different).trans (balanceFirst a different)
-    · simp only [Finset.sum_singleton]
-      change usdcWord after source + sload usdc before 11 ≤
-        usdcWord before source + sload usdc before 11
-      rw [second.writes, more, first.writes, less]
-  · refine covered.of_changed {source, target} ?_ ?_
-    · intro a absent
-      have notSource : a ≠ source := fun eq => absent (eq.symm ▸ Finset.mem_insert_self source {target})
-      have notTarget : a ≠ target := fun eq => absent (eq.symm ▸ Finset.mem_insert_of_mem (Finset.mem_singleton_self target))
-      exact (balanceSecond a notTarget).trans (balanceFirst a notSource)
-    · have absent : source ∉ ({target} : Finset Address) := by simpa only [Finset.mem_singleton] using same
-      rw [Finset.sum_insert absent, Finset.sum_insert absent, Finset.sum_singleton,
-        Finset.sum_singleton]
-      change usdcWord after source + usdcWord after target + sload usdc before 11 ≤
-        usdcWord before source + usdcWord before target + sload usdc before 11
-      rw [balanceSecond source same, first.writes, second.writes, more,
-        balanceFirst target (Ne.symm same)]
-      omega
+  exact covered.transfer (mid := mid) (source := source) (target := target) (amount := amount)
+    ((congrArg (· + amount) first.writes).trans less) (second.writes.trans more) balanceFirst balanceSecond
 
 end Blanc.V4.Usdc

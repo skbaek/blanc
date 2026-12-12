@@ -78,9 +78,11 @@ def readAllowance (tail : SFunc) : SFunc :=
     (.next (.plain (.swap 0)) (.next (.plain (.swap 1)) (.next (.plain .mstore) (.next (.plain (.swap 0))
     (.next (.plain .keccak256) (.next (.plain .sload) tail)))))))))))))))))))))))))
 
-def subtract : SFunc :=
-  readAllowance (.next (tag t.store) (.next (.plain (.swap 0)) (.next (.plain (.dup 6))
-    (.next (tag t.sub) (.callNext t.subIndex t_14b8_c59)))))
+def debitAllowance (storeTag subTag : UInt8 × UInt8) (index : Nat) : SFunc :=
+  readAllowance (.next (tag storeTag) (.next (.plain (.swap 0)) (.next (.plain (.dup 6))
+    (.next (tag subTag) (.callNext index t_14b8_c59)))))
+
+def subtract : SFunc := debitAllowance t.store t.sub t.subIndex
 
 def pay : SFunc :=
   .dest (.next (tag t.paid) (.next (.plain (.dup 7)) (.next (.plain (.dup 7))
@@ -95,19 +97,21 @@ def handler : SFunc :=
     (Guards.account 5 t.owner t.ownerBlocked (Guards.account 5 t.target t.targetBlocked
       (requireAllowance t))))
 
-private theorem afterPayment {addIndex : Nat} {before : World}
-    (arith : Arithmetic c addIndex t.subIndex)
-    (transfer : V1TransferEffect F before w source target amount.toNat)
-    (hs : SFunc.RunSpine c x (subtract t) (some y))
+/-- V2, V2.1 and V2.2 make the same allowance update after the transfer,
+independently of the balance reader used for the transfer. -/
+theorem afterPayment (storeTag subTag : UInt8 × UInt8) {addIndex subIndex : Nat}
+    (arith : Arithmetic c addIndex subIndex)
+    (hs : SFunc.RunSpine c x (debitAllowance storeTag subTag subIndex) (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
     (hst : x.start.state.stack = u :: v :: z :: p :: amount :: target.toU256 ::
       source.toU256 :: d :: rest)
     (hw : x.start.state.world = w) :
     LocatedReturn F (fun r => (∃ b, r.start.state.stack = b :: rest) ∧
-      V1SpendEffect F before r.start.state.world source target F.start.context.caller amount.toNat)
+      ∃ left, AllowanceStore F source F.start.context.caller left w r.start.state.world ∧
+        left + amount.toNat = usdcBook.allowance w source F.start.context.caller)
       x (some y) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
-  unfold subtract readAllowance at hs
+  unfold debitAllowance readAllowance at hs
   step_to_hash
   change Memory.ByteEq _ ((x.start.state.memory.write 0 (source.toU256 &&& encodedMask).toBytes).write 32
     (10 : U256).toBytes) at hm
@@ -127,7 +131,7 @@ private theorem afterPayment {addIndex : Nat} {before : World}
   rw [sload_allowance] at less
   intro loc last eq
   obtain ⟨out, store⟩ := writeAllowance cont back asUsdc returned kept loc last eq
-  exact ⟨out, w, _, transfer, store, less⟩
+  exact ⟨out, _, store, less⟩
 
 theorem run {addIndex : Nat}
     (arith : Arithmetic c addIndex t.subIndex) (funds : RawTransfer.Effect c t.transferIndex)
@@ -169,7 +173,10 @@ theorem run {addIndex : Nat}
   refine LocatedReturn.call hs hc hst hw ?_
   intro g inner resumed load run ctx stack before member cont back
   obtain ⟨returned, effect⟩ := funds load run ctx asUsdc stack before member
-  exact afterPayment t arith effect cont back asUsdc returned rfl
+  intro loc last eq
+  obtain ⟨out, left, store, less⟩ :=
+    afterPayment t.store t.sub arith cont back asUsdc returned rfl loc last eq
+  exact ⟨out, _, left, effect, store, less⟩
 
 def Effect (c : Cert) (i : Nat) : Prop :=
   ∀ {F x y : Frame.Run.Node} {source target : Address} {amount d : U256}
