@@ -1,3 +1,4 @@
+import Blanc.Lift.CalldataSelectorWord
 import Blanc.Lift.SpineHashes
 import Blanc.Lift.UniswapV4.PoolManager.KeyWidth
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
@@ -470,78 +471,11 @@ theorem c236_hashed {nd : Frame.Run.Node} {ctx : CallContext} {sel : U256}
 
 /-! ### The selector bridge -/
 
-private theorem toU256_replicate_zero_append (k : Nat) (xs : Bytes) :
-    Bytes.toU256 (List.replicate k 0 ++ xs) = Bytes.toU256 xs := by
-  induction k with
-  | zero => rfl
-  | succ k ih => rw [List.replicate_succ, List.cons_append, Bytes.toU256_zero_cons, ih]
-
-private theorem digit_of_toBytes {x : U256} {bs : Bytes} (h : x.toBytes = bs) {i : Nat} (hi : i < 32) :
-    (bs.getD i 0).toNat = (x.toNat >>> (248 - 8 * i)) % 256 := by
-  subst h
-  rw [U256.toNat_getD_toBytes]
-  simp only [hi, ↓reduceIte]
-
-/-- **The dispatcher's selector word**: a calldata whose statement selector is `n` has `n` as the
-top four bytes of its first word. -/
+/-- The dispatcher's selector word at calldata offset zero. -/
 theorem calldataWord_shr_of_selector {cd : Bytes} {n : Nat}
     (h : Blanc.Chain.calldataSelector cd = n) (hn : n < 2 ^ 32) :
-    calldataWord cd 0 >>> 0xe0 = Nat.toU256 n := by
-  let b := cd.sliceD 0 32 0
-  let l4 := (cd ++ List.replicate 4 0).take 4
-  have hbl : b.length = 32 := List.takeD_length _ _ _
-  have hl4 : l4.length = 4 := by
-    simp only [l4, List.length_take, List.length_append, List.length_replicate]
-    omega
-  have hx : (calldataWord cd 0).toBytes = b := Bytes.toBytes_toU256 b hbl
-  have hy : (Bytes.toU256 l4).toBytes = List.replicate 28 0 ++ l4 := by
-    rw [← toU256_replicate_zero_append 28 l4]
-    exact Bytes.toBytes_toU256 _ (by simp only [List.length_append, List.length_replicate, hl4])
-  have hyn : (Bytes.toU256 l4).toNat = n := h
-  have hb_i : ∀ i, i < 4 → b.getD i 0 = l4.getD i 0 := by
-    intro i hi
-    have hib : i < b.length := by omega
-    rw [List.getD_eq_getElem _ _ hib]
-    simp only [b, List.sliceD, List.drop_zero]
-    rw [Jaune.Keccak.FIPS.takeD_getElem']
-    have h4 : l4.getD i 0 = cd.getD i 0 := by
-      rw [List.getD_eq_getElem _ _ (by rw [hl4]; exact hi)]
-      simp only [l4]
-      rw [List.getElem_take, List.getElem_append]
-      split
-      · rename_i hlt; rw [List.getD_eq_getElem _ _ hlt]
-      · rename_i hge; rw [List.getElem_replicate, List.getD_eq_default _ _ (by omega)]
-    exact h4.symm
-  have hy_i : ∀ i, i < 4 → (l4.getD i 0).toNat = ((Bytes.toU256 l4).toNat >>> (24 - 8 * i)) % 256 := by
-    intro i hi
-    have := digit_of_toBytes hy (i := 28 + i) (by omega)
-    rw [List.getD_append_right _ _ _ _ (by simp only [List.length_replicate]; omega),
-      List.length_replicate, show 28 + i - 28 = i by omega,
-      show 248 - 8 * (28 + i) = 24 - 8 * i by omega] at this
-    exact this
-  have hx_i : ∀ i, i < 4 →
-      (b.getD i 0).toNat = ((calldataWord cd 0).toNat >>> 224 >>> (24 - 8 * i)) % 256 := by
-    intro i hi
-    rw [digit_of_toBytes hx (by omega), ← Nat.shiftRight_add,
-      show 224 + (24 - 8 * i) = 248 - 8 * i by omega]
-  have hq : (calldataWord cd 0).toNat >>> 224 < 2 ^ 32 := by
-    have := U256.toNat_lt (calldataWord cd 0)
-    rw [Nat.shiftRight_eq_div_pow]
-    exact (Nat.div_lt_iff_lt_mul (by positivity)).2 (by rw [← Nat.pow_add]; exact this)
-  have e0 := (hx_i 0 (by omega)).symm.trans ((congrArg UInt8.toNat (hb_i 0 (by omega))).trans
-    (hy_i 0 (by omega)))
-  have e1 := (hx_i 1 (by omega)).symm.trans ((congrArg UInt8.toNat (hb_i 1 (by omega))).trans
-    (hy_i 1 (by omega)))
-  have e2 := (hx_i 2 (by omega)).symm.trans ((congrArg UInt8.toNat (hb_i 2 (by omega))).trans
-    (hy_i 2 (by omega)))
-  have e3 := (hx_i 3 (by omega)).symm.trans ((congrArg UInt8.toNat (hb_i 3 (by omega))).trans
-    (hy_i 3 (by omega)))
-  rw [hyn] at e0 e1 e2 e3
-  apply U256.toNat_inj
-  rw [U256.toNat_shiftRight, U256.toNat_toU256_of_lt (by omega)]
-  simp only [Nat.shiftRight_eq_div_pow, Nat.mul_zero, Nat.sub_zero, Nat.mul_one,
-    Nat.reducePow, Nat.reduceMul, Nat.reduceSub, Nat.div_one] at e0 e1 e2 e3 hq ⊢
-  omega
+    calldataWord cd 0 >>> 0xe0 = Nat.toU256 n :=
+  Blanc.Lift.calldataSelectorWord_shr h hn
 
 /-- `swap`'s statement selector. -/
 theorem selSwap_eq : V4.selSwap = 0xf3cd914c := by
