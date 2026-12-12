@@ -3,6 +3,7 @@ import Jaune.MessageCall.KeccakFacts
 import Blanc.CL.Swap
 import Blanc.Chain.Slots
 import Blanc.Chain.Account
+import Blanc.Chain.StorageWord
 import Blanc.Uniswap.V4.Code
 
 /-!
@@ -210,6 +211,14 @@ def bitmapWord (w : World) (k : PoolKey) (pos : Int) : Nat := sload manager w (h
 
 /-- Preimage of a position's record. -/
 def positionPre (p : Pos) : Bytes := mapPre (wordOf p.key32) ((poolBase p.key + 6) % 2 ^ 256)
+
+/-- A position's liquidity in persistent storage, the low 128 bits of its first word. -/
+def positionLiquidityAt (s : State) (p : Pos) : Nat :=
+  bits (storageWord manager s (hashSlot (positionPre p) 0)) 0 128
+
+/-- A position's fee snapshot in persistent storage, the next word on each side. -/
+def positionLastAt (s : State) (p : Pos) (i : Fin 2) : Nat :=
+  storageWord manager s (hashSlot (positionPre p) (1 + i.val))
 
 /-- A position's liquidity (uint128). -/
 def positionLiquidity (w : World) (p : Pos) : Nat := bits (sload manager w (hashSlot (positionPre p) 0)) 0 128
