@@ -12,3 +12,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.Migration.v21 [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Migration.packedHandler [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Migration.v22 [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.BoolFrame.addressDecoded [propext, Classical.choice, Quot.sound]
