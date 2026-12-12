@@ -780,9 +780,9 @@ theorem outsideCarryW {hist : History} {run : List Item} {read : World} {t : U25
           exact absurd runs notPosm
         · have q := quiet m i a h runs
           refine ⟨fun ok may => q.1 ok (wk.2.2.2 _ (callers m i a h runs) may), fun ok sent => ?_, ?_⟩
-          · rw [wk.1] at sent
-            exact q.2.1 ok sent
-          · rw [wk.1]
+          · exact q.2.1 ok (sent.trans wk.1)
+          · have owner : Lp.ownerAt G.start.state.world.state t = Lp.ownerAt read.state t := wk.1
+            rw [owner]
             exact q.2.2
       noZero := by
         intro m i a member runs
