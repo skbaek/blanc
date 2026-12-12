@@ -8,7 +8,7 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView
 open Blanc.Lift
 
-private theorem ownCalls_append (left right : List Item) :
+theorem ownCalls_append' (left right : List Item) :
     ownCalls (left ++ right) = ownCalls left ++ ownCalls right := by
   induction left with
   | nil => rw [List.nil_append, ownCalls, List.nil_append]
@@ -27,7 +27,7 @@ theorem payment_at_reached_site {root site : Frame.Running} {exit : Except Fault
         after = state.world := by
   have hsite := (Frame.Run.run_eq_of_prefix path).symm.trans ((Frame.run_iff root exit).mp ⟨run⟩)
   obtain ⟨tail⟩ : Nonempty (Frame.Run site (.exit exit)) := (Frame.run_iff site exit).mpr hsite
-  rw [Subsingleton.elim run (Frame.Run.append path tail), tried_append, ownCalls_append]
+  rw [Subsingleton.elim run (Frame.Run.append path tail), tried_append, ownCalls_append']
   cases tail with
   | halt h => rw [spawn] at h; cases exit <;> cases h
   | next h rest => cases spawn.symm.trans h
@@ -58,7 +58,7 @@ theorem payment_in_parent {items pre post inside : List Item} {made : Call} {aft
     {payment : Item} (listed : items = pre ++ Item.call made inside after :: post)
     (ours : Lp.Ours made.message.context) (seen : payment ∈ ownCalls inside) :
     payment ∈ ownCalls items := by
-  rw [listed, ownCalls_append, ownCalls, ite_eq_left ours]
+  rw [listed, ownCalls_append', ownCalls, ite_eq_left ours]
   exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_append_left _ seen))
 
 /-- At a reached payment site with room for the return word, the world in

@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalTakeSolvencySites
 import Blanc.Uniswap.V4.Proof.WithdrawalRunSubscribed
 import Blanc.Lift.UniswapV4.PositionManager.NotifyQuiet
 import Blanc.Uniswap.V4.Headline.WithdrawalCall
@@ -35,13 +36,6 @@ theorem liquidityCallsIn_eq_selectedIn (run : Item) :
     liquidityCallsIn run = Lp.selectedIn selModifyLiquidity [run] := rfl
 
 theorem takesIn_eq_selectedIn (run : Item) : takesIn run = Lp.selectedIn selTake [run] := rfl
-
-theorem ownCalls_append' (left right : List Item) :
-    ownCalls (left ++ right) = ownCalls left ++ ownCalls right := by
-  induction left with
-  | nil => rw [List.nil_append, ownCalls, List.nil_append]
-  | cons item rest ih =>
-    cases item <;> simp only [List.cons_append, ownCalls, ih, List.append_assoc]
 
 theorem keeping_append (follow : CallContext → Prop) (left right : List Item) :
     keeping follow (left ++ right) = keeping follow left ++ keeping follow right := by

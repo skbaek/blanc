@@ -76,7 +76,7 @@ theorem Lp.zeroRemoval_fundedAt {root : CallMade} {W : World} {a r rword : Addre
       (out.world.transientStorage.getD managerWord.toAddress .empty).get
         PoolManager.countSlotU256 = 0 := by
   intro child childCaller childRec childPacket childWorld spawned childFloor books payments
-  obtain ⟨out, run, countZero⟩ := Lp.zeroRemoval_fundedAtKept (carry := fun _ => True) hmgr quiet
+  obtain ⟨_, out, run, countZero⟩ := Lp.zeroRemoval_fundedAtKept (carry := fun _ => True) hmgr quiet
       (quiet.caller_ne rfl)
     within hgas hG callbackFloor callbackLe siteLo siteHi accessBound packet req.fork notStatic
     (Lp.posm_takesAfterRemoval req flag paid notStatic depth) token apart member0 tokenMember
@@ -207,7 +207,7 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooksKept {ctx : CallContext} {s : 
       block packet saved callbackFloor callbackLe fresh owner
       (fun site access after here => payments callback state site access after here actual) posted
       (fun site access after here => kept callback state site access after here actual)
-    exact ⟨out, run.mono fun _ record => record.posm, clear⟩
+    exact ⟨out, run.mono fun _ record => record.1.posm, clear⟩
   obtain ⟨out, ⟨run, calls⟩, size, cleared, locked⟩ := keeps
   have hg : 32744 ≤ G := by
     have floor := (within.floor_bounds hgas).1
