@@ -81,7 +81,7 @@ theorem sends_tx115 {hist : History} (landing : BlockInProgress hist)
     (code : (landing.state.get WidenedRequest.held.owner).code.size = 0)
     (checked : signatureInputs = true)
     (reads : LandingReads landing.world) (allocation : AllocationChecked)
-    (canPay : Lp.CanPay landing WidenedRequest.held pricedAsk txChoice) :
+    (canPay : Lp.CanPay landing WidenedRequest.held pricedAsk txChoice txSignature) :
     Lp.SendsWith Lp.walkFigure landing WidenedRequest.held pricedAsk txChoice txSignature ∧
       Lp.withdrawalTx landing WidenedRequest.held pricedAsk txChoice txSignature = tx := by
   have signed := signsFor_tx115 landing pricedAsk.gas chain nonce checked
@@ -94,9 +94,8 @@ theorem sends_tx115 {hist : History} (landing : BlockInProgress hist)
   · unfold NotPastIn
     rw [timestamp]
     decide
-  · unfold Lp.CoversGasFor
-    rw [figure_of_landing_reads reads nonce code, Lp.withdrawalIntrinsic_eq _ _ _ _ txSignature,
-      same, BlockContext.rules, fork]
+  · unfold Lp.CoversGasFor Lp.withdrawalIntrinsic
+    rw [figure_of_landing_reads reads nonce code, same, BlockContext.rules, fork]
     exact Nat.le_trans (show 180245 ≤ 182917 by decide) (Nat.le_of_eq (Eq.symm allocation))
 
 /-- Apply the payment theorem to the signed transaction. The evidence for
@@ -115,7 +114,7 @@ theorem payment_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
     (code : (landing.state.get WidenedRequest.held.owner).code.size = 0)
     (signature : signatureInputs = true)
     (reads : LandingReads landing.world) (allocation : AllocationChecked)
-    (canPay : Lp.CanPay landing WidenedRequest.held pricedAsk txChoice)
+    (canPay : Lp.CanPay landing WidenedRequest.held pricedAsk txChoice txSignature)
     (observed : IsRun landing tx execution)
     (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))

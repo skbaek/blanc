@@ -9,7 +9,8 @@ import Blanc.Uniswap.V4.Headline.WithdrawalTx
 sender (the constant `0` under a manager's fork, which has no state gas), `validateTransaction`,
 and `checkTransaction`. Each part of `Lp.CanPay` discharges one check; the chain id, the nonce,
 the absence of blobs and of an authorization list, and the receiver hold by the transaction's
-construction. The signature is used only through `Lp.SignsFor`.
+construction. The signature determines the recovered sender and leaves the intrinsic gas
+unchanged.
 
 `Lp.sendsAs_of_sendsWith` is the bridge from the headline's `Lp.SendsWith` to the `SendsAs` the
 proofs consume, for the admission `Lp.withdrawalTx_admitted` gives. Its gas part is the one-line
@@ -35,18 +36,16 @@ nonce (6) and intrinsic-gas (7) parts; the initcode bound holds since the transa
 receiver. -/
 theorem Lp.withdrawalTx_validate {hist : History} (landing : BlockInProgress hist)
     (held : Holding) (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) (sender : Address)
-    (pay : Lp.CanPay landing held ask choice) :
+    (pay : Lp.CanPay landing held ask choice sig) :
     validateTransaction landing.block.rules (Lp.withdrawalTx landing held ask choice sig) sender =
-      .ok (Lp.withdrawalIntrinsic landing held ask choice) := by
+      .ok (Lp.withdrawalIntrinsic landing held ask choice sig) := by
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
   obtain ⟨_, _, cap, _, _, nonce, intrinsic⟩ := pay
   rw [validateTransaction_sender_congr_none noGas (s2 := held.owner)]
-  have hI := (Lp.withdrawalIntrinsic_eq landing held ask choice sig).symm
   unfold validateTransaction
   rw [noGas]
-  simp only [hI]
-  have hgas : ¬ (max (Lp.withdrawalIntrinsic landing held ask choice).1
-      (Lp.withdrawalIntrinsic landing held ask choice).2 >
+  have hgas : ¬ (max (Lp.withdrawalIntrinsic landing held ask choice sig).1
+      (Lp.withdrawalIntrinsic landing held ask choice sig).2 >
         (Lp.withdrawalTx landing held ask choice sig).gasLimit) := Nat.not_lt.mpr intrinsic
   have hnonce : ¬ ((Lp.withdrawalTx landing held ask choice sig).nonce = UInt64.max) := nonce
   have hinit : checkInitcodeLimit landing.block.rules
@@ -54,6 +53,7 @@ theorem Lp.withdrawalTx_validate {hist : History} (landing : BlockInProgress his
       (Lp.withdrawalTx landing held ask choice sig).data.length = .ok () := by
     unfold checkInitcodeLimit checkInitcodeSize
     split <;> rfl
+  unfold Lp.withdrawalIntrinsic at hgas
   simp only [hgas, ↓reduceIte]
   cases hm : landing.block.rules.tx.maxGas with
   | none => simp only [hnonce, ↓reduceIte, hinit]; rfl
@@ -72,8 +72,8 @@ block room (2), balance (4) and sender-code (5) parts; the chain id, the nonce, 
 blobs and of an authorization list, and the receiver hold by construction. -/
 theorem Lp.withdrawalTx_check {hist : History} (landing : BlockInProgress hist)
     (held : Holding) (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) (bout : BlockOutput)
-    (used : bout.blockGasUsed = landing.txs.final.toBlockOutput.blockGasUsed)
-    (signs : Lp.SignsFor landing held ask choice sig) (pay : Lp.CanPay landing held ask choice) :
+    (used : bout.blockGasUsed = landing.txs.final.executionGasUsed)
+    (signs : Lp.SignsFor landing held ask choice sig) (pay : Lp.CanPay landing held ask choice sig) :
     ∃ rest, checkTransaction landing.block landing.state bout
       (Lp.withdrawalTx landing held ask choice sig) = .ok (held.owner, rest) := by
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
@@ -136,10 +136,10 @@ sender and the intrinsic gas `Lp.withdrawalIntrinsic`. The landing block's fork 
 (`landing.fork_mem`), so it has no state gas. -/
 theorem Lp.withdrawalTx_admitted {hist : History} (landing : BlockInProgress hist)
     (held : Holding) (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature)
-    (signs : Lp.SignsFor landing held ask choice sig) (pay : Lp.CanPay landing held ask choice) :
+    (signs : Lp.SignsFor landing held ask choice sig) (pay : Lp.CanPay landing held ask choice sig) :
     ∃ admitted, AdmittedNext landing (Lp.withdrawalTx landing held ask choice sig) admitted ∧
       admitted.sender = held.owner ∧
-      admitted.intrinsicGas = (Lp.withdrawalIntrinsic landing held ask choice).1 := by
+      admitted.intrinsicGas = (Lp.withdrawalIntrinsic landing held ask choice sig).1 := by
   obtain ⟨rest, hcheck⟩ := Lp.withdrawalTx_check landing held ask choice sig
     { landing.txs.final.toBlockOutput with
       transactionsTrie := landing.txs.final.toBlockOutput.transactionsTrie.insert
@@ -157,8 +157,8 @@ the intrinsic gas `Lp.withdrawalIntrinsic`. -/
 theorem Lp.coversGas_of_coversGasFor {gasFigure : Lp.GasFigure} {hist : History}
     {landing : BlockInProgress hist} {held : Holding} {ask : Ask} {choice : Lp.TxChoice}
     {sig : Lp.Signature} {admitted : Transaction.Admitted}
-    (intrinsic : admitted.intrinsicGas = (Lp.withdrawalIntrinsic landing held ask choice).1)
-    (covers : Lp.CoversGasFor gasFigure landing held ask choice) :
+    (intrinsic : admitted.intrinsicGas = (Lp.withdrawalIntrinsic landing held ask choice sig).1)
+    (covers : Lp.CoversGasFor gasFigure landing held ask choice sig) :
     CoversGas gasFigure landing (Lp.withdrawalTx landing held ask choice sig) admitted held ask := by
   unfold CoversGas
   rw [intrinsic]

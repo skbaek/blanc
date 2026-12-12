@@ -7,10 +7,9 @@ import Blanc.Uniswap.V4.Headline.Integrity
 By the user's decision of 2026-12-11, the withdrawal's transaction is no longer bound by the
 headline and constrained by a `Sends` premise. It is a function, `Lp.withdrawalTx`, of the block
 in progress it lands in, the position as read, the ask, what the provider picks freely (her fees
-and gas limit, `Lp.TxChoice`), and her signature (`Lp.Signature`). The signature enters the
-statement only through `Lp.SignsFor`: the sender Jaune recovers from the transaction is the
-owner. A later theorem (sign with a key, recover the key's address) can discharge that premise
-with nothing else changing.
+and gas limit, `Lp.TxChoice`), and her signature (`Lp.Signature`). `Lp.SignsFor` asks that Jaune
+recover the owner from the signed transaction. The intrinsic gas is computed on that same
+transaction and is independent of its signature.
 
 `Lp.CanPay` lists the remaining conditions of the block's admission check, one named part each;
 the checks that hold for this transaction by construction are named in its docstring instead.
@@ -50,10 +49,6 @@ structure Lp.Signature where
   r : Bytes
   /-- The signature's `s`. -/
   s : Bytes
-
-/-- A signature with every field empty. Only a placeholder where a definition does not read the
-signature (`Lp.withdrawalIntrinsic`). -/
-def Lp.Signature.blank : Lp.Signature := ⟨0, [], []⟩
 
 /-! ## 2. The transaction -/
 
@@ -108,16 +103,15 @@ rules. The formula does not read the signature (`withdrawalIntrinsic_eq`); it re
 only under a fork with state gas, which the manager's forks are not
 (`Transaction.intrinsicGas_sender_congr_none`), so it is the figure the admission records. -/
 def Lp.withdrawalIntrinsic {hist : History} (landing : BlockInProgress hist) (held : Holding)
-    (ask : Ask) (choice : Lp.TxChoice) : Nat × Nat :=
+    (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) : Nat × Nat :=
   Transaction.intrinsicGas landing.block.rules
-    (Lp.withdrawalTx landing held ask choice Lp.Signature.blank) held.owner
+    (Lp.withdrawalTx landing held ask choice sig) held.owner
 
 /-- The intrinsic gas of the withdrawal transaction, whatever its signature. -/
 theorem Lp.withdrawalIntrinsic_eq {hist : History} (landing : BlockInProgress hist) (held : Holding)
-    (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) :
-    Lp.withdrawalIntrinsic landing held ask choice =
-      Transaction.intrinsicGas landing.block.rules (Lp.withdrawalTx landing held ask choice sig)
-        held.owner :=
+    (ask : Ask) (choice : Lp.TxChoice) (sig sig' : Lp.Signature) :
+    Lp.withdrawalIntrinsic landing held ask choice sig =
+      Lp.withdrawalIntrinsic landing held ask choice sig' :=
   rfl
 
 /-- **The owner can pay for the withdrawal in the landing block**: the conditions of the block's
@@ -151,17 +145,18 @@ nonce checks); it carries no blobs (`checkTransactionGasLimits`' blob room,
 under a fork without state gas the validation sender is the constant `0`
 (`recoverValidationSender`); entering it in the transaction trie cannot fail. -/
 def Lp.CanPay {hist : History} (landing : BlockInProgress hist) (held : Holding) (ask : Ask)
-    (choice : Lp.TxChoice) : Prop :=
+    (choice : Lp.TxChoice) (sig : Lp.Signature) : Prop :=
+  let ownerAccount := landing.state.get held.owner
+  let intrinsic := Lp.withdrawalIntrinsic landing held ask choice sig
   (choice.maxPriorityFee ≤ choice.maxFee ∧ landing.block.baseFeePerGas ≤ choice.maxFee) ∧
-    choice.gasLimit ≤ landing.block.gasLimit - landing.txs.final.toBlockOutput.blockGasUsed ∧
+    choice.gasLimit ≤ landing.block.gasLimit - landing.txs.final.executionGasUsed ∧
     (∀ cap, landing.block.rules.tx.maxGas = some cap → choice.gasLimit ≤ cap) ∧
-    choice.gasLimit * choice.maxFee ≤ (landing.state.get held.owner).balance.toNat ∧
-    ((landing.state.get held.owner).code.isEmpty = true ∨
+    choice.gasLimit * choice.maxFee ≤ ownerAccount.balance.toNat ∧
+    (ownerAccount.code.isEmpty = true ∨
       (landing.block.rules.delegationEnabled = true ∧
-        isValidDelegation (landing.state.get held.owner).code)) ∧
-    (landing.state.get held.owner).nonce ≠ UInt64.max ∧
-    max (Lp.withdrawalIntrinsic landing held ask choice).1
-      (Lp.withdrawalIntrinsic landing held ask choice).2 ≤ choice.gasLimit
+        isValidDelegation ownerAccount.code)) ∧
+    ownerAccount.nonce ≠ UInt64.max ∧
+    max intrinsic.1 intrinsic.2 ≤ choice.gasLimit
 
 /-! ## 5. The gas -/
 
@@ -169,10 +164,10 @@ def Lp.CanPay {hist : History} (landing : BlockInProgress hist) (held : Holding)
 world the transaction lands in, the position as read and the ask (`Lp.GasFigure`). The intrinsic
 cost is Jaune's (`Lp.withdrawalIntrinsic`), the one the block's admission records. -/
 def Lp.CoversGasFor (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
-    (held : Holding) (ask : Ask) (choice : Lp.TxChoice) : Prop :=
+    (held : Holding) (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) : Prop :=
   gasFigure landing.block.fork landing.world held ask ≤
     (allocateEvmGas landing.block.rules choice.gasLimit
-      (Lp.withdrawalIntrinsic landing held ask choice).1).executionGas
+      (Lp.withdrawalIntrinsic landing held ask choice sig).1).executionGas
 
 /-! ## 6. The sending -/
 
@@ -203,8 +198,8 @@ the block; the headline speaks of it once it is included. -/
 def Lp.SendsWith (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (held : Holding) (ask : Ask) (choice : Lp.TxChoice) (sig : Lp.Signature) : Prop :=
   ask.amount ≤ held.liquidity ∧ RecipientFits held ask ∧ NotPastIn ask.deadline landing.block ∧
-    Lp.SignsFor landing held ask choice sig ∧ Lp.CanPay landing held ask choice ∧
-    Lp.CoversGasFor gasFigure landing held ask choice
+    Lp.SignsFor landing held ask choice sig ∧ Lp.CanPay landing held ask choice sig ∧
+    Lp.CoversGasFor gasFigure landing held ask choice sig
 
 /-! ## 7. The conduct and hash premises over the span -/
 
