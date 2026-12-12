@@ -91,7 +91,6 @@ theorem payment_tx115_of_creation (R : CreationReadings full n0)
       Lp.RunsPosm made.message.context → sentBy made = WidenedRequest.held.owner ∨ sentBy made = manager)
     (apart : SlotsApartAsRead (managerRuns R) 4817640 landing WidenedRequest.held (attempt execution))
     (ether : EtherFits (managerRuns R) 0 landing)
-    (behavior : usdc_behaves Blanc.Lift.Usdc.Proxy.code Blanc.Lift.Usdc.Impl.code Blanc.Lift.Usdc.Lib.code)
     (readings : UsdcReadings (managerRuns R) 0 4817640)
     (adminSendsNone : SendsNoneIn landing usdcAdmin)
     (adminNoDelegation : NoDelegationBy usdcAdmin landing.earlier)
@@ -114,7 +113,7 @@ theorem payment_tx115_of_creation (R : CreationReadings full n0)
   obtain ⟨withdrawn, paid, _⟩ := payment_tx115_of_reads landing execution usdcBook last forks inPlace
     slots timestamp nonceRead codeRead balanceRead
     sendsNone noDelegation fork baseFee limit used reads observed beacon history earlier outside
-    senders apart ether behavior readings.read creation conduct storage (fun c hc => (removal c hc).1)
+    senders apart ether readings.read creation conduct storage (fun c hc => (removal c hc).1)
   exact ⟨withdrawn, paid, both_payments_tx115 withdrawn paid removal⟩
 
 end Blanc.V4.Witness.Acceptance
