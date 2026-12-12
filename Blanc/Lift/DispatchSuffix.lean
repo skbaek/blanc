@@ -39,6 +39,42 @@ theorem suffixKeys
       (a := unknownStack 0) rfl (matchesUnknown (Nat.zero_le _)) (fun _ h => by cases h)
   exact acceptedIn keys loc
 
+/-- Give the callee proof its position and the caller's independent
+store classification at the return. -/
+theorem callSuffixWith {o : SpineOrigin} {P R : Frame.Run.Node → Prop}
+    {g : SFunc} {j : Nat} {dest : U256} {rest : List U256}
+    (found : c.prog[j]? = some g)
+    (size : ∀ entry, c.entries[j]? = some entry →
+      n ≤ entry.rets + (rest.length - entry.frame.length))
+    (hs : SFunc.RunPrefix c x (.callNext j f) e) (hst : x.start.state.stack = dest :: rest)
+    (body : ∀ y endN, SFunc.RunPrefix c y g endN → y.start.state.stack = rest →
+      o.At y → (∀ mid, endN = some mid → SpineSStoreP mid R) → SpineSStoreP y P)
+    (tail : ∀ y, SFunc.RunPrefix c y f e → n ≤ y.start.state.stack.length →
+      o.At y → SpineSStoreP y R) : LocatedStores o P x e := by
+  intro loc
+  cases hs with
+  | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
+  | callHalt _ got hop next pb sub =>
+    cases Option.some.inj (got.symm.trans found)
+    have input := pb.stack_eq
+    rw [hst, List.singleton_append] at input
+    exact SpineStep.step hop rfl (by intro h; cases h) next
+      (fun _ => body _ _ sub (List.cons.inj input).2.symm (loc.next next) (fun _ eq => by cases eq))
+  | callRet _ entry got hop next pb sub stack cont =>
+    cases Option.some.inj (got.symm.trans found)
+    have input := pb.stack_eq
+    rw [hst, List.singleton_append] at input
+    have start := (List.cons.inj input).2.symm
+    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
+    intro _
+    apply body _ _ sub start (loc.next next)
+    intro mid eq
+    cases Option.some.inj eq
+    refine tail _ cont ?_ (sub.toSpine.returnAt (loc.next next))
+    obtain ⟨values, count, after⟩ := stack
+    rw [after, List.length_append, count, start, List.length_drop]
+    exact size _ entry
+
 /-- Call a helper, then restart the caller's analysis from a proved stack
 depth. The depth follows from the certificate's frame and return count. -/
 theorem callSuffix {o : SpineOrigin} {P : Frame.Run.Node → Prop}
@@ -51,28 +87,6 @@ theorem callSuffix {o : SpineOrigin} {P : Frame.Run.Node → Prop}
       StoresToReturn P y endN)
     (tail : ∀ y, SFunc.RunPrefix c y f e → n ≤ y.start.state.stack.length →
       o.At y → SpineSStoreP y P) : LocatedStores o P x e := by
-  intro loc
-  cases hs with
-  | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
-  | callHalt _ got hop next pb sub =>
-    cases Option.some.inj (got.symm.trans found)
-    have input := pb.stack_eq
-    rw [hst, List.singleton_append] at input
-    exact SpineStep.step hop rfl (by intro h; cases h) next
-      (body _ _ sub (List.cons.inj input).2.symm)
-  | callRet _ entry got hop next pb sub stack cont =>
-    cases Option.some.inj (got.symm.trans found)
-    have input := pb.stack_eq
-    rw [hst, List.singleton_append] at input
-    have start := (List.cons.inj input).2.symm
-    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
-    intro _
-    apply body _ _ sub start
-    intro mid eq
-    cases Option.some.inj eq
-    refine tail _ cont ?_ (sub.toSpine.returnAt (loc.next next))
-    obtain ⟨values, count, after⟩ := stack
-    rw [after, List.length_append, count, start, List.length_drop]
-    exact size _ entry
+  exact callSuffixWith found size hs hst (fun _ _ run input _ => body _ _ run input) tail
 
 end Blanc.Lift.BinaryDispatch

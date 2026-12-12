@@ -10,7 +10,7 @@ open Blanc.Lift.SolcStringStore Blanc.Lift.SolcStringDecode Blanc.V4.Headline
 variable {F : Frame.Run.Node} {c : Cert} {n : Nat} {f g : SFunc} {mask : List Bool}
 
 abbrev Guarded (F : Frame.Run.Node) (c : Cert) (g : SFunc) (n : Nat) :=
-  AtString c (Origin F) (UsdcStoreKind F) g n
+  AtString c (Origin F) (Classified F) g n
 
 def joinTest (toWrite : Label) (write : SFunc) : SFunc :=
   .dest (.next (tag toWrite) (.branch reject write))
@@ -32,8 +32,8 @@ private theorem joinStores {toWrite : Label} {x : Frame.Run.Node} {e : Option Fr
     (enough : n ≤ rest.length) (small : len.toNat ≤ 2 ^ 32) (safe : ptr.toNat ≤ 2 ^ 32 + 36)
     (returned : ∀ mid, e = some mid → SFunc.RunPrefix c mid (.dest (.last .stop)) none) :
     Region F x e := by
-  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (UsdcStoreKind F)))
-  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (UsdcStoreKind F)))
+  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (Classified F)))
+  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (Classified F)))
   have hc : x.start.context = x.start.context := rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
@@ -49,8 +49,8 @@ private theorem bothStores {toWrite toJoin : Label}
     (write : Guarded F c f n) : Guarded F c (testBoth toJoin (joinTest toWrite f)) n := by
   intro x e len ptr rest hs hst enough small safe returned
   change Region F x e
-  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (UsdcStoreKind F)))
-  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (UsdcStoreKind F)))
+  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (Classified F)))
+  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (Classified F)))
   have hc : x.start.context = x.start.context := rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
@@ -71,8 +71,8 @@ open Blanc.Lift.Usdc.ImplV2 in
 theorem v2NameBody : Guarded F cert t_35f6_c18 1 := by
   intro x e len ptr rest hs hst enough small safe returned
   change Region F x e
-  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (UsdcStoreKind F)))
-  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (UsdcStoreKind F)))
+  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (Classified F)))
+  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (Classified F)))
   have hc : x.start.context = x.start.context := rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
@@ -81,7 +81,7 @@ theorem v2NameBody : Guarded F cert t_35f6_c18 1 := by
     (fun _ _ run _ _ _ _ _ => StoresToReturn.quiet nameV2.quiet run rfl) ?_
   intro y _ run _ stack _ _
   exact nameV2.assignStores (ret := (0x36, 0x5e)) (dest := (0x54, 0x45)) (field := 4)
-    asUsdc (p := 4) (by decide) rfl run stack enough small safe returned
+    asUsdc (fun h => by cases h) (p := 4) (by decide) rfl run stack enough small safe returned
 
 open Blanc.Lift.Usdc.ImplV2_1 in
 theorem v21NameBody : Guarded F cert t_3238_c19 1 := by
@@ -89,7 +89,7 @@ theorem v21NameBody : Guarded F cert t_3238_c19 1 := by
     nameV21.quiet rfl ?_
   intro x e len ptr rest hs hst enough small safe returned
   exact nameV21.assignStores (ret := (0x32, 0x7a)) (dest := (0x4d, 0xce)) (field := 4)
-    asUsdc (p := 4) (by decide) rfl hs hst enough small safe returned
+    asUsdc (fun h => by cases h) (p := 4) (by decide) rfl hs hst enough small safe returned
 
 open Blanc.Lift.Usdc.Impl in
 theorem v22NameBody : Guarded F cert t_3744_c25 1 := by
@@ -97,14 +97,14 @@ theorem v22NameBody : Guarded F cert t_3744_c25 1 := by
     nameV22.quiet rfl ?_
   intro x e len ptr rest hs hst enough small safe returned
   exact nameV22.assignStores (ret := (0x37, 0x86)) (dest := (0x55, 0x4b)) (field := 4)
-    asUsdc (p := 4) (by decide) rfl hs hst enough small safe returned
+    asUsdc (fun h => by cases h) (p := 4) (by decide) rfl hs hst enough small safe returned
 
 open Blanc.Lift.Usdc.Impl in
-theorem v22SymbolBody : Guarded F cert t_2538_c55 3 := by
+theorem v22SymbolBody (symbol : BinaryDispatch.word F.start.context.calldata = 0x430239b4) : Guarded F cert t_2538_c55 3 := by
   intro x e len ptr rest hs hst enough small safe returned
   change Region F x e
-  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (UsdcStoreKind F)))
-  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (UsdcStoreKind F)))
+  have : SpineStep (fun a b => Region F a b) := inferInstanceAs (SpineStep (LocatedStores (Origin F) (Classified F)))
+  have : SpineCut (fun a b => Region F a b) := inferInstanceAs (SpineCut (LocatedStores (Origin F) (Classified F)))
   have hc : x.start.context = x.start.context := rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
@@ -113,6 +113,6 @@ theorem v22SymbolBody : Guarded F cert t_2538_c55 3 := by
     (fun _ _ run _ _ _ _ _ => StoresToReturn.quiet symbolV22.quiet run rfl) ?_
   intro y _ run _ stack _ _
   exact symbolV22.assignStores (ret := (0x25, 0x56)) (dest := (0x55, 0x4b)) (field := 5)
-    asUsdc (p := 5) (by decide) rfl run stack enough small safe returned
+    asUsdc (fun _ => symbol) (p := 5) (by decide) rfl run stack enough small safe returned
 
 end Blanc.V4.Usdc.Upgrade
