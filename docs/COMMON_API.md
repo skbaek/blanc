@@ -5786,6 +5786,9 @@ every shared module with its own summary and the branches that cite it.
   a hypothesis decides) and `Sh.world_eq`; and memory holding words that are variables (`size_mstore`, `wordAt_mstore`,
   `wordAt_mstore_ne`, `read_write_ne`, `read_prefix_of_wordAt`), in
   [`Blanc/Lift/GasWalk.lean`](../Blanc/Lift/GasWalk.lean).
+- For a run of selector comparisons, `GasDispatch.chain_miss` carries the stack,
+  memory and exact gas through every failed comparison checked by `GasDispatch.chainOk`.
+  See [`GasDispatch.lean`](../Blanc/Lift/GasDispatch.lean).
 - Gas walk storage priced by what the site knows: Jaune's `SSTORE` charge under the walks' rules
   (`sstoreRow_gasCost`, `sstoreRow_gasCost_le`: at most `5000` when the store does not set a clear
   word, `2900` when moreover warm, `20000` when warm), the storage steps with their exact charge and
