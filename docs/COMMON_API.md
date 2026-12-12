@@ -5801,6 +5801,14 @@ every shared module with its own summary and the branches that cite it.
   a hypothesis decides) and `Sh.world_eq`; and memory holding words that are variables (`size_mstore`, `wordAt_mstore`,
   `wordAt_mstore_ne`, `read_write_ne`, `read_prefix_of_wordAt`), in
   [`Blanc/Lift/GasWalk.lean`](../Blanc/Lift/GasWalk.lean).
+- For a run of selector comparisons, `GasDispatch.chain_miss` carries the stack,
+  memory and exact gas through every failed comparison checked by `GasDispatch.chainOk`.
+  See [`GasDispatch.lean`](../Blanc/Lift/GasDispatch.lean).
+- For two return-data size reads separated by a copy, `Sh.returndatacopyR` retains the
+  exact reply across the copy. `bytes_window_all` identifies a whole input slice and
+  `extends_of_inside` removes a redundant expansion of paid memory. See
+  [`GasWalk.lean`](../Blanc/Lift/GasWalk.lean) and the reply-preserving steps in
+  [`GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean).
 - Gas walk storage priced by what the site knows: Jaune's `SSTORE` charge under the walks' rules
   (`sstoreRow_gasCost`, `sstoreRow_gasCost_le`: at most `5000` when the store does not set a clear
   word, `2900` when moreover warm, `20000` when warm), the storage steps with their exact charge and
@@ -5895,6 +5903,12 @@ every shared module with its own summary and the branches that cite it.
   addresses. `Checks.replayKept` is the builder consumer of these checks.
   Whole-history budgets and joint-run coupling are checked by the builder
   applicability consumer described above; nontrivial activity remains separate.
+- For a call listed anywhere in a frame's attempted trace,
+  [TriedCallSites](../Blanc/Chain/TriedCallSites.lean) provides
+  `CallView.tried_call_item`. It recovers the spawning frame, site, caller,
+  message and [CallKeepRun](../Blanc/Lift/CallKeepRun.lean) evidence for the
+  actual child. The site inherits any property passed to every entered child.
+  Use `CallView.tried_call_site` when just the sender and message suffice.
 - When a frame's trace lists exactly one direct call, `CallView.callItem_of_site` identifies its
   caller, message and child execution at any spawn site a prefix reaches.
   `CallView.callItem_at_site` also locates the item immediately after that instruction in the trace.

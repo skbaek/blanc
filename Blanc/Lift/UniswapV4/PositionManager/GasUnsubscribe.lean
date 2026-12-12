@@ -519,12 +519,7 @@ theorem reach_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc 
     obtain ⟨run⟩ := Frame.Run.nonempty cr
     exact ⟨e, ⟨.callRan hs he' run (by rw [hx]; exact resumed) p⟩, he⟩
 
-theorem extends_of_inside {m : Memory} {pairs : List (Nat × Nat)}
-    (h : memorySizeAfterAccesses m.size pairs = m.size) : m.extends pairs = m := by
-  obtain ⟨d, n, wf⟩ := m
-  change Memory.mk d (memorySizeAfterAccesses n pairs) _ = Memory.mk d n wf
-  rw [Memory.mk.injEq]
-  exact ⟨rfl, h⟩
+export _root_.Blanc.Lift (extends_of_inside)
 
 /-! ### The two writes -/
 
