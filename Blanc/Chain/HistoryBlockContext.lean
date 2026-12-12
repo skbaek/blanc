@@ -7,6 +7,19 @@ namespace Blanc.Chain
 
 open Jaune
 
+/-- A root in a recorded body execution uses the block context supplied to the body. -/
+theorem body_recorded_block {block : BlockContext} {start : Body.InterimResult}
+    {ops : List BodyOperation} {res : Body.RecordedResult} {root : TopLevel.Execution}
+    (hn : block.rules.stateGas = none) (ran : Body.runRecorded block start ops = .ok res)
+    (mem : root ∈ res.executions) : root.running.context.block = block := by
+  obtain ⟨rec, hrec, hentry⟩ := List.mem_filterMap.mp mem
+  obtain ⟨q, op, next, hstep⟩ := body_run_records ran rec hrec
+  obtain ⟨input, run, hrun, hroot, hb⟩ := stepRun_root_with_block hstep hentry
+  obtain ⟨⟨refund, hp⟩, he⟩ := topLevel_root_prepared hrun hroot
+  obtain ⟨_, hctx, _⟩ := Frame.enterWith_run he
+  rw [hctx]
+  exact (prepare_checkpoint_block (hb ▸ hn) hp).trans hb
+
 /-- Every top-level execution uses the block context of its record. -/
 theorem execution_block {cfg : ChainConfig} {r : Block.Run cfg}
     {root : TopLevel.Execution} (hr : root ∈ r.body.executions)
@@ -18,13 +31,7 @@ theorem execution_block {cfg : ChainConfig} {r : Block.Run cfg}
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
   unfold Block.BodyRecord.executions at hr
   rw [← Except.ok.inj hex] at hr
-  obtain ⟨rec, hrec, hentry⟩ := List.mem_filterMap.mp hr
-  obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
-  obtain ⟨input, run, hrun, hroot, hb⟩ := stepRun_root_with_block hstep hentry
-  obtain ⟨⟨refund, hp⟩, he⟩ := topLevel_root_prepared hrun hroot
-  obtain ⟨_, hctx, _⟩ := Frame.enterWith_run he
-  rw [hctx]
-  exact (prepare_checkpoint_block (by rw [hb]; exact hf) hp).trans hb
+  exact body_recorded_block hf hbody hr
 
 /-- An upper bound on the timestamp at one index applies to the preceding
 records of the same history. -/
