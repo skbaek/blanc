@@ -259,7 +259,7 @@ private theorem feesPre_ne_claim_of_apart {P : List Bytes} (apart : PreApart P)
     (mem_slotOffsets (by decide)) eq).1
   have hw := congrArg (fun z => wordAt z 1) hpre
   rw [feesPre_wordAt_one] at hw
-  unfold claimOuterPre mapPre wordOf at hw
+  unfold claimOuterPre mapPre addrWord wordOf at hw
   rw [wordAt_one_append32 (U256.length_toBytes _) (U256.length_toBytes _), U256.toU256_toBytes,
     U256.toNat_toU256_of_lt (by unfold keccakN; exact U256.toNat_lt _)] at hw
   exact absurd hw (by

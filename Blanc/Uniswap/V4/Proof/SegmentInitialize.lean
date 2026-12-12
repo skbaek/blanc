@@ -613,7 +613,7 @@ private theorem poolPre_ne_claimOuterPre {P : List Bytes} (apart : PreApart (P +
   intro heq
   have hw := congrArg (fun x => wordAt x 1) heq
   have h2 : wordAt (claimOuterPre h c) 1 = hashSlot (claimInnerPre h) 0 := by
-    unfold claimOuterPre mapPre wordOf
+    unfold claimOuterPre mapPre addrWord wordOf
     have hlt : keccakN (claimInnerPre h) < 2 ^ 256 := by
       unfold keccakN; exact U256.toNat_lt _
     rw [← List.append_nil (Nat.toU256 (keccakN (claimInnerPre h))).toBytes,
