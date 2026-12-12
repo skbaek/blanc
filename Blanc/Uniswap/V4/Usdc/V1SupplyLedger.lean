@@ -47,14 +47,20 @@ theorem V1SupplyEffect.allowance (effect : V1SupplyEffect F a before after)
   exact first.other _ (Nat.mod_lt _ (by decide)) (apart.2 _
     (List.mem_append_right _ (List.Mem.tail _ (List.mem_singleton_self _))) 11 (by decide))
 
-theorem V1QuotaEffect.ledger (effect : V1QuotaEffect F a before after)
+theorem V1QuotaEffect.ledger {I : UsdcVersion} (effect : V1QuotaEffect F a before after)
     (apart : ∀ b : Address, UsdcFrameApart F [(mapPre (addrWord b) 9, 0)])
-    (covered : BalancesWithin (usdcTokenOf .v1) before (sload usdc before 11)) :
-    BalancesWithin (usdcTokenOf .v1) after (sload usdc after 11) := by
+    (covered : BalancesWithin (usdcTokenOf I) before (sload usdc before 11)) :
+    BalancesWithin (usdcTokenOf I) after (sload usdc after 11) := by
   obtain ⟨seen, _, store⟩ := effect
   rw [store.other 11 (by decide) (Ne.symm ((apart a).2 _ (List.mem_append_left _ seen) 11 (by decide)))]
   refine covered.of_changed ∅ ?_ (by rw [Finset.sum_empty, Finset.sum_empty])
   intro b _
+  suffices kept : usdcWord after b = usdcWord before b by
+    cases I
+    · exact kept
+    · exact kept
+    · exact kept
+    · exact congrArg (· % 2 ^ 255) kept
   refine mappingKeepsHash store.other seen (apart b) (List.mem_singleton_self _) ?_
   intro eq
   exact (show 9 ≠ (13 : Nat) by decide) (Blanc.V4.Proof.mapPre_base_eq

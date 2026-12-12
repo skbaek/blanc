@@ -18,6 +18,28 @@ def argument (t : BoolFrame.Tags) : SFunc :=
   .dest (.next (.plain .pop) (.next (.plain .calldataload)
     (.next (tag t.entry) (.callNext t.index (.dest (.last .stop))))))
 
+/-- A burn wrapper propagates any proved effect of its one-argument handler. -/
+theorem stop (routes : Routes v c) (t : BoolFrame.Tags) {P : World → Prop}
+    {mask : List Bool}
+    (frame : UsdcFrame codes v fork F) (runtime : codes.code v = code)
+    (certified : Cert.check code c = true)
+    (selector : word F.start.context.calldata = 0x42966c68)
+    (lookup : c.prog[routes.search.index 0x42966c68]? = some (BoolFrame.wrapper t 32 (argument t)))
+    (checked : entriesNoFinish false c.prog mask = true) (marked : mask.getD t.index false = true)
+    (body : ∀ {x y : Frame.Run.Node} {g : SFunc} {amount d : U256} {rest : List U256},
+      c.prog[t.index]? = some g → SFunc.RunSpine c x g (some y) →
+      x.start.context = F.start.context → x.start.state.stack = amount :: d :: rest →
+      x.start.state.world = F.start.state.world → (⟨some F⟩ : SpineOrigin).At x →
+      P y.start.state.world)
+    (exit : exitWorld? F.exit = some w) : P w := by
+  refine BoolFrame.decode routes t frame runtime certified selector lookup exit ?_
+  intro x len d hs hc hst hm hw
+  unfold argument at hs
+  repeat step_spine_input
+  refine LocatedFinish.call checked marked hs hc hst hw ?_
+  intro g inner y got run ctx stack world loc cont _ pos
+  exact (V1Walk.stopAfter (F := F) (Q := P) cont (body got run ctx stack world loc) pos).1
+
 theorem burn (routes : Routes v c) (t : BoolFrame.Tags) (h : RawBurn.Tags)
     {mask : List Bool} {addIndex : Nat}
     (frame : UsdcFrame codes v fork F) (runtime : codes.code v = code)
@@ -29,17 +51,11 @@ theorem burn (routes : Routes v c) (t : BoolFrame.Tags) (h : RawBurn.Tags)
     (arith : Arithmetic c addIndex h.subIndex) (fail : RawBurn.Failures h)
     (exit : exitWorld? F.exit = some w) :
     V1SupplyEffect F F.start.context.caller F.start.state.world w := by
-  refine BoolFrame.decode routes t frame runtime certified selector lookup exit ?_
-  intro x len d hs hc hst hm hw
-  unfold argument at hs
-  repeat step_spine_input
-  refine LocatedFinish.call checked marked hs hc hst hw ?_
-  intro g inner y got run ctx stack world loc cont _
+  refine stop routes t (mask := mask) (P := V1SupplyEffect F F.start.context.caller F.start.state.world)
+    frame runtime certified selector lookup checked marked ?_ exit
+  intro x y g amount d rest got run ctx stack world loc
   cases Option.some.inj (got.symm.trans found)
-  have effect := (RawBurn.run h arith fail run ctx (beq_iff_eq.mp frame.runsAs) stack world loc y rfl).2
-  intro pos
-  exact (V1Walk.stopAfter (F := F)
-    (Q := V1SupplyEffect F F.start.context.caller F.start.state.world) cont effect pos).1
+  exact (RawBurn.run h arith fail run ctx (beq_iff_eq.mp frame.runsAs) stack world loc y rfl).2
 
 open Blanc.Lift.Usdc.ImplV2 in
 theorem v2Burn (frame : UsdcFrame codes .v2 fork F)
