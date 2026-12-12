@@ -4,15 +4,16 @@ import Blanc.Chain.CodeHistoryEffects
 import Blanc.Chain.CodeHistoryOperationInput
 
 /-!
-# A root schedules no deletion of an account that never self-destructs in it
+# The deletions a root reports to its operation
 
 Contract-neutral (goal `blanc-uniswap-line-v1`, the USDC upgraders). Three small facts the
-upgrader's phase argument uses:
+upgrader's phase argument uses, with the connection to the operation's deletion set:
 
 * `sstore_not_static`: a storing node that went on is not static (a static `SSTORE` faults);
 * `op_root_fresh`: a root run by a body operation is entered with nothing scheduled for deletion;
 * `root_not_deleting`: a root none of whose visits running as `a` is at `SELFDESTRUCT`, entered
-  with `a` not scheduled, hands no deletion of `a` to its transaction (`settledDeleting`).
+  with `a` not scheduled, hands no deletion of `a` to its transaction (`settledDeleting`);
+* `stepRecorded_root_deletions`: the operation reports exactly its root's settled deletions.
 -/
 
 namespace Blanc.Chain.PlaceCarry
@@ -107,6 +108,64 @@ theorem op_root_fresh {block : BlockContext} {q next : Jaune.Body.InterimResult}
     cases hr
   | buildAccessList =>
     simp only [Body.stepRecorded, Body.stepWith] at h
+    cases h
+    cases hr
+  | checkAccessListLimit =>
+    simp only [Body.stepRecorded, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h
+    cases hr
+
+private theorem topLevel_root_deletions {input : TopLevel.Input} {run : TopLevel.Result}
+    {root : TopLevel.Execution} (hn : input.message.context.block.rules.stateGas = none)
+    (h : TopLevel.run input = .ok run) (hr : run.execution? = some root) :
+    (run.settlement input).accountsToDelete.toList = settledDeleting root := by
+  obtain ⟨result, refund, rfl, settled⟩ := TopLevel.run_execution_settled h hr
+  rw [settledDeleting, settled]
+  cases result <;>
+    simp only [TopLevel.Result.settlement, hn, Option.map_some, Option.map_none,
+      Option.getD_some, Option.getD_none, Std.HashSet.toList_emptyWithCapacity]
+
+/-- A recorded operation that enters an interpreter root reports that root's settled deletions
+under rules without state gas. -/
+theorem stepRecorded_root_deletions {block : BlockContext} {q next : Jaune.Body.InterimResult}
+    {op : BodyOperation} {rec : Body.OperationResult} {root : TopLevel.Execution}
+    (hn : block.rules.stateGas = none) (h : Body.stepRecorded block q op = .ok (rec, next))
+    (hr : rec.execution? = some root) :
+    (operationDeletions rec).toList = settledDeleting root := by
+  cases op with
+  | transaction tx i =>
+    simp only [Body.stepRecorded, Body.stepWith] at h
+    obtain ⟨⟨run, bout⟩, hrun, h⟩ := Except.bind_eq_ok h
+    cases h
+    obtain ⟨_, prepared, hp, hentry, htop⟩ := transaction_run_input hrun
+    have hb := (transaction_prepare_start hp).2.1
+    exact topLevel_root_deletions (by rw [hentry, hb]; exact hn) htop hr
+  | systemCall addr data i =>
+    simp only [Body.stepRecorded, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
+    cases h
+    obtain ⟨_, hb, _, _, htop⟩ := systemRun_input (Except.mapError_eq_ok_iff.mp hrun)
+    exact topLevel_root_deletions (by rw [hb]; exact hn) htop hr
+  | requestCall kind addr i =>
+    simp only [Body.stepRecorded, Body.stepWith] at h
+    obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
+    cases h
+    obtain ⟨_, hb, _, _, htop⟩ := systemRun_input (requestCall_native hrun)
+    exact topLevel_root_deletions (by rw [hb]; exact hn) htop hr
+  | withdrawals ws i =>
+    cases h
+    cases hr
+  | rewards cb reward credits =>
+    cases h
+    cases hr
+  | depositRequests =>
+    simp only [Body.stepRecorded, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h
+    cases hr
+  | buildAccessList =>
     cases h
     cases hr
   | checkAccessListLimit =>

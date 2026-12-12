@@ -2011,6 +2011,10 @@ For native deletion and code preservation, [CodeHistorySchedule.lean](../Blanc/C
 and [CodeHistoryNoDeletion.lean](../Blanc/Chain/CodeHistoryNoDeletion.lean) track the pending set through
 steps and nested frame settlement. [CodeHistoryEffects.lean](../Blanc/Chain/CodeHistoryEffects.lean)
 and [CodeHistoryBody.lean](../Blanc/Chain/CodeHistoryBody.lean) carry it through actual top-level and body operations.
+[`PlaceCarry.stepRecorded_root_deletions`](../Blanc/Chain/RootDeletion.lean) identifies the
+operation's deletion set with `settledDeleting root` for its actual interpreter root under rules
+without state gas. This lets an exclusion proved for the operation discharge the corresponding
+root exclusion.
 [CodeHistoryEventOrder.lean](../Blanc/Chain/CodeHistoryEventOrder.lean) locates an indexed cut inside
 concatenated event lists. [SegmentScanSites.lean](../Blanc/Chain/SegmentScanSites.lean) locates the
 new scan entry at a spawning visit and the marker closed at its successor.
