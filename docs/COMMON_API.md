@@ -4865,6 +4865,12 @@ expansion.
 
 ### T3. The wrapper is a transaction and the fact is about an installed contract
 
+For the destination of a prepared transaction, use
+[`Blanc/Chain/RootTarget.lean`](../Blanc/Chain/RootTarget.lean).
+`Blanc.Chain.transaction_prepared_target` shows that a prepared call's
+message target is its recipient under `stateGas = none`, including when
+EIP-7702 supplies code from a delegate address.
+
 Use
 [`Blanc/ExecutionTransactionEffects.lean`](../Blanc/ExecutionTransactionEffects.lean):
 
@@ -5147,6 +5153,12 @@ Use
   arbitrary installed contract invariant through the wrapper.
 
 ### T5. The wrapper is a block body and the fact is about an installed contract
+
+`Blanc.Chain.body_recorded_target` from
+[`Blanc/Chain/RootTarget.lean`](../Blanc/Chain/RootTarget.lean)
+shows that every recorded root of call kind targets its recipient under
+`stateGas = none`. It covers transactions, system calls and request calls,
+including blocks still in progress.
 
 For proof-of-work reward credits, use
 [`Blanc/ExecutionRewardCredits.lean`](../Blanc/ExecutionRewardCredits.lean).
