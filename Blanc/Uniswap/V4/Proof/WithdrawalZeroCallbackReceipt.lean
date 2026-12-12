@@ -17,7 +17,7 @@ fits the interface shared with the funded nonzero removal path. The two signed p
 follow from the empty take slots, so no credit is assumed. -/
 theorem callback_zeroModify_settlesWithCreditsKeeps
     {r : Frame.Running} {v : Vals} {before : World} {L acc : Nat}
-    (R : Req r.context v) (notStatic : r.context.isStatic = false)
+    (rules : WalkRules r.context.block.fork) (notStatic : r.context.isStatic = false)
     (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
     (zero : v.x = 0) :
     let child := modifyChild r.context before r.state v L acc
@@ -64,13 +64,13 @@ theorem callback_zeroModify_settlesWithCreditsKeeps
     live fits0 fits1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
   have request : PoolManager.GasModify.Req C :=
     modifyChild_req (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
-      R installed notStatic
+      rules installed notStatic
   have zeroDelta : U256.signextend 0xf (cw C 0xe4) = 0 := by
     have arg : cw C 0xe4 = 0 - v.x :=
       modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
     simpa only [arg, zero, U256.sub_self] using (show U256.signextend 0xf 0 = 0 by decide)
   have notPrecompile : ¬ C.block.rules.isPrecompile managerWord.toAddress :=
-    R.fork.not_precompile (by decide +kernel)
+    rules.not_precompile (by decide +kernel)
   obtain ⟨_, _, _, _, _, word0, word1⟩ := PoolManager.GasModify.positionFeeMemory_facts W C false
   have mapped0 : postKey0 = takeKey0 :=
     (congrArg (PoolManager.deltaSlotU256 r.context.recipient.toU256)
@@ -175,7 +175,7 @@ theorem Lp.callback_zeroModify_settleQuiet {W : World} {a : Address} {t : U256} 
     (siteStatic : site.context.isStatic = false)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
-    (request : Req site.context (Lp.vals W a t 0)) :
+    (rules : WalkRules site.context.block.fork) :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
     let C := child.message.context
@@ -200,7 +200,7 @@ theorem Lp.callback_zeroModify_settleQuiet {W : World} {a : Address} {t : U256} 
     let after := accountDeltaWorld first C postKey1 low
     let charge := freshZeroPositionCharge V C + 52168 + accountDeltaGas (tget checkpoints C postKey0) high +
       accountDeltaGas (tget first C postKey1) low
-    C.caller = Posm.addr → C.recipient = manager → C.calldata = Lp.modifyCalldata W t 0 →
+    C.caller ≠ (Lp.poolKey W t).hooks → C.recipient = manager → C.calldata = Lp.modifyCalldata W t 0 →
     V = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
     75573 ≤ child.message.gas →
@@ -241,7 +241,7 @@ theorem Lp.callback_zeroModify_settleQuiet {W : World} {a : Address} {t : U256} 
     exact Lp.modify_cw W t 0 childPacket 0x24 1 _ (by decide +kernel) rfl
   exact callback_zeroModify_settlesWithCreditsKeeps (r := site) (v := Lp.vals W a t 0)
     (before := Lp.callbackWorld W a) (L := site.state.machine.gasLeft) (acc := access)
-    request siteStatic installed rfl spawn facts disabled enough live fits0 fits1 modWord0 modWord1
+    rules siteStatic installed rfl spawn facts disabled enough live fits0 fits1 modWord0 modWord1
     keys count0 count1 empty0 empty1 emptyCount
 
 end Blanc.V4

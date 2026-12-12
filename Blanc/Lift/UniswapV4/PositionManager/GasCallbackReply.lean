@@ -2905,14 +2905,14 @@ private theorem modifyCalldata_words (v : Vals) :
 /-- The actual PositionManager child enters PoolManager with the deployed
 `modifyLiquidity` request and an empty hook-data argument. -/
 theorem modifyChild_req {ctx : CallContext} {W : World} {s : Frame.State}
-    {v : Vals} {L acc : Nat} (R : Req ctx v)
+    {v : Vals} {L acc : Nat} (rules : WalkRules ctx.block.fork)
     (installed : (W.state.get GasToCall.managerWord.toAddress).code = PoolManager.code)
     (notStatic : ctx.isStatic = false) :
     PoolManager.GasModify.Req (modifyChild ctx W s v L acc).message.context := by
   obtain ⟨hookOff, hookLen, _⟩ := modifyCalldata_words v
   have sel : Bytes.toU256 ((modifyCalldata v).sliceD 0 32 0) >>> (224 : Nat) = 0x5a6bcfda :=
     PoolManager.calldataWord_shr_of_selector (modifyCalldata_selector v) (by decide +kernel)
-  refine ⟨installed, R.fork, modifyCalldata_size v, sel, hookOff, hookLen, rfl, ?_, ?_⟩
+  refine ⟨installed, rules, modifyCalldata_size v, sel, hookOff, hookLen, rfl, ?_, ?_⟩
   · change (false || ctx.isStatic) = false
     simp only [Bool.false_or, notStatic]
   · change GasToCall.managerWord.toAddress.toU256 = 0x4444c5dc75cb358380d2e3de08a90

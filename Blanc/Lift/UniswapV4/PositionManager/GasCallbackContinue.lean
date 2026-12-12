@@ -6244,7 +6244,7 @@ theorem callback_zeroModifyToTakePairWithCreditsKeeps {r : Frame.Running} {v : V
     fits0 fits1 guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
   have request : PoolManager.GasModify.Req childCtx :=
     modifyChild_req (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
-      R installed notStatic
+      R.fork installed notStatic
   have zeroDelta : U256.signextend 0xf (PoolManager.GasModify.cw childCtx 0xe4) = 0 := by
     have arg : PoolManager.GasModify.cw childCtx 0xe4 = 0 - v.x :=
       modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
@@ -7294,7 +7294,7 @@ theorem callback_negativeModify_settlesWithCreditsKeeps
   let bytes : Bytes := delta.toBytes ++ fees.toBytes
   have request : PoolManager.GasModify.Req ctx :=
     modifyChild_req (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
-      R installed notStatic
+      R.fork installed notStatic
   have rawArg : PoolManager.GasModify.cw ctx 0xe4 = 0 - v.x :=
     modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
   have negativeChild : (U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)).toInt < 0 :=
@@ -7510,7 +7510,7 @@ child's whole charge, priced by what the walk knows (`modifyNegative_successfulC
 is then at most `M`. -/
 theorem callback_negativeModify_settlesWithCreditsKeepsAt
     {r : Frame.Running} {v : Vals} {before : World} {L acc : Nat} {pLo pUp a0 a1 : U256} {M : Nat}
-    (R : Req r.context v) (notStatic : r.context.isStatic = false)
+    (rules : WalkRules r.context.block.fork) (notStatic : r.context.isStatic = false)
     (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
     (negativeInput : (U256.signextend 0xf (0 - v.x)).toInt < 0) :
     let child := modifyChild r.context before r.state v L acc
@@ -7635,7 +7635,7 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
   let bytes : Bytes := delta.toBytes ++ fees.toBytes
   have request : PoolManager.GasModify.Req ctx :=
     modifyChild_req (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
-      R installed notStatic
+      rules installed notStatic
   have rawArg : PoolManager.GasModify.cw ctx 0xe4 = 0 - v.x :=
     modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
   have negativeChild : (U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)).toInt < 0 :=
@@ -7643,7 +7643,7 @@ theorem callback_negativeModify_settlesWithCreditsKeepsAt
   have ordinary : ∀ f, WalkRules f →
       ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress :=
     fun _ h => h.not_precompile (by decide +kernel)
-  have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress := ordinary _ R.fork
+  have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress := ordinary _ rules
   obtain ⟨_, running, out, G', meter, sub, trail, entered, run, _, lowerGas, upperGas, _, chargeBound, settled⟩ :=
     PoolManager.GasModify.modifyNegative_successfulCallKeepsAtPriced (f := child) (a := managerWord.toAddress)
       (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
@@ -7807,7 +7807,7 @@ theorem callback_negativeModify_settlesWithCreditsAt
     budget positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath highFits lowFits
     guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
   exact (callback_negativeModify_settlesWithCreditsKeepsAt (L := L) (acc := acc)
-    (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1) R notStatic installed negativeInput
+    (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1) R.fork notStatic installed negativeInput
     spawn facts ticks lowerAligned upperAligned disabled prefixGas childGas budget positionFits loValid upValid
     loPrice upPrice fits0 fits1 belowMath insideMath aboveMath highFits lowFits guard0 guard1
     matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount).1

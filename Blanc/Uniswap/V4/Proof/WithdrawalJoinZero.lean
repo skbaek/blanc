@@ -116,7 +116,7 @@ theorem Lp.zeroRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword : A
     have grant := (Lp.removalGrant within hgas callbackFloor).trans childFloor
     omega
   obtain ⟨receipt, _, _, _⟩ := Lp.callback_zeroModify_settleQuiet (access := access) hmgr quiet
-    notStatic packet req childCaller childRec childPacket childWorld spawned enough books
+    notStatic packet req.fork (quiet.caller_ne childCaller) childRec childPacket childWorld spawned enough books
   obtain ⟨⟨siteGas, tracked, stage0, stage1, sites⟩, tariffs⟩ := payments _ ⟨_, _, _, receipt⟩
   have keeps := keepsAt _ ⟨_, _, _, receipt⟩
   have split := except64th_le (site.state.machine.gasLeft - access)
