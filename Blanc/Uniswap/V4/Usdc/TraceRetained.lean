@@ -36,7 +36,7 @@ private theorem done_rules {site : Frame.Run.Node} {f : Frame}
     exact ⟨route.doneRules d other, route.done d⟩
   | halt | next | callRan | callDoneEnd | callRanEnd => cases head
 
-private theorem OpenSite.noLostSuccess {site : Frame.Run.Node} {f : Frame}
+theorem OpenSite.noLostSuccess {site : Frame.Run.Node} {f : Frame}
     {p : Pending} {pc : Nat} {res : Except Fault Frame.Result}
     (h : OpenSite (rootNode root) site) (spawn : step site.start = .ok (.spawn f p pc))
     (lost : resumeCaller site.start.context.block.rules f p res = .error site.exit)
