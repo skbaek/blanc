@@ -890,6 +890,40 @@ at the end of every block from `k` to `e`, at each of their roots' checkpoints, 
 of each root (rolled-back frames included), the implementation slot holds one of `impls`, the
 admin slot one of `admins`, and USDC is well-formed; every frame running as USDC there runs
 the proxy's code or a member's; and USDC and the members hold their codes at those block ends. -/
+theorem usdc_place_points_of_roots (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (k e : Nat)
+    (S : UsdcPlaceSetup) (setup : UsdcSetupFacts S)
+    (inputs : ∀ root, RootsIn hist k e root → UsdcRootInputs S S.admins root)
+    (h0 : k = 0 → CodesHeld (usdc :: S.members) S.codeOf hist.start.state ∧
+      WordsHold (UsdcInv S.impls S.admins) (hist.start.state.get usdc).storage)
+    (hs : ∀ i r, hist.runs[i]? = some r → i + 1 = k →
+      CodesHeld (usdc :: S.members) S.codeOf r.post.state ∧
+        WordsHold (UsdcInv S.impls S.admins) (r.post.state.get usdc).storage) :
+    ∀ i r, hist.runs[i]? = some r → k ≤ i → i ≤ e →
+      CodesHeld (usdc :: S.members) S.codeOf r.post.state ∧
+      WordsHold (UsdcInv S.impls S.admins) (r.post.state.get usdc).storage ∧
+      ∀ root ∈ r.body.executions,
+        UsdcInv S.impls S.admins (wordsOf usdc root.frame.checkpoint.world) ∧
+        ∀ v ∈ root.run.visits, UsdcInv S.impls S.admins (wordsOf usdc v.node.start.state.world) ∧
+          (v.frameStart = true → v.node.start.context.recipient = usdc →
+            RunsMemberCode (usdc :: S.members) S.codeOf v.node.start.context) := by
+  have main := history_place_carry_range hist hcov setup.memberCodes List.mem_cons_self k e (fun root => UsdcFrmT S S.admins root)
+    (fun i r hr hk he root hrt hca hinv =>
+      have hroot : RootsIn hist k e root := ⟨i, r, hr, hk, he, hrt⟩
+      have hent := (r.executions_run_entered root hrt).2
+      have P := inputs root hroot
+      have hinv0 := Root.running_inv setup hca hinv
+      ⟨Root.guard_at_root P hca hent hinv0, (Root.rules_at_root P hca hent).1,
+        Root.frm_root P hca hinv0⟩)
+    h0 hs
+  intro i r hr hk he
+  obtain ⟨hcodes, hpost, hroots⟩ := main i r hr hk he
+  refine ⟨hcodes, hpost, fun root hrt => ?_⟩
+  obtain ⟨hca, hinv, -⟩ := hroots root hrt
+  have hroot : RootsIn hist k e root := ⟨i, r, hr, hk, he, hrt⟩
+  have vp := Root.visits_at_root (inputs root hroot) hca
+    (r.executions_run_entered root hrt).2 (Root.running_inv setup hca hinv)
+  exact ⟨hinv, fun v hv => ⟨(vp v hv).1, fun hs' hrec => ((vp v hv).2 hs').2.1 hrec⟩⟩
+/-- The USDC point carry using uniform inputs for the whole range. -/
 theorem usdc_place_points (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (n0 k e : Nat)
     (S : UsdcPlaceSetup) (P : UsdcPlaceInputs hist n0 k e S)
     (h0 : k = 0 → CodesHeld (usdc :: S.members) S.codeOf hist.start.state ∧
@@ -904,21 +938,7 @@ theorem usdc_place_points (hist : History) (hcov : hist.ForksSatisfy HistoryFork
         UsdcInv S.impls S.admins (wordsOf usdc root.frame.checkpoint.world) ∧
         ∀ v ∈ root.run.visits, UsdcInv S.impls S.admins (wordsOf usdc v.node.start.state.world) ∧
           (v.frameStart = true → v.node.start.context.recipient = usdc →
-            RunsMemberCode (usdc :: S.members) S.codeOf v.node.start.context) := by
-  have main := history_place_carry_range hist hcov P.memberCodes List.mem_cons_self k e (UsdcFrm S)
-    (fun i r hr hk he root hrt hca hinv =>
-      have hroot : RootsIn hist k e root := ⟨i, r, hr, hk, he, hrt⟩
-      have hent := (r.executions_run_entered root hrt).2
-      have hinv0 := running_inv P hca hinv
-      ⟨guard_at_root P hroot hca hent hinv0, (rules_at_root P hroot hca hent).1,
-        frm_root P hroot hca hinv0⟩)
-    h0 hs
-  intro i r hr hk he
-  obtain ⟨hcodes, hpost, hroots⟩ := main i r hr hk he
-  refine ⟨hcodes, hpost, fun root hrt => ?_⟩
-  obtain ⟨hca, hinv, -⟩ := hroots root hrt
-  have hroot : RootsIn hist k e root := ⟨i, r, hr, hk, he, hrt⟩
-  have vp := visits_at_root P hroot hca (r.executions_run_entered root hrt).2 (running_inv P hca hinv)
-  exact ⟨hinv, fun v hv => ⟨(vp v hv).1, fun hs' hrec => ((vp v hv).2 hs').2.1 hrec⟩⟩
+            RunsMemberCode (usdc :: S.members) S.codeOf v.node.start.context) :=
+  usdc_place_points_of_roots hist hcov k e S P.facts (fun _ => P.atRoot) h0 hs
 
 end Blanc.V4.Usdc.PlacePoints
