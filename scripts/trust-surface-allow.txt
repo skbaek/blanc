@@ -6,21 +6,3 @@
 # The gate is fail-closed in both directions: a new occurrence and a stale row
 # both fail.  Only Lean code is scanned: comments, docstrings and literal text
 # are masked by the checker, so prose needs no row here.
-
-# Terminating-by-construction metaprograms and tactics. These declarations
-# operate on Lean expressions/goals; no object-level Blanc function is partial.
-S7-partial-def Blanc/Forward.lean partial def funcWalk (g : MVarId) : ForwardM Unit := g.withContext do ## Meta traversal
-S7-partial-def Blanc/Forward.lean partial def whnfUntilHead (heads : List Name) : Nat → Expr → MetaM Expr ## Meta normalization
-S7-partial-def Blanc/Tactics.lean partial def funcInv : Lean.Elab.Tactic.TacticM Unit := ## tactic elaborator
-S7-partial-def Blanc/Tactics.lean partial def lineInv : Lean.Elab.Tactic.TacticM Unit := ## tactic elaborator
-S7-partial-def Blanc/Tactics.lean partial def linePrefix : Lean.Elab.Tactic.TacticM Unit := ## tactic elaborator
-
-# Diagnostics emitted only while the custom tactics themselves fail or report
-# unsupported proof shapes; they are not executable Blanc/EVM behavior.
-S8-dbg-trace Blanc/Tactics.lean dbg_trace "Not a pref goal : " ## tactic diagnostic
-S8-dbg-trace Blanc/Tactics.lean dbg_trace s; failure ## tactic diagnostic
-S8-dbg-trace Blanc/Tactics.lean dbg_trace t ## tactic diagnostic
-S8-dbg-trace Blanc/Tactics.lean | _ => dbg_trace "Not a Line.Inv goal" ## tactic diagnostic
-S8-dbg-trace Blanc/Tactics.lean | _ => dbg_trace "Not a Linst.Inv goal" ## tactic diagnostic
-S8-dbg-trace Blanc/Tactics.lean | _ => dbg_trace "Not a Ninst.Inv goal" ## tactic diagnostic
-S8-dbg-trace Blanc/Tactics.lean | _ => dbg_trace "line_prefix : unimplemented inst"; failure ## tactic diagnostic

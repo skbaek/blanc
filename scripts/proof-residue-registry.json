@@ -2,17 +2,6 @@
   "schema_version": 1,
   "predicates": [
     {
-      "id": "run-core-pc-irrel-depth",
-      "description": "runCore_pc_irrel carries the 803 recursion-depth scope",
-      "owner": "compiled-tag-dispatch",
-      "reopen": "The runCore_pc_irrel declaration is no longer scoped at the measured maxRecDepth 803 boundary",
-      "boundary": "Exact option-to-named-declaration textual check; does not prove the option is necessary",
-      "include": [
-        "Blanc/Compiled.lean"
-      ],
-      "pattern": "(?m)^set_option\\s+maxRecDepth\\s+803\\s+in\\s*\\n(?:[ \\t]*\\n)*lemma\\s+Rinst\\.runCore_pc_irrel\\b"
-    },
-    {
       "id": "ceiling-debt-ambient",
       "description": "Production ambient maxHeartbeats and maxRecDepth scopes remaining after the ceiling-debt campaign",
       "owner": "elab-cure-3-ceiling-debt",
@@ -22,17 +11,6 @@
         "Blanc/**/*.lean"
       ],
       "pattern": "(?m)^[ \\t]*set_option[ \\t\\r\\n]+(?:maxHeartbeats|maxRecDepth)[ \\t\\r\\n]+(?:0|[1-9][0-9]*)(?![ \\t\\r\\n]+in\\b)[ \\t]*(?:\\r?\\n|$)"
-    },
-    {
-      "id": "ceiling-debt-pre-lido",
-      "description": "Production maxHeartbeats and maxRecDepth scopes in the retained Compiled module",
-      "owner": "elab-cure-3-ceiling-debt-pre-lido",
-      "reopen": "The retained Compiled ceiling-scope count rises above its reviewed baseline",
-      "boundary": "Exact set_option lines in Blanc/Compiled.lean after comments and string literals are masked",
-      "include": [
-        "Blanc/Compiled.lean"
-      ],
-      "pattern": "(?m)^[ \\t]*set_option[ \\t\\r\\n]+(?:maxHeartbeats|maxRecDepth)\\b"
     }
   ]
 }
