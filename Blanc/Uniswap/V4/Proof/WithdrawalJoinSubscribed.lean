@@ -398,7 +398,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {ask 
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
     (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
     fun c' mem => subscriberKept c' (rsub c' mem)
-  exact withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
+  exact (withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
     hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh warm2 hG (Lp.modifyWithin_max _ _ _ _)
       (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgasW)
@@ -411,7 +411,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {ask 
         (by rw [start, Lp.hasSubscriber_callbackWorld]; exact unsub1) kept
           (payoutLeg removal' w' only returns) (Lp.ticksLive_of_relOn removed related' ?_)
       rw [start]
-      exact fun pre member => List.mem_append_left _ (listed pre member)
+      exact fun pre member => List.mem_append_left _ (listed pre member)).1
 
 /-! ### The bundle, in the transaction -/
 

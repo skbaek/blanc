@@ -443,7 +443,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     (Lp.returnsBack_of_execution kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked
     hmgr hposm hside holds hpart unsubscribed quiet minima hfresh posmWarm hG within hgas related positionListed
     owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code
-    firstAt token pool paid apart firstPays pays rules payments ?_)
+    firstAt token pool paid apart firstPays pays rules payments ?_).1
   intro removal w' only startAt removed kept relatedAfter returns
   have payout := fun outside => withdrawal_payout_samePosition_any deadline rfl
     (Lp.returnsBack_of_execution kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked

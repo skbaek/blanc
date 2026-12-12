@@ -118,6 +118,12 @@ theorem Lp.ordered_of_call {hist : History} {freshAt : Nat}
   rw [pool] at order
   exact order
 
+/-- What a forwarding frame needs to resume its caller after a withdrawal.
+The empty reply triggers a check of the position manager's code. -/
+def Lp.WithdrawalReply (result : Except Fault Frame.Result) (output : Bytes) : Prop :=
+  ∃ g meter w sub trail, result = .ok (.success output g meter w sub trail) ∧
+    w.state.getCode Posm.addr = Posm.code
+
 /-- **A withdrawal made by a call, for a position with no subscriber**: the call statement's
 conclusion from its premises at the gas figure `Lp.walkFigure`. -/
 theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Nat}
@@ -134,23 +140,24 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
     (minimaMet : MinimaMet held ask c.made.attempt)
     (certain : CertainInside hist landing held c)
     (unsubscribed : held.subscribed = false) :
-    WithdrawnIn books held ask c.made.call.result c.made.kept := by
+    WithdrawnIn books held ask c.made.call.result c.made.kept ∧
+      Lp.WithdrawalReply c.made.call.result [] := by
   have outsideKept := outsideCall_samePosition_inCall readFor triedIn asks ready kept certain
-  obtain ⟨f, s, G, startG, message, startW, back, -, insideG, gasG,
+  obtain ⟨f, s, G, startG, message, startW, back, result, insideG, gasG,
     ⟨triedG, warm, heldG, blockG, codesG⟩, reached⟩ := withdrawalCall_frame readFor triedIn asks ready
   obtain ⟨forks, placed⟩ := readFor
   obtain ⟨admits, isRun, -⟩ := triedIn
-  obtain ⟨⟨⟨target, recip⟩, -, -, hstatic, -⟩, ⟨-, codePosm⟩, calldata, ⟨live, hdl⟩, gasAsk,
+  obtain ⟨⟨⟨target, recip⟩, -, -, hstatic, kindCall⟩, ⟨-, codePosm⟩, calldata, ⟨live, hdl⟩, gasAsk,
     depthAsk, ⟨hpartHeld, holdsHeld, recipFits, covered⟩⟩ := asks
   obtain ⟨⟨ownerNZ, ownerEq, poolEq, liqEq, subEq⟩, -, callerOwner, hlocked, noReq, -⟩ := ready
   obtain ⟨-, slotsApart, -⟩ := certain
   have fresh : FreshAtBlockEnd hist freshAt := placed.1
   -- Read everything at the frame: its context `f.message.context` and its world `s.world`.
   unfold sentBy at callerOwner
-  rw [message] at target recip hstatic codePosm calldata live gasAsk depthAsk callerOwner
+  rw [message] at target recip hstatic kindCall codePosm calldata live gasAsk depthAsk callerOwner
   rw [startW] at ownerEq poolEq liqEq subEq hlocked noReq gasAsk slotsApart
   rcases G with ⟨st, ex, grun⟩
-  dsimp only at startG insideG
+  dsimp only at startG insideG result
   subst startG
   have facts := triedG.facts
   have entered : (⟨0, f.message.context, s⟩ : Frame.Running).Entered := facts.entered
@@ -375,12 +382,16 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
       exact (codeAt apart0.2.2.1 apart0.2.2.2).2)
     etherAt writer hot
   -- The join at the call's frame.
-  exact withdrawal_join_of_call_frame (g0 := ask.gas.forSide .token0) (d0 := depth)
+  obtain ⟨withdrawn, out, ⟨finished⟩⟩ := withdrawal_join_of_call_frame (g0 := ask.gas.forSide .token0) (d0 := depth)
     (gas := ask.gas.forSide .token1) (depth := depth) ask.deadline message back inside entered
     codePosm hfork (calldata.trans request) live hdl hstatic (by rw [Nat.max_self]; omega) recip noReq
     hlocked hmgr hposm hside holds hpart notSubscribed quiet hwarm minimaMet within hgas related
     positionListed (fun limit limit0 => owedFits limit limit0 holds _ hpart) below1 below0 lockFacts
     preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered1 zero1 code firstAt
     token poolEq paid apart firstPays pays rules payments outsideKept
+  have coded := (spine_keep_code finished Posm.code_size_ne hposm).2 _ rfl
+  cases Frame.Run.exit_unique grun finished
+  exact ⟨withdrawn, _, _, _, _, _, result.trans (MessageExecution.settle_ok_call f [] out kindCall),
+    coded⟩
 
 end Blanc.V4.Headline
