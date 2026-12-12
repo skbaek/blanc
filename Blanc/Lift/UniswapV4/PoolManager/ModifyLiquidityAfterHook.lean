@@ -180,41 +180,31 @@ def LiquidityAfterReturn (nd mid : Frame.Run.Node) (ctx : CallContext) (W : Worl
     ∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
       V4.balanceDeltaPart delta.toNat i
 
-/-- **`Hooks.afterModifyLiquidity` (`c167`) when it calls the hook.** Entered as the manager
-enters it from the delta join (the key record at `0xa0`, the parameters at `0x140`, the free
-pointer at `f` above them), a returning run whose hook is not the caller and has the after flag for the
-change at `0x180` calls the hook once and returns its delta and the caller's
-(`LiquidityAfterReturn`). -/
-theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContext} {W : World} {M : Memory}
-    {hooks delta fees off len ret : U256} {rest : List U256} {f : Nat}
-    (hs : SFunc.RunSpine cert nd t_385b_c167 (some mid)) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = hooks.and mask160W :: Nat.toU256 0xa0 :: Nat.toU256 0x140 :: delta :: fees ::
-      off :: len :: ret :: rest)
-    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (free : M.wordAt 0x40 = Nat.toU256 f) (flo : 0x1c0 ≤ f) (fhi : f < 2 ^ 64) (small : len.toNat < 2 ^ 64)
+/-- The shared encoder, allocation, hook call and join for either sign. -/
+private theorem liquidity_afterCall_encode {nd mid : Frame.Run.Node} {ctx : CallContext}
+    {W : World} {M : Memory} {hooks delta fees off len ret : U256} {rest : List U256} {f : Nat}
+    (flo : 0x1c0 ≤ f) (fhi : f < 2 ^ 64) (small : len.toNat < 2 ^ 64)
     (rules : ctx.block.rules.stateGas = none)
-    (other : ctx.caller.toU256 ≠ hooks.and mask160W)
-    (on : (hooks.and mask160W).and (liquidityAfterFlag (M.wordAt 0x180)) ≠ 0) :
-    LiquidityAfterReturn nd mid ctx W M hooks delta rest := by
+    (add : Bool) {x : Frame.Run.Node} {sel : U256}
+    (hs : SFunc.RunSpine cert x (.callNext 198 (bif add then t_38ef_c167 else t_38ef_c167_1)) (some mid))
+    (hc : x.start.context = ctx)
+    (hst : x.start.state.stack = Bytes.toU256 [55, 147] :: (Nat.toU256 f + Bytes.toU256 [36]) ::
+      ctx.caller.toU256 :: Nat.toU256 160 :: Nat.toU256 320 :: delta :: fees :: off :: len ::
+      Bytes.toU256 [56, 239] :: Nat.toU256 f ::
+      (bif add then Bytes.toU256 [57, 27] else Bytes.toU256 [57, 160]) ::
+      Nat.toU256 f :: hooks.and mask160W :: Bytes.toU256 [57, 39] :: Bytes.toU256 [57, 46] :: delta ::
+      ret :: rest)
+    (hm : x.start.state.memory.ByteEq (M.write (f + 0x20) sel.toBytes)) (hw : x.start.state.world = W)
+    (selector : (Bytes.toU256 (sel.toBytes.take 4)).toNat = liquidityAfterSelector (M.wordAt 0x180))
+    (flag : (bif add then Bytes.toU256 [2] else Bytes.toU256 [1]) = liquidityReturnFlag (M.wordAt 0x180)) :
+    WithQuietPrefix nd (fun _ _ => LiquidityAfterReturn nd mid ctx W M hooks delta rest)
+      x (some mid) := by
   let G := LiquidityAfterReturn nd mid ctx W M hooks delta rest
   let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
   let R := WithQuietPrefix nd (fun _ _ => G)
   have h768 : (Nat.toU256 f).toNat = f := U256.toNat_toU256_of_lt (by omega)
-  -- the encoder, the allocation, the hook call and the join, for either sign of the change
-  have encode (add : Bool) {x : Frame.Run.Node} {sel : U256}
-      (hs : SFunc.RunSpine cert x (.callNext 198 (bif add then t_38ef_c167 else t_38ef_c167_1)) (some mid))
-      (hc : x.start.context = ctx)
-      (hst : x.start.state.stack = Bytes.toU256 [55, 147] :: (Nat.toU256 f + Bytes.toU256 [36]) ::
-        ctx.caller.toU256 :: Nat.toU256 160 :: Nat.toU256 320 :: delta :: fees :: off :: len ::
-        Bytes.toU256 [56, 239] :: Nat.toU256 f ::
-        (bif add then Bytes.toU256 [57, 27] else Bytes.toU256 [57, 160]) ::
-        Nat.toU256 f :: hooks.and mask160W :: Bytes.toU256 [57, 39] :: Bytes.toU256 [57, 46] :: delta ::
-        ret :: rest)
-      (hm : x.start.state.memory.ByteEq (M.write (f + 0x20) sel.toBytes)) (hw : x.start.state.world = W)
-      (selector : (Bytes.toU256 (sel.toBytes.take 4)).toNat = liquidityAfterSelector (M.wordAt 0x180))
-      (flag : (bif add then Bytes.toU256 [2] else Bytes.toU256 [1]) = liquidityReturnFlag (M.wordAt 0x180)) :
-      R x (some mid) := by
-    intro toX
+  change R x (some mid)
+  · intro toX
     obtain ⟨inner198, back, body198, cont198, enter198, cx, args, mem1, world1⟩ :=
       callee_returned rfl hs hc hst hm hw
     have rp := body198.toRunP (ex := .reverted [] inner198.start.state) (VisitOf.self inner198.run)
@@ -357,6 +347,26 @@ theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContex
         by rw [Memory.wordAt_eq_of_byteEq hm]; exact lt_of_le_of_lt free199 (by omega),
         fun h => zeroFlag (by rw [h]; decide),
         fun h => replyFlag (by rw [U256.eqCheck_eq_zero_iff.mpr h]; decide), sum⟩
+
+/-- **`Hooks.afterModifyLiquidity` (`c167`) when it calls the hook.** Entered as the manager
+enters it from the delta join (the key record at `0xa0`, the parameters at `0x140`, the free
+pointer at `f` above them), a returning run whose hook is not the caller and has the after flag for the
+change at `0x180` calls the hook once and returns its delta and the caller's
+(`LiquidityAfterReturn`). -/
+theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContext} {W : World} {M : Memory}
+    {hooks delta fees off len ret : U256} {rest : List U256} {f : Nat}
+    (hs : SFunc.RunSpine cert nd t_385b_c167 (some mid)) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = hooks.and mask160W :: Nat.toU256 0xa0 :: Nat.toU256 0x140 :: delta :: fees ::
+      off :: len :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (free : M.wordAt 0x40 = Nat.toU256 f) (flo : 0x1c0 ≤ f) (fhi : f < 2 ^ 64) (small : len.toNat < 2 ^ 64)
+    (rules : ctx.block.rules.stateGas = none)
+    (other : ctx.caller.toU256 ≠ hooks.and mask160W)
+    (on : (hooks.and mask160W).and (liquidityAfterFlag (M.wordAt 0x180)) ≠ 0) :
+    LiquidityAfterReturn nd mid ctx W M hooks delta rest := by
+  let G := LiquidityAfterReturn nd mid ctx W M hooks delta rest
+  let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+  let R := WithQuietPrefix nd (fun _ _ => G)
   have reach : R nd (some mid) := by
     dsimp only [t_385b_c167] at hs
     step_spine_all
@@ -385,7 +395,7 @@ theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContex
           try norm_stack hst
           rw [show (Bytes.toU256 [64]).toNat = 0x40 by decide, free] at hst hm
           rw [show (Nat.toU256 f + Bytes.toU256 [32]).toNat = f + 0x20 from toU256_off rfl rfl (by omega)] at hm
-          exact encode true hs hc hst hm hw
+          exact liquidity_afterCall_encode (nd := nd) (hooks := hooks) (M := M) flo fhi small rules true hs hc hst hm hw
             (by rw [liquidityAfterSelector, ite_eq_left positive, selAfterAdd_eq]; decide +kernel)
             (by rw [liquidityReturnFlag, ite_eq_left positive]; decide)
       · intro nx neg hs hc hst hm hw
@@ -408,7 +418,7 @@ theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContex
           try norm_stack hst
           rw [show (Bytes.toU256 [64]).toNat = 0x40 by decide, free] at hst hm
           rw [show (Nat.toU256 f + Bytes.toU256 [32]).toNat = f + 0x20 from toU256_off rfl rfl (by omega)] at hm
-          exact encode false hs hc hst hm hw
+          exact liquidity_afterCall_encode (nd := nd) (hooks := hooks) (M := M) flo fhi small rules false hs hc hst hm hw
             (by rw [liquidityAfterSelector, ite_eq_right notPositive]; decide +kernel)
             (by rw [liquidityReturnFlag, ite_eq_right notPositive]; decide)
     · intro nx same _ _ _ _ _
