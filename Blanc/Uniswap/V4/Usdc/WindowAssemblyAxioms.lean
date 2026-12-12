@@ -11,3 +11,7 @@ import AxiomAudit
 
 #expect_axioms Blanc.Chain.root_caller_ne_of_code
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.WindowAssembly.stretch [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.WindowAssembly.stretch_of [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.WindowAssembly.track_and_blocks [propext, Classical.choice, Quot.sound]

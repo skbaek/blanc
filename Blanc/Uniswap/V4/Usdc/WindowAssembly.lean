@@ -288,6 +288,23 @@ theorem place_inputs (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
       · rw [I.libAddr, codeMap_of (by decide +kernel)]; exact cl
     · exact .inr cl
 
+/-- What a stretch gives at a block end of it. -/
+abbrev StretchAt (hist : History) (codeOf : Address → ByteArray) (members impls admins : List Address)
+    (r : Block.Run hist.cfg) : Prop :=
+  CodesHeld (usdc :: members) (codeMap codeOf) r.post.state ∧
+    WordsHold (UsdcInv impls admins) (r.post.state.get usdc).storage ∧
+    ∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
+      u.node.start.context.recipient = usdc →
+        u.node.start.context.code = proxyCode ∨ ∃ a ∈ usdcRunsAs, u.node.start.context.code = codeOf a
+
+/-- Code at entry to the block and the storage invariant at its checkpoints.
+The setup and the endpoints of the stretch may vary from block to block. -/
+def BlockFacts (hist : History) (n0 : Nat) (codes : UsdcCodes) (r : Block.Run hist.cfg) : Prop :=
+  ∃ k e S, UsdcPlaceInputs hist n0 k e S ∧ S.codes = codes ∧
+    CodesHeld (usdc :: S.members) S.codeOf r.parent.state ∧
+    ∀ root ∈ r.body.executions, RootsIn hist k e root ∧
+      UsdcInv S.impls S.admins (wordsOf usdc root.frame.checkpoint.world)
+
 /-- **One stretch**: from the seed at the end of block `a - 1`, at the end of every block from `a`
 to `b` the members hold their codes and the property holds, and every frame running as USDC in
 those blocks runs the proxy's code or a member's. -/
@@ -298,9 +315,10 @@ theorem stretch (hcov : hist.ForksSatisfy HistoryFork) {a b : Nat} {S : UsdcPlac
     ∀ n, a ≤ n → n ≤ b → ∀ r, hist.runs[n - n0]? = some r →
       CodesHeld (usdc :: S.members) S.codeOf r.post.state ∧
       WordsHold (UsdcInv S.impls S.admins) (r.post.state.get usdc).storage ∧
-      ∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
+      (∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
         u.node.start.context.recipient = usdc →
-          RunsMemberCode (usdc :: S.members) S.codeOf u.node.start.context := by
+          RunsMemberCode (usdc :: S.members) S.codeOf u.node.start.context) ∧
+      BlockFacts hist n0 S.codes r := by
   have main := usdc_place_points hist hcov n0 (a - n0) (b - n0) S P (fun h => absurd h (by omega))
     (fun i r hr hi => by
       have : i = a - 1 - n0 := by omega
@@ -308,7 +326,19 @@ theorem stretch (hcov : hist.ForksSatisfy HistoryFork) {a b : Nat} {S : UsdcPlac
       exact seed r hr)
   intro n han hnb r hr
   obtain ⟨hc, hw, hroots⟩ := main (n - n0) r hr (by omega) (by omega)
-  exact ⟨hc, hw, fun root hrt u hu hs hrec => ((hroots root hrt).2 u hu).2 hs hrec⟩
+  refine ⟨hc, hw, (fun root hrt u hu hs hrec => ((hroots root hrt).2 u hu).2 hs hrec),
+    _, _, S, P, rfl, ?_, fun root hrt => ⟨⟨n - n0, r, hr, by omega, by omega, hrt⟩,
+      (hroots root hrt).1⟩⟩
+  obtain ⟨inside, rfl⟩ := List.getElem?_eq_some_iff.mp hr
+  have prev : n - 1 - n0 + 1 = n - n0 := by omega
+  have eq := CallView.consecutive_block_boundary hist.isHistory (n - 1 - n0) (by omega)
+  simp only [prev] at eq
+  rw [← eq]
+  have previous := List.getElem?_eq_getElem (show n - 1 - n0 < hist.runs.length by omega)
+  by_cases first : n = a
+  · subst n
+    exact (seed _ previous).1
+  exact (main _ _ previous (by omega) (by omega)).1
 
 /-- The two together, for a setup built by `setupOf`. -/
 theorem stretch_of (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
@@ -326,17 +356,13 @@ theorem stretch_of (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
       CodesHeld (usdc :: members) (codeMap codeOf) r.post.state ∧
       WordsHold (UsdcInv impls admins) (r.post.state.get usdc).storage) :
     ∀ n, a ≤ n → n ≤ b → ∀ r, hist.runs[n - n0]? = some r →
-      CodesHeld (usdc :: members) (codeMap codeOf) r.post.state ∧
-      WordsHold (UsdcInv impls admins) (r.post.state.get usdc).storage ∧
-      ∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
-        u.node.start.context.recipient = usdc →
-          u.node.start.context.code = proxyCode ∨ ∃ a ∈ usdcRunsAs, u.node.start.context.code = codeOf a := by
+      StretchAt hist codeOf members impls admins r ∧ BlockFacts hist n0 codes r := by
   have hn0 : n0 < a := by have := W.covers.1; omega
   have h := stretch (S := setupOf codes codeOf upgraderCode members impls admins) hcov
     (place_inputs W I hra hab hrb hmem hlib himpls hadmIn hadmK htargets hheld hroots) hn0 seed
   intro n han hnb r hr
-  obtain ⟨hc, hw, hf⟩ := h n han hnb r hr
-  exact ⟨hc, hw, fun root hrt u hu hs hrec => runs_conv hmem (hf root hrt u hu hs hrec)⟩
+  obtain ⟨hc, hw, hf, facts⟩ := h n han hnb r hr
+  exact ⟨⟨hc, hw, fun root hrt u hu hs hrec => runs_conv hmem (hf root hrt u hu hs hrec)⟩, facts⟩
 
 end
 
@@ -346,15 +372,6 @@ end
 abbrev mem1 : List Address := [usdcImplV1]
 abbrev mem2 : List Address := [usdcImplV1, usdcImplV2]
 abbrev mem3 : List Address := [usdcImplV1, usdcImplV2, usdcImplV21]
-
-/-- What a stretch gives at a block end of it. -/
-abbrev StretchAt (hist : History) (codeOf : Address → ByteArray) (members impls admins : List Address)
-    (r : Block.Run hist.cfg) : Prop :=
-  CodesHeld (usdc :: members) (codeMap codeOf) r.post.state ∧
-    WordsHold (UsdcInv impls admins) (r.post.state.get usdc).storage ∧
-    ∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
-      u.node.start.context.recipient = usdc →
-        u.node.start.context.code = proxyCode ∨ ∃ a ∈ usdcRunsAs, u.node.start.context.code = codeOf a
 
 /-- A gap's seed after a window: the members' codes and well-formedness from the window's carry,
 the two slots from the closing edge. -/
@@ -383,13 +400,15 @@ theorem window_seed {hist : History} {codeOf : Address → ByteArray} {old new :
     · exact h.1 _ (List.mem_cons_of_mem _ hb')
     · rw [codeMap_of (hrun b hb)]; exact hc
 
-/-- **The window claim, from the window premises, the assembly's inputs and the upgraders' facts.**
-`UsdcWindowsClaim` with `UsdcAssemblyInputs` (the seed, the codes as the implementation side names
-them, the forks, the hash premise, and (D), (E′), (E″), (L)) and `UpgraderWindowFacts` added. -/
-theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (n0 : Nat)
+/-- Preserve the checkpoints and membership inputs of all seven stretches
+alongside the implementation track. -/
+theorem track_and_blocks (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (n0 : Nat)
     (codeOf : Address → ByteArray) (upgraderCode : UsdcWindow → ByteArray) (codes : UsdcCodes)
     (W : UsdcWindowPremises hist n0 codeOf upgraderCode) (I : UsdcAssemblyInputs hist n0 codeOf codes)
-    (U : UpgraderWindowFacts hist n0 upgraderCode) : UsdcImplTrack hist n0 codeOf := by
+    (U : UpgraderWindowFacts hist n0 upgraderCode) :
+    UsdcImplTrack hist n0 codeOf ∧
+      ∀ n, proxyFrom < n → n ≤ proxyTo → ∀ r, hist.runs[n - n0]? = some r →
+        BlockFacts hist n0 codes r := by
   have hn0 : n0 ≤ proxyFrom := W.covers.1
   have hlen : proxyTo - n0 < hist.runs.length := W.covers.2
   have get : ∀ n, n ≤ proxyTo → ∃ r, hist.runs[n - n0]? = some r := fun n hn =>
@@ -425,7 +444,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
     (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (U.held win1 win1_mem) (noUpgraderRoots_of_coded hcov win1_mem (U.codeLong _ win1_mem) (U.coded _ win1_mem)) (fun r hr => by
       have hb := B0 10743405 (by decide) le_rfl r (sh _ _ (by omega) r hr)
-      refine window_seed hb (fun b hb' => ?_) (by decide +kernel) _
+      refine window_seed hb.1 (fun b hb' => ?_) (by decide +kernel) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hb'
       rcases hb' with rfl | rfl
       · exact .inl List.mem_cons_self
@@ -436,7 +455,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (upgraderHeld_none _ _ _ _) (noUpgraderRoots_none _ _ _) (fun r hr => by
       have hr' := sh _ 10743414 (by omega) r hr
-      exact gap_seed (W1 10743414 (by decide) le_rfl r hr') (slot_at e1.2.2.2 r hr')
+      exact gap_seed (W1 10743414 (by decide) le_rfl r hr').1 (slot_at e1.2.2.2 r hr')
         (slot_at e1.2.2.1 r hr'))
   -- W2
   have W2 := stretch_of (members := mem3) (impls := [usdcImplV2, usdcImplV21])
@@ -444,7 +463,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
     (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (U.held win2 win2_mem) (noUpgraderRoots_of_coded hcov win2_mem (U.codeLong _ win2_mem) (U.coded _ win2_mem)) (fun r hr => by
       have hb := B1 12317805 (by decide) le_rfl r (sh _ _ (by omega) r hr)
-      refine window_seed hb (fun b hb' => ?_) (by decide +kernel) _
+      refine window_seed hb.1 (fun b hb' => ?_) (by decide +kernel) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hb'
       rcases hb' with rfl | rfl | rfl
       · exact .inl List.mem_cons_self
@@ -456,7 +475,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (upgraderHeld_none _ _ _ _) (noUpgraderRoots_none _ _ _) (fun r hr => by
       have hr' := sh _ 12317814 (by omega) r hr
-      exact gap_seed (W2 12317814 (by decide) le_rfl r hr') (slot_at e2.2.2.2 r hr')
+      exact gap_seed (W2 12317814 (by decide) le_rfl r hr').1 (slot_at e2.2.2.2 r hr')
         (slot_at e2.2.2.1 r hr'))
   -- W3
   have W3 := stretch_of (members := usdcRunsAs) (impls := [usdcImplV21, usdcImpl])
@@ -464,7 +483,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
     (by decide) (by decide) (fun _ h => h) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (U.held win3 win3_mem) (noUpgraderRoots_of_coded hcov win3_mem (U.codeLong _ win3_mem) (U.coded _ win3_mem)) (fun r hr => by
       have hb := B2 18963709 (by decide) le_rfl r (sh _ _ (by omega) r hr)
-      refine window_seed hb (fun b hb' => ?_) (fun _ h => h) _
+      refine window_seed hb.1 (fun b hb' => ?_) (fun _ h => h) _
       simp only [usdcRunsAs, List.mem_cons, List.not_mem_nil, or_false] at hb'
       rcases hb' with rfl | rfl | rfl | rfl | rfl
       · exact .inl List.mem_cons_self
@@ -478,11 +497,39 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
     (fun _ h => h) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (upgraderHeld_none _ _ _ _) (noUpgraderRoots_none _ _ _) (fun r hr => by
       have hr' := sh _ 18963716 (by omega) r hr
-      exact gap_seed (W3 18963716 (by decide) le_rfl r hr') (slot_at e3.2.2.2 r hr')
+      exact gap_seed (W3 18963716 (by decide) le_rfl r hr').1 (slot_at e3.2.2.2 r hr')
         (slot_at e3.2.2.1 r hr'))
   -- the conclusion
   have inside : ∀ n, ∀ w ∈ usdcWindows, InsideWindow w n → w.opens ≤ n ∧ n ≤ w.closes :=
     fun n w _ h => ⟨by have := h.1; omega, by have := h.2; omega⟩
+  have selected : ∀ n, proxyFrom < n → n ≤ proxyTo → ∀ r, hist.runs[n - n0]? = some r →
+      (∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
+        u.node.start.context.recipient = usdc →
+          u.node.start.context.code = proxyCode ∨ ∃ a ∈ usdcRunsAs, u.node.start.context.code = codeOf a) ∧
+        BlockFacts hist n0 codes r := by
+    intro n h1 h2 r hr
+    by_cases a1 : n ≤ 10743405
+    · have h := B0 n (by omega) a1 r hr
+      exact ⟨h.1.2.2, h.2⟩
+    by_cases a2 : n ≤ 10743414
+    · have h := W1 n (by omega) a2 r hr
+      exact ⟨h.1.2.2, h.2⟩
+    by_cases a3 : n ≤ 12317805
+    · have h := B1 n (by omega) a3 r hr
+      exact ⟨h.1.2.2, h.2⟩
+    by_cases a4 : n ≤ 12317814
+    · have h := W2 n (by omega) a4 r hr
+      exact ⟨h.1.2.2, h.2⟩
+    by_cases a5 : n ≤ 18963709
+    · have h := B2 n (by omega) a5 r hr
+      exact ⟨h.1.2.2, h.2⟩
+    by_cases a6 : n ≤ 18963716
+    · have h := W3 n (by omega) a6 r hr
+      exact ⟨h.1.2.2, h.2⟩
+    · have h := B3 n (by omega) h2 r hr
+      exact ⟨h.1.2.2, h.2⟩
+
+  refine ⟨?_, fun n h1 h2 r hr => (selected n h1 h2 r hr).2⟩
   refine ⟨fun n h1 h2 hout => ?_, fun n w hw hin => ?_, fun n h1 h2 r hr root hrt u hu hs hrec => ?_⟩
   · obtain ⟨_, r⟩ := get n h2
     have n1 := hout win1 win1_mem
@@ -493,55 +540,52 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
     · subst a0; rw [implFor_1 (by decide)]; exact W.start.2
     by_cases a1 : n ≤ 10743405
     · rw [implFor_1 (by omega)]
-      exact slot_of_words r (one_impl (B0 n (by omega) a1 _ r).2.1)
+      exact slot_of_words r (one_impl (B0 n (by omega) a1 _ r).1.2.1)
     by_cases a2 : n = 10743406
     · subst a2; rw [implFor_1 (by decide)]; exact e1.2.1
     by_cases a3 : n = 10743414
     · subst a3; rw [implFor_2 (by decide) (by decide)]; exact e1.2.2.2
     by_cases a4 : n ≤ 12317805
     · rw [implFor_2 (by omega) (by omega)]
-      exact slot_of_words r (one_impl (B1 n (by omega) a4 _ r).2.1)
+      exact slot_of_words r (one_impl (B1 n (by omega) a4 _ r).1.2.1)
     by_cases a5 : n = 12317806
     · subst a5; rw [implFor_2 (by decide) (by decide)]; exact e2.2.1
     by_cases a6 : n = 12317814
     · subst a6; rw [implFor_3 (by decide) (by decide)]; exact e2.2.2.2
     by_cases a7 : n ≤ 18963709
     · rw [implFor_3 (by omega) (by omega)]
-      exact slot_of_words r (one_impl (B2 n (by omega) a7 _ r).2.1)
+      exact slot_of_words r (one_impl (B2 n (by omega) a7 _ r).1.2.1)
     by_cases a8 : n = 18963710
     · subst a8; rw [implFor_3 (by decide) (by decide)]; exact e3.2.1
     by_cases a9 : n = 18963716
     · subst a9; rw [implFor_4 (by decide)]; exact e3.2.2.2
     · rw [implFor_4 (by omega)]
-      exact slot_of_words r (one_impl (B3 n (by omega) h2 _ r).2.1)
+      exact slot_of_words r (one_impl (B3 n (by omega) h2 _ r).1.2.1)
   · obtain ⟨o, c⟩ := inside n w hw hin
     rw [usdcWindows_eq] at hw
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
     rcases hw with rfl | rfl | rfl
     · obtain ⟨_, r⟩ := get n (by simp only [win1] at c; unfold proxyTo; omega)
-      rcases two_impl (W1 n o c _ r).2.1 with h | h
+      rcases two_impl (W1 n o c _ r).1.2.1 with h | h
       · exact .inl (slot_of_words r h)
       · exact .inr (slot_of_words r h)
     · obtain ⟨_, r⟩ := get n (by simp only [win2] at c; unfold proxyTo; omega)
-      rcases two_impl (W2 n o c _ r).2.1 with h | h
+      rcases two_impl (W2 n o c _ r).1.2.1 with h | h
       · exact .inl (slot_of_words r h)
       · exact .inr (slot_of_words r h)
     · obtain ⟨_, r⟩ := get n (by simp only [win3] at c; unfold proxyTo; omega)
-      rcases two_impl (W3 n o c _ r).2.1 with h | h
+      rcases two_impl (W3 n o c _ r).1.2.1 with h | h
       · exact .inl (slot_of_words r h)
       · exact .inr (slot_of_words r h)
-  · by_cases a1 : n ≤ 10743405
-    · exact (B0 n (by omega) a1 r hr).2.2 root hrt u hu hs hrec
-    by_cases a2 : n ≤ 10743414
-    · exact (W1 n (by omega) a2 r hr).2.2 root hrt u hu hs hrec
-    by_cases a3 : n ≤ 12317805
-    · exact (B1 n (by omega) a3 r hr).2.2 root hrt u hu hs hrec
-    by_cases a4 : n ≤ 12317814
-    · exact (W2 n (by omega) a4 r hr).2.2 root hrt u hu hs hrec
-    by_cases a5 : n ≤ 18963709
-    · exact (B2 n (by omega) a5 r hr).2.2 root hrt u hu hs hrec
-    by_cases a6 : n ≤ 18963716
-    · exact (W3 n (by omega) a6 r hr).2.2 root hrt u hu hs hrec
-    · exact (B3 n (by omega) h2 r hr).2.2 root hrt u hu hs hrec
+  · exact (selected n h1 h2 r hr).1 root hrt u hu hs hrec
+
+/-- **The window claim, from the window premises, the assembly's inputs and the upgraders' facts.**
+`UsdcWindowsClaim` with `UsdcAssemblyInputs` (the seed, the codes as the implementation side names
+them, the forks, the hash premise, and (D), (E′), (E″), (L)) and `UpgraderWindowFacts` added. -/
+theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (n0 : Nat)
+    (codeOf : Address → ByteArray) (upgraderCode : UsdcWindow → ByteArray) (codes : UsdcCodes)
+    (W : UsdcWindowPremises hist n0 codeOf upgraderCode) (I : UsdcAssemblyInputs hist n0 codeOf codes)
+    (U : UpgraderWindowFacts hist n0 upgraderCode) : UsdcImplTrack hist n0 codeOf :=
+  (track_and_blocks hist hcov n0 codeOf upgraderCode codes W I U).1
 
 end Blanc.V4.Usdc.WindowAssembly
