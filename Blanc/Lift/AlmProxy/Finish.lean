@@ -1,3 +1,4 @@
+import Blanc.Lift.GasWalkReply
 import Blanc.Lift.AlmProxy.Pack
 
 /-!
@@ -12,41 +13,6 @@ pointer and returns its `0x40` bytes: the words `0x20` and `0`.
 * `afterCall`: from pc `0x599` to the `RETURN`, `postCall` gas (`EXTCODESIZE` priced cold), the
   frame finishing with `doCallReply` and the world it resumed with.
 -/
-
-namespace Blanc.Lift
-
-open Jaune
-
-variable {code : ByteArray} {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
-
-/-- `SWAP`, keeping the return-data buffer. -/
-theorem Sh.swapR {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
-    (h : Sh W s S m G c) (hc : ctx.code = code) (n : Fin 16) {S' : List U256}
-    (hsw : Jaune.List.swap S n.val = some S')
-    (hdec : nextAt code pc (.plain (.swap n)) = true) (hg : c + 3 ≤ G)
-    (c' : Nat) (hc' : c + 3 = c')
-    (k : ∀ s', Sh W s' S' m G c' → s'.machine.returnData = s.machine.returnData →
-      Reach ⟨pc + 1, ctx, s'⟩ P) :
-    Reach ⟨pc, ctx, s⟩ P :=
-  Reach.next (Forward.step_swap (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec)
-      (by dsimp only; rw [h.stack]; exact hsw)
-      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega))
-    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega,
-      by omega, h.world⟩ rfl)
-
-/-- `POP`, keeping the return-data buffer. -/
-theorem Sh.popR {pc : Nat} {s : Frame.State} {x : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (h : Sh W s (x :: S) m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .pop) = true)
-    (hg : c + 2 ≤ G) (c' : Nat) (hc' : c + 2 = c')
-    (k : ∀ s', Sh W s' S m G c' → s'.machine.returnData = s.machine.returnData →
-      Reach ⟨pc + 1, ctx, s'⟩ P) :
-    Reach ⟨pc, ctx, s⟩ P :=
-  Reach.next (Forward.step_pop (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) h.stack
-      (by dsimp only; rw [h.gas]; unfold Gas.base; omega))
-    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega,
-      h.world⟩ rfl)
-
-end Blanc.Lift
 
 namespace Blanc.Lift.AlmProxy.Walk
 

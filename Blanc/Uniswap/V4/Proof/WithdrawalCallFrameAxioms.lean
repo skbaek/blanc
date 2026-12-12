@@ -12,4 +12,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.Lp.enter_not_done_posm [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.CallFrameFacts.child [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.tried_eq_of_runs [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.triedCall_frame [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.withdrawalCall_frame [propext, Classical.choice, Quot.sound]

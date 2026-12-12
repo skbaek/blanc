@@ -1,4 +1,4 @@
-import Blanc.Lift.AlmProxy.Finish
+import Blanc.Lift.AlmProxy.BundleReply
 
 /-!
 # `ALMProxy.doCall`, the frame
@@ -9,9 +9,8 @@ The whole frame of `doCall(target, data)` on ALMProxy's runtime (`DoCallReq`), f
 * `doCall_spawns`: the frame runs without a call to its `CALL` at `0x598`, the world unchanged,
   and the `CALL` opens `almChild`: a call to the target from the proxy, moving no value, on the
   request (`almChild_calldata`), with all but one 64th of the gas left after the access cost.
-* `doCall_finishes`: if that child runs and settles successfully with an empty reply in a world
-  where the target has code, and the frame keeps `postCall` after it, the frame finishes with
-  `doCallReply` in the child's world.
+* `doCall_finishes`: if that child runs and settles successfully with a supported reply and the
+  frame keeps `postCall` after it, the frame finishes in the child's world.
 -/
 
 namespace Blanc.Lift.AlmProxy.Walk
@@ -74,19 +73,25 @@ theorem doCall_spawns {s : Frame.State} {G : Nat} (R : DoCallReq ctx L) (hn : 2 
     (by rw [inside_call R.len hn, Nat.sub_self]) (by omega) (by omega)
   exact ⟨G', acc, hG1, hG2, bounded, h, spawned⟩
 
-/-- **A successful child with an empty reply resumes `doCall` to its end.** -/
+/-- An empty reply requires code at the target. A bundled request gets six words back
+and bypasses the code-size check. -/
+def SupportedReply (L : Nat) (ctx : CallContext) (Wr : World) (output : Bytes) : Prop :=
+  (output = [] ∧ codeW Wr ctx ≠ 0) ∨ (L = 964 ∧ output.length = 192)
+
+/-- A successful child with either supported reply resumes `doCall` to its end. -/
 theorem doCall_resumes {s : Frame.State} {G' grant acc : Nat} {g : Nat} {meter : StateGasMeter}
     {Wr : World} {sub : Substate} {trail : Trail} (R : DoCallReq ctx L) (hn : 2 ≤ rounds L)
     (h : Sh W s ((G' - preCall L).toU256 :: tgtW ctx :: 0 :: fmpW L :: L.toU256 :: fmpW L :: 0 ::
       callStack ctx L) (memD ctx.calldata L ctx.caller) G' (preCall L))
-    (hcode : codeW Wr ctx ≠ 0) (left : postCall ≤ G' - preCall L - (grant + acc) + g) :
+    {output : Bytes} (accepted : SupportedReply L ctx Wr output)
+    (left : postCall ≤ G' - preCall L - (grant + acc) + g) :
     ∃ resumed, resumeCaller ctx.block.rules (almChild ctx W s L grant acc) (almPending L)
-      (.ok (.success [] g meter Wr sub trail)) = .ok resumed ∧
-      Reach ⟨0x599, ctx, resumed⟩ fun q => q.pc = 0xe0 ∧ q.context = ctx ∧ ∃ out,
-        Nonempty (Frame.Run q (.exit (.ok (.finished doCallReply out)))) ∧ out.world = Wr := by
+      (.ok (.success output g meter Wr sub trail)) = .ok resumed ∧
+      Reach ⟨0x599, ctx, resumed⟩ fun q => q.pc = 0xe0 ∧ q.context = ctx ∧ ∃ bytes out,
+        Nonempty (Frame.Run q (.exit (.ok (.finished bytes out)))) ∧ out.world = Wr := by
   obtain ⟨resumed, restarted, after, reply⟩ :=
     resumeCallSuccessNoCopy (child := almChild ctx W s L grant acc) (W := Wr)
-      (offset := (fmpW L).toNat) (output := []) (returnedGas := g) (meter := meter)
+      (offset := (fmpW L).toNat) (output := output) (returnedGas := g) (meter := meter)
       (sub := sub) (trail := trail) (S := callStack ctx L) R.fork rfl
       (by simp only [callStack, List.length_cons, List.length_nil]; omega)
   have savedMemory : (almChild ctx W s L grant acc).checkpoint.memory =
@@ -100,12 +105,15 @@ theorem doCall_resumes {s : Frame.State} {G' grant acc : Nat} {g : Nat} {meter :
     rw [h.gas]
   rw [savedMemory, savedGas] at after
   refine ⟨resumed, restarted, ?_⟩
-  exact (afterCall R hn reply hcode after (by omega)).mono fun q ⟨pc, c, out, run, w, _⟩ =>
-    ⟨pc, c, out, run, w⟩
+  rcases accepted with ⟨rfl, hcode⟩ | ⟨rfl, hlen⟩
+  · exact (afterCall R hn reply hcode after (by omega)).mono fun q ⟨pc, c, out, run, w, _⟩ =>
+      ⟨pc, c, doCallReply, out, run, w⟩
+  · exact (afterBundle R reply hlen after (by omega)).mono fun q ⟨pc, c, bytes, out, run, w, _⟩ =>
+      ⟨pc, c, bytes, out, run, w⟩
 
 /-- **`doCall`, the frame**: from pc `0` the frame reaches its `CALL` (`doCall_spawns`); if the
-child it opens runs and settles successfully with an empty reply in a world `Wr` where the target
-has code, leaving the frame `postCall`, the frame finishes with `doCallReply` in `Wr`. -/
+child it opens runs and settles successfully with a supported reply in world `Wr`,
+leaving the frame `postCall`, the frame finishes in `Wr`. -/
 theorem doCall_finishes {s : Frame.State} {G : Nat} (R : DoCallReq ctx L) (hn : 2 ≤ rounds L)
     (hrole : roleBits W ctx ≠ 0) (h0 : Sh W s [] Memory.empty G 0)
     (hg : preCall L + 2600 ≤ G) (hG : G + 2000 < 2 ^ 256)
@@ -116,14 +124,14 @@ theorem doCall_finishes {s : Frame.State} {G : Nat} (R : DoCallReq ctx L) (hn : 
       step q = .ok (.spawn (almChild ctx W q.state L (except64th (G' - preCall L - acc)) acc)
         (almPending L) 0x599) ∧
       ∀ (running : Frame.Running) (raw : Frame.Exit) (g : Nat) (meter : StateGasMeter) (Wr : World)
-        (sub : Substate) (trail : Trail),
+        (sub : Substate) (trail : Trail) (output : Bytes),
         enter (almChild ctx W q.state L (except64th (G' - preCall L - acc)) acc) = .run running →
         Frame.Run running (.exit (.ok raw)) →
         settle (almChild ctx W q.state L (except64th (G' - preCall L - acc)) acc) raw =
-          .ok (.success [] g meter Wr sub trail) →
-        codeW Wr ctx ≠ 0 →
+          .ok (.success output g meter Wr sub trail) →
+        SupportedReply L ctx Wr output →
         postCall ≤ G' - preCall L - (except64th (G' - preCall L - acc) + acc) + g →
-        ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished doCallReply out)))) ∧
+        ∃ bytes out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished bytes out)))) ∧
           out.world = Wr := by
   obtain ⟨⟨pc, actual, st⟩, ⟨path⟩, atCall, sameContext, G', acc, hG1, hG2, bounded, h, spawned⟩ :=
     doCall_spawns R hn hrole h0 hg hG hnd depth
@@ -131,15 +139,15 @@ theorem doCall_finishes {s : Frame.State} {G : Nat} (R : DoCallReq ctx L) (hn : 
   change actual = ctx at sameContext
   subst pc actual
   refine ⟨_, ⟨path⟩, rfl, rfl, h.world, G', acc, hG1, hG2, bounded, spawned, ?_⟩
-  intro running raw g meter Wr sub trail entered run settled hcode left
+  intro running raw g meter Wr sub trail output entered run settled accepted left
   obtain ⟨resumed, restarted, walk⟩ := doCall_resumes (meter := meter) (sub := sub)
-    (trail := trail) R hn h hcode left
-  obtain ⟨⟨pc, actual, st'⟩, ⟨path'⟩, atReturn, sameContext', out, ⟨tail⟩, world⟩ := walk
+    (trail := trail) R hn h accepted left
+  obtain ⟨⟨pc, actual, st'⟩, ⟨path'⟩, atReturn, sameContext', bytes, out, ⟨tail⟩, world⟩ := walk
   change pc = 0xe0 at atReturn
   change actual = ctx at sameContext'
   subst pc actual
   obtain ⟨whole⟩ := followSettledCall spawned entered run settled restarted
     (Frame.Run.append path'.1 tail)
-  exact ⟨out, ⟨Frame.Run.append path.1 whole⟩, world⟩
+  exact ⟨bytes, out, ⟨Frame.Run.append path.1 whole⟩, world⟩
 
 end Blanc.Lift.AlmProxy.Walk

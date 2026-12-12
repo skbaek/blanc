@@ -335,29 +335,26 @@ theorem tried_eq_of_runs {r : Frame.Running} {a b : Except Fault Frame.Exit}
   cases Subsingleton.elim p q
   rfl
 
-/-- **The frame a withdrawal call runs.** A call `c` tried in the block's next transaction that
-carries a request to the position manager (`Asks`), where no frame of the manager is in progress
-(`ReadyAt`), ran a frame `G` from its first instruction, in `c`'s message context and start world,
-reached from the transaction's own frame outside the manager's code, with `CallFrameFacts` read
-from the world the transaction's own call starts in and the block in progress; the call returns
-where `G`'s run does, its result is what `G`'s exit settles to, and it lists what `G`'s run
-tried. -/
-theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
-    {freshAt posmFreshAt : Nat} {held : Holding} {ask : Ask} {depth : Nat}
+/-- Locate a tried call outside the manager, given the reason its message cannot
+finish at entry. The position manager proves the route from its code, whereas a direct
+proxy request names the code address itself. -/
+theorem triedCall_frame {hist : History} {freshAt posmFreshAt : Nat}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
     {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
-    (triedIn : TriedInNext landing tx admitted execution c)
-    (asks : Asks gasFigure held ask depth c.made.call) (ready : ReadyAt c held (sentBy c.made.call)) :
+    (triedIn : TriedInNext landing tx admitted execution c) (outside : NoFrameInProgress manager c)
+    (enters : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat}
+      {res : Except Fault Frame.Result}, CodeHeldFrame Posm.addr Posm.code F →
+      w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) →
+      f.message.context.block.fork ∈ managerForks → f.message = c.made.call.message →
+      enter f ≠ .done res) :
     ∃ (f : Frame) (s : Frame.State) (G : Frame.Run.Node),
       G.start = ⟨0, f.message.context, s⟩ ∧ c.made.call.message = f.message ∧
-      c.made.call.start = s.world ∧ Lp.ReturnsBack c.made f.message.context s ∧
-      c.made.call.result = G.exit >>= settle f ∧ c.made.inside = tried G.run ∧
-      s.machine.gasLeft = f.message.gas ∧
+      c.made.call.start = s.world ∧ c.made.call.result = G.exit >>= settle f ∧
+      c.made.inside = tried G.run ∧ s.machine.gasLeft = f.message.gas ∧
       CallFrameFacts (execution.running.state.world, landing.block) G ∧
       ReachedOutside manager (rootNode execution) c.before G := by
   obtain ⟨forks, placed⟩ := readFor
   obtain ⟨admits, isRun, member⟩ := triedIn
-  obtain ⟨⟨⟨-, recip⟩, -, value0, -, kindCall⟩, ⟨-, -⟩, -⟩ := asks
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
   have heldRoot := execution_posmHeld admits (posmLanding_rootCode forks placed.2 landing).1 isRun
   have facts := execution_rootFacts forks placed.1 admits isRun
@@ -379,32 +376,54 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
     ⟨⟨facts, heldRoot.stored⟩, Lp.rootSelfWarm isRun, heldRoot, rootBlock, fun _ _ => rfl⟩
   have eta : ∀ r : Frame.Running, r = ⟨r.pc, r.context, r.state⟩ := fun _ => rfl
   rcases callsTried_reached (a := manager) (P := CallFrameFacts (execution.running.state.world, landing.block))
-      (Q := fun m => m.context.recipient = Posm.addr ∧ m.context.value = 0)
+      (Q := fun m => m = c.made.call.message)
       (fun run h hw hs he => h.child run hw hs he)
       (fun {F w f p pc res} h hw hs he q => by
         obtain ⟨x, hx⟩ := step_spawn_message hs
         have block : f.message.context.block = w.start.context.block := (MessageOp.step_spawn_context hx).1
-        refine Lp.enter_not_done_posm (CodeHeldFrame.posm_route h.2.2.1 hw hs q.1) q.1 q.2 ?_ res he
+        refine enters h.2.2.1 hw hs ?_ q he
         rw [block, spine_context F.run w hw, h.2.2.2.1]
         exact landing.fork_mem)
-      root member (.inr ⟨recip, value0⟩) ready.2.2.2.2.2 with rfl | ⟨G, rc⟩
-  · -- The transaction's own call.
-    refine ⟨execution.frame, execution.running.state, rootNode execution, ?_, rfl, rfl, ?_, rfl, rfl,
+      root member (.inr rfl) outside with rfl | ⟨G, rc⟩
+  · refine ⟨execution.frame, execution.running.state, rootNode execution, ?_, rfl, rfl, rfl, rfl,
       rootGas, root, .here _⟩
-    · change execution.running = _
-      rw [eta execution.running, facts.entered.pc, execution_context]
-    · refine Lp.returnsBack_of_spawn (G := rootNode execution) rfl rfl ?_ kindCall (recip.symm ▸ rfl)
-      change execution.running = _
-      rw [eta execution.running, facts.entered.pc, execution_context]
+    change execution.running = _
+    rw [eta execution.running, facts.entered.pc, execution_context]
   · obtain ⟨f, he, msg, result⟩ := rc.spawn
     have start : G.start = ⟨0, f.message.context, G.start.state⟩ := by
       rw [eta G.start, rc.holds.1.facts.entered.pc, Frame.enter_run_context he]
-    have hrec : f.message.context.recipient = Posm.addr := by rw [← msg]; exact recip
-    have hkind : f.message.kind = .call := by rw [← msg]; exact kindCall
     have gas : G.start.state.machine.gasLeft = f.message.gas := by
       rw [(Frame.enterWith_run he).2.2]
       rfl
-    exact ⟨f, G.start.state, G, start, msg, rc.start, Lp.returnsBack_of_spawn result rc.inside start
-      hkind hrec, result, rc.inside, gas, rc.holds, rc.reached⟩
+    exact ⟨f, G.start.state, G, start, msg, rc.start, result, rc.inside, gas, rc.holds, rc.reached⟩
+
+/-- **The frame a withdrawal call runs.** A call `c` tried in the block's next transaction that
+carries a request to the position manager (`Asks`), where no frame of the manager is in progress
+(`ReadyAt`), ran a frame `G` from its first instruction, in `c`'s message context and start world,
+reached from the transaction's own frame outside the manager's code, with `CallFrameFacts` read
+from the world the transaction's own call starts in and the block in progress; the call returns
+where `G`'s run does, its result is what `G`'s exit settles to, and it lists what `G`'s run
+tried. -/
+theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
+    {freshAt posmFreshAt : Nat} {held : Holding} {ask : Ask} {depth : Nat}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
+    (triedIn : TriedInNext landing tx admitted execution c)
+    (asks : Asks gasFigure held ask depth c.made.call) (ready : ReadyAt c held (sentBy c.made.call)) :
+    ∃ (f : Frame) (s : Frame.State) (G : Frame.Run.Node),
+      G.start = ⟨0, f.message.context, s⟩ ∧ c.made.call.message = f.message ∧
+      c.made.call.start = s.world ∧ Lp.ReturnsBack c.made f.message.context s ∧
+      c.made.call.result = G.exit >>= settle f ∧ c.made.inside = tried G.run ∧
+      s.machine.gasLeft = f.message.gas ∧
+      CallFrameFacts (execution.running.state.world, landing.block) G ∧
+      ReachedOutside manager (rootNode execution) c.before G := by
+  obtain ⟨⟨⟨-, recip⟩, -, value0, -, kindCall⟩, -⟩ := asks
+  obtain ⟨f, s, G, start, msg, world, result, inside, gas, facts, reached⟩ :=
+    triedCall_frame readFor triedIn ready.2.2.2.2.2 fun h hw hs fork eq => by
+      rw [← eq] at recip value0
+      exact Lp.enter_not_done_posm (CodeHeldFrame.posm_route h hw hs recip) recip value0 fork _
+  rw [msg] at recip kindCall
+  exact ⟨f, s, G, start, msg, world, Lp.returnsBack_of_spawn result inside start kindCall recip,
+    result, inside, gas, facts, reached⟩
 
 end Blanc.V4.Proof
