@@ -2904,6 +2904,7 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   the changed word and untouched words at a successful store (`sstore_post_world`).
 - [`Blanc/Chain/MappingWords.lean`](../Blanc/Chain/MappingWords.lean) gives the digest of a mapping entry at offset zero (`hashSlot_zero`) and the 64-byte length of an address mapping preimage (`mapPre_length`).
 - [`Blanc/Lift/WordStore.lean`](../Blanc/Lift/WordStore.lean) reads the changed slot and all other words from one persistent store via `WordStore.of_sstore`. The lemma `mapPre_addr_eq` recovers an address from equality of mapping preimages.
+- [`Blanc/Lift/BinaryDispatch.lean`](../Blanc/Lift/BinaryDispatch.lean) checks binary Solidity selector trees, including nonpayable entry, short calldata, and cuts. `BinaryDispatch.Search.toHandler` carries the entry world, selector stack and initialized memory to the selected body. `Search.quiet` verifies the complementary selectors against a closed storage-preserving mask. `verify` checks both arms of every ordering test.
 - [`Blanc/Lift/StorageQuiet.lean`](../Blanc/Lift/StorageQuiet.lean) checks a certified prefix for the absence of messages, persistent stores and self-destruction. Use `StorageQuiet.noStore` for any exit and `StorageQuiet.words` for preservation at a successful return.
 - [`Blanc/Lift/SpineAll.lean`](../Blanc/Lift/SpineAll.lean) provides `PopBurn.branchStack`
   to recover a branch condition and the stack after the two popped operands.
