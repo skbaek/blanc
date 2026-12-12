@@ -107,7 +107,8 @@ theorem Lp.joinBooks_at_reached_ether {hist : History} {freshAt readAt : Nat}
   -- The seeds and their apartness.
   have wordsEq : Lp.positionWords W held.t =
       Lp.positionWords (stateWorld hist.runs[readAt].post.state) held.t := Lp.positionWords_congr same
-  have apartRead := apart inHist
+  have apartRead : WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state)
+      held.t held.owner (didSoFar landing ++ [attempt execution]) := apart inHist
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
     · unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apartRead

@@ -39,7 +39,7 @@ theorem positionNamed_posmCall {made : Call} {W : World} {t liq : U256} {hook : 
         ((Nat.toU256 (Blanc.CL.wrapU 256 p.key.tickSpacing.val)).toBytes ++
         (p.key.hooks.toU256.toBytes ++ ((Nat.toU256 (Blanc.CL.wrapU 256 p.lo.val)).toBytes ++
         ((Nat.toU256 (Blanc.CL.wrapU 256 p.hi.val)).toBytes ++ (liq.toBytes ++
-        ((Nat.toU256 p.salt.toNat).toBytes ++ (wordOf 0x140 ++ Lp.abiBytes hook)))))))))) := by
+        (p.salt.toBytes ++ (wordOf 0x140 ++ Lp.abiBytes hook)))))))))) := by
     rw [bytes, ← (show (Lp.position W t).key = Lp.poolKey W t from rfl), p_eq]
     simp only [PoolKey.idPre, addrWord, intWord, wordOf, List.append_assoc]
   have l := U256.length_toBytes
@@ -53,8 +53,7 @@ theorem positionNamed_posmCall {made : Call} {W : World} {t liq : U256} {hook : 
   refine ⟨Fin.ext ?_, ?_⟩
   · simp only [U256.toNat_toU256_of_lt hfee, bits, pow_zero, Nat.div_one]
     exact Nat.mod_eq_of_lt fee.isLt
-  · rw [U256.toNat_toU256_of_lt salt.toNat_lt]
-    exact Jaune.toU256_toNat salt
+  · exact Jaune.toU256_toNat salt
 
 /-- The call recorded from this spawn names the given position. -/
 def SpawnNamesPosition (s : Spawn) (p : Pos) : Prop :=

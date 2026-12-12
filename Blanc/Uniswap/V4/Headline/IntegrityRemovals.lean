@@ -103,7 +103,7 @@ def RemoveAsk.minOn (ask : RemoveAsk) : Side → Nat
 
 /-- The parameters of a decrease: the position, the amount, the two minima and the hook data. -/
 def decreaseParamsFor (t : U256) (ask : RemoveAsk) : Bytes :=
-  wordOf t.toNat ++ wordOf ask.liquidity.val ++ wordOf ask.min0.val ++ wordOf ask.min1.val ++
+  t.toBytes ++ wordOf ask.liquidity.val ++ wordOf ask.min0.val ++ wordOf ask.min1.val ++
     wordOf 160 ++ Lp.abiBytes ask.hookData
 
 /-- **The removal request**: the settling actions before, the decrease (`DECREASE_LIQUIDITY`,
@@ -124,7 +124,7 @@ def CarriesRemoval (entry : Entry) (t : U256) (ask : RemoveAsk) (pay : Payment) 
 range, the amount as a negative change, its salt, and the hook data. -/
 def removeCalldata (p : Pos) (ask : RemoveAsk) : Bytes :=
   (wordOf selModifyLiquidity).drop 28 ++ p.key.idPre ++ intWord p.lo ++ intWord p.hi ++
-    intWord (-(ask.liquidity.val : Int)) ++ wordOf p.salt.toNat ++ wordOf 0x140 ++
+    intWord (-(ask.liquidity.val : Int)) ++ p.salt.toBytes ++ wordOf 0x140 ++
     Lp.abiBytes ask.hookData
 
 /-- **The position manager asked the manager once, for the removal named**, in the call with what

@@ -419,7 +419,7 @@ theorem managerApart_of_block {hist : History} {read : World} {t : U256} {block 
     ∀ F, Listed (blockDid block) F → ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
       PreApart (frameHashes F ++ namedPre F ++ (Lp.position read t).readPre) := by
   intro F listed frame finished sized
-  unfold ManagerSlotsApart AccountSlotsApart at apart
+  unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at apart
   have hashed : ∀ b ∈ frameHashes F, b ∈ hist.runs.flatMap fun r => hashedBy manager (blockDid r) := by
     intro b member
     obtain ⟨node, inSpine, hashedAt⟩ := List.mem_filterMap.mp member

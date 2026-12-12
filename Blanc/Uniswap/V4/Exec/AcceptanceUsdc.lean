@@ -31,9 +31,9 @@ structure UsdcReadings (hist : History) (freshAt readAt : Nat) : Prop where
   managerWord : usdcWordAt hist.runs[readAt].post.state manager = 35155357953296
   ownerWord : usdcWordAt hist.runs[readAt].post.state WidenedRequest.held.owner = 53838240
   codeFresh : (hist.runs[freshAt].post.state.getCode usdcAdmin).size = 0
-  nonceFresh : (hist.runs[freshAt].post.state.get usdcAdmin).nonce = 3
+  nonceFresh : hist.runs[freshAt].post.state.getNonce usdcAdmin = 3
   codeRead : (hist.runs[readAt].post.state.getCode usdcAdmin).size = 0
-  nonceRead : (hist.runs[readAt].post.state.get usdcAdmin).nonce = 3
+  nonceRead : hist.runs[readAt].post.state.getNonce usdcAdmin = 3
 
 variable {hist : History} {freshAt readAt : Nat}
 

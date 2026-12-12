@@ -90,7 +90,7 @@ private theorem filedUnder_words (w : World) {pfx : Nat} {pid : U256}
       (Posm.word w (keccakTwoWords pid 10 + 2)).toNat := by
     rw [show (slot 0 + 2) % 2 ^ 256 = slot 2 from off 2]
     simpa only [show (2 : Nat).toU256 = (2 : U256) by decide] using filed_slot_word w pidEq 2 (by decide)
-  simp only [filedUnder, ← h0, ← h1, ← h2, slot]
+  simp only [filedUnder, Posm.decodeKey, ← h0, ← h1, ← h2, slot]
 
 theorem tickOf_wrapped (v : Int) :
     TickIndex.ofInt (Blanc.CL.wrapI 24 v) = TickIndex.ofInt v := by
@@ -303,6 +303,6 @@ theorem mintAtCallPosition {F : Frame.Run.Node} (pay : Payment) (key : PoolKey) 
       rw [show (Bytes.toU256 [32]).toNat = 32 from rfl] at t
       rw [t]
       exact tickOf_intW_low hi
-    simp only [Lp.position, Lp.poolKey, reads.info, name, pool, tickOf_wrapped, loRead, hiRead]
+    simp only [Lp.position, Posm.decodePosition, Lp.poolKey, reads.info, name, pool, tickOf_wrapped, loRead, hiRead]
 
 end Blanc.V4.Proof

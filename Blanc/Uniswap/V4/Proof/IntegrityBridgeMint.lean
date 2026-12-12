@@ -136,7 +136,7 @@ theorem mem_watched {ref : World} {t : U256} {a : Address} :
       Posm.operatorPre (Lp.owner ref t) a ∈ watchedPre ref t a ∧
       Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> refine List.mem_append_left _ ?_ <;>
-    simp only [Posm.listedPre, List.mem_cons, true_or, or_true]
+    simp only [Posm.listedPre, Posm.tokenPreimages, List.mem_cons, true_or, or_true]
 
 /-- **A store at offset `i` of a pair the frame hashed** (`Keyed`): the key of `w` is the slot at
 offset `i` of `pairPre src sb`, which the frame hashed. -/

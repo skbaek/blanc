@@ -146,7 +146,7 @@ theorem didSoFar_opChain_as_read {hist : History} (forks : UnderManagerForks his
       (∃ G, RelOn S (stateWorld hist.now.state) G) ∧ (∃ G', RelOn S landing.world G') ∧
       OpChain S (Lp.poolKey w t) (stateWorld hist.now.state) landing.world
         (opsOf (Lp.poolKey w t) (didSoFar landing)) := by
-  unfold ManagerSlotsApart at apart
+  unfold ManagerSlotsApart managerPositionWords at apart
   refine ⟨_, ?_, ?_, didSoFar_opChain_of_slotsApart forks fresh landing rootsOK apart
     (fun x member => List.mem_append_right _ member) ?_⟩
   · intro x member

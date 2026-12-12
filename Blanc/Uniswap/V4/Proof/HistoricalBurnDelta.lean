@@ -20,7 +20,7 @@ theorem burnDebit {W : World} {t v : U256} {hook : Bytes} {data : Bytes}
     Blanc.CL.wrapI 256 (calldataWord data 7) = -(Lp.liquidity W t : Int) := by
   let p := Lp.position W t
   apply liquidityAsked_negated p ⟨Lp.liquidity W t, Lp.liquidity_lt W t⟩
-    (wordOf p.salt.toNat ++ wordOf 0x140 ++ Lp.abiBytes hook)
+    (p.salt.toBytes ++ wordOf 0x140 ++ Lp.abiBytes hook)
   rw [bytes, posmCall_eq, ← Jaune.toU256_toNat v, zero_sub_toBytes, amount]
   simp only [List.append_assoc]
   rfl

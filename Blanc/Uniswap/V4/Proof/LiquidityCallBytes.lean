@@ -43,7 +43,7 @@ theorem keyWords_idPre (W : World) (t : U256) :
   have cf : Bytes.toU256 [255, 255, 255] = 0xffffff := by decide +kernel
   unfold keyWords keySlot
   simp only [m, p, c1, c2, c9, c10, c160, c184, cf]
-  unfold Lp.poolKey filedUnder PoolKey.idPre
+  unfold Lp.poolKey filedUnder Posm.decodeKey PoolKey.idPre
   simp only [show mapPre (wordOf (bits (Posm.info W t) 56 200 * 2 ^ 56)) Posm.poolKeysBase =
     Posm.poolKeyPre W t from rfl]
   simp only [Lp.poolKey_word0, Lp.poolKey_word1, Lp.poolKey_word2]
@@ -59,7 +59,7 @@ word `l`, the token as salt and the hook data, as the headline encodes them. -/
 theorem posmCall_eq (W : World) (t l : U256) (d : Bytes) :
     posmCall (Posm.word W) t l d =
       (wordOf selModifyLiquidity).drop 28 ++ (Lp.poolKey W t).idPre ++ intWord (Lp.position W t).lo ++
-        intWord (Lp.position W t).hi ++ l.toBytes ++ wordOf (Lp.position W t).salt.toNat ++
+        intWord (Lp.position W t).hi ++ l.toBytes ++ (Lp.position W t).salt.toBytes ++
         wordOf 0x140 ++ Lp.abiBytes d := by
   have hsel : (wordOf selModifyLiquidity).drop 28 = selBytes := by decide +kernel
   have c2 : Bytes.toU256 [2] = 0x2 := by decide +kernel
@@ -69,12 +69,10 @@ theorem posmCall_eq (W : World) (t l : U256) (d : Bytes) :
   have off : Bytes.toU256 [1, 64] = Nat.toU256 0x140 := by decide +kernel
   unfold posmCall callBytes
   rw [List.map_append, List.flatten_append, keyWords_idPre, hsel]
-  unfold tickWord Lp.position Lp.abiBytes
+  unfold tickWord Lp.position Posm.decodePosition Lp.abiBytes
   simp only [c2, c8, c9, c32, off, List.map_cons, List.map_nil, List.flatten_cons, List.flatten_nil,
     List.append_nil]
   rw [signextend_two_idem, signextend_two_idem, signextend_toBytes, signextend_toBytes, Posm.info_eq]
-  unfold wordOf
-  rw [toU256_toNat]
   simp only [List.append_assoc]
   rfl
 

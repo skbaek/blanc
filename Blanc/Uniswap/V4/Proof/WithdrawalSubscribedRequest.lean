@@ -19,8 +19,6 @@ open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bundleCalldata bundleHea
 theorem unsubscribeCall_eq (t : U256) : unsubscribeCall t = Lp.unsubscribeCalldata t := by
   unfold unsubscribeCall Lp.unsubscribeCalldata
   rw [show (wordOf selUnsubscribe).drop 28 = [0xad, 0x0b, 0x27, 0xfb] by decide +kernel]
-  unfold wordOf
-  rw [toU256_toNat]
 
 /-- **The bundled request is the walk's bundle**: for a 676-byte removal call, the headline's
 `bundle (unsubscribeCall t) removal` is `bundleCalldata (Lp.unsubscribeCalldata t) removal`. -/

@@ -44,7 +44,7 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline Blanc.V4.
 /-- `PosmAction.About`, decided. -/
 def aboutB (t : U256) (a : PosmAction) : Bool :=
   !decide (0x0b ≤ a.code ∧ a.code ≤ 0x16) && a.code != 0x02 && a.code != 0x05 &&
-    (decide (a.params.length < 32) || a.params.take 32 == wordOf t.toNat)
+    (decide (a.params.length < 32) || a.params.take 32 == t.toBytes)
 
 theorem aboutB_iff (t : U256) (a : PosmAction) : aboutB t a = true ↔ a.About t := by
   unfold aboutB PosmAction.About PosmAction.Settles

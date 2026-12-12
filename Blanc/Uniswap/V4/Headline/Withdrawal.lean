@@ -342,23 +342,26 @@ def AccountSlotsApart (acct : Address) (plain : Nat) (hist : History) (run : Lis
   SlotsApart plain
     ((hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct run ++ watched)
 
+/-- Manager slot preimages for the position, its pool, and a withdrawal from it. -/
+noncomputable def managerPositionWords (position : Pos) : List Bytes :=
+  let key := position.key
+  -- The bitmap word holding a tick's bit: `TickBitmap.position` of the compressed tick.
+  let bitmapWord (tick : Int) : Bytes :=
+    bitmapPre key (Blanc.CL.TickBitmap.position
+      (Blanc.CL.TickBitmap.compress tick key.tickSpacing.val)).1
+  let managerWords := (listedPre key.currency0 ∅ {position} ∪
+    listedPre key.currency1 ∅ {position}).toList
+  let withdrawalWords := [deltaPre Posm.addr key.currency0, deltaPre Posm.addr key.currency1,
+    bitmapWord position.lo.val, bitmapWord position.hi.val]
+  managerWords ++ withdrawalWords ++ constantPres
+
 /-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
 history and in `run`, with the storage words that hold position `t` of world `w` in the manager
 (its liquidity and fee snapshots, and what its pool's two currencies record), the position
 manager's two delta words in the pool's currencies, the two tick-bitmap words of the position's
 range, and the manager's constants. -/
 def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=
-  let position := Lp.position w t
-  let key := Lp.poolKey w t
-  -- The bitmap word holding a tick's bit: `TickBitmap.position` of the compressed tick.
-  let bitmapWord (tick : Int) : Bytes :=
-    bitmapPre key (Blanc.CL.TickBitmap.position
-      (Blanc.CL.TickBitmap.compress tick key.tickSpacing.val)).1
-  let managerWords := (listedPre (Lp.currency w t 0) ∅ {position} ∪
-    listedPre (Lp.currency w t 1) ∅ {position}).toList
-  let withdrawalWords := [deltaPre Posm.addr key.currency0, deltaPre Posm.addr key.currency1,
-    bitmapWord position.lo.val, bitmapWord position.hi.val]
-  AccountSlotsApart manager plainSlots hist run (managerWords ++ withdrawalWords ++ constantPres)
+  AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.position w t))
 
 /-- **The position manager's storage slots for a position are kept apart**: what the position
 manager hashed in the history and in `run`, with the storage words that hold position `t` in world
@@ -534,7 +537,7 @@ def selMulticall : Nat := selector "multicall(bytes[])"
 
 /-- **The unsubscribe call** for position `t`: it removes the position's subscriber. The
 subscriber is told, with a fixed allowance of gas, and cannot stop it: its failure is ignored. -/
-def unsubscribeCall (t : U256) : Bytes := (wordOf selUnsubscribe).drop 28 ++ wordOf t.toNat
+def unsubscribeCall (t : U256) : Bytes := (wordOf selUnsubscribe).drop 28 ++ t.toBytes
 
 /-- **Two calls bundled into one**: `multicall` with the two calls' data. The position manager
 runs them in order, as the sender, and all or nothing. -/
@@ -913,8 +916,11 @@ purpose is a near-collision, about `2^126` hash computations. -/
 def SlotsApartAsRead (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (held : Holding) (attempted : Item) : Prop :=
   ∀ inHist : readAt < hist.runs.length,
-    WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state) held.t held.owner
-      (didSoFar landing ++ [attempted])
+    let s := hist.runs[readAt].post.state
+    let run := didSoFar landing ++ [attempted]
+    AccountSlotsApart manager plainSlots hist run (managerPositionWords (Lp.positionAt s held.t)) ∧
+      AccountSlotsApart Posm.addr Posm.plainSlots hist run
+        (Posm.listedPreAt s held.t held.owner ++ [asciiBytes "LockedBy"])
 
 /-- **What is virtually certain from the reading to the withdrawal and inside it.** 1. No call
 reaches the position manager from the zero address. 2. The hash premise, for the position as read. -/

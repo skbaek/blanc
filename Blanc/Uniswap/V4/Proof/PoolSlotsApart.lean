@@ -311,7 +311,7 @@ theorem posOf_keyPre_inj {key : PoolKey} {k k' : Blanc.CL.Model.V4KeyW}
     exact owner_toAddress_inj ho ho' (Address.toU256_inj e)
   have hs2 : s = s' := by
     have e := congrArg (fun b => (Bytes.toU256 b).toNat) hsalt
-    simp only [wordOf, U256.toU256_toBytes, U256.toNat_toU256_of_lt hs, U256.toNat_toU256_of_lt hs'] at e
+    simp only [U256.toU256_toBytes, U256.toNat_toU256_of_lt hs, U256.toNat_toU256_of_lt hs'] at e
     exact e
   subst hl2 hu2 ho2 hs2
   rfl

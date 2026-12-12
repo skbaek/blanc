@@ -344,7 +344,7 @@ theorem addCalldata_words (p : Pos) (ask : AddAsk) :
       (p.key.hooks.toU256.toBytes ++ ((Nat.toU256 (Blanc.CL.wrapU 256 p.lo.val)).toBytes ++
       ((Nat.toU256 (Blanc.CL.wrapU 256 p.hi.val)).toBytes ++
       ((Nat.toU256 ask.liquidity.val).toBytes ++
-      ((Nat.toU256 p.salt.toNat).toBytes ++ (wordOf 0x140 ++ Lp.abiBytes ask.hookData)))))))))) := by
+      (p.salt.toBytes ++ (wordOf 0x140 ++ Lp.abiBytes ask.hookData)))))))))) := by
   simp only [addCalldata, PoolKey.idPre, addrWord, intWord, wordOf, List.append_assoc]
 
 /-- **The position an addition call names** is the position, its caller its owner. -/
@@ -362,8 +362,7 @@ theorem positionNamed_addCalldata {made : Call} {p : Pos} {ask : AddAsk}
   refine ⟨Fin.ext ?_, ?_⟩
   · simp only [U256.toNat_toU256_of_lt hfee, bits, pow_zero, Nat.div_one]
     exact Nat.mod_eq_of_lt fee.isLt
-  · rw [U256.toNat_toU256_of_lt salt.toNat_lt]
-    exact Jaune.toU256_toNat salt
+  · exact Jaune.toU256_toNat salt
 
 /-- **The change an addition call asks for** is the figure. -/
 theorem liquidityAsked_addCalldata {op : PoolOp} {p : Pos} {ask : AddAsk}
@@ -392,14 +391,14 @@ theorem action_word_of {code : UInt8} {params pre rest : Bytes} {n k : Nat}
 
 theorem increase_max0 (t : U256) (ask : AddAsk) :
     (PosmAction.word ⟨0x00, increaseParams t ask⟩ 2).toNat = ask.max0.val :=
-  action_word_of (pre := wordOf t.toNat ++ wordOf ask.liquidity.val)
+  action_word_of (pre := t.toBytes ++ wordOf ask.liquidity.val)
     (by simp only [increaseParams, List.append_assoc]; rfl)
     (by simp only [List.length_append, wordOf, U256.length_toBytes])
     (lt_trans ask.max0.isLt (by norm_num only))
 
 theorem increase_max1 (t : U256) (ask : AddAsk) :
     (PosmAction.word ⟨0x00, increaseParams t ask⟩ 3).toNat = ask.max1.val :=
-  action_word_of (pre := wordOf t.toNat ++ wordOf ask.liquidity.val ++ wordOf ask.max0.val)
+  action_word_of (pre := t.toBytes ++ wordOf ask.liquidity.val ++ wordOf ask.max0.val)
     (by simp only [increaseParams, List.append_assoc]; rfl)
     (by simp only [List.length_append, wordOf, U256.length_toBytes])
     (lt_trans ask.max1.isLt (by norm_num only))
@@ -540,7 +539,7 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
   have nonzero := certain.sentBy_ne_zero placed.2.2 member hm carries.1
   obtain ⟨noZero, filed, apart⟩ := certain
   obtain ⟨posm, request, kept⟩ := carries
-  rw [additionRequest_eq_actionsRequest] at request short
+  unfold additionRequest at request short
   have low : (move.action ask).code.toNat ≤ 0x02 := by
     cases move with
     | increase => show (0x00 : UInt8).toNat ≤ 0x02; decide

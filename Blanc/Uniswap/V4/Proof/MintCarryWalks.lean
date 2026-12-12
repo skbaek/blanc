@@ -279,9 +279,9 @@ theorem infoSlot_ne_ownerSlot {P : List Bytes} {ref : World} {t : U256} {a : Add
     have := congrArg U256.toNat h
     rwa [U256.toNat_toU256_of_lt (lt _), U256.toNat_toU256_of_lt (lt _)] at this
   have memI : Posm.tokenPre t Posm.infoBase ∈ P ++ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have memO : Posm.tokenPre t Posm.ownerOfBase ∈ P ++ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
   have zero : (0 : Nat) ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by decide))
   have same := (apart.1 _ memI _ memO 0 zero 0 zero e).1
   unfold Posm.tokenPre mapPre at same
@@ -314,7 +314,7 @@ where
       · rw [e]
         exact List.mem_append_left _ (List.mem_append_left _ hashed)
       · refine List.mem_append_right _ ?_
-        unfold Posm.listedPre at hw ⊢
+        unfold Posm.listedPre Posm.tokenPreimages at hw ⊢
         rw [owner] at hw
         simp only [List.cons_append, List.mem_cons] at hw ⊢
         rcases hw with h | h | h | h | h | h | h | h

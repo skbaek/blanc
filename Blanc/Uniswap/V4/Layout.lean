@@ -135,7 +135,7 @@ deriving DecidableEq
 tickUpper, salt)`, the ticks as three-byte two's complement. -/
 def Pos.keyPre (p : Pos) : Bytes :=
   (addrWord p.owner).drop 12 ++ (wordOf (Blanc.CL.wrapU 24 p.lo)).drop 29 ++
-    (wordOf (Blanc.CL.wrapU 24 p.hi)).drop 29 ++ wordOf p.salt.toNat
+    (wordOf (Blanc.CL.wrapU 24 p.hi)).drop 29 ++ p.salt.toBytes
 
 /-- The position key. -/
 def Pos.key32 (p : Pos) : Nat := keccakN p.keyPre
@@ -157,7 +157,7 @@ def currencyId (c : Address) : Nat := c.toNat
 /-- Preimages of `balanceOf[h][id]`: the inner `keccak(h ‖ 4)` and the outer `keccak(id ‖ inner)`. -/
 def claimInnerPre (h : Address) : Bytes := mapPre (addrWord h) 4
 def claimOuterPre (h : Address) (c : Address) : Bytes :=
-  mapPre (wordOf (currencyId c)) (keccakN (claimInnerPre h))
+  mapPre (addrWord c) (keccakN (claimInnerPre h))
 
 /-- The ERC-6909 claim balance of holder `h` in currency `c`. -/
 def claimBalance (w : World) (c : Address) (h : Address) : Nat :=

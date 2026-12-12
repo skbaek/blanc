@@ -50,7 +50,7 @@ theorem transfer_entries_ownerNonzero {F : Frame.Run.Node} (member : entrySelect
   unfold storedWord
   rw [Blanc.Lift.UniswapV4.PoolManager.wordAddr_eq_toAddress]
   have mem : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
-    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+    simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]
   have preEq : Posm.tokenPre t Posm.ownerOfBase = pairPre t (2 : Nat).toU256 := Posm.tokenPre_eq t 2
   rw [preEq] at mem
   unfold tokenSlot at store

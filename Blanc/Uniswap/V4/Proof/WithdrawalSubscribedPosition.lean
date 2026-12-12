@@ -82,8 +82,6 @@ theorem flagCleared_div (x : U256) :
 /-- The slot of a token-keyed mapping entry, as the bytecode hashes it. -/
 theorem Posm.tokenSlot_eq (t : U256) (b : U256) :
     hashSlot (Posm.tokenPre t b.toNat) 0 = (keccakTwoWords t b).toNat := by
-  unfold Posm.tokenPre wordOf
-  rw [toU256_toNat]
   exact PoolManager.hashSlot_mapPre_zero t b
 
 /-- **`unsubscribe(t)`'s two stores keep the position.** In `world2 W ctx v`, written in the
@@ -126,11 +124,11 @@ theorem Lp.unsubscribeSlots_apart {hist : History} {wr W : World} {t : U256} {a 
   have sep := (hashSlotsApart_of_spacing (tracked := Posm.listedPre wr t a) apart.1 apart.2
     (fun x m => List.mem_append_right _ (List.mem_append_left _ m))).1
   have m7 : Posm.tokenPre t 7 ∈ Posm.listedPre wr t a := by
-    simp only [Posm.listedPre, Posm.subscriberBase, List.mem_cons, true_or, or_true]
+    simp only [Posm.listedPre, Posm.tokenPreimages, Posm.subscriberBase, List.mem_cons, true_or, or_true]
   have m9 : Posm.tokenPre t 9 ∈ Posm.listedPre wr t a := by
-    simp only [Posm.listedPre, Posm.infoBase, List.mem_cons, true_or, or_true]
+    simp only [Posm.listedPre, Posm.tokenPreimages, Posm.infoBase, List.mem_cons, true_or, or_true]
   have mk : Posm.poolKeyPre wr t ∈ Posm.listedPre wr t a := by
-    simp only [Posm.listedPre, List.mem_cons, List.not_mem_nil, true_or, or_true]
+    simp only [Posm.listedPre, Posm.tokenPreimages, List.mem_cons, List.not_mem_nil, true_or, or_true]
   have s7 : hashSlot (Posm.tokenPre t 7) 0 = (keccakTwoWords t 0x7).toNat :=
     Posm.tokenSlot_eq t 7
   have s9 : hashSlot (Posm.tokenPre t 9) 0 = (keccakTwoWords t 0x9).toNat :=
@@ -144,7 +142,7 @@ theorem Lp.unsubscribeSlots_apart {hist : History} {wr W : World} {t : U256} {a 
       Posm.poolKeyPre wr t ≠ Posm.tokenPre t b := by
     unfold Posm.poolKeyPre Posm.tokenPre mapPre Posm.poolKeysBase
     intro e
-    have len : (wordOf (bits (Posm.info wr t) 56 200 * 2 ^ 56)).length = (wordOf t.toNat).length := by
+    have len : (wordOf (bits (Posm.info wr t) 56 200 * 2 ^ 56)).length = t.toBytes.length := by
       unfold wordOf
       rw [U256.length_toBytes, U256.length_toBytes]
     have tail := (List.append_inj e len).2

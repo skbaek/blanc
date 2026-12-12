@@ -143,11 +143,11 @@ theorem Lp.ownerSlot_apart {hist : History} {wr : World} {t : U256} {a : Address
   have sep := (hashSlotsApart_of_spacing (tracked := Posm.listedPre wr t a) apart.1 apart.2
     (fun x m => List.mem_append_right _ (List.mem_append_left _ m))).1
   have m2 : Posm.tokenPre t 2 ∈ Posm.listedPre wr t a := by
-    simp only [Posm.listedPre, Posm.ownerOfBase, List.mem_cons, true_or]
+    simp only [Posm.listedPre, Posm.tokenPreimages, Posm.ownerOfBase, List.mem_cons, true_or]
   have m7 : Posm.tokenPre t 7 ∈ Posm.listedPre wr t a := by
-    simp only [Posm.listedPre, Posm.subscriberBase, List.mem_cons, true_or, or_true]
+    simp only [Posm.listedPre, Posm.tokenPreimages, Posm.subscriberBase, List.mem_cons, true_or, or_true]
   have m9 : Posm.tokenPre t 9 ∈ Posm.listedPre wr t a := by
-    simp only [Posm.listedPre, Posm.infoBase, List.mem_cons, true_or, or_true]
+    simp only [Posm.listedPre, Posm.tokenPreimages, Posm.infoBase, List.mem_cons, true_or, or_true]
   have off0 : (0 : Nat) ∈ slotOffsets := by decide
   have tokNe (b c : Nat) (h : (wordOf b) ≠ (wordOf c)) : Posm.tokenPre t b ≠ Posm.tokenPre t c := by
     rw [Posm.tokenPre_eq, Posm.tokenPre_eq]

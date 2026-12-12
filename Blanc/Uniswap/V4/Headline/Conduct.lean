@@ -125,23 +125,6 @@ def selSubscribe : Nat := selector "subscribe(uint256,address,bytes)"
 /-- `setApprovalForAll(address,bool)`. -/
 def selSetApprovalForAll : Nat := selector "setApprovalForAll(address,bool)"
 
-/-- **A request that runs a list of actions**, as the input of the entry point named:
-`modifyLiquidities` with a deadline, or `modifyLiquiditiesWithoutUnlock`. -/
-def actionsRequest (entry : Entry) (acts : List PosmAction) : Bytes :=
-  match entry with
-  | .unlocking deadline =>
-    (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf deadline ++
-      Lp.abiBytes (encodeActions acts)
-  | .withoutUnlock => (wordOf selModifyLiquiditiesWithoutUnlock).drop 28 ++ encodeActions acts
-
-/-- The addition request of `Headline/IntegrityAdditions.lean` is the request that runs its
-actions. -/
-theorem additionRequest_eq_actionsRequest (entry : Entry) (move : Addition) (ask : AddAsk)
-    (pay : Payment) :
-    additionRequest entry move ask pay =
-      actionsRequest entry (pay.before ++ move.action ask :: pay.after) := by
-  cases entry <;> rfl
-
 /-- **The action is about position `t`**, as far as its bytes show. An action that only settles
 is about no position, and neither is a minting (`MINT_POSITION`, `0x02`;
 `MINT_POSITION_FROM_DELTAS`, `0x05`), which makes a position with a new number. Any other action
@@ -149,7 +132,7 @@ is about the position whose number is the first word of its parameters; one whos
 shorter than a word is counted as about every position. -/
 def _root_.Blanc.V4.PosmAction.About (a : PosmAction) (t : U256) : Prop :=
   ¬ a.Settles ∧ a.code ≠ 0x02 ∧ a.code ≠ 0x05 ∧
-    (a.params.length < 32 ∨ a.params.take 32 = wordOf t.toNat)
+    (a.params.length < 32 ∨ a.params.take 32 = t.toBytes)
 
 /-- **The call's data names position `t`.**
 

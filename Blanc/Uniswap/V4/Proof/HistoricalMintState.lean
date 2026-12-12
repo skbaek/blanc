@@ -175,7 +175,7 @@ theorem mintCallFacts {F x g y y' : Frame.Run.Node} {s : Spawn} {P : Pos}
   refine ⟨⟨g, a6, I, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre,
     freeAt, nonzero, stores, reads.owner, reads.info⟩, owned, ?_⟩
   cases P
-  simp only [Lp.position, Lp.poolKey, reads.info, idPrefix, pool, readLo, readHi, Pos.mk.injEq,
+  simp only [Lp.position, Posm.decodePosition, Lp.poolKey, reads.info, idPrefix, pool, readLo, readHi, Pos.mk.injEq,
       true_and, and_true]
   exact posm.symm
 

@@ -59,10 +59,10 @@ section
 variable {ref : World} {t : U256} {a : Address}
 
 private theorem wOwner : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
-  simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+  simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or]
 
 private theorem wInfo : Posm.tokenPre t Posm.infoBase ∈ watchedPre ref t a := by
-  simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+  simp only [watchedPre, Posm.listedPre, Posm.tokenPreimages, List.mem_append, List.mem_cons, true_or, or_true]
 
 end
 

@@ -53,7 +53,7 @@ theorem Lp.unlockData_length (t : U256) (x : Nat) (c0 c1 r : Address) {min0 min1
   have ha : ∀ a, (addrWord a).length = 32 := fun a => U256.length_toBytes _
   have hd : (Lp.decreaseParamsWith t x min0 min1).length = 192 := by
     unfold Lp.decreaseParamsWith
-    simp only [List.length_append, hw]
+    simp only [List.length_append, hw, U256.length_toBytes]
   have hp : (Lp.takePairParams c0 c1 r).length = 96 := by
     unfold Lp.takePairParams
     simp only [List.length_append, ha]

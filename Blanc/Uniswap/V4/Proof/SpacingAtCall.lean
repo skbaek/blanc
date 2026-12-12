@@ -49,7 +49,7 @@ theorem relOn_at_callTried {hist : History} {freshAt : Nat} {landing : BlockInPr
   have seedsEq : Lp.callSeeds landing c W t = S₀ ++ listed := rfl
   -- The seeds, apart.
   have all : SlotsApart plainSlots (S₀ ++ listed ++ constantPres) := by
-    unfold ManagerSlotsApart AccountSlotsApart at apart
+    unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at apart
     have list : S₀ ++ listed ++ constantPres =
         (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
           hashedBy manager (callHashed landing c) ++ (Lp.positionWords W t ++ constantPres) := by

@@ -99,7 +99,7 @@ theorem Lp.callbackCalldataWith_eq (t : U256) (x min0 min1 : Nat) (c0 c1 r : Add
   have ha : ∀ a, (addrWord a).length = 32 := fun a => U256.length_toBytes _
   have hd : (Lp.decreaseParamsWith t x min0 min1).length = 192 := by
     unfold Lp.decreaseParamsWith
-    simp only [List.length_append, hw]
+    simp only [List.length_append, hw, U256.length_toBytes]
   have hp : (Lp.takePairParams c0 c1 r).length = 96 := by
     unfold Lp.takePairParams
     simp only [List.length_append, ha]
@@ -112,8 +112,7 @@ theorem Lp.callbackCalldataWith_eq (t : U256) (x min0 min1 : Nat) (c0 c1 r : Add
   unfold Lp.decreaseParamsWith Lp.takePairParams Lp.callbackWordsWith
   simp only [wordsBytes]
   rw [show U256.toBytes 0x0111000000000000000000000000000000000000000000000000000000000000 =
-      [1, 17] ++ List.replicate 30 0 from by decide +kernel,
-    show wordOf t.toNat = U256.toBytes t from by unfold wordOf; rw [toU256_toNat]]
+      [1, 17] ++ List.replicate 30 0 from by decide +kernel]
   simp only [List.append_assoc, List.append_nil]
   rfl
 
@@ -150,9 +149,7 @@ theorem Posm.sload_hash (W : World) (pre : Bytes) :
   rw [Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt _), toU256_toNat]
 
 theorem Posm.tokenPre_eq (t : U256) (b : Nat) :
-    Posm.tokenPre t b = t.toBytes ++ b.toU256.toBytes := by
-  unfold Posm.tokenPre mapPre wordOf
-  rw [toU256_toNat]
+    Posm.tokenPre t b = t.toBytes ++ b.toU256.toBytes := rfl
 
 /-- The mask of an address, as the bytecode pushes it (`2^160 − 1`). -/
 abbrev addrMask : U256 := 0xffffffffffffffffffffffffffffffffffffffff

@@ -291,7 +291,7 @@ theorem increase_word0 (c : UInt8) (t : U256) (ask : AddAsk) :
   U256.toNat_inj _ _ (action_word_of (pre := [])
     (rest := wordOf ask.liquidity.val ++ wordOf ask.max0.val ++ wordOf ask.max1.val ++ wordOf 160 ++
       Lp.abiBytes ask.hookData)
-    (by simp only [increaseParams, List.append_assoc, List.nil_append]) rfl (U256.toNat_lt t))
+    (by simp only [increaseParams, List.append_assoc, List.nil_append, wordOf, toU256_toNat]) rfl (U256.toNat_lt t))
 
 /-- A decrease's first parameter word is its token. -/
 theorem decrease_word0 (c : UInt8) (t : U256) (ask : RemoveAsk) :
@@ -299,7 +299,7 @@ theorem decrease_word0 (c : UInt8) (t : U256) (ask : RemoveAsk) :
   U256.toNat_inj _ _ (action_word_of (pre := [])
     (rest := wordOf ask.liquidity.val ++ wordOf ask.min0.val ++ wordOf ask.min1.val ++ wordOf 160 ++
       Lp.abiBytes ask.hookData)
-    (by simp only [decreaseParamsFor, List.append_assoc, List.nil_append]) rfl (U256.toNat_lt t))
+    (by simp only [decreaseParamsFor, List.append_assoc, List.nil_append, wordOf, toU256_toNat]) rfl (U256.toNat_lt t))
 
 /-- **`TokenExistsAtGuard`, from the liquidity round's walk**: a finished frame of such a request
 makes its `modifyLiquidity` call (`LiquidityRoundCalls`), and that call lies after a node of the

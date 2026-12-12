@@ -63,7 +63,8 @@ theorem Lp.currencies_ordered_of_read {hist : History} {freshAt posmFreshAt read
     (apart : SlotsApartAsRead hist readAt landing held attempted) :
     held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat := by
   obtain ⟨⟨⟨fresh, -⟩, early, -⟩, ⟨inHist, -, -, pool, liquidity, -⟩, holds, -⟩ := read
-  have apartRead := apart inHist
+  have apartRead : WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state)
+      held.t held.owner (didSoFar landing ++ [attempted]) := apart inHist
   unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apartRead
   let w := stateWorld hist.runs[readAt].post.state
   let S₀ := managerHashed hist ++ hashedBy manager (didSoFar landing ++ [attempted])

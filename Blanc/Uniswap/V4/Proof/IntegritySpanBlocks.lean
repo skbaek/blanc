@@ -100,7 +100,8 @@ theorem span_reading {hist : History} {freshAt posmFreshAt readAt : Nat} {held :
     rw [readEq]
     exact heldAs.2.2.1
   have spacing := spacing_ne_zero_of_read forks readEnds inHist' (apart inHist').1
-  have asRead := apart inHist'
+  have asRead : WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state) held.t
+      held.owner (didSoFar landing ++ [attempted]) := apart inHist'
   rw [← readEq] at asRead
   refine ⟨⟨⟨inHist', readEq⟩, by rw [ownerEq]; exact heldAs.1, by rw [poolEq]; exact spacing⟩,
     ownerEq, ?_⟩
@@ -488,7 +489,7 @@ theorem managerApart_of_hashed {hist : History} {read : World} {t : U256} {run :
     (hashed : ∀ b ∈ frameHashes F,
       b ∈ (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++ hashedBy manager run) :
     PreApart (frameHashes F ++ namedPre F ++ (Lp.position read t).readPre) := by
-  unfold ManagerSlotsApart AccountSlotsApart at apart
+  unfold ManagerSlotsApart managerPositionWords AccountSlotsApart at apart
   apply hashSlotsApart_of_spacing apart.1 apart.2
   intro b member
   rcases List.mem_append.mp member with left | position
