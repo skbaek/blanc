@@ -27,7 +27,7 @@ theorem Lp.ticksLive_of_relOn {W after : World} {t : U256} {x : Nat} {S : List B
     (listed : ∀ y ∈ (Lp.position W t).readPre, y ∈ S) (remains : x < Lp.liquidity W t) :
     Lp.TicksLive W t after := by
   have holds : 0 < positionLiquidity after (Lp.position W t) := by
-    rw [removed.liquidity]; omega
+    exact Nat.lt_of_lt_of_eq (Nat.sub_pos_of_lt remains) removed.liquidity.symm
   have booked := positionBooked_of_relOn books listed holds
   exact ⟨Nat.pos_iff_ne_zero.mp (Nat.lt_of_lt_of_le holds booked.lowerGross.1),
     Nat.pos_iff_ne_zero.mp (Nat.lt_of_lt_of_le holds booked.upperGross.1)⟩

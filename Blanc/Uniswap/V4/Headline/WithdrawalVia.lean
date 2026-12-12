@@ -666,11 +666,11 @@ def doCallData (target : Address) (data : Bytes) : Bytes :=
 /-- The proxy's controller role: `keccak256("CONTROLLER")`, which `CONTROLLER()` returns on chain. -/
 def almControllerRole : Nat := keccakN (asciiBytes "CONTROLLER")
 
-/-- **Account `a` has the proxy's `CONTROLLER` role in world `w`** (`hasRole(CONTROLLER, a)`): the
+/-- **Account `a` has the proxy's `CONTROLLER` role in state `s`** (`hasRole(CONTROLLER, a)`): the
 roles are the mapping at slot 0, as OpenZeppelin's `AccessControl` lays them out (checked against
 the present holder's word on chain). -/
-def HasControllerRole (w : World) (a : Address) : Prop :=
-  bits (sload almProxy w
+def HasControllerRole (s : State) (a : Address) : Prop :=
+  bits (storageWord almProxy s
     (hashSlot (mapPre (addrWord a) (hashSlot (mapPre (wordOf almControllerRole) 0) 0)) 0)) 0 8 ≠ 0
 
 /-- **The call asks `ALMProxy` to forward the withdrawal request.** Chosen, by the controller.
@@ -704,8 +704,9 @@ By the rules of Plans `reports/situated-reasoner-test-20261206.md`, lines `H; Ts
 controller makes withdraws. `H` is mainnet through a block `B` at whose end `ALMProxy` owns
 position `t` (it held 46.3% of the position manager's liquidity by the goal's estimate) and the
 controller holds the `CONTROLLER` role (read on 2026-12-10, through block 26,595,515). The reasoner stands at the end of `B`; the controller's call comes in a later
-transaction, so `landing`, `tx`, `admitted`, `execution` and `c` are free parameters. `Ts` =
-[this statement (owed), the call statement (owed), the token theorem of each currency (owed)].
+transaction, so `landing`, `tx`, `admitted`, `execution` and `c` are free parameters.
+The proxy theorem is proved at `Lp.proxyWalkFigure`. Its proof uses the call proofs for the
+two subscriber cases. The currency premises remain conditional on the relevant token results.
 The code is `almProxyCode`, the runtime Read at `almProxy` (2,373 bytes, Keccak-256
 `0xb126…6331`, checked by `#guard`), fixed in the statement.
 
@@ -714,7 +715,7 @@ The code is `almProxyCode`, the runtime Read at `almProxy` (2,373 bytes, Keccak-
 1. `ReadForCall hist freshAt posmFreshAt`. Read for `H`; for the continuation an antecedent, as in
    the call statement.
 2. `TriedInNext …`. Names the controller's call; the binder of the winning line.
-3. `AsksAlmProxy almProxyCode gasFigure held ask depth c.made.call`. Chosen, by the controller's
+3. `AsksAlmProxy almProxyCode Lp.proxyWalkFigure held ask depth c.made.call`. Chosen, by the controller's
    code (the target, the request, the block's timestamp as the deadline, the gas, the depth); its
    part 2 fixes the code address and the bytes at `almProxy` where the call starts, an
    antecedent for the controller's theorem (it holds while the code Read at `B` stays, and
@@ -724,16 +725,17 @@ The code is `almProxyCode`, the runtime Read at `almProxy` (2,373 bytes, Keccak-
 5. `ForEachRequest c almProxy held ask (KeptAsReadInside …)`. Conduct of the owner's side, here
    the proxy and whoever it let in: an antecedent, in outcome form (the statement's part 5 says
    why).
-6. `ForEachRequest c almProxy held ask (CurrenciesBehave …)`. The token's member of `Ts`; ether
-   virtually certain, with `PlainAt` the caller's antecedent.
+6. `ForEachRequest c almProxy held ask (CurrenciesBehave …)`. An antecedent for each token.
+   Ether requires `EtherFits` and either `PlainAt` or `EtherPaysOut`.
 7. `ForEachRequest c almProxy held ask (MinimaMet …)`. Chosen: an antecedent; minima of zero make
    it hold. Only the requests with the stated bytes are asked, so the minima are those of the ask.
 8. `ForEachRequest c almProxy held ask (CertainInside …)`. Virtually certain about the
    continuation, labelled.
 
-**Winning line.** `H; Ts ⊢ ∀ landing tx admitted execution c, TriedInNext … → AsksAlmProxy … →
+**Winning line.** With `Ts` containing the deployed proxy theorem,
+`H; Ts ⊢ ∀ landing tx admitted execution c, ReadForCall … → TriedInNext … → AsksAlmProxy … →
 ProxyReadyAt … → [parts 5 to 8] → WithdrawnThrough books held ask c almProxy`: for the
-controller's call, given what it asks and where it calls from, the conduct, the currencies, the
+controller's call under `ReadForCall`, given what it asks and where it calls from, the conduct, the currencies, the
 minima and what is virtually certain, the call succeeds and keeps a withdrawal by the proxy that
 pays what the position is owed. `T` is essential, and `WithdrawnThrough` is news.
 
@@ -745,9 +747,9 @@ the line wins for the controller's theorem, which is not planned.
 sender has the proxy's `CONTROLLER` role (`HasControllerRole`), and the call statement's `ReadyAt`
 holds with `ALMProxy` as the owner. The caller, by a theorem about the controller's code. -/
 def ProxyReadyAt (c : CallTried) (held : Holding) : Prop :=
-  HasControllerRole c.made.call.start (sentBy c.made.call) ∧ ReadyAt c held almProxy
+  HasControllerRole c.made.call.start.state (sentBy c.made.call) ∧ ReadyAt c held almProxy
 
-/-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds, for any runtime `code`**
+/-- **The withdrawal specification for a given proxy runtime**
 (`v4_withdraws_through_alm_proxy_at`). The headline, `v4_withdraws_through_alm_proxy`, is this
 statement at the deployed runtime `almProxyCode`; the text below reads `code` as that runtime.
 
@@ -760,11 +762,11 @@ It is a statement for a call, and an enabling one: the accounts that hold the ro
 so its premises about the world where the call starts (parts 3 and 4) are for a theorem about the
 controller's code, which is not read.
 
-It reads two worlds: the position where the proxy's call starts (`ProxyReadyAt`, part 4), and the
-conduct and the hash premises where each of the proxy's calls to the position manager starts
-(parts 5 and 8); between the two only the proxy's own code runs, its role check and the forward.
-That follows from the statement at the proxy's runtime: part 2 of `AsksAlmProxy` fixes the code address
-to `almProxy` and the bytes to `code`, which the headline fixes to `almProxyCode`.
+The statement reads the position at the proxy's entry and asks about conduct and hash
+separation at each matching request. At the deployed runtime, `almProxy_forward` proves
+that the direct request starts in the same world as the proxy call. The proxy checks
+the role and forwards the request. Other matching requests can be nested deeper in
+the call tree. The proof uses the state equality only for the direct request.
 
 The statement, part by part, with how each is settled:
 
@@ -782,13 +784,12 @@ with the withdrawal request for the position and the ask as its data (`ForEachRe
 `RequestBy`), each the call statement's premise of one kind. A call the proxy makes to the
 position manager with other data is asked nothing:
 
-5. `KeptAsReadInside`, read where that call starts. Conduct. It is asked in this outcome form: the
-   premise about what the owner's side sends (`OwnersSideSendsNothing`) would give it by
-   `v4_conduct_gives_kept_inside` (proved, `v4_conduct_gives_kept_inside_proved`,
-   `Proof/ConductGivesKeptInside.lean`) for a call whose `ReadyAt` holds, and here
-   the owner's side is `ALMProxy` and whoever its controllers had it let in, whose sends are made
-   through the proxy's own code; that the inner call's `ReadyAt` follows from part 4 is the walk of
-   that code, which is not done.
+5. `KeptAsReadInside` concerns the conduct of the owner's side, including accounts the proxy
+   has authorized. For the request that `doCall` forwards, `almProxy_forward` in
+   `Proof/WithdrawalViaAlmProxy.lean` derives `Asks` and `ReadyAt`. Given part 8, the conduct
+   lemma then obtains `KeptAsReadInside` from `OwnersSideSendsNothing` over outside calls.
+   This statement asks for `KeptAsReadInside` for every matching request, including any deeper
+   repeat. Readiness of the forwarded call alone says nothing about the readiness of a repeat.
 6. `CurrenciesBehave`. The token; for ether, virtually certain and the recipient.
 7. `MinimaMet`. Chosen, against the market.
 8. `CertainInside`. Virtually certain.

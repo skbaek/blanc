@@ -10,9 +10,9 @@ open PositionManager.GasCallback PoolManager.GasModify
 def Lp.WithdrawalCallbackRows (W : World) (a : Address) (t : U256) (x min0 min1 : Nat)
     (recipient : Address) (site : Frame.Running) (access : Nat) (after middle : World)
     (delta fees : U256) (items : List CallView.Item)
-    (firstFloors secondFloors : Option (Nat × Nat) := none) : Prop :=
+    (firstFloors secondFloors : Option (Nat × Nat) := none) (o : Address := Posm.addr) : Prop :=
   let C := site.context
-  let child := modifyChild C (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
+  let child := modifyChild C (Lp.callbackWorld W a o) site.state (Lp.valsWith W a t x min0 min1)
     site.state.machine.gasLeft access
   C.calldata = Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient ∧
   CallView.CallsAre items ((fun removal inside =>
@@ -93,14 +93,14 @@ def Lp.WithdrawalCalls (W : World) (ctx : CallContext) (t : U256) (x min0 min1 :
   Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalCallbackCalls W ctx.caller t x min0 min1 recipient) items
 
 /-- Identify the removal item in the callback's list with the settled, call-free run. -/
-theorem Lp.WithdrawalCallbackRows.of_settled {W : World} {a : Address} {t : U256}
+theorem Lp.WithdrawalCallbackRows.of_settled {W : World} {a o : Address} {t : U256}
     {x min0 min1 : Nat} {recipient : Address} (site : Frame.Running) (access : Nat)
     (after middle : World) (delta fees : U256) {items : List CallView.Item}
     {firstFloors secondFloors : Option (Nat × Nat)}
     (packet : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     let C := site.context
-    let child := modifyChild C (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
+    let child := modifyChild C (Lp.callbackWorld W a o) site.state (Lp.valsWith W a t x min0 min1)
       site.state.machine.gasLeft access
     let bytes := delta.toBytes ++ fees.toBytes
     (∃ running out gas meter sub trail, enter child = .run running ∧
@@ -110,7 +110,7 @@ theorem Lp.WithdrawalCallbackRows.of_settled {W : World} {a : Address} {t : U256
     CallView.CallsAre items (ChildCall C child :: takePairObservedCalls .leaf C (cw C 0x224) (cw C 0x244)
       (takePairRecipient C after (cw C 0x264)) (delta.arithmeticShiftRight 128)
       (U256.signextend 0xf delta) after middle firstFloors secondFloors) →
-    Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items firstFloors secondFloors := by
+    Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items firstFloors secondFloors o := by
   intro C child bytes receipt quiet calls
   obtain ⟨running, out, gas, meter, sub, trail, entered, ⟨run⟩, settled⟩ := receipt
   refine ⟨packet, ?_⟩

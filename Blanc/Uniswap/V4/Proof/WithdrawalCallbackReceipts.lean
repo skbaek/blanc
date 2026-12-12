@@ -99,21 +99,153 @@ private theorem raw_for_sides {items : List Item} {matched : List CallMade} {rol
       · rw [atHead]; exact ⟨member, roleOf⟩
       · rw [atTail _ h]; exact seen _ h
 
+/-- Identify the actual raw takes and their committed bodies, keeping any extra
+evidence recorded by the two roles. A zero lane contributes no call. -/
+private theorem raw_for_pair {items : List Item} {matched : List CallMade}
+    (fallback : CallMade) (high low : U256) (role : Side → Call → List Item → Prop)
+    (records : List.Forall₂ (CommittedTakeMatches items)
+      ((if high = 0 then [] else [role .token0]) ++
+       (if low = 0 then [] else [role .token1])) matched) :
+    let word := fun side : Side => match side with | .token0 => high | .token1 => low
+    let sides := ([.token0, .token1] : List Side).filter fun s => 0 < (word s).toNat
+    ∃ raw : Side → CallMade,
+      matched.map CallMade.inside = sides.map (fun s => keeping (fun _ => False) (raw s).inside) ∧
+      ∀ s, word s ≠ 0 → Item.call (raw s).call (raw s).inside (raw s).after ∈ items ∧
+        role s (raw s).call (raw s).inside := by
+  intro word sides
+  have positive (w : U256) : 0 < w.toNat ↔ w ≠ 0 := by
+    constructor
+    · intro live hz; subst w; exact Nat.lt_irrefl 0 live
+    · intro live
+      apply Nat.pos_of_ne_zero
+      intro hz
+      apply live
+      apply U256.toNat_inj
+      exact hz
+  have aligned : List.Forall₂ (CommittedTakeMatches items) (sides.map role) matched := by
+    by_cases hi : high = 0 <;> by_cases lo : low = 0 <;>
+      simpa only [sides, List.filter_cons, List.filter_nil, List.map_cons, List.map_nil, word,
+        positive, decide_eq_true_eq, ne_eq, hi, lo, not_true_eq_false, not_false_eq_true, ↓reduceIte,
+        List.cons_append, List.nil_append] using records
+  have unique : sides.Nodup := List.Nodup.filter _ (by decide : ([.token0, .token1] : List Side).Nodup)
+  obtain ⟨raw, bodies, each⟩ := raw_for_sides fallback sides unique aligned
+  have onSide (s : Side) (live : word s ≠ 0) : s ∈ sides := by
+    apply List.mem_filter.mpr
+    exact ⟨by cases s <;> decide, decide_eq_true ((positive _).mpr live)⟩
+  exact ⟨raw, bodies, fun s live => each s (onSide s live)⟩
+
 /-- An actual funded token take in the callback. The debit and code identity come from its
-deployed walk. Every immediate payment is in the root attempt through the manager frame. -/
-private theorem token_arm_at_root {items : List Item} {root arm : CallMade} {ctx : CallContext} {cur amount : U256}
+deployed walk. Each immediate payment is in scope through the manager frame. -/
+private theorem token_arm_seen {items : List Item} {arm : CallMade} {seenAt : CallMade → Prop} {ctx : CallContext} {cur amount : U256}
     {r : Address} {w : World}
     (record : TakeCall ctx cur r.toU256 amount w arm.call arm.inside)
     (present : Item.call arm.call arm.inside arm.after ∈ items)
-    (scope : ∀ i ∈ ownCalls items, i ∈ ownCalls root.inside) :
+    (scope : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ ownCalls items → seenAt c) :
     takePairCredit ctx w cur = amount ∧ arm.call.start = w ∧
       ∀ made inside after, Item.call made inside after ∈ arm.inside →
-        Item.call made inside after ∈ ownCalls root.inside := by
+        seenAt ⟨made, inside, after⟩ := by
   obtain ⟨_, _, _, _, atManager, _, _, ⟨start, _, credit, code, _⟩, _⟩ := record
   have own : Lp.Ours arm.call.message.context :=
     .inl ⟨atManager.trans managerWord_toAddress, code.trans PoolManager.code_eq_managerCode⟩
   exact ⟨credit, start, fun _ _ _ found => scope _ (own_item_of_immediate present
     (.inr ⟨own, own_item_of_immediate found (.inl rfl)⟩))⟩
+
+/-- The immediate takes of a successful owner callback pay exactly the positive
+sides, in currency order, to the selected recipient. -/
+def OwnerPaid (books : RuleBooks) (pool : PoolKey) (recipient : Address)
+    (amount : Fin 2 → Nat) (items : List Item) : Prop :=
+  List.Forall₂ (fun side c =>
+    if currencyOf pool side = 0 then PaysEther c recipient (amount side.idx)
+    else PaysToken (books.forSide side) c recipient (amount side.idx))
+    (([.token0, .token1] : List Side).filter fun side => 0 < amount side.idx)
+    (((ownerTakes items).map CallMade.inside).flatMap callsAmong)
+
+/-- Read the payments from the manager calls made by the owner. Both the amount
+and the reserve are observed at the checkpoints of this very removal. -/
+theorem ownerRows_paid {W : World} {a o rword r : Address} {t : U256}
+    {x min0 min1 access g0 d0 g1 d1 K0 K : Nat} {U0 U : Int}
+    {site : Frame.Running} {after middle : World} {delta fees : U256}
+    {items : List Item} {books : RuleBooks} {S : List Bytes} {amount : Fin 2 → Nat}
+    {seenAt : CallMade → Prop}
+    (rows : Lp.WithdrawalCallbackRows W a t x min0 min1 rword site access after middle delta fees
+      (calls items) (some (g0,d0)) (some (g1,d1)) o)
+    (owner : site.context.recipient = o)
+    (chosen : PositionManager.GasCallback.takePairRecipient site.context after
+      (PoolManager.GasModify.cw site.context 0x264) = r.toU256)
+    (amounts : ∀ i : Fin 2, balanceDeltaPart delta.toNat i = (amount i : Int))
+    (scope : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ ownCalls items → seenAt c)
+    (token : (Lp.poolKey W t).currency1 = books.forCurrency1.token.addr)
+    (first : Lp.FirstOK (Lp.poolKey W t).currency0 books.forCurrency0 books.forCurrency1 S U0 K0 o after)
+    (second : TokenState S books.forCurrency1.token U middle K ∧ deltaCount middle ≤ 1)
+    (pending : 0 ≤ U) (pending0 : 0 ≤ U0)
+    (member : deltaPre o books.forCurrency1.token.addr ∈ S)
+    (member0 : deltaPre o (Lp.poolKey W t).currency0 ∈ S)
+    (outside : ∀ c : CallContext, c.recipient = books.forCurrency1.token.addr → ¬ Lp.Ours c)
+    (answers : Lp.FirstAnswersAt seenAt (Lp.poolKey W t).currency0 books.forCurrency0 books.forCurrency1 r g0 d0)
+    (pays : ∀ c, seenAt c → ¬ Lp.Ours c.call.message.context → TransferAnswers books.forCurrency1 r g1 d1 c) :
+    OwnerPaid books (Lp.poolKey W t) r amount (calls items) := by
+  let B := books.forCurrency1
+  let c0 := (Lp.poolKey W t).currency0
+  obtain ⟨packet, seen⟩ := rows
+  have fallback : Nonempty CallMade := by
+    generalize calls items = xs at seen
+    cases xs with
+    | nil => exact seen.elim
+    | cons it rest =>
+      cases it with
+      | step => exact seen.elim
+      | call c inner w => exact ⟨⟨c, inner, w⟩⟩
+  obtain ⟨base⟩ := fallback
+  obtain ⟨word0, word1⟩ := withdrawalCallback_currencyWords packet
+    (show Lp.currency W t 0 = c0 from rfl) (show Lp.currency W t 1 = B.token.addr from token)
+  have ordered := ownerTakes_of_removalRows (seen := seen) (by
+    intro made inside row
+    rw [row.1.2.1]
+    change calldataSelector (PositionManager.GasCallback.modifyCalldata _) ≠ selTake
+    simp only [PositionManager.GasCallback.modifyCalldata, List.append_assoc,
+      calldataSelector_append_four (by rfl : ([0x5a, 0x6b, 0xcf, 0xda] : Bytes).length = 4)]
+    exact (by decide +kernel : (0x5a6bcfda : Nat) ≠ selTake))
+  rw [word0, word1, chosen] at ordered
+  let high := delta.arithmeticShiftRight 128
+  let low := U256.signextend 0xf delta
+  let role := fun (s : Side) (c : Call) (xs : List Item) => match s with
+    | .token0 => TakeCall site.context c0.toU256 r.toU256 high after c xs ∧
+        PositionManager.GasCallback.TakePaysFloor g0 d0 xs
+    | .token1 => TakeCall site.context B.token.addr.toU256 r.toU256 low middle c xs ∧
+        PositionManager.GasCallback.TakePaysFloor g1 d1 xs
+  obtain ⟨raw, bodies, each⟩ := raw_for_pair base high low role ordered
+  have currencies (live : c0 ≠ 0) := by
+    unfold Lp.FirstAnswersAt at answers
+    rw [ite_eq_right live] at answers
+    exact answers
+  unfold OwnerPaid
+  apply paidAmounts_pair (ctx := site.context) (raw := raw) (firstWorld := after) (secondWorld := middle)
+    (seeds := S) (K0 := K0) (K := K) (gas0 := g0) (depth0 := d0) (gas := g1) (depth := d1)
+    token (toAddress_toU256 B.token.addr) amounts
+  · exact bodies
+  · intro live
+    obtain ⟨atCall, take, floors⟩ := each .token0 live
+    refine ⟨take, fun nonzero => ?_⟩
+    obtain ⟨addr, _, paid, outside0⟩ := currencies nonzero
+    obtain ⟨credit, _, reached⟩ := token_arm_seen (arm := raw .token0) (r := r) take ((call_mem_calls _).mp atCall) scope
+    refine ⟨credit, (first.1 nonzero).coveredAt, by rw [owner]; exact first.2.1, ?_⟩
+    intro made inside w found
+    refine ⟨?_, floors _ _ _ found⟩
+    intro n transfer
+    exact paid _ (reached _ _ _ found) (outside0 _ (transfer.2.1.2.trans addr)) n transfer
+  · intro live
+    obtain ⟨atCall, take, floors⟩ := each .token1 live
+    obtain ⟨credit, _, reached⟩ := token_arm_seen (arm := raw .token1) (r := r) take ((call_mem_calls _).mp atCall) scope
+    refine ⟨take, credit, second.1.coveredAt, second.2, ?_⟩
+    intro made inside w found
+    refine ⟨?_, floors _ _ _ found⟩
+    intro n transfer
+    exact pays _ (reached _ _ _ found) (outside _ transfer.2.1.2) n transfer
+  · exact pending
+  · rw [owner]; exact member
+  · exact pending0
+  · rw [owner]; exact member0
+  · exact fun h => ⟨(currencies h).1, (currencies h).2.1⟩
 
 /-- A withdrawal callback with the exact removal, the reserves at the positive takes, and the
 payment gas and depth floors pays the public amount. Currency 0 is ether or the token of
@@ -179,52 +311,33 @@ theorem withdrawalCallback_paidAsOwedAtWith {min0 min1 : Nat} {firstOK middleOK 
   obtain ⟨removed, amounts⟩ := removalExact_at_reply exactRemoval sameState reply
   let high := delta.arithmeticShiftRight 128
   let low := U256.signextend 0xf delta
-  let word : Side → U256 := fun s => match s with | .token0 => high | .token1 => low
-  let currency : Side → U256 := fun s => match s with | .token0 => c0.toU256 | .token1 => B.token.addr.toU256
-  let world : Side → World := fun s => match s with | .token0 => after | .token1 => middle
-  let sides := ([.token0, .token1] : List Side).filter fun s => 0 < (word s).toNat
-  let armRole := fun s => TakeCall running.context (currency s) ask.recipient.toU256 (word s) (world s)
-  have positive (w : U256) : 0 < w.toNat ↔ w ≠ 0 := by
-    constructor
-    · intro live hz; subst w; exact Nat.lt_irrefl 0 live
-    · intro live
-      apply Nat.pos_of_ne_zero
-      intro hz
-      apply live
-      apply U256.toNat_inj
-      exact hz
-  have aligned : List.Forall₂ (CommittedTakeMatches (tried run)) (sides.map armRole) (committedTakes (tried run)) := by
-    change List.Forall₂ _ (takeCalls running.context c0.toU256 ask.recipient.toU256 high after ++
-      takeCalls running.context B.token.addr.toU256 ask.recipient.toU256 low middle) _ at order
-    by_cases hi : high = 0 <;> by_cases lo : low = 0 <;>
-      simpa only [sides, List.filter_cons, List.filter_nil, List.map_cons, List.map_nil, word,
-        positive, decide_eq_true_eq, ne_eq, hi, lo, not_true_eq_false, not_false_eq_true, ↓reduceIte,
-        takeCalls, List.cons_append, List.nil_append, armRole, currency, world] using order
-  have unique : sides.Nodup := List.Nodup.filter _ (by decide : ([.token0, .token1] : List Side).Nodup)
-  obtain ⟨raw, bodies, each⟩ := raw_for_sides root sides unique aligned
-  have onSide (s : Side) (live : word s ≠ 0) : s ∈ sides := by
-    apply List.mem_filter.mpr
-    exact ⟨by cases s <;> decide, decide_eq_true ((positive _).mpr live)⟩
+  let sideRole := fun s : Side => match s with
+    | .token0 => TakeCall running.context c0.toU256 ask.recipient.toU256 high after
+    | .token1 => TakeCall running.context B.token.addr.toU256 ask.recipient.toU256 low middle
+  have aligned : List.Forall₂ (CommittedTakeMatches (tried run))
+      ((if high = 0 then [] else [sideRole .token0]) ++
+       (if low = 0 then [] else [sideRole .token1])) (committedTakes (tried run)) := order
+  obtain ⟨raw, bodies, each⟩ := raw_for_pair root high low sideRole aligned
   refine ⟨removal, after, delta, fees, present, role, ⟨g, meter, sub, trail, reply⟩, removed, ?_⟩
   apply paidAsOwedAt_pair (ctx := running.context) (firstWorld := after) (secondWorld := middle)
     (raw := raw) token (toAddress_toU256 B.token.addr) amounts
   · rw [enclosed]; exact bodies
   · intro live
-    obtain ⟨atCall, observed⟩ := each .token0 (onSide _ live)
+    obtain ⟨atCall, observed⟩ := each .token0 live
     have take : TakeCall running.context c0.toU256 ask.recipient.toU256 high after
         (raw .token0).call (raw .token0).inside := observed
     refine ⟨take, fun token0 => ?_⟩
-    obtain ⟨credit, start, withinRoot⟩ := token_arm_at_root take atCall scope
+    obtain ⟨credit, start, withinRoot⟩ := token_arm_seen (seenAt := Lp.inWithdrawal root) take atCall (fun _ h => scope _ h)
     obtain ⟨covered, count, floors⟩ :=
       resources0 (raw .token0) high atCall (start.symm ▸ firstChecked) live token0 (start.symm ▸ take)
     rw [start] at covered count
     exact ⟨credit, covered, by rw [posm.1]; exact count, fun made inside w found =>
       ⟨withinRoot _ _ _ found, floors made inside w found⟩⟩
   · intro live
-    obtain ⟨atCall, observed⟩ := each .token1 (onSide _ live)
+    obtain ⟨atCall, observed⟩ := each .token1 live
     have take : TakeCall running.context B.token.addr.toU256 ask.recipient.toU256 low middle
         (raw .token1).call (raw .token1).inside := observed
-    obtain ⟨credit, start, withinRoot⟩ := token_arm_at_root take atCall scope
+    obtain ⟨credit, start, withinRoot⟩ := token_arm_seen (seenAt := Lp.inWithdrawal root) take atCall (fun _ h => scope _ h)
     obtain ⟨covered, count, floors⟩ := resources (raw .token1) low atCall (start.symm ▸ checked) live (start.symm ▸ take)
     rw [start] at covered count
     exact ⟨take, credit, covered, count, fun made inside w found =>

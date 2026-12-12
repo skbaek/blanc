@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.AttemptMembership
+import Blanc.Uniswap.V4.Proof.CallTriedInside
 import Blanc.Uniswap.V4.Proof.CallTriedReached
 import Blanc.Chain.CallFreeKeeps
 
@@ -64,26 +65,6 @@ private theorem ManagerSteps.of_tried {hist : History} {landing : BlockInProgres
   · rw [done.inside]
     exact .nil
 
-private theorem in_children {done items : List Item} (member : c ∈ callsTried done items)
-    {child : CallTried} (nested : child ∈ callsTried c.before c.made.inside) :
-    child ∈ callsTried done items := by
-  cases items with
-  | nil => rw [callsTried] at member; cases member
-  | cons x rest =>
-    cases x with
-    | step =>
-      rw [callsTried] at member ⊢
-      exact in_children member nested
-    | call =>
-      rw [callsTried] at member ⊢
-      apply List.mem_cons_of_mem
-      rcases List.mem_cons.mp member with rfl | mem
-      · exact List.mem_append_left _ nested
-      rcases List.mem_append.mp mem with mem | mem
-      · exact List.mem_append_left _ (in_children mem nested)
-      · exact List.mem_append_right _ (in_children mem nested)
-termination_by sizeOf items
-
 /-- On a manager's path calls into other contracts retain exactly their committed
 effects. Calls to manager code also record the paths that failed. -/
 structure AttemptChild (a : Address) (done items : List Item) (hit : CallMade) (child : CallTried) : Prop where
@@ -143,17 +124,8 @@ private theorem ManagerSteps.child {items done : List Item} (steps : ManagerStep
       · rw [callsTried]
         exact List.mem_cons_of_mem _ (List.mem_append_right _ listed)
       · rw [List.append_assoc] at prior
-        rw [keeping]
-        refine prior.trans ((CallsWithin.refl done).append_both
-          ((callsWithin_call (made := made) (after := after) ?_).append_both (CallsWithin.refl _)))
-        split
-        · unfold body
-          split
-          · exact callsWithin_kept _ inside
-          · intro _ _ _ member
-            rw [everywhere] at member
-            exact nomatch member
-        · exact CallsWithin.refl _
+        exact prior.trans ((CallsWithin.refl done).append_both
+          (siblingWithinAttempt made inside after rest))
 
 /-- For the body of any outer call running outside account `a`, follow
 the manager frames to a child. Its open ancestors still exclude `a`. -/
@@ -167,10 +139,7 @@ theorem call_in_attempt_body {hist : History} {landing : BlockInProgress hist}
       AttemptChild a c.before c.made.inside hit child := by
   have steps := ManagerSteps.of_tried other triedIn outside clear
   obtain ⟨child, sub⟩ := steps.child (done := c.before) outside (hit := hit) mem
-  refine ⟨child, ⟨triedIn.1, triedIn.2.1, List.mem_cons_of_mem _ ?_⟩, sub⟩
-  rcases List.mem_cons.mp triedIn.2.2 with rfl | mem
-  · exact sub.listed
-  · exact in_children mem sub.listed
+  exact ⟨child, triedIn.inside sub.listed, sub⟩
 
 /-- A call visible along the manager path has an actual prefix in the same
 transaction. No new frame of a third account can be in progress. -/
@@ -196,12 +165,8 @@ theorem call_of_attempt {hist : History} {landing : BlockInProgress hist}
   split at seen
   · rename_i ours
     obtain ⟨child, actual, sub⟩ := call_in_attempt_body (hit := hit) other triedIn outside (other _ ours) seen
-    refine ⟨child, actual,
-      sub.outside, sub.before.trans ((CallsWithin.refl _).append_both ?_),
+    exact ⟨child, actual, sub.outside, sub.before.trans c.withinAttempt,
       sub.made, sub.after, fun _ => sub.inside⟩
-    intro _ body _ member
-    exact ⟨body, by rw [CallMade.attempt, everywhere, everywhere, List.append_nil]
-                    exact List.mem_cons_of_mem _ member⟩
   · cases seen
 
 end Blanc.V4.Proof

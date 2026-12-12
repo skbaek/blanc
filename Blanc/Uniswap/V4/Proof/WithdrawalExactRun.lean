@@ -37,8 +37,8 @@ def Lp.RemovalExact (W : World) (t : U256) (x : Nat) (removal : CallView.Call) :
     ∀ i : Fin 2, balanceDeltaPart delta.toNat i = (Lp.owed W t x i : Int)
 
 /-- The gas floor of a withdrawal with no subscriber grants the removal call what its walk needs. -/
-theorem Lp.removalGrant {W : World} {a : Address} {t : U256} {x M P G g : Nat}
-    (within : Lp.ModifyWithin W a t x M)
+theorem Lp.removalGrant {W : World} {a o : Address} {t : U256} {x M P G g : Nat}
+    (within : Lp.ModifyWithin W a t x M o)
     (hgas : Lp.withdrawGasFloorAt M P ≤ G)
     (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ g)
     (pair : 4280 ≤ P := by

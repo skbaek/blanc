@@ -70,6 +70,9 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.EtherPaysOut.at_raw_payment
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Headline.ownCalls_append'
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Headline.payment_at_reached_site
   [propext, Classical.choice, Quot.sound]
 
@@ -115,6 +118,21 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.takeSpawn_isManagerCall
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Headline.KeepsRulesInside.at_payment
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.FirstPaysOut.answersAt
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pair_finishTakePairKeptAtOfSeen
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.EtherTokenPaymentSitesAt.of_reached
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pair_finishRemovalKeptOfSeen
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Lp.EtherTokenPaymentSites.of_reached
   [propext, Classical.choice, Quot.sound]
 
@@ -150,6 +168,12 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.tokenTake_committedReceipt
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Headline.paidAmounts_pair
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.TokenPaysOut.reached
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Headline.paidAsOwedAt_pair
   [propext, Classical.choice, Quot.sound]
 
@@ -163,6 +187,9 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.Chain.CallView.caller_of_mem_calls_tried
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.ownerTakes_of_removalRows
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.committedTakes_of_removalRows
@@ -193,6 +220,9 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_removalAndTakesWith
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.ownerRows_paid
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_paidAsOwedAtWith

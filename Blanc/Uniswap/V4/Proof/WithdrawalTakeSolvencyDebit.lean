@@ -151,7 +151,7 @@ call entry, and settlement. Coverage and zero allowances for the remaining
 token now hold in the world returned by the recorded payment. -/
 theorem Headline.firstTake_keeps_secondToken {S₀ listed : List Bytes} {B : RuleBook}
     {before : World} {caller cur : Address} {amount : U256} {child : Frame}
-    {made : CallView.Call} {inside : List CallView.Item} {root : CallMade}
+    {made : CallView.Call} {inside : List CallView.Item}
     {kind : Sent} {out : Bytes} {gas : Nat} {meter : StateGasMeter}
     {w : World} {sub : Substate} {trail : Trail} {U : Int} {K : Nat}
     (apart : Proof.PreApart (S₀ ++ listed ++ constantPres))
@@ -166,8 +166,8 @@ theorem Headline.firstTake_keeps_secondToken {S₀ listed : List Bytes} {B : Rul
     (first : made.message.context.recipient = cur ∨ made.message.context.calldata = [])
     (fits : child.message.context.value ≠ 0 → totalEther before.state < 2 ^ 256)
     (result : made.result = .ok (.success out gas meter w sub trail))
-    (ours : Lp.Ours root.call.message.context) (seen : CallView.Item.call made inside w ∈ ownCalls root.inside)
-    (keeps : KeepsRulesInside B root.attempt) (zero : ∀ spender, B.allowance before manager spender = 0)
+    (rules : RulesOver B made.start [.call made (CallView.keeping (fun _ => False) inside) w] w)
+    (zero : ∀ spender, B.allowance before manager spender = 0)
     (covered : TokenState (S₀ ++ listed) B.token U before K) :
     TokenState (S₀ ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0 := by
   have posted := firstDebit_keeps_secondToken apart member read positive small other unlocked covered
@@ -186,10 +186,7 @@ theorem Headline.firstTake_keeps_secondToken {S₀ listed : List Bytes} {B : Rul
   have bal := B.token.balance_local made.start child.checkpoint.world (fun a _ k => persistent a k)
   have initial := posted.of_words words (by rw [bal]) (le_refl K)
   have allowances := B.allowance_local made.start before (fun a _ k => by rw [persistent a k, state])
-  have listedCall := payment_mem_withdrawalAttempt ours outside seen
-  have success : CallView.succeeded made.result = true := by rw [result]; rfl
-  rw [ite_eq_left success] at listedCall
   exact firstPayment_keeps_secondToken apart tracked prot message item role outside nonstatic
-    (first.imp (fun eq => eq.trans_ne other) id) result listedCall keeps (by rwa [allowances]) initial
+    (first.imp (fun eq => eq.trans_ne other) id) result rules (by rwa [allowances]) initial
 
 end Blanc.V4

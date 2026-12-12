@@ -325,18 +325,24 @@ theorem Lp.removalPaymentSite_of_scope {root : CallMade} {W : World} {ctx : Call
       (takePairRecipient site.context after (cw site.context 0x264)))
     (stage1 : TakePairStage site.context after (cw site.context 0x244)
       (takePairRecipient site.context after (cw site.context 0x264)))
-    (recipient : (takePairRecipient site.context after (cw site.context 0x264)).toAddress = r)
+    (recipient : takePairRecipient site.context after (cw site.context 0x264) = r.toU256)
     (token0 : (cw site.context 0x224).and addrMask ≠ 0 →
       (cw site.context 0x224).toAddress = B0.token.addr)
     (token1 : (cw site.context 0x244).toAddress = B.token.addr) :
     Lp.RemovalPaymentSite root W ctx.caller t x min0 min1 r B0 B seeds site access after := by
   obtain ⟨rec, code, _, _, _, _, _, _, _, _, _, _, ⟨walk⟩, _, _, _, _, _, spawned, _⟩ := atSite
   obtain ⟨_, cbRun, cbFacts, cbScope⟩ := actual.scope facts scope (.inr ⟨rec, code⟩)
-  exact ⟨(Frame.Run.Prefix.gasMeasure_le walk).trans_lt cbFacts.entered.gas,
+  have listed : Lp.OwnerScope (Lp.inWithdrawal root) site := by
+    intro exit tail c member
+    cases Frame.Run.exit_unique cbRun (Frame.Run.append walk tail)
+    apply cbScope
+    rw [Subsingleton.elim cbRun (Frame.Run.append walk tail), tried_append, ownCalls_append']
+    exact List.mem_append_right _ member
+  exact ⟨⟨(Frame.Run.Prefix.gasMeasure_le walk).trans_lt cbFacts.entered.gas, recipient, listed⟩,
     ⟨.inl rfl, Lp.spawn_tracked cbFacts cbScope hashed walk spawned⟩, stage0, stage1,
     Lp.EtherTokenPaymentSites.of_reached
       (Lp.etherTokenReachedSites_of_scope cbFacts cbScope hashed walk 0x280 after)
-      recipient token0 token1⟩
+      (by rw [recipient, toAddress_toU256]) token0 token1⟩
 
 
 /-- **The transaction's call enters with the entry facts**: admitted as the block's next
@@ -383,7 +389,7 @@ theorem Lp.removalRecipient {W after : World} {a rword r : Address} {t delta fee
     child.message.context.recipient = manager → child.checkpoint.world = Lp.callbackWorld W a →
     ChildKeeps child (CallView.CallsAre · []) →
     NegativeModifyCallbackReceipt site child delta fees after charge →
-    (takePairRecipient site.context after (cw site.context 0x264)).toAddress = r := by
+    takePairRecipient site.context after (cw site.context 0x264) = r.toU256 := by
   intro child childRec childWorld quiet receipt
   obtain ⟨_, _, _, _, running, out, _, _, _, _, entered, ⟨c⟩, settled, _⟩ := receipt
   have plain : child.message.kind = .call := rfl
@@ -405,8 +411,7 @@ theorem Lp.removalRecipient {W after : World} {a rword r : Address} {t delta fee
     rw [rec] at read ⊢
     rw [kept.transient, ← entry, childWorld]
     exact read
-  rw [withdrawalCallback_takeRecipient packet (paid.mono fun named => named ▸ lockAt),
-    toAddress_toU256]
+  exact withdrawalCallback_takeRecipient packet (paid.mono fun named => named ▸ lockAt)
 
 end
 
@@ -644,7 +649,8 @@ theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a 
         PoolManager.GasUnlock.unlockKey ≠ 0 ∧
       Lp.OthersKept manager (Lp.callbackWorld W a) after := by
   intro child childCaller childRec childPacket childWorld spawned prefixGas within enough budget ⟨_, _, _, given⟩
-  have core := Lp.negativeModifyCore_of_books (a := a) (access := access) hx hpart related
+  have core := Lp.negativeModifyCore_of_books (a := a) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) hx hpart related
     positionListed owedFits facts hlocked preApart tracked0 tracked1 apart sitePacket
     childCaller childRec childPacket childWorld
   obtain ⟨key0Eq, key1Eq⟩ := Lp.takeKey_eq siteRec sitePacket
@@ -756,7 +762,8 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
       Lp.OthersKept manager (Lp.callbackWorld W a) after := by
   intro child childFloor childCaller childRec childPacket childWorld spawned
     ⟨delta, fees, charge, given⟩
-  have books := Lp.zeroModifyBooks_of_books (a := a) (access := access) holds related
+  have books := Lp.zeroModifyBooks_of_books (a := a) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) holds related
     positionListed feesFit facts hlocked preApart tracked0 tracked1 sitePacket
     childCaller childRec childPacket childWorld
   obtain ⟨key0Eq, key1Eq⟩ := Lp.takeKey_eq (x := 0) (min0 := 0) (min1 := 0) siteRec sitePacket
@@ -1152,7 +1159,7 @@ theorem Lp.removalPaymentSite_of_books {root : CallMade} {W : World} {ctx : Call
   obtain ⟨token0, token1⟩ := Lp.removalCurrencyWords sitePacket currency0 currency1 book0
   have recipient := Lp.removalRecipient hposm siteRec sitePacket paid childRec childWorld keeps given
   exact ⟨Lp.removalPaymentSite_of_scope facts scope hashed atSite actual stage0 stage1 recipient token0
-    token1, others, recipient, request.fork⟩
+    token1, others, by rw [recipient, toAddress_toU256], request.fork⟩
 
 end
 

@@ -7,8 +7,9 @@ import Blanc.Lift.CallViewTried
 /-!
 # Withdrawal through the deployed ALMProxy
 
-First prove the result of the forwarded request, including its reply. Then resume
-the caller and identify the withdrawal among the items it kept.
+The deployed proxy forwards a specific request before the currency, conduct and
+minimum-payment premises are used. Its sender, funding and readiness allow the
+conduct proof to apply at that call. The reply determines how the proxy returns.
 -/
 
 namespace Blanc.V4.Headline
@@ -16,39 +17,6 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.AlmProxy.Walk
 open Blanc.V4 Blanc.V4.Proof
 open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bundleResults)
-
-private theorem proxy_request_withdraws {hist : History} {freshAt posmFreshAt : Nat}
-    {held : Holding} {ask : Ask} {depth : Nat} {landing : BlockInProgress hist}
-    {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
-    {c : CallTried} {books : RuleBooks}
-    (readFor : ReadForCall hist freshAt posmFreshAt)
-    (triedIn : TriedInNext landing tx admitted execution c)
-    (ready : ProxyReadyAt c held)
-    (kept : ForEachRequest c almProxy held ask (fun inner =>
-      KeptAsReadInside hist inner.made.call.start held.t (callHashed landing inner) inner.made.attempt))
-    (behave : ForEachRequest c almProxy held ask (fun inner =>
-      CurrenciesBehave books hist freshAt landing inner held ask depth
-        (PlainAt inner.made.call.start.state ask.recipient)))
-    (minima : ForEachRequest c almProxy held ask (fun inner => MinimaMet held ask inner.made.attempt))
-    (certain : ForEachRequest c almProxy held ask (fun inner => CertainInside hist landing held inner))
-    (inner : CallTried) (req : RequestBy c almProxy held ask inner)
-    (funded : Asks Lp.walkFigure held ask depth inner.made.call)
-    (world : inner.made.call.start = c.made.call.start)
-    (outside : NoFrameInProgress manager inner) :
-    WithdrawnIn books held ask inner.made.call.result inner.made.kept ∧
-      Lp.WithdrawalReply inner.made.call.result (if held.subscribed then bundleResults else []) := by
-  have innerReady : ReadyAt inner held (sentBy inner.made.call) := by
-    obtain ⟨pos, sub, owner, locked, quiet, _⟩ := ready.2
-    rw [req.2.1]
-    unfold ReadyAt
-    rw [world]
-    exact ⟨pos, sub, owner, locked, quiet, outside⟩
-  have histCall := triedIn.inside req.1
-  cases hs : held.subscribed
-  · exact withdrawnIn_call_unsubscribed readFor histCall funded innerReady (kept inner req)
-      (behave inner req) (minima inner req) (certain inner req) hs
-  · exact withdrawnIn_call_subscribed readFor histCall funded innerReady (kept inner req)
-      (behave inner req) (minima inner req) (certain inner req) hs
 
 /-- An ordinary call to the proxy cannot be settled at entry. Both its code
 address and its recipient are the deployed address. -/
@@ -61,19 +29,39 @@ private theorem proxy_enters {m : Message} (kind : m.kind = .call)
   intro bad
   cases bad
 
-/-- A controller's direct request at the deployed runtime succeeds and keeps the
-position manager's withdrawal, including the subscriber case. -/
-theorem v4_withdraws_through_alm_proxy_proved :
-    v4_withdraws_through_alm_proxy Lp.proxyWalkFigure := by
-  intro hist freshAt posmFreshAt held ask depth landing tx admitted execution c readFor triedIn
-    asks ready books kept behave minima certain
-  have request := proxy_request_withdraws readFor triedIn ready kept behave minima certain
+/-- The direct child actually attempted by `doCall`. No success is assumed.
+The child starts in the same world. Every account other than the proxy that had
+no active frame still has none, so a token's exclusion applies to this same child.
+At that child the owner's sends suffice for the conduct premise under the call's
+certainty conditions. The reply implication accounts for the proxy's own return. -/
+theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
+    {held : Holding} {ask : Ask} {depth : Nat} {landing : BlockInProgress hist}
+    {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
+    {c : CallTried}
+    (readFor : ReadForCall hist freshAt posmFreshAt)
+    (triedIn : TriedInNext landing tx admitted execution c)
+    (asks : AsksAlmProxy almProxyCode Lp.proxyWalkFigure held ask depth c.made.call)
+    (ready : ProxyReadyAt c held) :
+    ∃ inner : CallTried,
+      Item.call inner.made.call inner.made.inside inner.made.after ∈ c.made.inside ∧
+      RequestBy c almProxy held ask inner ∧
+      TriedInNext landing tx admitted execution inner ∧
+      Asks Lp.walkFigure held ask depth inner.made.call ∧
+      ReadyAt inner held (sentBy inner.made.call) ∧
+      inner.made.call.start = c.made.call.start ∧
+      (∀ a, almProxy ≠ a → NoFrameInProgress a c → NoFrameInProgress a inner) ∧
+      CallsWithin (inner.before ++ [inner.made.attempt]) (c.before ++ [c.made.attempt]) ∧
+      (InsideOutsideCode inner.made.attempt (OwnersSideSendsNothing inner.made.call.start held.t) →
+        CertainInside hist landing held inner →
+        KeptAsReadInside hist inner.made.call.start held.t (callHashed landing inner) inner.made.attempt) ∧
+      (Lp.WithdrawalReply inner.made.call.result (if held.subscribed then bundleResults else []) →
+        succeeded c.made.call.result = true) := by
   obtain ⟨⟨⟨_, recip⟩, _, value, live, kind⟩, addr, code, data, ⟨deadline, limit⟩, budget, deep, fits⟩ := asks
   have outside := ready.2.2.2.2.2.2
   obtain ⟨f, s, F, start, msg, world, result, trace, gas, facts, _⟩ :=
     triedCall_frame readFor triedIn outside fun _ _ _ fork eq =>
       proxy_enters kind value addr fork eq
-  obtain ⟨role, _⟩ := ready
+  obtain ⟨role, pos, sub, owner, locked, quiet, _⟩ := ready
   unfold HasControllerRole at role
   unfold sentBy at role
   rw [msg] at recip value live kind code data deadline budget deep role
@@ -103,7 +91,7 @@ theorem v4_withdraws_through_alm_proxy_proved :
     have lt := entered.gasLeft_lt
     dsimp only at lt
     omega
-  unfold Lp.proxyWalkFigure at budget
+  rw [Lp.proxyWalkFigure, ← requestOf_length held ask] at budget
   obtain ⟨q, ⟨path⟩, _, _, same, G', acc, more, _, price, spawn, finish⟩ :=
     doCall_finishes R roundsOk (roleBits_of recip role) shape
       (Lp.almProxyFigure_bound budget (Nat.le_refl _) (Nat.le_refl 2600)).1 big direct (by omega)
@@ -124,20 +112,24 @@ theorem v4_withdraws_through_alm_proxy_proved :
   have member : Item.call made.call made.inside made.after ∈ c.made.inside := by
     rw [trace, listed]
     exact List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  obtain ⟨prior, triedHere, safe⟩ := tried_direct (c := made) (before := c.before) member outside
-    (fun b hb => by
-      rw [trace] at hb
-      rw [tried_step_context run hb]
-      change (f.message.context.recipient == manager) = false
-      rw [recip]
-      decide +kernel)
+  have posm : Lp.RunsPosm made.call.message.context := ⟨target, childCode⟩
+  obtain ⟨prior, triedHere, covered, steps⟩ :=
+    tried_direct (c := made) (before := c.before) member (.inr posm)
   let inner : CallTried := ⟨prior, made⟩
+  have clear : ∀ a, almProxy ≠ a → NoFrameInProgress a c → NoFrameInProgress a inner := by
+    intro a different priorClear b hb
+    rcases steps b hb with inherited | here
+    · exact priorClear b inherited
+    rw [trace] at here
+    rw [tried_step_context run here]
+    change (f.message.context.recipient == a) = false
+    rw [recip]
+    exact Bool.eq_false_iff.mpr (fun eq => different (beq_iff_eq.mp eq))
   have plain : IsPlainCallTo made.call Posm.addr := by
     refine ⟨⟨congrArg some target, target⟩, rfl, rfl, ?_, rfl⟩
     change (false || f.message.context.isStatic) = false
     rw [live]
     rfl
-  have posm : Lp.RunsPosm made.call.message.context := ⟨target, childCode⟩
   have req : RequestBy c almProxy held ask inner := ⟨triedHere, recip, plain, posm, childData⟩
   have funded : Asks Lp.walkFigure held ask depth made.call := by
     refine ⟨plain, posm, childData, ⟨deadline, limit⟩, ?_, ?_, fits⟩
@@ -146,13 +138,16 @@ theorem v4_withdraws_through_alm_proxy_proved :
       exact grant
     · change depth + 5 ≤ f.message.context.depthLeft - 1
       omega
-  obtain ⟨withdrawn, g, meter, w, sub, trail, returned, finalCode⟩ :=
-    request inner req funded (same.trans world.symm) safe
-  have success : succeeded made.call.result = true := by
-    change succeeded inner.made.call.result = true
-    rw [returned]
-    rfl
-  refine ⟨?_, made.call, _, made.after, CallMade.kept_child member success, recip, posm, withdrawn⟩
+  have sameStart : inner.made.call.start = c.made.call.start := same.trans world.symm
+  have innerReady : ReadyAt inner held (sentBy inner.made.call) := by
+    rw [req.2.1]
+    unfold ReadyAt
+    rw [sameStart]
+    exact ⟨pos, sub, owner, locked, quiet, clear manager (by decide +kernel) outside⟩
+  have triedInner := triedIn.inside req.1
+  refine ⟨inner, member, req, triedInner, funded, innerReady, sameStart, clear,
+    covered.trans c.withinAttempt, keptAsReadInside_of_conduct readFor triedInner funded innerReady, ?_⟩
+  rintro ⟨g, meter, w, sub, trail, returned, finalCode⟩
   change (raw >>= settle child) = _ at returned
   cases raw with
   | error fault => cases returned
@@ -163,5 +158,27 @@ theorem v4_withdraws_through_alm_proxy_proved :
     change succeeded (settle f (.finished bytes out)) = true
     rw [MessageExecution.settle_ok_call _ _ _ kind]
     rfl
+
+/-- A controller's direct request at the deployed runtime succeeds and keeps the
+position manager's withdrawal, including the subscriber case. -/
+theorem v4_withdraws_through_alm_proxy_proved :
+    v4_withdraws_through_alm_proxy Lp.proxyWalkFigure := by
+  intro hist freshAt posmFreshAt held ask depth landing tx admitted execution c readFor triedIn
+    asks ready books kept behave minima certain
+  obtain ⟨inner, member, req, tried, funded, innerReady, _, _, _, _, finish⟩ :=
+    almProxy_forward readFor triedIn asks ready
+  have withdrawal : WithdrawnIn books held ask inner.made.call.result inner.made.kept ∧
+      Lp.WithdrawalReply inner.made.call.result (if held.subscribed then bundleResults else []) := by
+    cases hs : held.subscribed
+    · exact withdrawnIn_call_unsubscribed readFor tried funded innerReady (kept inner req)
+        (behave inner req) (minima inner req) (certain inner req) hs
+    · exact withdrawnIn_call_subscribed readFor tried funded innerReady (kept inner req)
+        (behave inner req) (minima inner req) (certain inner req) hs
+  have success : succeeded inner.made.call.result = true := by
+    obtain ⟨_, _, _, _, _, returned, _⟩ := withdrawal.2
+    rw [returned]
+    rfl
+  exact ⟨finish withdrawal.2, inner.made.call, _, inner.made.after,
+    CallMade.kept_child member success, req.2.1, funded.2.1, withdrawal.1⟩
 
 end Blanc.V4.Headline

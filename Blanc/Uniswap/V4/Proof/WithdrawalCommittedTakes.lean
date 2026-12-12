@@ -83,24 +83,28 @@ The role itself is checked on the raw interior, which the response rules use. -/
 def CommittedTakeMatches (items : List Item) (role : Call → List Item → Prop) (kept : CallMade) : Prop :=
   ∃ raw, Item.call kept.call raw kept.after ∈ items ∧ role kept.call raw ∧ kept.inside = keeping (fun _ => False) raw
 
-private def ReadsAs (selector : Nat) (keep : Bool) (role : Role) : Prop :=
+private def RowSelection (select : List Item → List CallMade) (keep : Bool) (role : Role) : Prop :=
   ∀ made inside after, role made inside →
-    committedBy selector [.call made inside after] =
+    select [.call made inside after] =
       if keep then [⟨made, keeping (fun _ => False) inside, after⟩] else []
 
-private theorem read_rows {selector : Nat} {items all : List Item} {rows : List (Bool × Role)}
-    (scope : ∀ i ∈ items, i ∈ all) (read : ∀ row ∈ rows, ReadsAs selector row.1 row.2)
-    (actual : CallsAre (calls items) (rows.map Prod.snd)) :
+private theorem read_selected_rows (select : List Item → List CallMade)
+    (empty : select [] = []) (split : ∀ made inside after rest,
+      select (.call made inside after :: rest) =
+        select [.call made inside after] ++ select rest)
+    {items all : List Item} {rows : List (Bool × Role)}
+    (scope : ∀ c xs w, Item.call c xs w ∈ items → Item.call c xs w ∈ all) (read : ∀ row ∈ rows, RowSelection select row.1 row.2)
+    (actual : CallsAre items (rows.map Prod.snd)) :
     List.Forall₂ (CommittedTakeMatches all) ((rows.filter Prod.fst).map Prod.snd)
-      (committedBy selector items) := by
+      (select items) := by
   induction items generalizing rows with
   | nil =>
     cases rows with
-    | nil => rw [committed_nil]; exact .nil
+    | nil => rw [empty]; exact .nil
     | cons => exact actual.elim
   | cons item rest ih =>
     cases item with
-    | step r => rw [committed_step]; exact ih (fun i hi => scope i (List.mem_cons_of_mem _ hi)) read actual
+    | step => cases rows <;> exact actual.elim
     | call made inside after =>
       cases rows with
       | nil => exact actual.elim
@@ -108,12 +112,24 @@ private theorem read_rows {selector : Nat} {items all : List Item} {rows : List 
         obtain ⟨keep, role⟩ := row
         obtain ⟨first, following⟩ := actual
         have head := read (keep, role) List.mem_cons_self made inside after first
-        have suffix := ih (fun i hi => scope i (List.mem_cons_of_mem _ hi))
+        have suffix := ih (fun c xs w hi => scope c xs w (List.mem_cons_of_mem _ hi))
           (fun r hr => read r (List.mem_cons_of_mem _ hr)) following
-        rw [split_call, head]
+        rw [split, head]
         cases keep with
         | false => exact suffix
-        | true => exact .cons ⟨inside, scope _ List.mem_cons_self, first, rfl⟩ suffix
+        | true => exact .cons ⟨inside, scope _ _ _ List.mem_cons_self, first, rfl⟩ suffix
+
+
+private abbrev ReadsAs (selector : Nat) := RowSelection (committedBy selector)
+
+private theorem read_rows {selector : Nat} {items all : List Item} {rows : List (Bool × Role)}
+    (scope : ∀ i ∈ items, i ∈ all) (read : ∀ row ∈ rows, ReadsAs selector row.1 row.2)
+    (actual : CallsAre (calls items) (rows.map Prod.snd)) :
+    List.Forall₂ (CommittedTakeMatches all) ((rows.filter Prod.fst).map Prod.snd)
+      (committedBy selector items) := by
+  rw [← committedBy_calls selector items]
+  exact read_selected_rows _ (committed_nil selector) (split_call selector)
+    (fun _ _ _ h => scope _ ((CallView.call_mem_calls _).mp h)) read actual
 
 private theorem skip_leaf {selector : Nat} {role : Role}
     (skip : ∀ made inside, role made inside → ¬ ByPosmToManager selector made)
@@ -126,6 +142,84 @@ private theorem skip_leaf {selector : Nat} {role : Role}
 private theorem selector_four (a b c d : UInt8) (rest : Bytes) :
     calldataSelector ([a,b,c,d] ++ rest) = (Bytes.toU256 [a,b,c,d]).toNat :=
   calldataSelector_append_four (by rfl)
+
+/-- The successful interiors of the owner's immediate take calls, in order. The
+callback rows identify the manager and exclude any other call with this selector. -/
+noncomputable def ownerTakes (items : List Item) : List CallMade :=
+  (callsAmong (keeping (fun _ => False) items)).filter
+    fun c => decide (calldataSelector c.call.message.context.calldata = selTake)
+
+private theorem ownerTakes_split (made : Call) (inside : List Item) (after : World)
+    (rest : List Item) :
+    ownerTakes (.call made inside after :: rest) =
+      ownerTakes [.call made inside after] ++ ownerTakes rest := by
+  simp only [ownerTakes, keeping, callsAmong, List.filterMap_cons, List.filterMap_nil,
+    List.filter_cons, List.filter_nil]
+  split <;> rfl
+
+private theorem owner_skip {role : Role}
+    (skip : ∀ made inside, role made inside → calldataSelector made.message.context.calldata ≠ selTake) :
+    RowSelection ownerTakes false role := by
+  intro made inside after observed
+  simp only [ownerTakes, keeping, callsAmong, List.filterMap_cons, List.filterMap_nil,
+    List.filter_cons, List.filter_nil, skip _ _ observed, decide_false, Bool.false_eq_true, ↓reduceIte]
+
+private def fundedRows (ctx : CallContext) (cur selected amount : U256) (w : World) (g d : Nat) :
+    List (Bool × Role) :=
+  (false, ExttloadLeaf ctx cur) ::
+    (takeCalls ctx cur selected amount w (some (g,d))).map (fun role => (true, role))
+
+private theorem read_funded_arm {ctx : CallContext} {cur selected amount : U256} {w : World} {g d : Nat} :
+    ∀ row ∈ fundedRows ctx cur selected amount w g d, RowSelection ownerTakes row.1 row.2 := by
+  intro row present
+  rcases List.mem_cons.mp present with rfl | tail
+  · apply owner_skip
+    intro made inside seen
+    change ExttloadLeaf _ _ made inside at seen
+    rw [seen.1.2.2.2, selector_four]
+    exact (by decide +kernel : (0xf135baaa : Nat) ≠ selTake)
+  · by_cases zero : amount = 0
+    · rw [takeCalls, ite_eq_left zero, List.map_nil] at tail
+      exact (List.not_mem_nil tail).elim
+    rw [takeCalls, ite_eq_right zero] at tail
+    obtain rfl := List.mem_singleton.mp tail
+    intro made inside after observed
+    obtain ⟨⟨_, _, _, _, _, _, packet, ⟨_, ok, _⟩, _⟩, _⟩ := observed
+    have selector : calldataSelector made.message.context.calldata = selTake := by
+      simp only [packet, PoolManager.GasUnlock.takePacket, List.append_assoc, selector_four]
+      exact (by decide +kernel : (0x0b0d9c09 : Nat) = selTake)
+    simp only [ownerTakes, keeping, callsAmong, List.filterMap_cons, List.filterMap_nil,
+      List.filter_cons, List.filter_nil, ok, selector, decide_true, ↓reduceIte]
+
+/-- The funded callback's two queries and optional takes determine exactly the
+immediate committed takes, including the floors granted to their payments. -/
+theorem ownerTakes_of_removalRows {items : List Item} {ctx : CallContext}
+    {cur0 cur1 selected high low : U256} {after middle : World} {remove : Role}
+    {g0 d0 g1 d1 : Nat}
+    (skip : ∀ made inside, remove made inside → calldataSelector made.message.context.calldata ≠ selTake)
+    (seen : CallsAre items (remove :: takePairObservedCalls .leaf ctx cur0 cur1 selected high low
+      after middle (some (g0,d0)) (some (g1,d1)))) :
+    List.Forall₂ (CommittedTakeMatches items)
+      (takeCalls ctx cur0 selected high after (some (g0,d0)) ++
+       takeCalls ctx cur1 selected low middle (some (g1,d1))) (ownerTakes items) := by
+  let rows := (false, remove) :: (fundedRows ctx cur0 selected high after g0 d0 ++
+    fundedRows ctx cur1 selected low middle g1 d1)
+  have read : ∀ row ∈ rows, RowSelection ownerTakes row.1 row.2 := by
+    intro row present
+    rcases List.mem_cons.mp present with rfl | rest
+    · exact owner_skip skip
+    rcases List.mem_append.mp rest with left | right
+    · exact read_funded_arm row left
+    · exact read_funded_arm row right
+  have actual : CallsAre items (rows.map Prod.snd) := by
+    by_cases hi : high = 0 <;> by_cases lo : low = 0 <;>
+      simpa only [rows, fundedRows, takePairObservedCalls, QueryObservation.leaf, takeCalls, hi, lo,
+        ↓reduceIte, List.cons_append, List.nil_append, List.map_cons, List.map_nil] using seen
+  have result := read_selected_rows ownerTakes (by rw [ownerTakes, keeping]; rfl) ownerTakes_split
+    (all := items) (fun _ _ _ h => h) read actual
+  by_cases hi : high = 0 <;> by_cases lo : low = 0 <;>
+    simpa only [rows, fundedRows, takeCalls, hi, lo, ↓reduceIte, List.cons_append, List.nil_append,
+      List.filter_cons, List.filter_nil, List.map_cons, List.map_nil, Bool.false_eq_true] using result
 
 private theorem query_skipped {selector : Nat} (different : (0xf135baaa : Nat) ≠ selector)
     (ctx : CallContext) (cur : U256) : ReadsAs selector false (ExttloadLeaf ctx cur) := by

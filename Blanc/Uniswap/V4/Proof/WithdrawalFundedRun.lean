@@ -22,10 +22,10 @@ modification child, entered from the callback's world. By itself this does not p
 down (its grant ranges over a window); with `Lp.ActualCallback` it is the callback the request's frame actually spawns. -/
 def Lp.NegativeRemovalSite (W : World) (ctx : CallContext) (G : Nat) (t : U256) (x min0 min1 : Nat)
     (recipient : Address) (callback : Frame) (state : Frame.State) (site : Frame.Running)
-    (access : Nat) : Prop :=
+    (access : Nat) (o : Address := Posm.addr) (ownerCode : ByteArray := Posm.code) : Prop :=
   let C := callback.message.context
-  let before := Lp.callbackWorld W ctx.caller
-  C.recipient = Posm.addr ∧ C.code = Posm.code ∧ C.caller = manager ∧ C.value = 0 ∧
+  let before := Lp.callbackWorld W ctx.caller o
+  C.recipient = o ∧ C.code = ownerCode ∧ C.caller = manager ∧ C.value = 0 ∧
   C.isStatic = false ∧ C.depthLeft = ctx.depthLeft - 2 ∧ C.block = ctx.block ∧
   C.calldata = Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient ∧
   callback.checkpoint.world = before ∧

@@ -8,9 +8,11 @@ namespace Blanc.V4
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.AlmProxy.Walk Headline
 open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bundle_length bundleResults)
 
-/-- The controller funds the proxy's own work and the position manager's withdrawal. -/
+/-- The controller funds the proxy and the position manager. Only the optional
+unsubscribe changes the request length. `requestOf_length` verifies both sizes
+against the encoder, so quoting the gas needs no calldata construction. -/
 def Lp.proxyWalkFigure : Lp.GasFigure := fun fork w held ask =>
-  Lp.almProxyFigure (requestOf held ask).length (Lp.walkFigure fork w held ask)
+  Lp.almProxyFigure (if held.subscribed then 964 else 676) (Lp.walkFigure fork w held ask)
 
 theorem almProxy_not_precompile {f : Fork} (hf : f ∈ managerForks) :
     ¬ f.ruleSet.isPrecompile almProxy := by

@@ -65,8 +65,7 @@ theorem Lp.ticksLive_of_relOn {start after : World} {t : U256} {x : Nat} {S : Li
     (listed : ∀ pre ∈ (Lp.position start t).readPre, pre ∈ S)
     (less : x < Lp.liquidity start t) : Lp.TicksLive start t after := by
   have positive : 0 < positionLiquidity after (Lp.position start t) := by
-    rw [removed.liquidity]
-    omega
+    exact Nat.lt_of_lt_of_eq (Nat.sub_pos_of_lt less) removed.liquidity.symm
   have ticks := position_ticks_of_relOn related listed positive
   exact ⟨ticks.2.1.ne', ticks.2.2.ne'⟩
 
