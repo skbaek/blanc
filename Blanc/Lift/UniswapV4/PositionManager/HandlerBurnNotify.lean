@@ -341,7 +341,10 @@ theorem burnWalkAt (rules : F.start.context.block.rules.stateGas = none)
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
-      calldataWord s.child.message.context.calldata 8 = x0.toNat → C x s)
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      (∃ change hook, s.child.message.context.calldata =
+        HandlerModifyCall.posmCall (word F.start.context g.start.state.world) x0 change hook ∧
+        KeyHashed F g.start.state.world x0) → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xb1 →
       C x s)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
@@ -354,9 +357,9 @@ theorem burnWalkAt (rules : F.start.context.block.rules.stateGas = none)
       Ahead F S C mid none) :
     Ahead F S C nd ek := by
   refine burnFrontAt rules hS safe hs hc hst hm hw ?_ fmp
-  intro g mid p1 tl o info liq tu M' guard owner hs hc hst hm f
+  intro g mid p1 tl o info liq tu M' guard owner pos hs hc hst hm f
   obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
-  refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard owner loc pre sp sel word) len f
+  refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard owner loc pre sp sel word) pos len f
     hs hc hst hm hw ?_
   intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f'
   exact burnNotify rules hSub hNotify guard f' hs hc hst hm k
@@ -384,7 +387,7 @@ theorem burnWalk (rules : F.start.context.block.rules.stateGas = none)
       Ahead F S C mid none) :
     Ahead F S C nd ek :=
   burnWalkAt rules (fun x h => hS x (BurnStore.of h)) (fun x h => hSub x (BurnSubStore.of h)) safe
-    (fun g x s guard _ => hLiq g x s guard) hNotify fmp len hs hc hst hm hw k
+    (fun g x s guard _ loc pre sp sel salt _ => hLiq g x s guard loc pre sp sel salt) hNotify fmp len hs hc hst hm hw k
 
 end
 
