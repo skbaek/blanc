@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Usdc.FrameInterface
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Blanc.Uniswap.V4.Proof.TokenBalanceBound
 
 /-! # USDC balance coverage across the packed-balance cutover -/
 
@@ -13,16 +13,6 @@ theorem usdc_cutover : Blanc.V4.Usdc.UsdcCutover := by
   intro w s covered
   change BalancesWithin usdcRawToken w s at covered
   change BalancesWithin usdcToken w s
-  obtain ⟨holders, outside, total⟩ := covered
-  have lower (a : Address) : usdcToken.balance w a ≤ usdcRawToken.balance w a := by
-    exact Nat.mod_le _ _
-  refine ⟨holders, ?_, ?_⟩
-  · intro a absent
-    apply Nat.eq_zero_of_le_zero
-    simpa only [outside a absent] using lower a
-  · calc
-      holders.sum (usdcToken.balance w) ≤ holders.sum (usdcRawToken.balance w) :=
-        Finset.sum_le_sum fun a _ => lower a
-      _ ≤ s := total
+  exact covered.of_nonincrease (fun _ => Nat.mod_le _ _)
 
 end Blanc.V4.Proof

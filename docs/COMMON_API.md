@@ -1960,7 +1960,7 @@ exact child state by `history_child_entry_at`.
 
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
-[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
+[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient (`spawn_call_code_at_recipient` includes empty code for a known call) and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
 [SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`), and
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
@@ -2904,7 +2904,9 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
 - [`Blanc/Chain/PlaceCarry.lean`](../Blanc/Chain/PlaceCarry.lean) relates storage across
   halts and successful returns (`HaltAt.storage_kept`, `RanAt.returned_kept`) and gives
   the changed word and untouched words at a successful store (`sstore_post_world`).
+- [`Blanc/Chain/MappingWords.lean`](../Blanc/Chain/MappingWords.lean) gives the digest of a mapping entry at offset zero (`hashSlot_zero`) and the 64-byte length of an address mapping preimage (`mapPre_length`).
 - [`Blanc/Lift/WordStore.lean`](../Blanc/Lift/WordStore.lean) reads the changed slot and all other words from one persistent store via `WordStore.of_sstore`. The lemma `mapPre_addr_eq` recovers an address from equality of mapping preimages.
+- [`Blanc/Lift/BinaryDispatch.lean`](../Blanc/Lift/BinaryDispatch.lean) checks binary Solidity selector trees, including nonpayable entry, short calldata, and cuts. `BinaryDispatch.Search.toHandler` carries the entry world, selector stack and initialized memory to the selected body. `Search.quiet` verifies the complementary selectors against a closed storage-preserving mask. `verify` checks both arms of every ordering test.
 - [`Blanc/Lift/StorageQuiet.lean`](../Blanc/Lift/StorageQuiet.lean) checks a certified prefix for the absence of messages, persistent stores and self-destruction. Use `StorageQuiet.noStore` for any exit and `StorageQuiet.words` for preservation at a successful return.
 - [`Blanc/Lift/SpineAll.lean`](../Blanc/Lift/SpineAll.lean) provides `PopBurn.branchStack`
   to recover a branch condition and the stack after the two popped operands.
@@ -3359,6 +3361,16 @@ recipe.
 
 
 ### S7. I need a token-ledger conservation invariant
+
+For a token whose balance reader depends on the world, use
+[`BalancesWithin`](../Blanc/Uniswap/V4/Proof/TokenBalanceCoverage.lean)
+to bound every finite sum of balances by a supplied total.
+`BalancesWithin.of_changed` reduces preservation to a finite set of changed
+accounts. `BalancesWithin.transfer` composes an ordered debit and credit,
+including the case where both accounts coincide.
+[`BalancesWithin.of_nonincrease`](../Blanc/Uniswap/V4/Proof/TokenBalanceBound.lean)
+reuses the same finite support and bound when a second balance reader
+at another world is pointwise no larger.
 
 A token contract that keeps balances at address-shaped keys and a total
 supply at one reserved non-address key satisfies one invariant: the word at
@@ -6101,6 +6113,9 @@ every shared module with its own summary and the branches that cite it.
   bridges (`toNat_eq_toInt_of_nonneg`, `toNat_ge_of_toInt_neg`, `toNat_lt_of_toInt_nonneg`,
   `toInt_toNat_of_nonneg`), `bmod128_bounds`/`bmod256_add`, and the lowest set bit `x & (0 - x)`
   (`toNat_and_zero_sub`) and low-bit mask (`toNat_and_lowMask`).
+- [PackedAddress](../Blanc/Lift/PackedAddress.lean) gives
+  `WordBits.U256.maskedAddress_high` for the 96 bits retained above a masked address update
+  and `WordBits.U256.packedAddress_high` for bytecode with an explicit offset factor.
 - [`Blanc/Lift/FullMathWord.lean`](../Blanc/Lift/FullMathWord.lean): Solidity's 512-bit
   `FullMath.mulDiv` on words, for any contract whose bytecode inlines it. `mul512_hi` (the product's
   high word through `mulmod(a, b, maxU256)`), `sub512_rem`, `toNat_or_disjoint` (`OR` of
@@ -6238,8 +6253,12 @@ every shared module with its own summary and the branches that cite it.
   words (`SVal`: constant, ghost base plus constant, constant mask, `signextend`, mapping hash
   `keccakTwoWords x y + d`, a word known to differ from listed constants `nein`, which folds a
   selector ladder's `EQ`; `SVal.le` is structural under masks, `signextend` and hashes) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
-  check a per-entry annotation by `decide +kernel`; `SFunc.RunSpine.keys_of_tree` gives every
-  store on the spine an accepted key. An untrusted producer writes the annotation.
+  check a per-entry annotation by `decide +kernel`. `SFunc.RunPrefix.keys_of_tree` gives every
+  store on the spine an accepted key, including a final store at a cut.
+  `SFunc.RunSpine.keys_of_tree` specializes this to stopping runs. An untrusted producer
+  writes the annotation. For a transfer that depends on the frame context, use
+  `checkKWith`, `entriesKWith` and `SFunc.RunPrefix.keys_of_treeWith` with a proof of
+  `StepSound` for that context. The original entry points use `kNext`.
   Its lock-flag companion `checkL`/`entriesL` (`LState`: the same abstraction with two bits about
   the recipient's transient word at a constant slot, zero and unchanged since the function's
   entry) gives, by `SFunc.RunSpine.lock_of_tree`, the word zero at every finishing node
@@ -6325,6 +6344,21 @@ every shared module with its own summary and the branches that cite it.
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
 - [`Blanc/Lift/ShuffleInputs.lean`](../Blanc/Lift/ShuffleInputs.lean) recovers
   the required stack words of successful DUP and SWAP instructions.
+- [ReturnDataWord](../Blanc/Lift/ReturnDataWord.lean) supplies
+  `Memory.wordAt_write_sliceD` for the first word of a return-data copy.
+  The copy must stay inside the source and include at least 32 bytes.
+- [SpineContext](../Blanc/Lift/SpineContext.lean) supplies `step_contextRead`
+  for `cpsStep_contextWord` when the opcode table reads a function of
+  the call context, for example the block timestamp.
+- [`Blanc/Lift/SpineArguments.lean`](../Blanc/Lift/SpineArguments.lean)
+  uses `SFunc.RunSpine.pushed_dup` to recover `two_inputs` or `three_inputs`
+  after JUMPDEST, PUSH and DUP3 or DUP4. At an internal return, `ret_tail` gives the remaining
+  stack and the unchanged world.
+- [`Blanc/Lift/SpineStoreEffects.lean`](../Blanc/Lift/SpineStoreEffects.lean)
+  uses `entriesWithEffects` and `Through.of_entry` to carry an invariant
+  through an internal call graph. Prove each named helper's effect,
+  including its terminating paths, and prove preservation on non-store
+  steps. The check excludes other stores.
 - [`Blanc/Lift/NextTrace.lean`](../Blanc/Lift/NextTrace.lean) recovers the
   continuing instruction runs on a certified straight-line predecessor path.
   `nextTrace_back` returns the actual intermediate states for a word or
@@ -6352,10 +6386,128 @@ every shared module with its own summary and the branches that cite it.
   keeps the return address `ρ` of each node: `NodeInR Q R` adds `R ρ` when the frame holds `.ret`,
   for `R` closed under calls (`RetsIn Q R`: every constant below a constant top is in `R`);
   `entry_spine_scan_ret`/`frame_spine_scan_ret`.
+- [`Blanc/Lift/DispatchEffects.lean`](../Blanc/Lift/DispatchEffects.lean)
+  gives `BinaryDispatch.Search.effects` for a committed selector run.
+  `return_of_noFinish` supplies a returning spine for each named helper
+  whose certified tree has no successful frame exit.
+- [`Blanc/Lift/DispatchKeys.lean`](../Blanc/Lift/DispatchKeys.lean) connects
+  `BinaryDispatch.Search.keys` to symbolic store keys and the hashes on the original
+  frame spine. `Search.keysWith` accepts a proved instruction transfer. To recognize
+  the caller in a hashed key use `callerStep` with `callerStep_sound`, which maps
+  CALLER to the distinguished word at offset zero.
+  Use `Search.localOps` to exclude messages and self-destruction.
+  `Search.handlerOps` checks a broader opcode predicate that admits every
+  local operation, for example one permitting STATICCALL. Use `Search.noStores`
+  for a handler that may call other frames but cannot write its own storage.
 - [`Blanc/Lift/StorePrefix.lean`](../Blanc/Lift/StorePrefix.lean) provides
   `StoresToReturn P` for checking every executed store in a region, including
   paths that halt inside a helper. Use `.next` at a store, `.quiet` across
   a checked store-free region, `.halt` at a halt and `.done` at the frame boundary.
+  Use `.storeQuietTail` for a final store followed by a checked store-free suffix.
+  Use `.suffix` with `SFunc.storeSuffix` to skip straight-line instructions and
+  checked store-free branch alternatives. Use `.callNext` to check an internal
+  helper and the suffix after its return separately. The variants `.suffixAt`
+  and `.callNextAt` retain the position in the root spine. `.suffixInv` carries
+  an invariant across non-store steps and `.callNextEdge` also supplies the
+  parent edge into the helper. `LocatedStores`
+  carries this position through the steps of a prefix walk.
+- [SpineReturn](../Blanc/Lift/SpineReturn.lean) supplies `AtReturn Q`
+  for walking a helper with a postcondition on the actual return node.
+  Use `SFunc.RunSpine.noRet_some_false` with `entriesNoRet` and `noRet` when
+  a reverting alternative contains a back edge to another program entry.
+- [LocatedReturn](../Blanc/Lift/LocatedReturn.lean) keeps a returning
+  helper on its original frame spine. Use `step_to_hash` followed by
+  `LocatedReturn.hashPair` to retain the observed preimage. Use
+  `readMappingKeyLast` when the base word is already at offset 32.
+  `LocatedReturn.callMemory` passes memory agreement into the callee
+  along with context, stack, world and the callee's location.
+  `LocatedReturn.call`, `.store` and `.logTopics` carry the continuation
+  through a returning call, a persistent write and an event with a checked
+  topic count. Use `.logThree` for the three-topic case.
+- [DispatchEffects](../Blanc/Lift/DispatchEffects.lean) provides `BinaryDispatch.LocatedClaim`
+  for a proposition about the root frame at every successful exit. Use
+  `LocatedClaim.call` with a checked no-finish mask allowing message calls
+  when the internal return already establishes the claim. `LocatedClaim.committed`
+  extracts it from the finishing node.
+- [LocatedFinish](../Blanc/Lift/LocatedFinish.lean) tracks the original
+  frame while stepping from a prefix to its committed exit. Use
+  `LocatedFinish.call` with a checked no-finish mask to obtain the actual
+  returned subrun, `FinishAhead.returnWorld` at the final return and
+  `FinishAhead.committed` to read off the resulting world property.
+- [SolcPush](../Blanc/Lift/SolcPush.lean) provides `tag`, `byte` and
+  `addressMask` for fixed pushes shared by Solidity instruction trees.
+- [SolcCheckedMath](../Blanc/Lift/SolcCheckedMath.lean) proves exact natural
+  results and world preservation at returns from Solidity arithmetic helpers.
+  Use `credit_run` for local or shared epilogues, `debit_run` for direct
+  subtraction and `debitViaMessage_run` with `debitMessage_run` for helpers
+  that construct the error string before calling a second routine.
+- [StorePrefixStack](../Blanc/Lift/StorePrefixStack.lean) adds
+  `StoresToReturn.callStack` and `.storeStack` for proofs using the actual
+  callee input and the stack remaining after a persistent write.
+  `.storeStackAfter` also passes the executed store and its operands to the continuation.
+  `.storeStackNext` additionally supplies the successor edge for induction on spine length.
+- [SolcStringStore](../Blanc/Lift/SolcStringStore.lean) defines the Solidity
+  0.6 calldata assignment tree, its table entries and the four forms of
+  `SolcStringStore.Write`. [SolcStringWalk](../Blanc/Lift/SolcStringWalk.lean)
+  proves `SolcStringStore.stores` for every prefix, using
+  [SolcStringCopy](../Blanc/Lift/SolcStringCopy.lean) for the rounded copy
+  count and [SolcStringClear](../Blanc/Lift/SolcStringClear.lean) for the old
+  endpoint. `storesWithHeader` additionally locates the actual long-string
+  header store on the helper spine. [SolcStringWords](../Blanc/Lift/SolcStringWords.lean) gives
+  `shortValue_low`, `longValue_eq` and `oldCount_eq`. The latter accounts for
+  clearing the word at offset zero even when the old header was short.
+- [SolcStringDecode](../Blanc/Lift/SolcStringDecode.lean) supplies
+  `SolcStringDecode.oneStores` for a single string and `.twoStores` for a
+  word array followed by a string. `AtString` records the pointer and
+  length bounds, the caller's continuation and the stack depth.
+- [DispatchSuffix](../Blanc/Lift/DispatchSuffix.lean) resumes symbolic
+  storage analysis with `BinaryDispatch.callSuffix` and `.suffixKeys`.
+  The return count and frame size come from the checked internal entry.
+  `callSuffixWith` passes the caller's own store predicate and the helper's
+  location into the proof of the combined suffix.
+  `BinaryDispatch.acceptedIn` transports hash evidence to the original frame.
+- [PrefixShuffle](../Blanc/Lift/PrefixShuffle.lean) gives `cpsPre_dupInput`
+  when a DUP source word becomes known only on success.
+- [LocalFrameStorage](../Blanc/Lift/LocalFrameStorage.lean) proves
+  `storage_of_local_frame` for any key omitted by the frame's stores when
+  `localStorageOp` holds along the spine. It excludes messages and self-destruction.
+  Use `storage_of_local_next` for one edge and `invariant_of_local_frame` to
+  carry a predicate determined by the persistent state through a finishing halt.
+  `invariant_of_frame_edges` permits messages when the edge proof handles them.
+- [LocalWord](../Blanc/Lift/LocalWord.lean) proves `local_word` for a predicate
+  carried by writes to a single slot, and `local_word_after_store` when
+  the first store establishes that predicate.
+- [CalldataKeys](../Blanc/Lift/CalldataKeys.lean) gives `calldataStep`
+  and `calldataStep_sound` for a distinguished calldata word loaded at
+  a known byte offset. Use with `Search.keysWith`.
+- [SpineCallRecord](../Blanc/Chain/SpineCallRecord.lean) gives
+  `spine_call_record` to recover the exact site, child and result in
+  `Frame.Run.calls` from a spine member and its `nodeSpawn`.
+- [SolcRecovery](../Blanc/Lift/SolcRecovery.lean) gives `ready` for
+  Solidity's ECRECOVER setup, including the cleared result slot and
+  `Room` for all four input words. `returnBase` preserves the pointer
+  at byte 64 across a successful call.
+- [StaticCallRoute](../Blanc/Lift/StaticCallRoute.lean) proves
+  `staticcall_direct` and `staticcall_precompile` when code delegation
+  and state gas are off. [EcrecoverResult](../Blanc/Chain/EcrecoverResult.lean)
+  classifies successful ECRECOVER output at dispatch and after settlement
+  as empty bytes or a zero-padded address.
+- [StaticCallStorage](../Blanc/Lift/StaticCallStorage.lean) gives
+  `storage_of_staticcall_next` for any account and key across a STATICCALL
+  without state gas. The caller need not be protected. `staticcall_resume`
+  also covers the transient storage and protected accounts.
+- [StaticReadFrame](../Blanc/Lift/StaticReadFrame.lean) gives
+  `reads_of_static_frame` for a finishing frame without stores or
+  self-destruction whose only messages are static calls. `ReadsKept`
+  records all storage words and every existing nonempty code.
+- [StaticReadDelegate](../Blanc/Lift/StaticReadDelegate.lean) lifts a
+  `StaticReadCode` proof to the caller with `reads_of_delegate_next`.
+  Supply the current target code, the operand and a proof that the
+  target has no delegation designator. `delegatecall_spawn_fields` in
+  [CodeHistoryRoute](../Blanc/Chain/CodeHistoryRoute.lean) gives the
+  child's call kind, absence of value transfer and unchanged block.
+- [PrefixExponent](../Blanc/Lift/PrefixExponent.lean) provides `cpsPre_exp`
+  for an EXP step in a prefix walk with `SpineStep` and `SpineCut`.
 - [`Blanc/Lift/SpineStoreWalk.lean`](../Blanc/Lift/SpineStoreWalk.lean):
   `BeforeStore` walks toward a designated actual `SSTORE`, retaining the
   current suffix of the root spine. `enterCall` walks into an internal

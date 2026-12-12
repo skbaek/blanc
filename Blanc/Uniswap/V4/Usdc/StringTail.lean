@@ -88,6 +88,11 @@ private theorem stringBases :
       (b + 2 ^ 250 ≤ usdcAdminSlot ∨ usdcAdminSlot < b) := by
   decide +kernel
 
+/-- The largest possible storage string fits above each string base. -/
+theorem stringTail_room {p : Nat} (field : p ∈ usdcStringSlots) :
+    keccakN (wordOf p) + 2 ^ 250 ≤ 2 ^ 256 :=
+  (stringBases p field).2.1
+
 /-- A 256-bit string header describes at most 2^250 words. Even in a frame that later
 reverts, none of these words can be a plain field or a proxy slot. -/
 theorem stringTail_slot_bounds {p i : Nat} (field : p ∈ usdcStringSlots)
