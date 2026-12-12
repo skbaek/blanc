@@ -6369,6 +6369,18 @@ every shared module with its own summary and the branches that cite it.
   an invariant across non-store steps and `.callNextEdge` also supplies the
   parent edge into the helper. `LocatedStores`
   carries this position through the steps of a prefix walk.
+- [StorePrefixStack](../Blanc/Lift/StorePrefixStack.lean) adds
+  `StoresToReturn.callStack` and `.storeStack` for proofs using the actual
+  callee input and the stack remaining after a persistent write.
+- [SolcStringStore](../Blanc/Lift/SolcStringStore.lean) defines the Solidity
+  0.6 calldata assignment tree, its table entries and the four forms of
+  `SolcStringStore.Write`. [SolcStringWalk](../Blanc/Lift/SolcStringWalk.lean)
+  proves `SolcStringStore.stores` for every prefix, using
+  [SolcStringCopy](../Blanc/Lift/SolcStringCopy.lean) for the rounded copy
+  count and [SolcStringClear](../Blanc/Lift/SolcStringClear.lean) for the old
+  endpoint. [SolcStringWords](../Blanc/Lift/SolcStringWords.lean) gives
+  `shortValue_low`, `longValue_eq` and `oldCount_eq`. The latter accounts for
+  clearing the word at offset zero even when the old header was short.
 - [PrefixShuffle](../Blanc/Lift/PrefixShuffle.lean) gives `cpsPre_dupInput`
   when a DUP source word becomes known only on success.
 - [LocalFrameStorage](../Blanc/Lift/LocalFrameStorage.lean) proves
