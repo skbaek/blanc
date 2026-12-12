@@ -239,7 +239,8 @@ theorem Lp.firstLeg_parts {hist : History} {freshAt posmFreshAt readAt : Nat}
   have startW : execution.running.state.world = s.world := by rw [hrun]
   have samePos := same inHist
   rw [startW] at samePos ⊢
-  exact Lp.firstLeg_parts_of (root := (ownCall execution).made) execution.run hrun rfl (.inr posm)
+  exact Lp.firstLeg_parts_of (root := topCall execution) (wr := stateWorld hist.runs[readAt].post.state)
+    (held := held) execution.run hrun rfl (.inr posm)
     (certain.2 inHist).2 samePos.2.2.2.2.2.2 leg ht subscriberKept subscriberLock
 
 /-- **Code persists across the first leg**: an account's nonempty code where the transaction's call
@@ -339,7 +340,7 @@ theorem Lp.legJoinPremises_of {hist : History} {freshAt : Nat} {landing : BlockI
   let B := books.forCurrency1
   obtain ⟨Gh, rel⟩ := rel
   have side1 : Lp.ApprovedOrOwner W1 held.owner held.t :=
-    ⟨by rw [ownerW1]; exact ownerNZ, ownerNZ, .inl ownerW1.symm⟩
+    ⟨fun eq => ownerNZ (ownerW1.symm.trans eq), ownerNZ, .inl ownerW1.symm⟩
   have booked := positionBooked_of_relOn rel listed holds1
   obtain ⟨tracked0, tracked1, lower, upper⟩ :=
     Lp.withdrawalWords_mem words booked

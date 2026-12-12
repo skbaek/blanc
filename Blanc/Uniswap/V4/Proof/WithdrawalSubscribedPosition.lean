@@ -381,7 +381,9 @@ theorem Lp.positionKept_firstLeg {hist : History} {freshAt posmFreshAt readAt : 
   have startW : execution.running.state.world = s.world := by rw [hrun]
   have samePos := same inHist
   rw [startW] at samePos ⊢
-  obtain ⟨apart97, filed⟩ := Lp.unsubscribeSlots_apart (certain.2 inHist).2 samePos.2.2.2.2.2.2
+  obtain ⟨apart97, filed⟩ := Lp.unsubscribeSlots_apart
+    (wr := stateWorld hist.runs[readAt].post.state) (W := s.world)
+    (certain.2 inHist).2 samePos.2.2.2.2.2.2
   have toWorld2 : Lp.position (world2 s.world f1.message.context v) held.t =
       Lp.position s.world held.t :=
     Lp.position_world2 rec1 ht (by rw [← ht]; exact info1) apart97 filed
@@ -389,7 +391,7 @@ theorem Lp.positionKept_firstLeg {hist : History} {freshAt posmFreshAt readAt : 
   rcases kept1 with atWorld2 | ⟨made, inside, listed, notify, start⟩
   · rw [atWorld2]
     exact toWorld2
-  · obtain ⟨c, mem, hcall, hafter⟩ := Lp.firstLeg_call_attempt (root := (ownCall execution).made) execution.run hrun rfl
+  · obtain ⟨c, mem, hcall, hafter⟩ := Lp.firstLeg_call_attempt (root := topCall execution) execution.run hrun rfl
       (.inr posm) hP
       (.inr ⟨rec1, code1⟩) listed
     have kept : SamePosition held.t c.call.start c.after := by
@@ -400,7 +402,9 @@ theorem Lp.positionKept_firstLeg {hist : History} {freshAt posmFreshAt readAt : 
         exact Lp.notifyOurs_samePosition held.t notify ours
           (tried_call_after run1 listed (by rw [msg]; rfl) (by rw [msg]; rfl))
       · exact subscriberKept c mem ours
-    rw [← hafter, kept.2.1, hcall, start]
+    rw [← hafter]
+    refine Eq.trans (b := Lp.position c.call.start held.t) kept.2.1 ?_
+    rw [hcall, start]
     exact toWorld2
 
 end Blanc.V4

@@ -625,8 +625,9 @@ theorem Lp.bundle_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {a
       (fun role => (by decide +kernel : Posm.addr ≠ manager) (outerPosm.1.symm.trans role.2.1))
       ⟨unsubRec, unsubCode⟩ ⟨removalRec, removalCode⟩ preFree midFree postFree calls1 plain removalOk
   have liquidity : liquidityCallsIn c.made.kept =
-      liquidityCallsIn (⟨removal, inside2, after2⟩ : CallMade).kept :=
-    selected selModifyLiquidity (by decide +kernel) (by decide +kernel)
+      liquidityCallsIn (⟨removal, inside2, after2⟩ : CallMade).kept := by
+    rw [liquidityCallsIn_eq_selectedIn, liquidityCallsIn_eq_selectedIn]
+    exact selected selModifyLiquidity (by decide +kernel) (by decide +kernel)
   have payments : paymentsIn c.made.kept =
       paymentsIn (⟨removal, inside2, after2⟩ : CallMade).kept := by
     unfold paymentsIn

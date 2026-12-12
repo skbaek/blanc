@@ -163,6 +163,8 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
     exact landing.fork_mem
   have hmgr : s.world.state.getCode manager = managerCode := facts.stored
   have hposm : s.world.state.getCode Posm.addr = Posm.code := heldG.stored
+  change Lp.poolKey s.world held.t = held.pool at poolEq
+  change Lp.liquidity s.world held.t = held.liquidity at liqEq
   have holds : 0 < Lp.liquidity s.world held.t := by rw [liqEq]; exact holdsHeld
   have hpart : ask.amount ≤ Lp.liquidity s.world held.t := by rw [liqEq]; exact hpartHeld
   have quiet : Lp.NoRemovalHook (Lp.poolKey s.world held.t) := by rw [poolEq]; exact covered.1
