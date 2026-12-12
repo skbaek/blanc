@@ -1,3 +1,4 @@
+import Blanc.Lift.CalldataSelectorWord
 import Blanc.Lift.Usdc.Impl.Lift
 import Blanc.Lift.Usdc.ImplV1.Lift
 import Blanc.Lift.Usdc.ImplV2.Lift
@@ -45,18 +46,8 @@ theorem rawFinished_false_of_ahead {F : Frame.Run.Node} {C : Frame.Run.Node → 
 
 /-- The selector as a `SHR` by 224 computes it is the proxy's decoding. -/
 theorem shr_selector (x : U256) :
-    x >>> (Bytes.toU256 [224]).toNat = (x / Nat.toU256 (2 ^ 224)) &&& Nat.toU256 0xffffffff := by
-  apply U256.toNat_inj
-  rw [U256.toNat_shiftRight, show (Bytes.toU256 [224]).toNat = 224 from rfl, Nat.shiftRight_eq_div_pow,
-    show x / Nat.toU256 (2 ^ 224) &&& Nat.toU256 0xffffffff =
-      U256.and (x / Nat.toU256 (2 ^ 224)) (Nat.toU256 0xffffffff) from rfl,
-    U256.toNat_and, U256.toNat_div (by decide), show (Nat.toU256 (2 ^ 224)).toNat = 2 ^ 224 from rfl,
-    show (Nat.toU256 0xffffffff).toNat = 2 ^ 32 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-  have := x.toNat_lt
-  symm
-  apply Nat.mod_eq_of_lt
-  rw [Nat.div_lt_iff_lt_mul (by positivity)]
-  omega
+    x >>> (Bytes.toU256 [224]).toNat = (x / Nat.toU256 (2 ^ 224)) &&& Nat.toU256 0xffffffff :=
+  Blanc.Lift.selectorWord_shr_eq_div_and x
 
 /-- The selector word the implementations' dispatchers compute (`CALLDATALOAD 0`, `SHR 224`) is
 the proxy's. -/

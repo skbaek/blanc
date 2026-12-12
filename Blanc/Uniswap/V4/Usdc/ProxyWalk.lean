@@ -51,7 +51,8 @@ def selChangeAdmin : U256 := Nat.toU256 0x8f283970
 abbrev opOf (x : Frame.Run.Node) : Option Op := x.start.context.code.getOp x.start.pc
 
 /-- **What the proxy's own steps may do**, at one node, relative to the frame's context `ctx` and
-its starting world `w`. -/
+its starting world `w`. At each delegation the world still equals `w`, and the six
+operands select the implementation, the copied calldata and an empty output slice. -/
 def Guard (ctx : CallContext) (w : World) (x : Frame.Run.Node) : Prop :=
   opOf x ≠ some (.halt .selfdestruct) ∧
   (∀ m, opOf x = some (.next (.message m)) → m = .call ∨ m = .delegatecall) ∧
@@ -65,7 +66,11 @@ def Guard (ctx : CallContext) (w : World) (x : Frame.Run.Node) : Prop :=
     ∃ g rest, x.start.state.stack = g :: ctx.recipient.toU256 :: rest) ∧
   (opOf x = some (.next (.message .delegatecall)) →
     ctx.caller.toU256 ≠ admW ctx w &&& mask160 ∧
-    ∃ g rest, x.start.state.stack = g :: implW ctx w :: rest)
+    x.start.state.world = w ∧
+    (∃ M : Memory, x.start.state.memory.ByteEq
+      (M.write 0 (ctx.calldata.sliceD 0 ctx.calldata.length.toU256.toNat 0))) ∧
+    ∃ g rest, x.start.state.stack = g :: implW ctx w :: 0 ::
+      ctx.calldata.length.toU256 :: 0 :: 0 :: rest)
 
 /-- The operations the guard constrains. -/
 def guarded : Option Op → Bool
@@ -490,30 +495,56 @@ theorem willFallback_walk {ctx : CallContext} {W w : World} {nd : Frame.Run.Node
 theorem guard_delegate {ctx : CallContext} {W : World} {x : Frame.Run.Node} {f : SFunc}
     {e : Option Frame.Run.Node} (hs : SFunc.RunPrefix cert x (.next (.message .delegatecall) f) e)
     (hne : ctx.caller.toU256 ≠ admW ctx W &&& mask160) {g : U256} {rest : List U256}
-    (hst : x.start.state.stack = g :: implW ctx W :: rest) : Guard ctx W x := by
+    (hw : x.start.state.world = W)
+    {M : Memory} (hm : x.start.state.memory =
+      M.write 0 (ctx.calldata.sliceD 0 ctx.calldata.length.toU256.toNat 0))
+    (hst : x.start.state.stack = g :: implW ctx W :: 0 ::
+      ctx.calldata.length.toU256 :: 0 :: 0 :: rest) : Guard ctx W x := by
   have hop : opOf x = some (.next (.message .delegatecall)) := hs.headOp_eq
-  refine ⟨fun h => ?_, fun m h => ?_, fun h => ?_, fun h => ?_, fun _ => ⟨hne, g, rest, hst⟩⟩
+  refine ⟨fun h => ?_, fun m h => ?_, fun h => ?_, fun h => ?_, fun _ =>
+    ⟨hne, hw, ⟨M, by rw [hm]; exact Memory.ByteEq.refl _⟩, g, rest, hst⟩⟩
   · rw [hop] at h; cases h
   · rw [hop] at h; cases h; exact .inr rfl
   · rw [hop] at h; cases h
   · rw [hop] at h; cases h
 
+set_option hygiene false in
+/-- Preserve the copy of calldata as the delegate operands are pushed. -/
+local macro "input_step " effect:term : tactic => `(tactic| (
+  refine SpineAll.next hs (quiet hs rfl) fun nx hpn run hc' hpc hs' => ?_
+  rw [hc] at run
+  replace hm := ($effect).2.1.trans hm
+  stk
+  replace hw := (NextOp.Run.world_eq_of_preservesWorld rfl run).trans hw
+  replace hc := hc'.trans hc
+  replace hs := hs'
+  clear _hop hc' hpn run hs' hpc))
+
 /-- `Proxy._delegate` (entry 23 and its copies), entered with the implementation word on top. -/
 theorem delegate_walk {ctx : CallContext} {W : World} {nd : Frame.Run.Node}
     {endN : Option Frame.Run.Node} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_0682_c23 endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = implW ctx W :: rest)
+    (hw : nd.start.state.world = W) (hst : nd.start.state.stack = implW ctx W :: rest)
     (hne : ctx.caller.toU256 ≠ admW ctx W &&& mask160) :
     SpineAll (Guard ctx W) nd := by
   dsimp only [t_0682_c23] at hs
-  pdn
-  iterate 5 pn
-  pn
-  pn
-  pn
-  pn
-  pn
-  exact SpineAll.next hs (guard_delegate hs hne hst) fun nx _ _ _ _ hs' => leafAll hs' rfl
+  pd
+  iterate 3 pw
+  refine SpineAll.next hs (quiet hs rfl) fun nx hpn run hc' hpc hs' => ?_
+  rw [hc] at run
+  obtain ⟨hst', hm, hw'⟩ := step_calldatacopy hst run
+  replace hs := hs'
+  replace hst := hst'
+  replace hw := hw'.trans hw
+  replace hc := hc'.trans hc
+  clear hpn run hpc hs' hc' hst' hw'
+  input_step (step_push run)
+  input_step (step_dup (v := 0) (by rw [hst]; rfl) run)
+  input_step (step_calldatasize run)
+  input_step (step_push run)
+  input_step (step_dup (v := implW ctx W) (by rw [hst]; rfl) run)
+  input_step (step_gas run)
+  exact SpineAll.next hs (guard_delegate hs hne hw hm hst) fun nx _ _ _ _ hs' => leafAll hs' rfl
 
 /-- The fallback path (`Proxy._fallback`), parametric in the entry of its `_delegate` copy. -/
 def fbTree (j : Nat) : SFunc :=
@@ -555,7 +586,7 @@ theorem fallback_walk {ctx : CallContext} {W : World} {nd : Frame.Run.Node}
   pw
   refine SpineAll.jump hs (quiet hs rfl) fun nx g d hg hpn pb hc' hs' => ?_
   cases Option.some.inj (hg.symm.trans hj)
-  exact delegate_walk hs' (hc'.trans hc) (pop1 hst pb) hne
+  exact delegate_walk hs' (hc'.trans hc) (pb.world_eq.trans hw) (pop1 hst pb) hne
 
 /-! ### Calls whose return the certificate's frame annotation describes -/
 
@@ -1128,8 +1159,9 @@ theorem proxy_operandSafe {A : List Address} {F : Frame.Run.Node}
   refine ⟨hsd, fun h => ?_, fun h => ?_⟩
   · rcases hmsg _ h with h' | h' <;> cases h'
   · obtain ⟨t, ht, hteq⟩ := himpl
-    obtain ⟨-, g, rest, hst⟩ := hdel h
-    exact ⟨t, ht, g, rest, hteq ▸ hst⟩
+    obtain ⟨-, -, -, g, rest, hst⟩ := hdel h
+    rw [hteq] at hst
+    exact ⟨t, ht, g, _, hst⟩
 
 /-- **The frame's two cases cannot mix**: a frame running the proxy code either stores nothing or
 delegates nothing; a store is the admin's (case (i)), a delegation the others' (case (ii)). -/

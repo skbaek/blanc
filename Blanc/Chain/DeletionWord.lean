@@ -38,6 +38,29 @@ theorem spine_mem_trans {y x z : Frame.Run.Node} (hx : x ∈ Frame.Run.spine y.r
 def OnVisit (T G : Frame.Run.Node) : Prop :=
   ∃ F, VisitIn T F ∧ G ∈ Frame.Run.spine F.run
 
+/-- A word set to its only admitted store value stays at that value through visited frames. -/
+theorem onVisit_word_rules {T : Frame.Run.Node} {b : Address} {k v : U256}
+    (hnsg : ∀ G, VisitIn T G → G.start.context.block.rules.stateGas = none)
+    (stores : ∀ G, VisitIn T G → ∀ x ∈ Frame.Run.spine G.run, IsSStoreNode x →
+      x.start.context.recipient = b → SStoreKey x = k → SStoreVal x = v) :
+    PlaceRulesD b (fun wd => wd k = v) (OnVisit T) := by
+  refine ⟨fun {G} {i'} c frm upTo hrec st => ?_, fun {G} frm => ?_, fun {G} {i'} c frm _ _ _ => ?_⟩
+  · obtain ⟨F', hF', hG⟩ := frm
+    have member : nextNode c ∈ Frame.Run.spine F'.run :=
+      spine_mem_trans hG (List.mem_of_getElem? c.onSpine)
+    by_cases hk : SStoreKey (nextNode c) = k
+    · rw [hk, Function.update_self]
+      exact stores F' hF' _ member st hrec hk
+    · rw [Function.update_of_ne (Ne.symm hk)]
+      exact upTo i' (Nat.le_refl _) (nextNode c) c.onSpine
+  · obtain ⟨F', hF', hG⟩ := frm
+    rw [spine_context F'.run G hG]
+    exact hnsg F' hF'
+  · obtain ⟨F', hF', hG⟩ := frm
+    have hnode : c.node ∈ Frame.Run.spine F'.run := spine_mem_trans hG c.node_mem
+    refine ⟨c.childNode, visitIn_child hF' hnode rfl, ?_⟩
+    exact List.mem_of_getElem? (spine_zero c.child)
+
 /-- **The word along a spine's suffix.** Among the frames `T`'s run visits (rolled back or not,
 all under forks without state gas), if every `SSTORE` into `b`'s word `k` writes `v`, then once a
 node of a visited frame's spine sees `b`'s word `k` at `v` (with `b` holding code there), every
@@ -50,23 +73,7 @@ theorem spine_suffix_word {T : Frame.Run.Node} {b : Address} {k v : U256}
     (hi : (Frame.Run.spine F.run)[i]? = some ni) (hj : (Frame.Run.spine F.run)[j]? = some nj)
     (hij : i ≤ j) (hcode : (ni.start.state.world.state.getCode b).size ≠ 0)
     (hw : wordsOf b ni.start.state.world k = v) : wordsOf b nj.start.state.world k = v := by
-  have rules : PlaceRulesD b (fun wd => wd k = v) (OnVisit T) := by
-    refine ⟨fun {G} {i'} c frm upTo hrec st => ?_, fun {G} frm => ?_, fun {G} {i'} c frm _ _ _ => ?_⟩
-    · obtain ⟨F', hF', hG⟩ := frm
-      have member : nextNode c ∈ Frame.Run.spine F'.run :=
-        spine_mem_trans hG (List.mem_of_getElem? c.onSpine)
-      by_cases hk : SStoreKey (nextNode c) = k
-      · rw [hk, Function.update_self]
-        exact stores F' hF' _ member st hrec hk
-      · rw [Function.update_of_ne (Ne.symm hk)]
-        exact upTo i' (Nat.le_refl _) (nextNode c) c.onSpine
-    · obtain ⟨F', hF', hG⟩ := frm
-      rw [spine_context F'.run G hG]
-      exact hnsg F' hF'
-    · obtain ⟨F', hF', hG⟩ := frm
-      have hnode : c.node ∈ Frame.Run.spine F'.run := spine_mem_trans hG c.node_mem
-      refine ⟨c.childNode, visitIn_child hF' hnode rfl, ?_⟩
-      exact List.mem_of_getElem? (spine_zero c.child)
+  have rules := onVisit_word_rules hnsg stores
   have frm : OnVisit T ni := ⟨F, hF, List.mem_of_getElem? hi⟩
   have carry := (place_carry_frameD rules hcode ni frm rfl hw).1
   exact carry nj (spine_mem_drop F.run hi hj hij)
