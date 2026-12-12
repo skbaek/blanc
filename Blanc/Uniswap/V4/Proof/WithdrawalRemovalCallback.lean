@@ -141,6 +141,107 @@ theorem Lp.posm_ownerRemoves {ctx : CallContext} {s : Frame.State} {g : Nat} {W 
 two-word result drives the next action. The removal's checkpoint supplies token coverage
 and zero allowances, and its posted credits determine the two payments in the call list.
 Each positive take records its grant against the gas and depth floors of its payment. -/
+theorem Lp.pair_finishRemovalKeptOfSeen {seenAt : CallMade → Prop} {site : Frame.Running} {W : World} {T0 : Nat}
+    {a r rword : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
+    {after : World} {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
+    {carry : World → Prop}
+    (packet : site.context.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
+    (token : (Lp.poolKey W t).currency1 = B.token.addr)
+    (fork : WalkRules site.context.block.fork) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
+    (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
+    (pending : 0 ≤ U) (pending0 : 0 ≤ U0) (admitted : Lp.Admits r)
+    (tokenOutside : ∀ ctx : CallContext, ctx.recipient = B.token.addr → ¬ Lp.Ours ctx)
+    (firstPays : Lp.FirstAnswersAt seenAt (Lp.poolKey W t).currency0 B0 B r g0 d0)
+    (tokenPays : ∀ c, seenAt c → ¬ Lp.Ours c.call.message.context → TransferAnswers B r g1 d1 c)
+    (rules : Lp.PaymentRulesAt seenAt B)
+    (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key)) :
+    let ctx := site.context
+    let v := Lp.valsWith W a t x min0 min1
+    let child := modifyChild ctx (Lp.callbackWorld W a) site.state v site.state.machine.gasLeft access
+    let first := cw ctx 0x224
+    let other := cw ctx 0x244
+    let selected := takePairRecipient ctx after (cw ctx 0x264)
+    let upper := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+    let lower := U256.signextend 0xf delta - U256.signextend 0xf fees
+    let packed := U256.or (upper <<< (128 : Nat)) (U256.and 0xffffffffffffffffffffffffffffffff lower)
+    Lp.TakesAfterRemoval site v child T0 g0 g1 d0 d1 →
+    NegativeModifyCallbackReceipt site child delta fees after charge → ChildKeeps child (CallView.CallsAre · []) →
+    U256.signextend 0xf upper = upper → U256.signextend 0xf lower = lower →
+    U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
+    U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    PositionManager.GasCallback.LanesMeet packed v.m0 v.m1 →
+    841 + 650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1 + charge ≤ child.checkpoint.gasLeft + child.message.gas →
+    child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 →
+    Lp.TransferTracked seeds child →
+    (∀ b ∈ B.token.reads ++ B.allowanceReads, manager ≠ b ∧ child.checkpoint.world.state.Protected b) →
+    TokenState (seeds ++ listed) B.token U child.checkpoint.world K →
+    (∀ s, B.allowance child.checkpoint.world manager s = 0) →
+    (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
+    Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 child.checkpoint.world →
+    TakePairStage ctx after first selected → TakePairStage ctx after other selected →
+    Lp.EtherTokenPaymentSitesAt seenAt site 0x280 after seeds B0 B r → Lp.EtherTokenKeepSites site 0x280 after carry →
+    PairTariffs site 0x280 first other selected after T0 36600 →
+    ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
+      (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword out.world) ∧
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
+  intro ctx v child first other selected upper lower packed continueWith receipt quiet
+    upperFits lowerFits upperOK lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites keeps tariffs
+  obtain ⟨atPayout, zeroAtPayout⟩ := negativeRemoval_keeps_tokenState apart tracked receipt quiet layout covered zero
+  have covered0 : (Lp.poolKey W t).currency0 ≠ 0 → TokenState (seeds ++ listed) B0.token U0 after K0 := by
+    intro token0
+    simp only [Lp.FirstAt, token0, ↓reduceIte] at firstAt
+    exact (negativeRemoval_keeps_tokenState apart tracked receipt quiet firstAt.1 firstAt.2.1 firstAt.2.2).1
+  have answer := receipt
+  obtain ⟨spawn, credit0, credit1, count, running, state, gas, meter, sub, trail, entered, ⟨run⟩,
+    settled, lowerGas, upperGas, _⟩ := receipt
+  have fitsAfter : (Lp.poolKey W t).currency0 = 0 → totalEther after.state < 2 ^ 256 := by
+    intro ether
+    simp only [Lp.FirstAt, ether, ↓reduceIte] at firstAt
+    exact (settle_fle (run_fle firstAt run (run_start_fle firstAt (Nat.le_refl _) entered)) settled).trans_lt
+      firstAt
+  have tokenCode := call_keeps_code code (Or.inl (show child.message.kind = .call from rfl)) entered run settled
+  have nativeWord : first = (Lp.poolKey W t).currency0.toU256 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
+    rw [packet]
+    exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x224 17 _ (by decide +kernel) rfl
+  have tokenWord : other = (Lp.poolKey W t).currency1.toU256 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
+    rw [packet]
+    exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x244 18 _ (by decide +kernel) rfl
+  have firstAddr : first.toAddress = (Lp.poolKey W t).currency0 := by
+    rw [nativeWord, toAddress_toU256]
+  have otherAddr : other.toAddress = B.token.addr := by
+    rw [tokenWord, toAddress_toU256, token]
+  have need : takePairBodyGasOf first other T0 36600 g0 g1 = Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1 := by
+    rw [takePairBodyGasOf_eq_toAddress, firstAddr, otherAddr, decide_eq_false B.token.addr_ne_zero]
+    rfl
+  have script := continueWith delta fees after charge answer upperFits lowerFits upperOK lowerOK
+    minima (by change 841 + 650 + takePairBodyGasOf first other T0 36600 g0 g1 + charge ≤ _
+               rw [need]; exact reserve) width
+  obtain ⟨out, middle, tail, middleState, openCount, countZero, kept⟩ := Lp.pair_finishTakePairKeptAtOfSeen .leaf
+    (C := child.message.context) (p := 0x280) (T0 := T0) fork script
+    siteGas rfl fitsAfter apart member0
+    tokenMember covered0 pending0 atPayout pending zeroAtPayout admitted tokenOutside firstPays tokenPays
+    rules posted (by change first.toAddress = _; rw [nativeWord, toAddress_toU256])
+    (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) B.token.addr_ne_zero
+    (by change (after.state.get (other.and addrMask).toAddress).code.size ≠ 0
+        rw [tokenWord, and_mask160_addr, toAddress_toU256, token, tokenCode]; exact code)
+    credit0 credit1 count stage0 stage1 sites keeps tariffs
+  have firstOK : Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 ctx.recipient after :=
+    ⟨covered0, Lp.takePair_openCount (C := child.message.context) rfl
+      (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) credit1 count,
+      atPayout.2.2.imp fun _ related => related.1⟩
+  refine ⟨out, tail.mono (fun items observed => ?_), countZero⟩
+  refine ⟨site, access, after, middle, delta, fees, firstOK, ⟨middleState, openCount⟩, kept, ?_⟩
+  exact Lp.WithdrawalCallbackRows.of_settled site access after middle delta fees packet
+    ⟨running, state, _, meter, sub, trail, entered, ⟨run⟩, settled⟩ quiet observed
+
+/-- Specialize the owner's removal to the position manager's own payment records. -/
 theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : World} {T0 : Nat}
     {a r rword : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
     {after : World} {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
@@ -187,58 +288,11 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
       (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
         site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword out.world) ∧
-      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
-  intro ctx v child first other selected upper lower packed continueWith receipt quiet
-    upperFits lowerFits upperOK lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites keeps tariffs
-  obtain ⟨atPayout, zeroAtPayout⟩ := negativeRemoval_keeps_tokenState apart tracked receipt quiet layout covered zero
-  have covered0 : (Lp.poolKey W t).currency0 ≠ 0 → TokenState (seeds ++ listed) B0.token U0 after K0 := by
-    intro token0
-    simp only [Lp.FirstAt, token0, ↓reduceIte] at firstAt
-    exact (negativeRemoval_keeps_tokenState apart tracked receipt quiet firstAt.1 firstAt.2.1 firstAt.2.2).1
-  have answer := receipt
-  obtain ⟨spawn, credit0, credit1, count, running, state, gas, meter, sub, trail, entered, ⟨run⟩,
-    settled, lowerGas, upperGas, _⟩ := receipt
-  have fitsAfter : (Lp.poolKey W t).currency0 = 0 → totalEther after.state < 2 ^ 256 := by
-    intro ether
-    simp only [Lp.FirstAt, ether, ↓reduceIte] at firstAt
-    exact (settle_fle (run_fle firstAt run (run_start_fle firstAt (Nat.le_refl _) entered)) settled).trans_lt
-      firstAt
-  have tokenCode := call_keeps_code code (Or.inl (show child.message.kind = .call from rfl)) entered run settled
-  have nativeWord : first = (Lp.poolKey W t).currency0.toU256 := by
-    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
-    rw [packet]
-    exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x224 17 _ (by decide +kernel) rfl
-  have tokenWord : other = (Lp.poolKey W t).currency1.toU256 := by
-    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
-    rw [packet]
-    exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x244 18 _ (by decide +kernel) rfl
-  have firstAddr : first.toAddress = (Lp.poolKey W t).currency0 := by
-    rw [nativeWord, toAddress_toU256]
-  have otherAddr : other.toAddress = B.token.addr := by
-    rw [tokenWord, toAddress_toU256, token]
-  have need : takePairBodyGasOf first other T0 36600 g0 g1 = Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1 := by
-    rw [takePairBodyGasOf_eq_toAddress, firstAddr, otherAddr, decide_eq_false B.token.addr_ne_zero]
-    rfl
-  have script := continueWith delta fees after charge answer upperFits lowerFits upperOK lowerOK
-    minima (by change 841 + 650 + takePairBodyGasOf first other T0 36600 g0 g1 + charge ≤ _
-               rw [need]; exact reserve) width
-  obtain ⟨out, middle, tail, middleState, openCount, countZero, kept⟩ := Lp.pair_finishTakePairKeptAt .leaf
-    (C := child.message.context) (p := 0x280) (T0 := T0) fork script
-    siteGas rfl fitsAfter apart member0
-    tokenMember covered0 pending0 atPayout pending zeroAtPayout ours admitted tokenOutside firstPays tokenPays
-    rules posted (by change first.toAddress = _; rw [nativeWord, toAddress_toU256])
-    (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) B.token.addr_ne_zero
-    (by change (after.state.get (other.and addrMask).toAddress).code.size ≠ 0
-        rw [tokenWord, and_mask160_addr, toAddress_toU256, token, tokenCode]; exact code)
-    credit0 credit1 count stage0 stage1 sites keeps tariffs
-  have firstOK : Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 ctx.recipient after :=
-    ⟨covered0, Lp.takePair_openCount (C := child.message.context) rfl
-      (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) credit1 count,
-      atPayout.2.2.imp fun _ related => related.1⟩
-  refine ⟨out, tail.mono (fun items observed => ?_), countZero⟩
-  refine ⟨site, access, after, middle, delta, fees, firstOK, ⟨middleState, openCount⟩, kept, ?_⟩
-  exact Lp.WithdrawalCallbackRows.of_settled site access after middle delta fees packet
-    ⟨running, state, _, meter, sub, trail, entered, ⟨run⟩, settled⟩ quiet observed
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 :=
+  Lp.pair_finishRemovalKeptOfSeen (a := a) (access := access) (charge := charge) (delta := delta)
+    (fees := fees) (after := after) (T0 := T0) packet token fork siteGas apart member0 tokenMember
+    pending pending0 admitted tokenOutside (firstPays.answersAt ours)
+    (fun c found outside => tokenPays.at_raw_payment ours outside found) (rules.at_payment ours) posted
 
 /-- `Lp.pair_finishRemovalKept` with no carry. -/
 theorem Lp.pair_finishRemoval {root : CallMade} {site : Frame.Running} {W : World} {T0 : Nat}
