@@ -31,6 +31,19 @@ private theorem nonce_at_tried_call {execution : TopLevel.Execution} {c : CallTr
     exact root
   · exact nested _ _ _ inner
 
+/-- For a completed history, the admin either advanced its nonce or was
+absent as a caller throughout the recorded blocks after the reading. -/
+theorem usdc_admin_history {hist : History} {freshAt : Nat} {n : UInt64}
+    (forks : UnderManagerForks hist) (freshIn : freshAt < hist.runs.length)
+    (nonzero : n ≠ 0)
+    (initial : KeptAs usdcAdmin n ByteArray.empty hist.runs[freshAt].post.state) :
+    n < (hist.now.state.get usdcAdmin).nonce ∨
+      (KeptAs usdcAdmin n ByteArray.empty hist.now.state ∧
+        ∀ k (hk : k < hist.runs.length), freshAt < k → ∀ root ∈ hist.runs[k].body.executions,
+          ∀ v ∈ root.run.visits, v.frameStart = true → v.node.start.context.caller ≠ usdcAdmin) :=
+  history_nonceAdvancesOrPlain hist (fun r hr => codePersistsFork_of_mem (forks r hr))
+    (fun r hr => admin_not_precompile _ (forks r hr)) system_ne_admin freshIn nonzero initial
+
 /-- From the block end named by `UsdcAdminSilent`, no frame called by the admin starts
 in any later recorded block, in the block in progress so far, or anywhere in the
 next transaction that tried `c`. -/
@@ -64,8 +77,7 @@ theorem usdc_admin_silent_callers {hist : History} {freshAt : Nat}
       prepared_call_starts_transaction_nonce_atLeast rules.1 (Nat.succ_pos _) bound hmax hprep htop hex
     exact nonce_at_tried_call member root nested
   have soFar := runRecorded_joined landing.preRan landing.txsRan
-  rcases history_nonceAdvancesOrPlain hist (fun r hr => codePersistsFork_of_mem (forks r hr))
-      (fun r hr => admin_not_precompile _ (forks r hr)) system_ne_admin freshIn nonzero initial with
+  rcases usdc_admin_history forks freshIn nonzero initial with
       advanced | ⟨historyPlain, historyRoots⟩
   · have bound := body_nonce_atLeast rules.1 rules.2 (Nat.succ_pos _)
       (UInt64.lt_iff_toNat_lt.mp advanced) soFar

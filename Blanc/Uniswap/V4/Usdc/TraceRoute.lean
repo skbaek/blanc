@@ -16,31 +16,33 @@ namespace Blanc.V4.Usdc.Trace
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Chain.PlaceCarry Blanc.Lift
 open Blanc.V4.Headline ProxyWindows ProxyWalk
 
-variable {F x : Frame.Run.Node} {i : Nat} {w : World}
+variable {F x : Frame.Run.Node} {i : Nat}
 
-structure Codes (w : World) : Prop where
-  proxy : w.state.getCode usdc = PlacePoints.proxyCode
-  impl : w.state.getCode usdcImpl = mainnetCodes.v22
-  checker : w.state.getCode usdcSignatureChecker = mainnetCodes.lib
+/-- The three runtime bytecodes used by USDC at a block boundary or during a call. -/
+structure Codes (s : State) : Prop where
+  proxy : s.getCode usdc = PlacePoints.proxyCode
+  impl : s.getCode usdcImpl = mainnetCodes.v22
+  checker : s.getCode usdcSignatureChecker = mainnetCodes.lib
 
 private theorem implMember : usdcImpl ∈ usdcRunsAs := by decide +kernel
 private theorem checkerMember : usdcSignatureChecker ∈ usdcRunsAs := by decide +kernel
 
-theorem Codes.spine (h : Codes F.start.state.world) (mem : x ∈ Frame.Run.spine F.run) :
-    Codes x.start.state.world :=
+theorem Codes.spine (h : Codes F.start.state.world.state) (mem : x ∈ Frame.Run.spine F.run) :
+    Codes x.start.state.world.state :=
   ⟨(spine_keep_code F.run ProxyCarry.code_size_ne h.proxy).1 x mem,
     (spine_keep_code F.run (mainnetMemberCodes.size_ne _ implMember) h.impl).1 x mem,
     (spine_keep_code F.run (mainnetMemberCodes.size_ne _ checkerMember) h.checker).1 x mem⟩
 
 /-- The three code accounts survive entry to any spawned frame. -/
 theorem Codes.spawn {r cr : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
-    (h : Codes r.state.world) (stepped : step r = .ok (.spawn f p pc))
-    (entered : enter f = .run cr) : Codes cr.state.world :=
+    (h : Codes r.state.world.state) (stepped : step r = .ok (.spawn f p pc))
+    (entered : enter f = .run cr) : Codes cr.state.world.state :=
   ⟨(child_start_words ProxyCarry.code_size_ne stepped entered h.proxy).2,
     (child_start_words (mainnetMemberCodes.size_ne _ implMember) stepped entered h.impl).2,
     (child_start_words (mainnetMemberCodes.size_ne _ checkerMember) stepped entered h.checker).2⟩
 
-theorem Codes.child (c : RanAt F i) (h : Codes F.start.state.world) : Codes c.cr.state.world :=
+theorem Codes.child (c : RanAt F i) (h : Codes F.start.state.world.state) :
+    Codes c.cr.state.world.state :=
   (h.spine c.node_mem).spawn c.stepped c.entered
 
 def Executes (F : Frame.Run.Node) : Prop :=
@@ -50,7 +52,7 @@ def Executes (F : Frame.Run.Node) : Prop :=
 structure Routed (F : Frame.Run.Node) : Prop where
   fresh : F.start.Entered
   legacy : F.start.context.block.rules.stateGas = none
-  codes : Codes F.start.state.world
+  codes : Codes F.start.state.world.state
   route : F.start.context.recipient = usdc → Executes F
 
 theorem implementationWord (who : F.start.context.recipient = usdc)
@@ -88,7 +90,7 @@ theorem Routed.childKind (frm : Routed F) (wired : UsdcWired F.start.state.world
   have stateGas : c.r.context.block.rules.stateGas = none := by
     rw [ctx]
     exact frm.legacy
-  have codes : Codes c.r.state.world := frm.codes.spine c.node_mem
+  have codes : Codes c.r.state.world.state := frm.codes.spine c.node_mem
   have childCtx : c.cr.context = c.f.message.context := Frame.enter_run_context c.entered
   rw [childCtx] at who
   unfold ChildRoute

@@ -12,7 +12,7 @@ namespace Blanc.V4.Usdc.Books
 open Jaune Blanc.Chain Blanc.V4.Headline ProxyWindows PlacePoints WindowAssembly
   UpgraderCarry UpgraderJointAdmin UpgraderPhase AdminHistory AdminForks
 
-structure CreationReadings (hist : History) (n0 : Nat) : Prop where
+structure CreationObservations (hist : History) (n0 : Nat) : Prop where
   cfg : hist.cfg = mainnetChainConfig
   numbered : Numbered hist n0
   covers : n0 ≤ proxyFrom ∧ proxyTo - n0 < hist.runs.length
@@ -50,8 +50,12 @@ structure CreationReadings (hist : History) (n0 : Nat) : Prop where
   noCreate : NoEarlierCreation hist
   initial : CodeAtBlockEnd hist (proxyFrom - n0) manager .empty
   last : NonceAtBlockEnd hist (proxyTo - 1 - n0) manager 0
-  sig : NoManagerRecovery hist n0
   creation : CreationTraffic hist n0
+
+/-- The signature observation is needed up to and including deployment.
+Once installed, the manager rejects USDC signature validation in code. -/
+structure CreationReadings (hist : History) (n0 : Nat) : Prop extends CreationObservations hist n0 where
+  sig : NoManagerRecovery hist n0
 
 theorem CreationReadings.manager_books {hist : History} {n0 : Nat}
     (R : CreationReadings hist n0) :

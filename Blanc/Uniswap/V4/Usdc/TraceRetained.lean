@@ -75,7 +75,7 @@ theorem Live.retained (live : Live landing root freshAt readAt r)
   · rcases child.outcome with ⟨prior, node, call, _, walk, other, eq, made, childEq, after⟩ | same
     · have coded := live.current.routed.coded (spine_self_mem (rootNode root))
       obtain ⟨_, stored, W, parent, route, mem⟩ :=
-        (live.prefixRules recent).rulesOver reads_proxy walk live.same coded live.stored
+        (live.prefixRules recent).rulesOver reads_proxy walk rfl coded live.stored
           (OpenSite.root live.current)
       rw [← eq] at mem other stored
       obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem

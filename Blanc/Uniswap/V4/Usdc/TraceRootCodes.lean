@@ -12,8 +12,6 @@ open Blanc.V4.Headline Blanc.V4.Proof ProxyWindows
 
 variable {hist : History} {root : TopLevel.Execution} {freshAt readAt : Nat} {r : Address}
 
-abbrev CodeState (s : State) := Codes (stateWorld s)
-
 structure RootCodes (root : TopLevel.Execution) : Prop where
   fresh : root.running.Entered
   proxy : RootCodeAt root usdc PlacePoints.proxyCode
@@ -32,10 +30,10 @@ private theorem implIn : usdcImpl ∈ usdcRunsAs := by decide +kernel
 private theorem checkerIn : usdcSignatureChecker ∈ usdcRunsAs := by decide +kernel
 
 private theorem CodeState.body {block : BlockContext} {s : State} {ops : List BodyOperation}
-    {res : Body.RecordedResult} (h : CodeState s) (fork : CodePersistsFork block.fork)
+    {res : Body.RecordedResult} (h : Codes s) (fork : CodePersistsFork block.fork)
     (ran : Body.runRecorded block (.init s) ops = .ok res)
     (fresh : ∀ root ∈ res.executions, root.running.Entered) :
-    CodeState res.final.state ∧ ∀ root ∈ res.executions, RootCodes root := by
+    Codes res.final.state ∧ ∀ root ∈ res.executions, RootCodes root := by
   have carry {a : Address} {code : ByteArray} (size : code.size ≠ 0)
       (plain : ¬ isValidDelegation code) (initial : s.getCode a = code) :
       res.final.state.getCode a = code ∧ ∀ root ∈ res.executions, RootCodeAt root a code :=
@@ -50,9 +48,9 @@ private theorem CodeState.body {block : BlockContext} {s : State} {ops : List Bo
   exact ⟨⟨proxy, impl, checker⟩, fun root mem => ⟨fresh root mem, p root mem, (i root mem).entry,
     (c root mem).entry, body_recorded_target fork.1 ran root mem⟩⟩
 
-theorem CodeState.block {cfg : ChainConfig} {b : Block.Run cfg} (h : CodeState b.parent.state)
+theorem CodeState.block {cfg : ChainConfig} {b : Block.Run cfg} (h : Codes b.parent.state)
     (fork : b.fork ∈ managerForks) :
-    CodeState b.post.state ∧ ∀ root ∈ b.body.executions, RootCodes root := by
+    Codes b.post.state ∧ ∀ root ∈ b.body.executions, RootCodes root := by
   have fresh := Block.BodyRecord.executions_entered b.run_eq b.gasLimit_lt
   have post := b.post_state
   have ran := b.run_eq
@@ -68,20 +66,20 @@ variable (read : UsdcRead PlacePoints.proxyCode mainnetCodes.v22 mainnetCodes.li
 
 include read in
 theorem CodeState.of_read (i : freshAt < hist.runs.length) :
-    CodeState hist.runs[freshAt].post.state :=
+    Codes hist.runs[freshAt].post.state :=
   ⟨read.2.1.choose_spec, read.2.2.1.choose_spec, read.2.2.2.1.choose_spec⟩
 
 include forks read in
 private theorem CodeState.history :
-    CodeState hist.now.state ∧ ∀ n (hn : n < hist.runs.length), freshAt ≤ n →
-      CodeState hist.runs[n].post.state ∧
+    Codes hist.now.state ∧ ∀ n (hn : n < hist.runs.length), freshAt ≤ n →
+      Codes hist.runs[n].post.state ∧
         (freshAt < n → ∀ root ∈ hist.runs[n].body.executions, RootCodes root) :=
-  carryHistoryFromEnd (At := CodeState) (Seen := RootCodes) hist.isHistory
+  carryHistoryFromEnd (At := Codes) (Seen := RootCodes) hist.isHistory
     (fun b mem h => CodeState.block (b := b) h (forks b mem)) freshAt read.2.1.choose
     (CodeState.of_read read _)
 
 include forks read in
-theorem CodeState.now : CodeState hist.now.state :=
+theorem CodeState.now : Codes hist.now.state :=
   (CodeState.history forks read).1
 
 include forks read in
@@ -89,8 +87,8 @@ theorem RootCodes.afterBlock {n : Nat} (hn : n < hist.runs.length) (later : fres
     (mem : root ∈ hist.runs[n].body.executions) : RootCodes root :=
   ((CodeState.history forks read).2 n hn later.le).2 later root mem
 
-theorem CodeState.landing (h : CodeState hist.now.state) (landing : BlockInProgress hist) :
-    CodeState landing.state ∧
+theorem CodeState.landing (h : Codes hist.now.state) (landing : BlockInProgress hist) :
+    Codes landing.state ∧
       ∀ root ∈ landing.pre.executions ++ landing.txs.executions, RootCodes root := by
   have joined := runRecorded_joined landing.preRan landing.txsRan
   rw [← executions_joined]

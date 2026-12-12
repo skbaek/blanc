@@ -59,14 +59,14 @@ structure Reading (hist : History) (run : List Item) (freshAt readAt : Nat) (r :
     ∀ root ∈ hist.runs[i].body.executions, NoAdmin (rootNode root)
 
 def Prepared (hist : History) (run : List Item) (freshAt : Nat) (r : Address) (s : State) : Prop :=
-  CodeState s ∧ Stored hist run freshAt r (wordsOf usdc (stateWorld s))
+  Codes s ∧ Stored hist run freshAt r (s.getStorage usdc).get
 
 variable (h : Reading hist run freshAt readAt r)
 
 include h in
 theorem Reading.initial (i : freshAt < hist.runs.length) :
     Prepared hist run freshAt r hist.runs[freshAt].post.state :=
-  ⟨CodeState.of_read h.read i, ready_iff.mpr h.read.2.2.2.2.1.choose_spec,
+  ⟨CodeState.of_read h.read i, h.read.2.2.2.2.1.choose_spec,
     fun created _ same => readsCovered (from_creation created i) same⟩
 
 include h in

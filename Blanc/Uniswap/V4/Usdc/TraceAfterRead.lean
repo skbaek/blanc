@@ -29,9 +29,14 @@ private theorem available_after_root {roots : List TopLevel.Execution}
 theorem Reading.available (h : Reading hist run freshAt readAt r)
     (conduct : ∀ b ∈ hist.runs.drop (readAt + 1), UsdcRolesSendNothing r (blockDid b))
     (hi : i < hist.runs.length) (later : readAt ≤ i) :
-    Available r (wordsOf usdc (stateWorld hist.runs[i].post.state)) := by
+    Available r (hist.runs[i].post.state.getStorage usdc).get := by
   induction i, later using Nat.le_induction with
-  | base => exact available_iff.mpr h.read.2.2.2.2.2.choose_spec
+  | base =>
+    intro w same
+    change (w.state.getStorage usdc).get = _ at same
+    change UsdcUsableAt w.state r
+    simp only [UsdcUsableAt, UsdcOpenAt, usdcWordAt, storageWord, same]
+    exact h.read.2.2.2.2.2.choose_spec
   | succ j after ih =>
     have recent := Nat.lt_succ_of_le (h.read.1.trans after)
     have prior := h.before hi recent
@@ -51,7 +56,7 @@ theorem Live.available (live : Live landing root freshAt readAt r)
   rw [live.same]
   have now := live.reading.now
   have current := (live.reading.landing live.earlier).2
-  have seed : Available r (wordsOf usdc (stateWorld hist.now.state)) := by
+  have seed : Available r (hist.now.state.getStorage usdc).get := by
     have existsRead := live.reading.read.2.2.2.2.2.choose
     rw [← isHistory_last_post hist.isHistory (by omega)]
     exact live.reading.available roles.1 _ (by omega)
