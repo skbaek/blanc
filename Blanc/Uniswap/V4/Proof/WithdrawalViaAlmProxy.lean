@@ -91,7 +91,7 @@ theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
     have lt := entered.gasLeft_lt
     dsimp only at lt
     omega
-  unfold Lp.proxyWalkFigure at budget
+  rw [Lp.proxyWalkFigure, ← requestOf_length held ask] at budget
   obtain ⟨q, ⟨path⟩, _, _, same, G', acc, more, _, price, spawn, finish⟩ :=
     doCall_finishes R roundsOk (roleBits_of recip role) shape
       (Lp.almProxyFigure_bound budget (Nat.le_refl _) (Nat.le_refl 2600)).1 big direct (by omega)
