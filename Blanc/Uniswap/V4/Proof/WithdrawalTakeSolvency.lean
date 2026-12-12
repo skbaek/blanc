@@ -229,10 +229,10 @@ theorem firstPayment_done_tokenState {S : List Bytes} {B : RuleBook}
   exact ⟨covered.of_words words (by omega) (by omega), zeroEnd⟩
 
 /-- The first payment's actual call record carries the second token's
-coverage through to settlement. The token rules are read from the withdrawal
-attempt, where a successful outside call lists exactly its committed work. -/
+coverage through to settlement. The rules apply to the successful payment
+and the work it commits, even when an enclosing call later rolls back. -/
 theorem firstPayment_keeps_secondToken {S₀ listed : List Bytes} {B : RuleBook}
-    {child : Frame} {made : Call} {inside : List Item} {attempted : Item}
+    {child : Frame} {made : Call} {inside : List Item}
     {kind : Sent} {out : Bytes} {gas : Nat} {meter : StateGasMeter}
     {w : World} {sub : Substate} {trail : Trail} {U : Int} {K : Nat}
     (apart : PreApart (S₀ ++ listed ++ constantPres))
@@ -242,12 +242,10 @@ theorem firstPayment_keeps_secondToken {S₀ listed : List Bytes} {B : RuleBook}
     (nonstatic : made.message.context.isStatic = false)
     (other : made.message.context.recipient ≠ B.token.addr ∨ made.message.context.calldata = [])
     (succeededAt : made.result = .ok (.success out gas meter w sub trail))
-    (listedCall : ⟨made, keeping (fun _ => False) inside, w⟩ ∈ callsAmong (ownCalls [attempted]))
-    (keeps : KeepsRulesInside B attempted) (zero : ∀ spender, B.allowance made.start manager spender = 0)
+    (rules : RulesOver B made.start [.call made (keeping (fun _ => False) inside) w] w)
+    (zero : ∀ spender, B.allowance made.start manager spender = 0)
     (covered : TokenState (S₀ ++ listed) B.token U made.start K) :
     TokenState (S₀ ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0 := by
-  have rules := keeps _ listedCall outside
-  change RulesOver B made.start [.call made (keeping (fun _ => False) inside) w] w at rules
   rcases item with ⟨immediate, done, start, rfl⟩ |
     ⟨ran, running, raw, t, entered, start, result, rfl⟩
   · rw [keeping] at rules

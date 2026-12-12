@@ -115,6 +115,21 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.takeSpawn_isManagerCall
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Headline.KeepsRulesInside.at_payment
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.FirstPaysOut.answersAt
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pair_finishTakePairKeptAtOfSeen
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.EtherTokenPaymentSitesAt.of_reached
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pair_finishRemovalKeptOfSeen
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Lp.EtherTokenPaymentSites.of_reached
   [propext, Classical.choice, Quot.sound]
 
@@ -148,6 +163,12 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.tokenTake_committedReceipt
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.paidAmounts_pair
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.TokenPaysOut.reached
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.paidAsOwedAt_pair
