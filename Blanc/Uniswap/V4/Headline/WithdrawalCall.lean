@@ -302,7 +302,7 @@ token, the recipient). The call's own calls to the two contracts are not among t
 
 It is the third stretch of `OverWithdrawalSpan`, for a call in place of the transaction's own. -/
 def InsideOutsideCode (run : Item) (P : List Item → Prop) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context → P c.inside
+  ∀ c ∈ contractCalls [run], ¬ Lp.Ours c.call.message.context → P c.inside
 
 /-- **Inside the call, the position is kept as read where the call starts**: the transaction
 statement's `KeptAsReadThroughout`, read over the call's inside, for the world `read` the call

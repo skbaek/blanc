@@ -386,7 +386,7 @@ The withdrawal's own calls to the position manager are in none of the three. -/
 def OverWithdrawalSpan (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (P : List Item → Prop) : Prop :=
   (∀ blk ∈ hist.runs.drop (readAt + 1), P (blockDid blk)) ∧ P (didSoFar landing) ∧
-    ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context → P c.inside
+    ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context → P c.inside
 
 /-- The withdrawal statement's conduct premise is `LeftAlone` over exactly that span. -/
 theorem leftAloneThroughout_iff_overWithdrawalSpan (hist : History) (readAt : Nat)

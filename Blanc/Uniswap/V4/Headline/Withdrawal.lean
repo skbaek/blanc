@@ -175,6 +175,25 @@ noncomputable def ownCalls : List Item → List Item
     .call made inside after ::
       ((if Lp.Ours made.message.context then ownCalls inside else []) ++ ownCalls rest)
 
+open Classical in
+/-- Calls made by the two contracts, in preorder, stopping at outside code. -/
+noncomputable def contractCalls : List Item → List CallMade
+  | [] => []
+  | .step _ :: rest => contractCalls rest
+  | .call made inside after :: rest =>
+    ⟨made, inside, after⟩ ::
+      ((if Lp.Ours made.message.context then contractCalls inside else []) ++ contractCalls rest)
+
+/-- The typed traversal agrees with the original item traversal and projection. -/
+theorem contractCalls_eq (items : List Item) :
+    contractCalls items = callsAmong (ownCalls items) := by
+  induction items using ownCalls.induct with
+  | case1 => simp only [contractCalls, ownCalls, callsAmong, List.filterMap_nil]
+  | case2 _ _ ih => simpa only [contractCalls, ownCalls] using ih
+  | case3 made inside after rest ihInside ihRest =>
+    simp only [contractCalls, ownCalls, callsAmong, List.filterMap_cons, List.filterMap_append]
+    split <;> simp_all only [callsAmong, List.filterMap_nil, List.nil_append]
+
 /-- **A call tried in a transaction, with what had been done before it.** -/
 structure CallTried where
   /-- What code had done in the transaction when the call was made, in order, as far as it stood
@@ -216,7 +235,7 @@ def ByPosmToManager (sel : Nat) (made : Call) : Prop :=
 open Classical in
 /-- **The withdrawal's takes**: the position manager's calls of the manager's `take`. -/
 noncomputable def takesIn (run : Item) : List CallMade :=
-  (callsAmong (ownCalls [run])).filter fun c => decide (ByPosmToManager selTake c.call)
+  (contractCalls [run]).filter fun c => decide (ByPosmToManager selTake c.call)
 
 /-- **The withdrawal's payments**: the calls the manager's takes made, in order. -/
 noncomputable def paymentsIn (run : Item) : List CallMade :=
@@ -228,7 +247,7 @@ the calls the two contracts' own code made (`ownCalls`: what outside code did in
 looked at, so a position-manager frame entered from a token, a hook or a subscriber is not
 counted). In a withdrawal they are its removals; in an addition, its additions. -/
 noncomputable def liquidityCallsIn (run : Item) : List CallMade :=
-  (callsAmong (ownCalls [run])).filter fun c => decide (ByPosmToManager selModifyLiquidity c.call)
+  (contractCalls [run]).filter fun c => decide (ByPosmToManager selModifyLiquidity c.call)
 
 /-! ## 3. The payments -/
 
@@ -321,13 +340,13 @@ def EtherPaymentAnswers (r : Address) (gas depth : Nat) (c : CallMade) : Prop :=
 calls the two contracts made answers as asked (`TransferAnswers`). Nothing is asked of any other
 call. The calls are read from what was tried, so a `transfer` that reverts breaks this. -/
 def TokenPaysOut (B : RuleBook) (r : Address) (gas depth : Nat) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), TransferAnswers B r gas depth c
+  ∀ c ∈ contractCalls [run], TransferAnswers B r gas depth c
 
 /-- **The recipient's code takes ether in what a call tried**: every payment of ether to the
 recipient among the calls the two contracts made answers as asked (`EtherPaymentAnswers`). Nothing
 is asked of any other call. -/
 def EtherPaysOut (r : Address) (gas depth : Nat) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), EtherPaymentAnswers r gas depth c
+  ∀ c ∈ contractCalls [run], EtherPaymentAnswers r gas depth c
 
 /-! ## 5. The hash premise of a withdrawal -/
 
@@ -711,7 +730,7 @@ def LeftAlone (t : U256) (items : List Item) : Prop :=
 outside code called by the two contracts does (the subscriber being told of its removal, a token,
 the recipient). -/
 def LeftAloneInside (t : U256) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context → LeftAlone t c.inside
+  ∀ c ∈ contractCalls [run], ¬ Lp.Ours c.call.message.context → LeftAlone t c.inside
 
 /-- **No call reaches the position manager from the zero address**, in what code did. The position
 manager's own check lets a caller at the zero address act on any position with no approved
@@ -794,7 +813,7 @@ to outside code in it, from the world that call starts in to the world its calle
 It is asked call by call, not over the whole call, because a call that fails is undone as a whole:
 the balances go back, which no rule about a token's code speaks of. -/
 def KeepsRulesInside (B : RuleBook) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context →
+  ∀ c ∈ contractCalls [run], ¬ Lp.Ours c.call.message.context →
     RulesOver B c.call.start [.call c.call c.inside c.after] c.after
 
 /-- **The token's accounts are where it says, and hold code.** How it is settled: read, at the end
