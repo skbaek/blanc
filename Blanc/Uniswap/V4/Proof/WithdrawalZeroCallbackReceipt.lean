@@ -134,9 +134,9 @@ open PoolManager.GasModify (cw poolSlot sget tget freshZeroPositionMemory feeMul
 /-- The accounting facts of the actual zero-amount removal: what is owed to the walk, live
 liquidity, the two fee products within `int128`, and three distinct, empty transient slots.
 These are the leading conditions of `Lp.ZeroModifyContinuation`, without its take transfers. -/
-def Lp.ZeroRemovalOwed (W : World) (a : Address) (t : U256) (site : Frame.Running) (access : Nat) :
-    Prop :=
-  let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+def Lp.ZeroRemovalOwed (W : World) (a : Address) (t : U256) (site : Frame.Running) (access : Nat)
+    (o : Address := Posm.addr) : Prop :=
+  let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
     (Lp.vals W a t 0) site.state.machine.gasLeft access
   let C := child.message.context
   let V := child.checkpoint.world
@@ -149,7 +149,7 @@ def Lp.ZeroRemovalOwed (W : World) (a : Address) (t : U256) (site : Frame.Runnin
   let growth1 := PoolManager.insideWord V C.recipient base lo hi 2
   let key0 := currencyDeltaKey site.context (cw site.context 0x224)
   let key1 := currencyDeltaKey site.context (cw site.context 0x244)
-  Lp.ModifyOwed W a t 0 C ∧ liq ≠ 0 ∧
+  Lp.ModifyOwed W a t 0 C o ∧ liq ≠ 0 ∧
   (growth0 - sget V C (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
   (growth1 - sget V C (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
   key0 ≠ key1 ∧ key0 ≠ PoolManager.countSlotU256 ∧ key1 ≠ PoolManager.countSlotU256 ∧
@@ -168,7 +168,7 @@ consumes (`Lp.pair_finishRemoval`): both fee lanes posted at the take keys, the 
 the settlement, and its gas bounds. The child makes no call of its own, its two reply words
 coincide (so `zeroModifyReply_checks` supplies the reply checks), and it charges at most
 `75573`. Nothing about the takes, the posted credits, or another removal is assumed. -/
-theorem Lp.callback_zeroModify_settleQuiet {W : World} {a : Address} {t : U256} {recipient : Address}
+theorem Lp.callback_zeroModify_settleQuiet {W : World} {a o : Address} {t : U256} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
@@ -176,7 +176,7 @@ theorem Lp.callback_zeroModify_settleQuiet {W : World} {a : Address} {t : U256} 
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
     (rules : WalkRules site.context.block.fork) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
     let C := child.message.context
     let V := child.checkpoint.world
@@ -201,23 +201,23 @@ theorem Lp.callback_zeroModify_settleQuiet {W : World} {a : Address} {t : U256} 
     let charge := freshZeroPositionCharge V C + 52168 + accountDeltaGas (tget checkpoints C postKey0) high +
       accountDeltaGas (tget first C postKey1) low
     C.caller ≠ (Lp.poolKey W t).hooks → C.recipient = manager → C.calldata = Lp.modifyCalldata W t 0 →
-    V = Lp.callbackWorld W a →
+    V = Lp.callbackWorld W a o →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
     75573 ≤ child.message.gas →
-    Lp.ZeroRemovalOwed W a t site access →
+    Lp.ZeroRemovalOwed W a t site access o →
     NegativeModifyCallbackReceipt site child delta fees after charge ∧
       ChildKeeps child (CallView.CallsAre · []) ∧ delta = fees ∧ charge ≤ 75573 := by
   intro child C V base lo up slot liq in0 in1 fees delta high low events postKey0 postKey1
     checkpoints first after charge childCaller childRec childPacket childWorld spawn enough owedAll
   obtain ⟨owed, live, fits0, fits1, keys, count0, count1, empty0, empty1, emptyCount⟩ := owedAll
-  have installed : ((Lp.callbackWorld W a).state.get managerWord.toAddress).code = PoolManager.code := by
-    rw [Lp.callbackWorld_state, managerWord_toAddress, PoolManager.code_eq_managerCode]
+  have installed : ((Lp.callbackWorld W a o).state.get managerWord.toAddress).code = PoolManager.code := by
+    rw [Lp.callbackWorld_state W a o, managerWord_toAddress, PoolManager.code_eq_managerCode]
     exact hmgr
   have facts : PoolManager.GasModify.Facts V C := by
     rw [childWorld]
     exact Lp.modify_facts W a t 0 childPacket childCaller childRec quiet owed
   have hookWord : cw C 0x84 = (Lp.poolKey W t).hooks.toU256 :=
-    Lp.modify_cw W t 0 childPacket 0x84 4 _ (by decide +kernel) rfl
+    Lp.modify_cw W t 0 childPacket 0x84 4 _ rfl rfl
   have disabled : ((cw C 0x84).and PoolManager.mask160W).and 0x100 = 0 := by
     have off := quiet.2
     rw [← toAddress_toU256 (Lp.poolKey W t).hooks] at off
@@ -228,19 +228,19 @@ theorem Lp.callback_zeroModify_settleQuiet {W : World} {a : Address} {t : U256} 
   have callbackWord0 : cw site.context 0x224 = (Lp.poolKey W t).currency0.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_word t 0 _ _ recipient 0x224 17 _ (by decide +kernel) rfl
+    exact Lp.callback_word t 0 _ _ recipient 0x224 17 _ rfl rfl
   have callbackWord1 : cw site.context 0x244 = (Lp.poolKey W t).currency1.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_word t 0 _ _ recipient 0x244 18 _ (by decide +kernel) rfl
+    exact Lp.callback_word t 0 _ _ recipient 0x244 18 _ rfl rfl
   have modWord0 : cw C 0x4 = (cw site.context 0x224).and addrMask := by
     rw [callbackWord0, and_mask160_addr]
-    exact Lp.modify_cw W t 0 childPacket 0x4 0 _ (by decide +kernel) rfl
+    exact Lp.modify_cw W t 0 childPacket 0x4 0 _ rfl rfl
   have modWord1 : cw C 0x24 = (cw site.context 0x244).and addrMask := by
     rw [callbackWord1, and_mask160_addr]
-    exact Lp.modify_cw W t 0 childPacket 0x24 1 _ (by decide +kernel) rfl
+    exact Lp.modify_cw W t 0 childPacket 0x24 1 _ rfl rfl
   exact callback_zeroModify_settlesWithCreditsKeeps (r := site) (v := Lp.vals W a t 0)
-    (before := Lp.callbackWorld W a) (L := site.state.machine.gasLeft) (acc := access)
+    (before := Lp.callbackWorld W a o) (L := site.state.machine.gasLeft) (acc := access)
     rules siteStatic installed rfl spawn facts disabled enough live fits0 fits1 modWord0 modWord1
     keys count0 count1 empty0 empty1 emptyCount
 

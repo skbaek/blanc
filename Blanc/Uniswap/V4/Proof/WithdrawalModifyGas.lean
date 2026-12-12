@@ -124,8 +124,8 @@ theorem Lp.modify_req {ctx : CallContext} (W : World) (t : U256) (x : Nat)
     rw [hrec]
     decide +kernel
   exact ⟨hcode.trans PoolManager.code_eq_managerCode.symm, managerForks_walkRules hfork, hsize, hsel,
-    Lp.modify_cw W t x hcd 0x124 9 _ (by decide +kernel) rfl,
-    Lp.modify_cw W t x hcd 0x144 10 _ (by decide +kernel) rfl, hvalue, hstatic, hself⟩
+    Lp.modify_cw W t x hcd 0x124 9 _ rfl rfl,
+    Lp.modify_cw W t x hcd 0x144 10 _ rfl rfl, hvalue, hstatic, hself⟩
 
 /-! ### The head's tests, from the call data's shape and F5's premises -/
 
@@ -191,9 +191,9 @@ names is initialized (the price word the walk reads is not zero); the amount is 
 (its negation is an `int128`); and the token's range is ordered and inside the tick bounds. Each
 is a consequence of an invariant of the two contracts' books (a position that holds liquidity was
 accepted by `modifyLiquidity`), owed to the walk's caller. -/
-structure Lp.ModifyOwed (W : World) (a : Address) (t : U256) (x : Nat) (ctx : CallContext) :
-    Prop where
-  initialized : U256.eqCheck (priceWord (Lp.callbackWorld W a) ctx) 0 = 0x0
+structure Lp.ModifyOwed (W : World) (a : Address) (t : U256) (x : Nat) (ctx : CallContext)
+    (o : Address := Posm.addr) : Prop where
+  initialized : U256.eqCheck (priceWord (Lp.callbackWorld W a o) ctx) 0 = 0x0
   small : x ≤ 2 ^ 127
   ordered : (Lp.position W t).lo.val < (Lp.position W t).hi.val
   loMin : -887272 ≤ (Lp.position W t).lo.val
@@ -216,7 +216,7 @@ address does not ask for `beforeRemoveLiquidity`), and what is owed (`Lp.ModifyO
 theorem Lp.modify_facts {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
     (hcd : ctx.calldata = Lp.modifyCalldata W t x) (apart : ctx.caller ≠ (Lp.poolKey W t).hooks)
     (hrec : ctx.recipient = manager) (hquiet : Lp.NoRemovalHook (Lp.poolKey W t))
-    (O : Lp.ModifyOwed W a t x ctx) : Facts (Lp.callbackWorld W a) ctx := by
+    {o : Address} (O : Lp.ModifyOwed W a t x ctx o) : Facts (Lp.callbackWorld W a o) ctx := by
   have w0 := Lp.modify_cw W t x hcd 0x4 0 _ (by decide +kernel) rfl
   have w1 := Lp.modify_cw W t x hcd 0x24 1 _ (by decide +kernel) rfl
   have w2 := Lp.modify_cw W t x hcd 0x44 2 _ (by decide +kernel) rfl
@@ -244,7 +244,7 @@ theorem Lp.modify_facts {ctx : CallContext} (W : World) (a : Address) (t : U256)
     exact sub_self_word _
   · rw [w6, signextend_intW]
     exact sub_self_word _
-  · have h1 : tget (Lp.callbackWorld W a) ctx
+  · have h1 : tget (Lp.callbackWorld W a o) ctx
         0xc090fc4683624cfc3884e9d8de5eca132f2d0ec062aff75d43c0465d5ceeab23 = 0x1 := by
       unfold tget
       rw [hrec]
@@ -408,17 +408,16 @@ theorem Lp.withdrawGasFloorAt_bounds {M takePair G : Nat} (prefixGas : 78567 ≤
     exact hbase.trans (except64th_mono hsub)
   exact ⟨hG64, h2, h3⟩
 
-/-- **The removal's need within `M`**, for every modification child the withdrawal's callback can
-make (its caller the position manager, its recipient the manager, its call data the token's
-removal of `x`), entered from `Lp.callbackWorld W a`; and `M` lies between the priced prefix's costliest (`78567`)
-and the costliest branch. -/
-def Lp.ModifyWithin (W : World) (a : Address) (t : U256) (x M : Nat) : Prop :=
-  78567 ≤ M ∧ M ≤ 363165 ∧ ∀ C : CallContext, C.caller = Posm.addr → C.recipient = manager →
-    C.calldata = Lp.modifyCalldata W t x → negativeModifyBudget (Lp.callbackWorld W a) C ≤ M
+/-- **The removal's need within `M`.** For any call from the position owner `o` to the manager
+with the token's removal data for `x`, `M` covers the gas needed at `Lp.callbackWorld W a o`.
+It lies between the costliest priced prefix (`78567`) and the costliest branch. -/
+def Lp.ModifyWithin (W : World) (a : Address) (t : U256) (x M : Nat) (o : Address := Posm.addr) : Prop :=
+  78567 ≤ M ∧ M ≤ 363165 ∧ ∀ C : CallContext, C.caller = o → C.recipient = manager →
+    C.calldata = Lp.modifyCalldata W t x → negativeModifyBudget (Lp.callbackWorld W a o) C ≤ M
 
 /-- Every removal's need is within the costliest branch's `363165`. -/
-theorem Lp.modifyWithin_max (W : World) (a : Address) (t : U256) (x : Nat) :
-    Lp.ModifyWithin W a t x 363165 :=
+theorem Lp.modifyWithin_max (W : World) (a : Address) (t : U256) (x : Nat) (o : Address := Posm.addr) :
+    Lp.ModifyWithin W a t x 363165 o :=
   ⟨by decide, by decide, fun C _ _ _ => negativeModifyBudget_le _ C⟩
 
 theorem Lp.takePairBodyGas_ge (g0 g1 : Nat) :
@@ -456,8 +455,8 @@ theorem Lp.withdrawGasFloorAt_pairNeed {M g0 g1 G : Nat} (c0 : Address) (T0 : Na
 
 /-- `Lp.withdrawGasFloorAt_bounds` for a need within `M` and a take pair `P` of at least `4280`
 (the take pair's need `Lp.pairNeed`, or the uniform one). -/
-theorem Lp.ModifyWithin.floor_bounds {W : World} {a : Address} {t : U256} {x M P G : Nat}
-    (within : Lp.ModifyWithin W a t x M) (hgas : Lp.withdrawGasFloorAt M P ≤ G)
+theorem Lp.ModifyWithin.floor_bounds {W : World} {a o : Address} {t : U256} {x M P G : Nat}
+    (within : Lp.ModifyWithin W a t x M o) (hgas : Lp.withdrawGasFloorAt M P ≤ G)
     (pair : 4280 ≤ P := by
       first | with_reducible exact Lp.pairNeed_ge _ _ _ _ | with_reducible exact Lp.takePairBodyGas_ge _ _) :
     let floor := except64th (except64th (G - 4258) - 1190)
@@ -467,12 +466,12 @@ theorem Lp.ModifyWithin.floor_bounds {W : World} {a : Address} {t : U256} {x M P
   Lp.withdrawGasFloorAt_bounds within.1 within.2.1 pair hgas
 
 /-- The need of the modification child a callback makes, from `Lp.ModifyWithin`. -/
-theorem Lp.ModifyWithin.budget {W : World} {a : Address} {t : U256} {x M : Nat}
-    (within : Lp.ModifyWithin W a t x M) {child : Frame}
-    (caller : child.message.context.caller = Posm.addr)
+theorem Lp.ModifyWithin.budget {W : World} {a o : Address} {t : U256} {x M : Nat}
+    (within : Lp.ModifyWithin W a t x M o) {child : Frame}
+    (caller : child.message.context.caller = o)
     (recipient : child.message.context.recipient = manager)
     (packet : child.message.context.calldata = Lp.modifyCalldata W t x)
-    (world : child.checkpoint.world = Lp.callbackWorld W a) :
+    (world : child.checkpoint.world = Lp.callbackWorld W a o) :
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M := by
   rw [world]
   exact within.2.2 _ caller recipient packet
@@ -2010,8 +2009,8 @@ def Lp.NotifiedTakePairTail (site : Frame.Running) (child : Frame)
 parameterized by the post-settlement callback tail. -/
 def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Nat)
     (site : Frame.Running) (access : Nat)
-    (tail : Frame → World → U256 → Nat → Prop) : Prop :=
-  let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    (tail : Frame → World → U256 → Nat → Prop) (o : Address := Posm.addr) : Prop :=
+  let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
     (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
   let C := child.message.context
   let V := child.checkpoint.world
@@ -2086,7 +2085,7 @@ def Lp.NegativeModifyCore (W : World) (a : Address) (t : U256) (x min0 min1 : Na
     let old1 := tget w1 C key1
     let finalCharge := spent + 44724 + charge + 3217 +
       accountDeltaGas old0 high + accountDeltaGas old1 low
-    Lp.ModifyOwed W a t x C ∧
+    Lp.ModifyOwed W a t x C o ∧
     TickFacts V C ∧
     (U256.eqCheck (lowerSame V C) 0 ≠ 0 →
       (U256.signextend 2 (U256.signextend 2 (cw C 0xa4))).smod
@@ -2192,7 +2191,7 @@ restated at the modification child the tail is read at).  Within the gas the bra
 gas, `M` covering the priced prefix's costliest `78567` and the branch's need
 (`negativeModifyBudget`), the receipt's charge is at most `M`. -/
 theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
-    {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
+    {W : World} {a o : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
     (hx : 0 < x)
@@ -2202,17 +2201,17 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
     (sitePacket : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
     (rules : WalkRules site.context.block.fork) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
     child.message.context.caller ≠ (Lp.poolKey W t).hooks →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
-    child.checkpoint.world = Lp.callbackWorld W a →
+    child.checkpoint.world = Lp.callbackWorld W a o →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
     78567 ≤ M → M ≤ child.message.gas →
     negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
-    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
-    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access fun child' after low finalCharge =>
       ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
       (let C := child'.message.context
         let V := child'.checkpoint.world
@@ -2247,12 +2246,12 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
       takeKey1 ≠ PoolManager.countSlotU256 ∧
       (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
       after.state.get Posm.addr = W.state.get Posm.addr ∧
-      Lp.OthersKept manager (Lp.callbackWorld W a) after ∧
+      Lp.OthersKept manager (Lp.callbackWorld W a o) after ∧
       tail child' after (U256.signextend 0xf delta) finalCharge := by
   intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
-  have installed : ((Lp.callbackWorld W a).state.get managerWord.toAddress).code =
+  have installed : ((Lp.callbackWorld W a o).state.get managerWord.toAddress).code =
       PoolManager.code := by
-    rw [Lp.callbackWorld_state, managerWord_toAddress, PoolManager.code_eq_managerCode]
+    rw [Lp.callbackWorld_state W a o, managerWord_toAddress, PoolManager.code_eq_managerCode]
     exact hmgr
   unfold Lp.NegativeModifyCore at core
   let C := child.message.context
@@ -2334,10 +2333,9 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
     accountDeltaGas old0 high + accountDeltaGas old1 low
   have negIn : (U256.signextend 0xf (0 - (Lp.valsWith W a t x min0 min1).x)).toInt < 0 :=
     negativeInput_of_pos_small hx owed.small
-  have facts : Facts V C := by
-    change V = Lp.callbackWorld W a at childWorld
-    rw [childWorld]
-    exact Lp.modify_facts W a t x childPacket childCaller childRec quiet owed
+  have facts : Facts V C :=
+    Eq.mpr (congrArg (fun w => Facts w C) childWorld)
+      (Lp.modify_facts (ctx := C) W a t x childPacket childCaller childRec quiet owed)
   have hookWord : cw C 0x84 = (Lp.poolKey W t).hooks.toU256 :=
     Lp.modify_cw W t x childPacket 0x84 4 _ (by decide +kernel) rfl
   have disabled : ((cw C 0x84).and PoolManager.mask160W).and 0x100 = 0 := by
@@ -2345,14 +2343,12 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
     exact zeroCallback_afterHookDisabled _ quiet.2
   have loEq : lo = intW (Lp.position W t).lo.val := by
     dsimp only [lo]
-    rw [Lp.modify_cw W t x childPacket 0xa4 5 _ (by decide +kernel) rfl, signextend_intW]
+    rw [Lp.modify_cw W t x childPacket 0xa4 5 _ rfl rfl, signextend_intW]
   have upEq : up = intW (Lp.position W t).hi.val := by
     dsimp only [up]
-    rw [Lp.modify_cw W t x childPacket 0xc4 6 _ (by decide +kernel) rfl, signextend_intW]
-  have loHi : (Lp.position W t).lo.val ≤ 887272 := by
-    have := owed.ordered; have := owed.hiMax; clear budget prefixGas enough; omega
-  have upLo : -887272 ≤ (Lp.position W t).hi.val := by
-    have := owed.ordered; have := owed.loMin; clear budget prefixGas enough; omega
+    rw [Lp.modify_cw W t x childPacket 0xc4 6 _ rfl rfl, signextend_intW]
+  have loHi : (Lp.position W t).lo.val ≤ 887272 := le_trans (le_of_lt owed.ordered) owed.hiMax
+  have upLo : -887272 ≤ (Lp.position W t).hi.val := le_trans owed.loMin (le_of_lt owed.ordered)
   have loValid : U256.gtCheck (PoolManager.c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 := by
     rw [loEq]
     exact c164A_valid_of_tick_bounds _ owed.loMin loHi
@@ -2368,17 +2364,17 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
   have callbackWord0 : currency0 = (Lp.poolKey W t).currency0.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x224 17 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x224 17 _ rfl rfl
   have callbackWord1 : currency1 = (Lp.poolKey W t).currency1.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x244 18 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x244 18 _ rfl rfl
   have modWord0 : cw C 0x4 = currency0.and addrMask := by
     rw [callbackWord0, and_mask160_addr]
-    exact Lp.modify_cw W t x childPacket 0x4 0 _ (by decide +kernel) rfl
+    exact Lp.modify_cw W t x childPacket 0x4 0 _ rfl rfl
   have modWord1 : cw C 0x24 = currency1.and addrMask := by
     rw [callbackWord1, and_mask160_addr]
-    exact Lp.modify_cw W t x childPacket 0x24 1 _ (by decide +kernel) rfl
+    exact Lp.modify_cw W t x childPacket 0x24 1 _ rfl rfl
   have sameMemory : positionFeeEntryMemory C tickMemory = m := rfl
   obtain ⟨memorySize, _, _, _, _, word0, word1⟩ := positionFeeMemory_facts V C true
   have memoryPaid : m.size = 864 :=
@@ -2428,7 +2424,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
     exact Eq.mp (congrArg (fun w : World => tget w C key1 = 0) zeroPosting) unchanged
   have receipt :=
     PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeepsAt
-      (r := site) (v := Lp.valsWith W a t x min0 min1) (before := Lp.callbackWorld W a)
+      (r := site) (v := Lp.valsWith W a t x min0 min1) (before := Lp.callbackWorld W a o)
       (L := site.state.machine.gasLeft) (acc := access)
       (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
       rules siteStatic installed negIn spawned facts ticks lowerAligned upperAligned disabled
@@ -2443,7 +2439,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
       modWord0 modWord1 keys keyCount0 keyCount1 empty0 empty1 countEmpty
   have hdNeg : d.toInt.bmod (2 ^ 128) < 0 := by
     have hdw : cw C 0xe4 = intW (-(x : Int)) :=
-      Lp.modify_cw W t x childPacket 0xe4 7 _ (by decide +kernel) rfl
+      Lp.modify_cw W t x childPacket 0xe4 7 _ rfl rfl
     have hdeq : d = intW (-(x : Int)) := by
       dsimp only [d]
       rw [hdw, signextend_intW128 (by have := owed.small; omega) (by omega)]
@@ -2480,18 +2476,19 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
   have hStateV := modifyNegative_state_preserves V C childRec slot
     (positionLiquidityStoreWord old (positionLiquiditySum old d)) in0 in1 base lo up lower upper
     tick key (positionLiquidityStoreWord current new) key0 key1 high low
-  have hVState : V.state = W.state := by
-    change V = Lp.callbackWorld W a at childWorld
-    rw [childWorld, Lp.callbackWorld_state]
+  have entered : V = Lp.callbackWorld W a o := childWorld
+  have hVState : V.state = W.state :=
+    (congrArg World.state entered).trans (Lp.callbackWorld_state W a o)
   have hKept := modifyNegative_othersKept V C childRec slot
     (positionLiquidityStoreWord old (positionLiquiditySum old d)) in0 in1 base lo up lower upper
     tick key (positionLiquidityStoreWord current new) key0 key1 high low
   exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
     belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
     empty0, empty1, countEmpty, delta, fees, rfl, rfl, receipt.1, receipt.2, upperFits, lowerFits, upperOK,
-    lowerOK, keys, keyCount0, keyCount1, fun b => (hStateV.1 b).trans (by rw [hVState]),
-    hStateV.2.trans (by rw [hVState]),
-    fun r hr => (hKept r hr).trans (by rw [hVState, Lp.callbackWorld_state]), tailGoal⟩
+    lowerOK, keys, keyCount0, keyCount1,
+    fun b => (hStateV.1 b).trans (congrArg (fun s => (s.get b).code) hVState),
+    hStateV.2.trans (congrArg (fun s => s.get Posm.addr) hVState),
+    fun r hr => (hKept r hr).trans (congrArg (fun w => w.state.get r) entered), tailGoal⟩
 
 
 /-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
@@ -2559,7 +2556,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
       after.state.get Posm.addr = W.state.get Posm.addr ∧
       tail child' after (U256.signextend 0xf delta) finalCharge := by
   intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
-  refine (Lp.callback_negativeModify_settleKeepFeesQuietKept hx hmgr quiet siteStatic sitePacket
+  refine (Lp.callback_negativeModify_settleKeepFeesQuietKept (o := Posm.addr) hx hmgr quiet siteStatic sitePacket
     request.fork (quiet.caller_ne childCaller) childRec childPacket childWorld spawned prefixGas enough budget core).mono ?_
   rintro after low finalCharge ⟨delta, fees, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
     -, tl⟩
