@@ -24,7 +24,7 @@ private theorem nonce_at_tried_call {execution : TopLevel.Execution} {c : CallTr
       NonceAtLeast a n made.start.state) :
     NonceAtLeast a n c.made.call.start.state := by
   have seen := Proof.mem_everywhere_of_callsTried [] [allTried execution] member
-  simp only [allTried, ownCall, everywhere, List.append_nil, List.mem_cons] at seen
+  simp only [allTried, topCall, everywhere, List.append_nil, List.mem_cons] at seen
   rcases seen with own | inner
   · obtain ⟨eq, -, -⟩ := Item.call.inj own
     rw [eq]

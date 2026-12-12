@@ -61,7 +61,7 @@ theorem etherPays_of_behave_call {books : RuleBooks} {hist : History} {freshAt :
     {landing : BlockInProgress hist} {c : CallTried} {held : Holding} {ask : Ask} {depth : Nat}
     {G : Frame.Run.Node}
     (behave : CurrenciesBehave books hist freshAt landing c held ask depth
-      (PlainAt c.made.call.start ask.recipient))
+      (PlainAt c.made.call.start.state ask.recipient))
     (inside : c.made.inside = tried G.run) (start : c.made.call.start = G.start.state.world)
     (hfork : G.start.context.block.fork ∈ managerForks) (hmgr : ask.recipient ≠ manager)
     (notHead : c.made.call.message.target ≠ some ask.recipient) :

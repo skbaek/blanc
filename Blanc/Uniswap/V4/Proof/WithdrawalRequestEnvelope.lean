@@ -301,6 +301,6 @@ theorem withdrawal_ownCall_kept_eq_executionDid (execution : TopLevel.Execution)
     exact success
   have finished := Frame.finished_of_settlementCommits committed
   have kept := keeping_never_tried execution.run (fun _ h => by cases h; exact finished)
-  simp only [ownCall, CallMade.kept, executionDid, kept, success, ↓reduceIte]
+  simp only [ownCall, topCall, CallMade.kept, executionDid, kept, success, ↓reduceIte]
 
 end Blanc.V4.Headline

@@ -125,17 +125,29 @@ def Lp.ApprovedOrOwner (w : World) (a : Address) (t : U256) : Prop :=
 it (the low 160 bits of the lock word). -/
 def Lp.NoRequest (w : World) : Prop := bits (tload Posm.addr w Posm.lockSlot) 0 160 = 0
 
+/-- Decode the three words filed for a pool key. -/
+def Posm.decodeKey (w0 w1 w2 : Nat) : PoolKey :=
+  { currency0 := wordAddr w0
+    currency1 := wordAddr w1
+    fee := ⟨bits w1 160 24, Nat.mod_lt _ (Nat.two_pow_pos 24)⟩
+    tickSpacing := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits w1 184 24))
+    hooks := wordAddr w2 }
+
+/-- The position specified by a pool key and the token's packed record. -/
+def Posm.decodePosition (key : PoolKey) (info : Nat) (t : U256) : Pos where
+  key := key
+  owner := Posm.addr
+  lo := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits info 8 24))
+  hi := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits info 32 24))
+  salt := t
+
 /-- **The pool key the position manager has filed under a 200-bit id prefix**: the key it keeps
 under the first 25 bytes of a pool's id (`poolKeys[bytes25]`), in three words (`| currency0 |`,
 `| tickSpacing | fee | currency1 |`, `| hooks |`). -/
 def filedUnder (w : World) (idPrefix : Nat) : PoolKey :=
   let s := hashSlot (mapPre (wordOf (idPrefix * 2 ^ 56)) Posm.poolKeysBase) 0
-  let w1 := sload Posm.addr w ((s + 1) % 2 ^ 256)
-  { currency0 := wordAddr (sload Posm.addr w s)
-    currency1 := wordAddr w1
-    fee := ⟨bits w1 160 24, Nat.mod_lt _ (Nat.two_pow_pos 24)⟩
-    tickSpacing := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits w1 184 24))
-    hooks := wordAddr (sload Posm.addr w ((s + 2) % 2 ^ 256)) }
+  Posm.decodeKey (sload Posm.addr w s) (sload Posm.addr w ((s + 1) % 2 ^ 256))
+    (sload Posm.addr w ((s + 2) % 2 ^ 256))
 
 /-- The pool the token's record names: the key filed under its id's first 25 bytes, the prefix its
 record holds. -/
@@ -143,12 +155,8 @@ def Lp.poolKey (w : World) (t : U256) : PoolKey := filedUnder w (bits (Posm.info
 
 /-- The position the token's record names: in that pool, owned by the position manager, at the
 record's range, with the token id as salt. -/
-def Lp.position (w : World) (t : U256) : Pos where
-  key := Lp.poolKey w t
-  owner := Posm.addr
-  lo := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits (Posm.info w t) 8 24))
-  hi := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits (Posm.info w t) 32 24))
-  salt := t
+def Lp.position (w : World) (t : U256) : Pos :=
+  Posm.decodePosition (Lp.poolKey w t) (Posm.info w t) t
 
 /-- The token's currency on side `i` (`0` is native ether). -/
 def Lp.currency (w : World) (t : U256) (i : Fin 2) : Address :=
@@ -188,6 +196,41 @@ def Lp.hasSubscriber (w : World) (t : U256) : Bool := bits (Posm.info w t) 0 8 �
 /-- The token's subscriber. -/
 def Lp.subscriber (w : World) (t : U256) : Address :=
   wordAddr (sload Posm.addr w (hashSlot (Posm.tokenPre t Posm.subscriberBase) 0))
+
+/-! ### Account-proof reads
+
+These reads take a persistent state. The pool and position decoders are shared with
+the execution reads above. -/
+
+/-- The position manager's packed record at a state. -/
+def Posm.infoAt (s : State) (t : U256) : Nat :=
+  storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.infoBase) 0)
+
+/-- The recorded owner, or zero for a nonexistent token. -/
+def Lp.ownerAt (s : State) (t : U256) : Address :=
+  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0))
+
+/-- The key filed under the leading 200 bits of the record. -/
+def Lp.poolKeyAt (s : State) (t : U256) : PoolKey :=
+  let idPrefix := bits (Posm.infoAt s t) 56 200
+  let base := hashSlot (mapPre (wordOf (idPrefix * 2 ^ 56)) Posm.poolKeysBase) 0
+  let word := storageWord Posm.addr s
+  Posm.decodeKey (word base) (word ((base + 1) % 2 ^ 256)) (word ((base + 2) % 2 ^ 256))
+
+/-- The pool manager position that backs the token. -/
+def Lp.positionAt (s : State) (t : U256) : Pos :=
+  Posm.decodePosition (Lp.poolKeyAt s t) (Posm.infoAt s t) t
+
+/-- The liquidity recorded for that position. -/
+def Lp.liquidityAt (s : State) (t : U256) : Nat :=
+  positionLiquidityAt s (Lp.positionAt s t)
+
+/-- The low byte of the record indicates whether a subscriber is present. -/
+def Lp.hasSubscriberAt (s : State) (t : U256) : Bool := bits (Posm.infoAt s t) 0 8 ≠ 0
+
+/-- The address recorded separately for the subscriber. -/
+def Lp.subscriberAt (s : State) (t : U256) : Address :=
+  wordAddr (storageWord Posm.addr s (hashSlot (Posm.tokenPre t Posm.subscriberBase) 0))
 
 /-- A recipient the statement admits: neither contract, nor the two values the position manager
 rewrites (`1`, the caller; `2`, itself). -/

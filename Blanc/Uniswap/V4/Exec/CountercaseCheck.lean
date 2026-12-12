@@ -39,7 +39,7 @@ position is as read, `caller` may act on it (its owner, the address approved for
 of its owner), and both contracts are at rest. The old call statement read it at
 `c.made.call.start` with `caller = sentBy c.made.call`. -/
 def ReadyAtOld (w : World) (held : Holding) (caller : Address) : Prop :=
-  HeldAs w held ∧ Lp.ApprovedOrOwner w caller held.t ∧ Locked w ∧ Lp.NoRequest w
+  HeldAs w.state held ∧ Lp.ApprovedOrOwner w caller held.t ∧ Locked w ∧ Lp.NoRequest w
 
 /-- `ReadyAtOld`, decided. -/
 def readyAtOldB (w : World) (held : Holding) (caller : Address) : Bool :=

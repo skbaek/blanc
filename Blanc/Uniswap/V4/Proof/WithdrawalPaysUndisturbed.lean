@@ -162,7 +162,7 @@ theorem outside_executionDid_attempt (execution : TopLevel.Execution) :
   intro c member out made inside after seen
   unfold executionDid at member
   rw [callsAmong_ownCalls_call] at member
-  unfold attempt CallMade.attempt ownCall
+  unfold attempt CallMade.attempt topCall
   rw [callsAmong_ownCalls_call]
   rcases List.mem_cons.mp member with rfl | member
   · refine ⟨_, List.mem_cons_self, out, ?_⟩

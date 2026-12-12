@@ -56,7 +56,7 @@ theorem Current.enters (h : Current hist run root) (who : root.running.context.r
     entersToken usdc (ownCall root).made.call = true := by
   rw [(Frame.enterWith_run root.entered).2.1] at who
   have kind := h.proxy.depositOther.resolve_right (fun other => other who)
-  simp only [entersToken, ownCall, kind, h.target kind, who, Option.isNone_none, Bool.true_or,
+  simp only [entersToken, ownCall, topCall, kind, h.target kind, who, Option.isNone_none, Bool.true_or,
     and_self, decide_true]
 
 def rootUse (root : TopLevel.Execution) : Option Call :=

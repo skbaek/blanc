@@ -260,44 +260,44 @@ def execTransactionData (target : Address) (data signatures : Bytes) : Bytes :=
     wordOf 0 ++ wordOf 0 ++ wordOf 0 ++ wordOf 0 ++ wordOf 0 ++ wordOf 0 ++
     wordOf (320 + (Lp.abiBytes data).length) ++ Lp.abiBytes data ++ Lp.abiBytes signatures
 
-/-- **In world `w` account `a` is an owner of the Safe** (`isOwner(a)`). -/
-def IsSafeOwner (w : World) (safe a : Address) : Prop :=
-  a ≠ 0 ∧ a ≠ 1 ∧ wordAddr (sload safe w (hashSlot (mapPre (addrWord a) 2) 0)) ≠ 0
+/-- **In state `st` account `a` is an owner of the Safe** (`isOwner(a)`). -/
+def IsSafeOwner (st : State) (safe a : Address) : Prop :=
+  a ≠ 0 ∧ a ≠ 1 ∧ wordAddr (storageWord safe st (hashSlot (mapPre (addrWord a) 2) 0)) ≠ 0
 
-/-- **In world `w` owner `a` has approved hash `h`** (`approvedHashes(a, h)`). -/
-def HasApproved (w : World) (safe a : Address) (h : Nat) : Prop :=
-  sload safe w (hashSlot (mapPre (wordOf h) (hashSlot (mapPre (addrWord a) 8) 0)) 0) ≠ 0
+/-- **In state `st` owner `a` has approved hash `h`** (`approvedHashes(a, h)`). -/
+def HasApproved (st : State) (safe a : Address) (h : Nat) : Prop :=
+  storageWord safe st (hashSlot (mapPre (wordOf h) (hashSlot (mapPre (addrWord a) 8) 0)) 0) ≠ 0
 
-/-- **In world `w` the Safe is a Safe 1.4.1 with no guard.**
+/-- **In state `st` the Safe is a Safe 1.4.1 with no guard.**
 
 1. The code at its address is the proxy's.
 2. Its slot 0 names the 1.4.1 singleton.
 3. The code at the singleton's address is the singleton's.
 4. It has no guard. -/
-def IsPlainSafe (code : SafeCode) (w : World) (safe : Address) : Prop :=
-  w.state.getCode safe = code.proxy ∧ wordAddr (sload safe w 0) = safeSingleton ∧
-    w.state.getCode safeSingleton = code.singleton ∧ sload safe w safeGuardSlot = 0
+def IsPlainSafe (code : SafeCode) (st : State) (safe : Address) : Prop :=
+  st.getCode safe = code.proxy ∧ wordAddr (storageWord safe st 0) = safeSingleton ∧
+    st.getCode safeSingleton = code.singleton ∧ storageWord safe st safeGuardSlot = 0
 
-/-- **The signer stands behind hash `h`**, for a transaction sent by `sender`, in world `w`: an
+/-- **The signer stands behind hash `h`**, for a transaction sent by `sender`, in state `st`: an
 owner signing on chain is the sender or has approved the hash; an owner signing off chain gave a
 signature that recovers to it. -/
-def SafeSigner.Approves (w : World) (safe sender : Address) (h : Nat) : SafeSigner → Prop
-  | .approved owner => owner = sender ∨ HasApproved w safe owner h
+def SafeSigner.Approves (st : State) (safe sender : Address) (h : Nat) : SafeSigner → Prop
+  | .approved owner => owner = sender ∨ HasApproved st safe owner h
   | .signed owner v r s => RecoversTo h v r s owner
 
-/-- **In world `w` the signers carry the Safe's threshold for hash `h`, sent by `sender`.**
+/-- **In state `st` the signers carry the Safe's threshold for hash `h`, sent by `sender`.**
 
 1. There are as many signers as the Safe's threshold, and at least one.
 2. They are in ascending order of address, as the Safe asks.
 3. Each is an owner.
 4. Each stands behind the hash: by a signature made off chain, by being the sender, or by having
    approved the hash on chain. -/
-def SignersApprove (w : World) (safe sender : Address) (signers : List SafeSigner) (h : Nat) :
+def SignersApprove (st : State) (safe sender : Address) (signers : List SafeSigner) (h : Nat) :
     Prop :=
-  (signers.length = sload safe w 4 ∧ 0 < signers.length) ∧
-    signers.Pairwise (fun a b => a.owner.toU256.toNat < b.owner.toU256.toNat) ∧
-    (∀ a ∈ signers, IsSafeOwner w safe a.owner) ∧
-    ∀ a ∈ signers, a.Approves w safe sender h
+  (signers.length = storageWord safe st 4 ∧ 0 < signers.length) ∧
+    signers.Pairwise (fun a b => a.owner.toNat < b.owner.toNat) ∧
+    (∀ a ∈ signers, IsSafeOwner st safe a.owner) ∧
+    ∀ a ∈ signers, a.Approves st safe sender h
 
 /-- **A Safe, the transaction its owners sign, and the owners who sign it.** -/
 structure SafeSigning where
@@ -310,14 +310,14 @@ structure SafeSigning where
   /-- The owners who sign, each off chain or on chain, in ascending order of address. -/
   signers : List SafeSigner
 
-/-- **In world `w` the Safe is ready to execute the transaction signed**, sent by `sender`.
+/-- **In state `st` the Safe is ready to execute the transaction signed**, sent by `sender`.
 
 1. It is a Safe 1.4.1 with no guard, running the code named.
 2. Its nonce is the one the owners signed for.
 3. The signers carry its threshold for the hash signed. -/
-def SafeReadyIn (code : SafeCode) (w : World) (signing : SafeSigning) (sender : Address) : Prop :=
-  IsPlainSafe code w signing.safe ∧ sload signing.safe w 5 = signing.nonce ∧
-    SignersApprove w signing.safe sender signing.signers signing.hash
+def SafeReadyIn (code : SafeCode) (st : State) (signing : SafeSigning) (sender : Address) : Prop :=
+  IsPlainSafe code st signing.safe ∧ storageWord signing.safe st 5 = signing.nonce ∧
+    SignersApprove st signing.safe sender signing.signers signing.hash
 
 /-- **What is read of the Safe at the end of block `readAt`.** How it is settled: read, from the
 Safe's code and storage by account proofs; the signatures made off chain by running the recovery.
@@ -327,7 +327,7 @@ Safe's code and storage by account proofs; the signatures made off chain by runn
 def SafeReadAtBlockEnd (code : SafeCode) (hist : History) (readAt : Nat) (signing : SafeSigning)
     (sender : Address) : Prop :=
   ∃ inHist : readAt < hist.runs.length,
-    SafeReadyIn code (stateWorld hist.runs[readAt].post.state) signing sender ∧
+    SafeReadyIn code hist.runs[readAt].post.state signing sender ∧
       (hist.runs[readAt].post.state.getCode 1).size = 0
 
 /-- **What is read at past blocks' ends, for a position a Safe owns.** How it is settled: read.
@@ -388,7 +388,7 @@ def KeepsSafeReady (code : SafeCode) (signing : SafeSigning) (sender : Address)
     (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     RunsAs signing.safe made.message.context = true →
-    SafeReadyIn code made.start signing sender → SafeReadyIn code after signing sender
+    SafeReadyIn code made.start.state signing sender → SafeReadyIn code after.state signing sender
 
 /-- **The Safe is kept ready from the reading up to the transaction.** Its storage changes only in
 calls that run as the Safe, so this asks that none of them changes its singleton, guard, owners,
@@ -830,7 +830,7 @@ def v4_withdraws_through_alm_proxy_at (code : ByteArray) (gasFigure : Lp.GasFigu
       -- each of the pool's currencies behaves in it. The token.
       ForEachRequest c almProxy held ask (fun inner =>
         CurrenciesBehave books hist freshAt landing inner held ask depth
-          (PlainAt inner.made.call.start ask.recipient)) →
+          (PlainAt inner.made.call.start.state ask.recipient)) →
       -- where its removal starts, the principal meets the minima. Chosen.
       ForEachRequest c almProxy held ask (fun inner => MinimaMet held ask inner.made.attempt) →
       -- no call from the zero address, and the hash premises. Virtually certain.
@@ -862,11 +862,10 @@ Safe at `0x6cb5094cfe45ee97938702637478fe7146a8fa0f`, over the hash that transac
 owners. So `RecoversTo` is what a signature made by the Safe app satisfies (`v` was 27). -/
 
 open Jaune in
-#guard ((secp256k1.recover
+#guard (secp256k1.recover
     (0x8169af94545691d17c40bf17136281fb83ffb9c866843ac7f220cb603a9fc0ad : Nat).toU256 false
     (0xcbb7f802b68cf6955e8ce04efbcea847897d4aa83347dcb97277e152d191c831 : Nat).toU256
-    (0x2a476a54a4745c3e7d49c6d2fdbd2830a985f74ae577ddf5b13695a5ac2dc069 : Nat).toU256).map
-      (·.toU256.toNat)).any
+    (0x2a476a54a4745c3e7d49c6d2fdbd2830a985f74ae577ddf5b13695a5ac2dc069 : Nat).toU256).any
   (· ∈ [0x912167042a81806bb037ef12b07acadfa5afa50f, 0xa75739d08dae3c5ce18951776ac3642035bbe0a3,
     0xcad56fae244546d0a53e8afe285acd37a49e2760, 0x7f071693d0995de5ddbca6e468c07630ccced449,
     0x697dc983a570b5b8c119ead0e6c79eb4363a768e])

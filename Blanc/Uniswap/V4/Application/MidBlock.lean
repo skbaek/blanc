@@ -149,7 +149,7 @@ theorem tried_start_nonce {hist : History} (landing : BlockInProgress hist) {a :
     plain.1 hc hsender (transaction_admitted_sender_nonce admittedNext)
     (noDelegationHere tx List.mem_cons_self) hprep htop hex
   have seen := callsTried_mem [] [allTried execution] c member
-  simp only [allTried, ownCall, everywhere, List.append_nil, List.mem_cons] at seen
+  simp only [allTried, topCall, everywhere, List.append_nil, List.mem_cons] at seen
   rcases seen with same | inner
   · rw [Item.call.injEq] at same
     rw [same.1]

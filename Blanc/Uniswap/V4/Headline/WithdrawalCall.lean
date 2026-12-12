@@ -141,7 +141,8 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 /-- **Everything the transaction's call tried**, kept or not: the call itself, with what its code
 did and what the code of every call in it did, whether or not the call succeeded. -/
 def allTried (execution : TopLevel.Execution) : Item :=
-  .call (ownCall execution).made.call (ownCall execution).made.inside (ownCall execution).made.after
+  let c := topCall execution
+  .call c.call c.inside c.after
 
 /-- **The calls tried in a list of items**, each with what had been done before it, given what had
 been done before the list (`done`). -/
@@ -247,8 +248,8 @@ flag alone does not give it.
 It is `SubscriberSetAtBlockEnd` read where a call starts, in the same form: a read, phrased as the
 conclusion a history invariant tying the flag to the word would give, so that such an invariant
 can discharge it. -/
-def SubscriberSetAt (w : World) (held : Holding) : Prop :=
-  held.subscribed = true → Lp.subscriber w held.t ≠ 0
+def SubscriberSetAt (s : State) (held : Holding) : Prop :=
+  held.subscribed = true → Lp.subscriberAt s held.t ≠ 0
 
 /-- **Where call `c` starts the position is as read, `caller` owns it, both contracts are at
 rest, and no frame of the manager is in progress.** How it is settled: the caller, by a theorem
@@ -268,14 +269,15 @@ where the call starts.
    is not made from a hook that `initialize` calls, or from a token that `collectProtocolFees`
    calls or that `sync` reads, where the manager is locked too. -/
 def ReadyAt (c : CallTried) (held : Holding) (caller : Address) : Prop :=
-  HeldAs c.made.call.start held ∧ SubscriberSetAt c.made.call.start held ∧ caller = held.owner ∧
+  HeldAs c.made.call.start.state held ∧ SubscriberSetAt c.made.call.start.state held ∧
+    caller = held.owner ∧
     Locked c.made.call.start ∧ Lp.NoRequest c.made.call.start ∧ NoFrameInProgress manager c
 
-/-- **In world `w` account `r` is a plain account that has sent a transaction**: it has no code,
+/-- **In state `s` account `r` is a plain account that has sent a transaction**: it has no code,
 its nonce is not zero, and it is not a precompile under any of the manager's forks. Nothing can
 give such an account code before the transaction ends. -/
-def PlainAt (w : World) (r : Address) : Prop :=
-  (w.state.getCode r).size = 0 ∧ (w.state.get r).nonce ≠ 0 ∧
+def PlainAt (s : State) (r : Address) : Prop :=
+  (s.getCode r).size = 0 ∧ s.getNonce r ≠ 0 ∧
     ∀ f ∈ managerForks, r ∉ f.ruleSet.precompiles
 
 /-! ## 4. The conduct asked inside the call -/
@@ -498,7 +500,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
       KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt →
       -- Each of the pool's currencies behaves in this call, at the depth the caller leaves.
       CurrenciesBehave books hist freshAt landing c held ask depth
-        (PlainAt c.made.call.start ask.recipient) →
+        (PlainAt c.made.call.start.state ask.recipient) →
       -- Where the removal starts, the principal meets the request's minima. Chosen.
       MinimaMet held ask c.made.attempt →
       -- No call from the zero address, and the hash premises. Virtually certain.

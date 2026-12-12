@@ -19,7 +19,7 @@ theorem Tracks.of_visit {hist : History} {root : TopLevel.Execution} {F : Frame.
   | step before =>
     have attempted := v.everywhere_tried (step_did_tried F.run before listed)
     have seen : Item.step before ∈ everywhere [allTried root] := by
-      rw [allTried, ownCall, everywhere, everywhere, List.append_nil]
+      rw [allTried, topCall, everywhere, everywhere, List.append_nil]
       exact List.mem_cons_of_mem _ attempted
     exact List.mem_append_right _ (List.mem_filterMap.mpr
       ⟨Item.step before, mem_everywhere_append.mpr (Or.inr seen), input⟩)

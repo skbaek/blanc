@@ -151,7 +151,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     (ready : ReadyAt c held (sentBy c.made.call))
     (kept : KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt)
     (behave : CurrenciesBehave books hist freshAt landing c held ask depth
-      (PlainAt c.made.call.start ask.recipient))
+      (PlainAt c.made.call.start.state ask.recipient))
     (minimaMet : MinimaMet held ask c.made.attempt)
     (certain : CertainInside hist landing held c)
     (subscribed : held.subscribed = true) :

@@ -329,9 +329,10 @@ def heldAsB (w : World) (held : Holding) : Bool :=
     decide (Lp.poolKey w held.t = held.pool) && decide (Lp.liquidity w held.t = held.liquidity) &&
     decide (Lp.hasSubscriber w held.t = held.subscribed)
 
-theorem heldAsB_iff (w : World) (held : Holding) : heldAsB w held = true ↔ HeldAs w held := by
+theorem heldAsB_iff (w : World) (held : Holding) : heldAsB w held = true ↔ HeldAs w.state held := by
   unfold heldAsB HeldAs
   simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+  rfl
 
 /-- `NoFrameInProgress`, decided: no instruction of a call still running ran as `a`. -/
 def noFrameInProgressB (a : Address) (c : CallTried) : Bool :=
@@ -359,7 +360,7 @@ def subscriberSetAtB (w : World) (held : Holding) : Bool :=
   decide (held.subscribed = true → Lp.subscriber w held.t ≠ 0)
 
 theorem subscriberSetAtB_iff (w : World) (held : Holding) :
-    subscriberSetAtB w held = true ↔ SubscriberSetAt w held := by
+    subscriberSetAtB w held = true ↔ SubscriberSetAt w.state held := by
   unfold subscriberSetAtB SubscriberSetAt
   exact decide_eq_true_iff
 
@@ -380,7 +381,7 @@ def plainAtB (w : World) (r : Address) : Bool :=
   decide ((w.state.getCode r).size = 0 ∧ (w.state.get r).nonce ≠ 0 ∧
     ∀ f ∈ managerForks, r ∉ f.ruleSet.precompiles)
 
-theorem plainAt_of_check {w : World} {r : Address} (h : plainAtB w r = true) : PlainAt w r := by
+theorem plainAt_of_check {w : World} {r : Address} (h : plainAtB w r = true) : PlainAt w.state r := by
   unfold PlainAt; exact of_decide_eq_true h
 
 /-! ### The conduct -/

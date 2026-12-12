@@ -67,7 +67,7 @@ structure HoldingSlotsAgree (actual : World) : Prop where
 /-- The six authenticated slot reads suffice to transport the checked holding to the actual world. -/
 theorem heldAs_of_slots {actual : World} (slots : HoldingSlotsAgree actual)
     (checked : Withdrawal.heldAsB reading WidenedRequest.held = true) :
-    HeldAs actual WidenedRequest.held := by
+    HeldAs actual.state WidenedRequest.held := by
   let t := WidenedRequest.held.t
   have info : Posm.info actual t = Posm.info reading t := by
     unfold Posm.info

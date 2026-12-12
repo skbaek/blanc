@@ -19,7 +19,7 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.V4
 
 /-- **At the end of block `posmFreshAt` the manager holds no liquidity under the position
-manager's address**: in the world at that block's end, every position whose owner in the manager's
+manager's address**: in that block's final state, every position whose owner in the manager's
 books is the position manager (any pool key, any range, any salt) has liquidity zero.
 
 How it is settled: read, by an account proof of the manager at that block's end. On mainnet the
@@ -29,6 +29,6 @@ liquidity there. -/
 def ManagerEmptyForPosmAt (hist : History) (posmFreshAt : Nat) : Prop :=
   ∃ inHist : posmFreshAt < hist.runs.length,
     ∀ (key : PoolKey) (lo hi : TickIndex) (salt : U256),
-      positionLiquidity (stateWorld hist.runs[posmFreshAt].post.state) ⟨key, Posm.addr, lo, hi, salt⟩ = 0
+      positionLiquidityAt hist.runs[posmFreshAt].post.state ⟨key, Posm.addr, lo, hi, salt⟩ = 0
 
 end Blanc.V4.Headline

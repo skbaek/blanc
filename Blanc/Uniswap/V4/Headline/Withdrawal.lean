@@ -195,18 +195,18 @@ the payment breaks `TokenPaysOut`. -/
 noncomputable def CallMade.attempt (c : CallMade) : Item :=
   .call c.call (keeping Lp.Ours c.inside) c.after
 
-/-- **The transaction's own call**: its top-level call, with everything its code tried, kept or
-not. Nothing was done before it in the transaction. -/
-def ownCall (execution : TopLevel.Execution) : CallTried where
-  before := []
-  made :=
-    { call := ⟨none, execution.frame.message, true, execution.running.state.world, execution.settled⟩
-      inside := tried execution.run
-      after := settledWorld execution }
+/-- The transaction's top-level call, including everything its code tried. -/
+def topCall (execution : TopLevel.Execution) : CallMade where
+  call := ⟨none, execution.frame.message, true, execution.running.state.world, execution.settled⟩
+  inside := tried execution.run
+  after := settledWorld execution
 
-/-- **What the transaction's call tried** (`CallMade.attempt` of its own call). What the
-withdrawal did, in the conclusion, is read from `executionDid`, which lists what was kept. -/
-noncomputable def attempt (execution : TopLevel.Execution) : Item := (ownCall execution).made.attempt
+/-- The transaction tried its own call first, with nothing done before it. -/
+def ownCall (execution : TopLevel.Execution) : CallTried := ⟨[], topCall execution⟩
+
+/-- What the transaction tried, with outside calls accounted for as in `CallMade.attempt`.
+The conclusion reads what was kept from `executionDid`. -/
+noncomputable def attempt (execution : TopLevel.Execution) : Item := (topCall execution).attempt
 
 /-- **A call the position manager made to the manager**, selecting `sel`. -/
 def ByPosmToManager (sel : Nat) (made : Call) : Prop :=
@@ -440,19 +440,19 @@ structure Holding where
   /-- Whether it has a subscriber. -/
   subscribed : Bool
 
-/-- **In world `w` the position is held as `held` says**: it exists, and its owner, pool, liquidity
+/-- **In state `s` the position is held as `held` says**: it exists, and its owner, pool, liquidity
 and subscriber flag are `held`'s (`ownerOf(t)`, `getPoolAndPositionInfo(t)`,
 `getPositionLiquidity(t)`; the flag is the low byte of the position's info, which
 `getPoolAndPositionInfo(t)` returns with the pool). -/
-def HeldAs (w : World) (held : Holding) : Prop :=
-  held.owner ≠ 0 ∧ Lp.owner w held.t = held.owner ∧ Lp.poolKey w held.t = held.pool ∧
-    Lp.liquidity w held.t = held.liquidity ∧ Lp.hasSubscriber w held.t = held.subscribed
+def HeldAs (s : State) (held : Holding) : Prop :=
+  held.owner ≠ 0 ∧ Lp.ownerAt s held.t = held.owner ∧ Lp.poolKeyAt s held.t = held.pool ∧
+    Lp.liquidityAt s held.t = held.liquidity ∧ Lp.hasSubscriberAt s held.t = held.subscribed
 
 /-- **At the end of block `readAt` the position is held as `held` says.** Anyone can read it there
 and check the reading by account proofs of the two contracts' storage against the block's state
 root. -/
 def HeldAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : Prop :=
-  ∃ inHist : readAt < hist.runs.length, HeldAs (stateWorld hist.runs[readAt].post.state) held
+  ∃ inHist : readAt < hist.runs.length, HeldAs hist.runs[readAt].post.state held
 
 /-- **At the end of block `readAt`, a position with a subscriber has its subscriber's address
 recorded**: if the flag `held` reads is set, the position manager's subscriber word for the
@@ -461,7 +461,7 @@ when that word is zero, and the flag alone does not give it. (Added on 2026-12-1
 decision; a history invariant tying the flag to the word may replace it later.) -/
 def SubscriberSetAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : Prop :=
   held.subscribed = true → ∀ inHist : readAt < hist.runs.length,
-    Lp.subscriber (stateWorld hist.runs[readAt].post.state) held.t ≠ 0
+    Lp.subscriberAt hist.runs[readAt].post.state held.t ≠ 0
 
 /-- **A pool the statement covers**: its hook has no callback at removal time (bits 8 and 9 of
 its address are clear; a hook with one can refuse a removal), and neither of its currencies is one
@@ -584,7 +584,7 @@ theorem requestOf_eq_withdrawalWith (w : World) (held : Holding) (ask : Ask)
     (pool : Lp.poolKey w held.t = held.pool) (sub : held.subscribed = false) :
     requestOf held ask = Lp.withdrawalWith w held.t ask.amount ask.deadline ask.min0.val ask.min1.val
       ask.recipientWord := by
-  simp only [requestOf, sub, Bool.false_eq_true, if_false, removalCallWith, Lp.withdrawalWith, ← pool]
+  simp only [requestOf, sub, Bool.false_eq_true, ite_false, removalCallWith, Lp.withdrawalWith, ← pool]
   rfl
 
 /-- **The recipient fits.** Chosen. 1. It is neither contract, nor `1` or `2`. 2. If the request
@@ -869,7 +869,7 @@ has no code, and its nonce is not zero. An account proof against the block's sta
 both. -/
 def PlainAtBlockEnd (hist : History) (j : Nat) (a : Address) : Prop :=
   ∃ inHist : j < hist.runs.length, (hist.runs[j].post.state.getCode a).size = 0 ∧
-    (hist.runs[j].post.state.get a).nonce ≠ 0
+    hist.runs[j].post.state.getNonce a ≠ 0
 
 /-- **The recipient is a plain account and stays one**, so a payment of ether to it runs no code
 and cannot fail.
