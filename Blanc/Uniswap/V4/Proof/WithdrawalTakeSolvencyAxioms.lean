@@ -150,6 +150,12 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.tokenTake_committedReceipt
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Headline.paidAmounts_pair
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.TokenPaysOut.reached
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Headline.paidAsOwedAt_pair
   [propext, Classical.choice, Quot.sound]
 
