@@ -148,7 +148,7 @@ theorem claim_transfer_balance_body {T : Frame.Run.Node} {ctx : CallContext} {s 
   · intro _ s _ _ _ ⟨less, hst, hm, hw⟩ hs
     exact transfer_after_debit hs hst hm hw less
 
-private theorem c122_decode_run {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+theorem c122_claim_decode {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {sz ret : U256} {rest : List U256} {mem : Memory} {w : World} {o : Outcome}
     (hs : SFunc.RunP (StepIn T) cert.prog ctx s t_2d85_c122 o)
     (hst : s.stack = sz :: ret :: rest) (hm : s.memory.ByteEq mem) (hw : s.world = w) :
@@ -209,7 +209,7 @@ theorem c208_transfer_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.S
       have found : cert.prog[122]? = some t_2d85_c122 := rfl
       rw [found] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
-      exact c122_decode_run hs hst hm hw
+      exact c122_claim_decode hs hst hm hw
     · intro _ s _ _ _ ⟨_, hst, hm, hw⟩ hs
       have hmask : Bytes.toU256 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
           0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] = mask160 := rfl

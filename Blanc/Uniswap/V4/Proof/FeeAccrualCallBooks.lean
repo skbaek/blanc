@@ -1082,7 +1082,7 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof
 open Blanc.Lift.UniswapV4.PoolManager
 
-private theorem FrameEntryFacts.spineHasCode {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
+theorem FrameEntryFacts.spineHasCode_core {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
     (inSpine : w ∈ Frame.Run.spine F.run) : (w.start.state.world.state.get manager).code.size ≠ 0 := by
   change (w.start.state.world.state.getCode manager).size ≠ 0
   rw [facts.spineCode inSpine]
@@ -1136,7 +1136,7 @@ private theorem finishNode_managerKept {F w : Frame.Run.Node} (facts : FrameEntr
     {e : Frame.Exit} (exited : F.exit = .ok e) :
     AccountKept manager (nodeWorldN w) e.state.world := by
   have safe := code_spine_safe facts.entered.pc facts.executes w inSpine
-  have code := facts.spineHasCode inSpine
+  have code := facts.spineHasCode_core inSpine
   obtain ⟨_, eqExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F w).mpr inSpine
   have exitHere := eqExit.trans exited
   unfold IsFinishNode at finishes
@@ -1173,7 +1173,7 @@ private theorem retainedFrame_unlocked {hist : History} {block : Block.Run hist.
     intro facts finished retained
     have calls : SpineCallsKeepUnlocked F := by
       intro w inSpine isCall
-      have code := facts.spineHasCode inSpine
+      have code := facts.spineHasCode_core inSpine
       obtain ⟨_, eqExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F w).mpr inSpine
       rcases w with ⟨r, out, run⟩
       cases run with
@@ -1288,7 +1288,7 @@ private theorem retainedFrame_unlocked {hist : History} {block : Block.Run hist.
       have other : w.start.context.recipient ≠ manager := by
         rw [spine_context F.run w onSpine]
         exact managerRecipient
-      have kept := head_keeps manager w other (protected_of_code (facts.spineHasCode onSpine))
+      have kept := head_keeps manager w other (protected_of_code (facts.spineHasCode_core onSpine))
       unfold HeadKeeps at kept
       rw [head] at kept
       unfold nodeWorldN Unlocked
@@ -1504,7 +1504,7 @@ theorem manager_spineWalk {S : List Bytes}
             exact ⟨GX, priceX _, booksX⟩)
       obtain ⟨GM, booksM, effect⟩ := (segmentRulesDone F).fixedSeeds frame finished
         (allStaticProtectedKept F) sized start endAt (prior n) (unlock prev n start) (price _) related
-        facts.recipient (facts.spineHasCode (start.mem)) apart (current prev n m start) books
+        facts.recipient (facts.spineHasCode_core (start.mem)) apart (current prev n m start) books
       have priceM : KeepsPoolPrices S F.start.state.world (nodeWorldN m) :=
         fun key listed nonzero => effect.priceKept key listed (price key listed nonzero)
       have mMem := mem_spine_trans (start.mem) endAt.1
@@ -1623,7 +1623,7 @@ private theorem poolBooks_nonManagerSpine {S : List Bytes} {F : Frame.Run.Node} 
     have onSpine := List.mem_of_getElem? atPrior
     have edge := spine_next F.run i w m atPrior atIndex
     obtain ⟨G', books, price⟩ := ih w atPrior
-    have protect : w.start.state.world.state.Protected manager := protected_of_code (facts.spineHasCode onSpine)
+    have protect : w.start.state.world.state.Protected manager := protected_of_code (facts.spineHasCode_core onSpine)
     have after : ∃ G'', RelOn S (nodeWorldN m) G'' ∧ KeepsPoolPrices S (nodeWorldN w) (nodeWorldN m) := by
       rcases parentNext_head edge with ⟨pc, s, head, state⟩ | ⟨f, res, pc, s, head, _⟩ |
         ⟨f, cr, raw, pc, s, head, _⟩
@@ -1657,7 +1657,7 @@ private theorem frame_resumeBooks {S : List Bytes} {P : Item → Prop} {F : Fram
       ∀ G, RelOn S (nodeWorldN m) G →
         ∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u) := by
   intro m onSpine u resumes ran GM atM
-  have code := facts.spineHasCode onSpine
+  have code := facts.spineHasCode_core onSpine
   rcases m with ⟨r, out, run⟩
   cases run with
   | halt | callDoneEnd | callRanEnd => cases resumes
@@ -2211,7 +2211,7 @@ theorem retainedSegment_feeSpan {hist : History} {block : Block.Run hist.cfg}
   · rw [feeSegmentItems, ite_eq_right update]
     have keep := feeGrowth_nonUpdate (side := side) view.frame view.finished (allStaticProtectedKept F) facts.sized
       (feeSegmentStart view.frame start) finish
-      (priorFrameHashes_of_retained inHistory retained view.frame.runsAs listed) (facts.spineHasCode start.mem)
+      (priorFrameHashes_of_retained inHistory retained view.frame.runsAs listed) (facts.spineHasCode_core start.mem)
       apart (track start.mem) books update (includeListed idListed) (includeListed poolListed)
       (includeListed loListed) (includeListed hiListed) atStart atEnd
     refine ⟨[], rfl, ?_⟩
@@ -2783,7 +2783,7 @@ private theorem feeSpan_nonManager {F : Frame.Run.Node} {key : PoolKey} {side : 
           omega
         have after := ih _ shorter u rfl uMem
         have stepSpan : FeeSpan key side r (nodeWorldN w) (nodeWorldN u) (nodeItems w) := by
-          have protectedManager := protected_of_code (facts.spineHasCode member)
+          have protectedManager := protected_of_code (facts.spineHasCode_core member)
           by_cases ran : IsRanCall w = true
           · exact childSpan w member u next ran
           · have empty := nodeItems_noRan_credits key side (Bool.eq_false_iff.mpr ran)
@@ -2832,7 +2832,7 @@ theorem retainedFrame_feeSpan {hist : History} {block : Block.Run hist.cfg}
           (∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u)) ∧
           FeeSpan key side r (nodeWorldN m) (nodeWorldN u) (nodeItems m) := by
       intro m onSpine u resumes ran GM atM
-      have code := facts.spineHasCode onSpine
+      have code := facts.spineHasCode_core onSpine
       rcases m with ⟨running, out, run⟩
       cases run with
       | halt | callDoneEnd | callRanEnd => cases resumes
@@ -3472,9 +3472,9 @@ private theorem retainedFrame_positionTicksLive
         intro prev n m segment t tracked positive atEnd w inside
         by_cases selector : calldataSelector F.start.context.calldata = 0x5a6bcfda
         · exact modifyGross inHistory separated retained frame finished facts.sized segment.start segment.finish
-            (facts.spineHasCode segment.start.mem) selector poolListed tracked positive atEnd w inside
+            (facts.spineHasCode_core segment.start.mem) selector poolListed tracked positive atEnd w inside
         · have same := retainedSegment_nonModify_tickGross inHistory separated retained frame finished
-            segment.start segment.finish (facts.spineHasCode segment.start.mem) selector poolListed tracked w inside
+            segment.start segment.finish (facts.spineHasCode_core segment.start.mem) selector poolListed tracked w inside
           exact same.symm ▸ positive
       · have books := poolBooks_nonManagerSpine facts recipient resumeBooks initial
         exact ⟨fun v member => PositionTicksLive.of_books listed (holdsAt v member)
@@ -3487,7 +3487,7 @@ private theorem retainedFrame_positionTicksLive
     have afterNext {u : Frame.Run.Node} (resumes : v.parentNext = some u) : PositionTicksLive x (nodeWorldN u) :=
       atSpine.1 u (mem_spine_trans member (by
         rw [spine_of_parentNext_some resumes]; exact List.mem_cons_of_mem _ (spine_self_mem u)))
-    have code := facts.spineHasCode member
+    have code := facts.spineHasCode_core member
     rcases v with ⟨r, out, run⟩
     cases run with
     | halt | next | callDoneEnd | callRanEnd =>

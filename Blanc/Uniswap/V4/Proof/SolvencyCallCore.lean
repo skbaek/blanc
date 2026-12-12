@@ -33,12 +33,6 @@ open Classical
 theorem wordsEq_symm {w w' : World} (h : WordsEq w w') : WordsEq w' w :=
   ⟨fun k => (h.1 k).symm, fun k => (h.2 k).symm⟩
 
-theorem FrameEntryFacts.spineHasCode_core {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
-    (inSpine : w ∈ Frame.Run.spine F.run) : (w.start.state.world.state.get manager).code.size ≠ 0 := by
-  change (w.start.state.world.state.getCode manager).size ≠ 0
-  rw [facts.spineCode inSpine]
-  exact managerCode_size_ne
-
 theorem FrameEntryFacts.frameSized_core {F : Frame.Run.Node} (facts : FrameEntryFacts F) :
     FrameSized F :=
   ⟨facts.calldata.trans (by decide), frame_spine_reply_length_lt facts.noStateGas
