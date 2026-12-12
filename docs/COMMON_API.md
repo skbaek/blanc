@@ -5888,6 +5888,12 @@ every shared module with its own summary and the branches that cite it.
   addresses. `Checks.replayKept` is the builder consumer of these checks.
   Whole-history budgets and joint-run coupling are checked by the builder
   applicability consumer described above; nontrivial activity remains separate.
+- For a call listed anywhere in a frame's attempted trace,
+  [TriedCallSites](../Blanc/Chain/TriedCallSites.lean) provides
+  `CallView.tried_call_item`. It recovers the spawning frame, site, caller,
+  message and [CallKeepRun](../Blanc/Lift/CallKeepRun.lean) evidence for the
+  actual child. The site inherits any property passed to every entered child.
+  Use `CallView.tried_call_site` when just the sender and message suffice.
 - When a frame's trace lists exactly one direct call, `CallView.callItem_of_site` identifies its
   caller, message and child execution at any spawn site a prefix reaches.
   `CallView.callItem_at_site` also locates the item immediately after that instruction in the trace.

@@ -1,3 +1,4 @@
+import Blanc.Lift.Usdc.Impl.GasTransfer
 import Blanc.Uniswap.V4.Usdc.PaymentInput
 import Blanc.Lift.CallKeepRun
 
@@ -14,16 +15,6 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.V4.Headline
 open Blanc.Lift.Usdc.Proxy.Payment
 open Blanc.Lift.Usdc.Impl.Payment (balanceWord budget)
 
-/-- The implementation walk, independent of the proxy's dispatch and settlement. -/
-def Implementation : Prop :=
-  ∀ {ctx : CallContext} {W : World} {y : Address} {x : U256} {s : Frame.State} {G : Nat},
-    Blanc.Lift.Usdc.Impl.Payment.Request ctx W y x → Sh W s [] Memory.empty G 0 →
-    budget ctx W y ≤ G →
-    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished (U256.toBytes 1) out)))) ∧
-      G ≤ out.machine.gasLeft + budget ctx W y ∧
-      out.world.transientStorage = W.transientStorage ∧
-      (balanceWord ctx out.world y).toNat = (balanceWord ctx W y).toNat + x.toNat
-
 theorem usdc_ordinary : ∀ f ∈ managerForks, ¬ f.ruleSet.isPrecompile usdc := by decide +kernel
 
 theorem accepted : Lp.Accepted (U256.toBytes 1) := by
@@ -31,9 +22,9 @@ theorem accepted : Lp.Accepted (U256.toBytes 1) := by
 
 variable {r : Address} {gas depth : Nat} {c : CallMade} {f : Frame}
 
-theorem answers (body : Implementation)
+theorem answers
     (item : CallItemOf f c.call c.inside) (msg : f.message = c.call.message)
-    (address : f.message.codeAddress = some usdc)
+    (entered : enter f = .run (Frame.entered f f.startState f.checkpoint.world))
     (fork : WalkRules f.message.context.block.fork) (recent : f.message.context.block.fork ∈ managerForks)
     (code : f.message.context.code = Blanc.Lift.Usdc.Proxy.code)
     (big : f.message.gas + 4000 < 2 ^ 256)
@@ -49,11 +40,10 @@ theorem answers (body : Implementation)
   obtain ⟨⟨_, _, _, caller, kind⟩, ⟨_, recp⟩, _, mutable, zero, cd⟩ := managerCall
   change c.call.message.context.recipient = usdc at recp
   rw [← msg] at caller kind recp mutable zero cd paid deep
-  have enterEq := enter_call kind zero address (usdc_ordinary _ recent)
   rcases item with ⟨_, nope, _⟩ | ⟨_, cr, raw, actual, starts, world, result, _⟩
-  · rw [enterEq] at nope
+  · rw [entered] at nope
     cases nope
-  rw [enterEq] at starts
+  rw [entered] at starts
   cases starts
   have h : Sh c.call.start (f.entered f.startState f.checkpoint.world).state [] Memory.empty f.message.gas 0 := by
     rw [world]
@@ -71,7 +61,8 @@ theorem answers (body : Implementation)
     (U256.length_toBytes _)
   obtain ⟨out, ⟨ran⟩, ⟨untouched, credited⟩, cost⟩ := walk (by
     intro t g enough _ shape
-    obtain ⟨out, run, spent, preserved, added⟩ := body implReq shape enough
+    obtain ⟨out, run, spent, preserved, added⟩ :=
+      Blanc.Lift.Usdc.Impl.Payment.transfer implReq shape enough
     rw [word_eq (ctx := delegated f.message.context c.call.start) recp, word_eq (ctx := delegated f.message.context c.call.start) recp] at added
     exact ⟨out, run, ⟨preserved, added⟩, spent⟩)
   have exits := Frame.Run.exit_unique actual ran
