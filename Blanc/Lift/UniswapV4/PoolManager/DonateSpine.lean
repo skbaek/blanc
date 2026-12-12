@@ -497,12 +497,6 @@ def donateNoFinEntries : List Nat := [62, 139, 195]
 def donateNoFinMask : List Bool := maskOfList cert.prog.length donateNoFinEntries
 theorem donateNoFin_ok : entriesNoFin cert.prog donateNoFinMask = true := by decide +kernel
 
--- Retain the original public spellings for the donation proof.
-export Blanc.Lift (noRet entriesNoRet)
-namespace SFunc.RunSpine
-export Blanc.Lift.SFunc.RunSpine (noRet_some_false)
-end SFunc.RunSpine
-
 def donateRevertMask : List Bool := maskOfList cert.prog.length [195]
 theorem donateRevert_noRet_ok : entriesNoRet cert.prog donateRevertMask = true := by decide +kernel
 

@@ -6,6 +6,7 @@ namespace Blanc.V4.Usdc.Upgrade
 
 open Jaune Blanc.Chain Blanc.Lift
 open Blanc.Lift.SolcStringStore Blanc.Lift.SolcStringDecode Blanc.V4.Headline
+open Blanc.Lift.SolcPush (tag byte)
 
 variable {F : Frame.Run.Node} {c : Cert} {n : Nat} {f g : SFunc} {mask : List Bool}
 

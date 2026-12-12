@@ -12,6 +12,7 @@ the interval cleared on the basis of the actual old header. -/
 namespace Blanc.Lift.SolcStringStore
 
 open Jaune Blanc.Chain
+open Blanc.Lift.SolcPush (tag byte)
 
 structure Tags where
   long : UInt8 × UInt8
@@ -24,8 +25,6 @@ structure Tags where
   kLoop : Nat
   kClr : Nat
   kClrLoop : Nat
-
-export Blanc.Lift.SolcPush (tag byte)
 
 variable (t : Tags)
 

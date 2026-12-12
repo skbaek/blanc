@@ -24,7 +24,7 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Headline Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager (cert cert_check t_0000_c0)
 open Blanc.Lift.UniswapV4.PositionManager.MulticallData (elem elemPtr multicallFrame)
-open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bytes_window_skip bytes_window_all)
+open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bytes_window_skip)
 
 /-- A window of exactly the middle list's length, at its start. -/
 theorem window_mid (A W B : Bytes) : (A ++ (W ++ B)).sliceD A.length W.length 0 = W := by

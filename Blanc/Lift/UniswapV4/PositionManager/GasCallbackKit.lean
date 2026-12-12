@@ -163,7 +163,7 @@ def missedCB : List (Bytes × Bytes) := GasEntry.missed.take 27
 
 theorem missedCB_ok : GasEntry.chainOk 0x91dd7346 0x28 missedCB = true := by decide +kernel
 
-theorem missedCB_end : GasEntry.chainEnd 0x28 missedCB = 0x150 := by decide +kernel
+theorem missedCB_end : GasDispatch.chainEnd 0x28 missedCB = 0x150 := by decide +kernel
 
 theorem missedCB_length : missedCB.length = 27 := rfl
 

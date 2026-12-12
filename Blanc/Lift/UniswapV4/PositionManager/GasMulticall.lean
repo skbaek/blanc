@@ -36,7 +36,6 @@ namespace Blanc.Lift.UniswapV4.PositionManager.GasMulticall
 
 open Jaune Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie)
-open Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe (extends_of_inside)
 
 variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
 
@@ -53,8 +52,6 @@ theorem bytes_window_skip (A B : Bytes) (m n : Nat) (d : UInt8) :
   unfold List.sliceD
   rw [List.drop_append, List.drop_eq_nil_of_le (by omega), List.nil_append,
     Nat.add_sub_cancel_left]
-
-export _root_.Blanc.Lift (bytes_window_all)
 
 /-! ### The bundle's call data -/
 

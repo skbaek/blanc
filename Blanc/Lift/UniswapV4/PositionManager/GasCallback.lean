@@ -177,7 +177,7 @@ theorem tail_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (Rd 
   exact k _ _ (by omega) (by omega) h19
 
 /-- **From pc `0` to the owner comparison** (pc `0x32d6`, `4538` gas): the prologue, the selector
-read, the twenty-seven comparisons of the dispatcher that miss (`GasEntry.chain_miss`), and the
+read, the twenty-seven comparisons of the dispatcher that miss (`GasDispatch.chain_miss`), and the
 head. -/
 theorem to_owner_test {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
     (F : Facts v) (h : Sh W s [] Memory.empty G 0) (hg : 4538 ≤ G)
@@ -189,7 +189,7 @@ theorem to_owner_test {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W 
       (hm3 v) G' 4538 → Reach ⟨0x32d6, ctx, s'⟩ P) :
     Reach ⟨0, ctx, s⟩ P := by
   refine pre0 R h (by omega) fun s1 h1 => ?_
-  refine GasEntry.chain_miss (S := []) R.code (by simp only [List.length_nil]; omega) missedCB
+  refine GasDispatch.chain_miss (S := []) R.code (by simp only [List.length_nil]; omega) missedCB
     0x28 54 s1 missedCB_ok h1 (by rw [missedCB_length]; omega) fun s2 h2 => ?_
   rw [missedCB_end]
   rw [missedCB_length] at h2

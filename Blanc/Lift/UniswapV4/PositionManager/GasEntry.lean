@@ -20,6 +20,7 @@ The walk's state `Sh` and its per-family steps are `Blanc/Lift/GasWalk.lean`'s, 
 namespace Blanc.Lift.UniswapV4.PositionManager.GasEntry
 
 open Jaune Blanc.Lift
+open Blanc.Lift.GasDispatch (chain_miss chainEnd)
 
 variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
 
@@ -63,8 +64,6 @@ theorem prologue {s : Frame.State} {G : Nat} (hc : ctx.code = code)
   refine h8.jumpi_taken hc (pc := 0xd) (by decide +kernel) guard_word jd22
     (by omega) (fun s9 h9 => ?_) (t := 0x22) (c' := 42) (ht := by decide) (hc' := rfl)
   exact k s9 h9
-
-export _root_.Blanc.Lift.GasDispatch (chain_miss chainEnd)
 
 /-- The position manager's dispatcher checks against its lifted code. -/
 abbrev chainOk := GasDispatch.chainOk code
