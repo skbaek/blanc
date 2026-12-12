@@ -1,3 +1,4 @@
+import Blanc.Lift.LocatedWordStore
 import Blanc.Uniswap.V4.Usdc.V1MintBody
 import Blanc.Uniswap.V4.Usdc.V2Guards
 import Blanc.Uniswap.V4.Usdc.V2TransferBody
@@ -16,6 +17,17 @@ open Blanc.Lift.Usdc.ImplV2 (t_20c0_c44)
 variable {c : Cert} {F x y : Frame.Run.Node} {target : Address}
   {u v p quota amount d : U256} {rest : List U256} {w : World}
 
+/-- The observed minter quota write. -/
+def Quota (F : Frame.Run.Node) (before after : World) : Prop :=
+  (mapPre (addrWord F.start.context.caller) 13, 0) ∈ usdcFrameRefs F ∧
+    ∃ value, LocatedWordStore F usdc (hashSlot (mapPre (addrWord F.start.context.caller) 13) 0)
+      value before after
+
+theorem Quota.effect {after : World} (h : Quota F w after) :
+    V1QuotaEffect F F.start.context.caller w after := by
+  obtain ⟨seen, value, write⟩ := h
+  exact ⟨seen, value, write.toWordStore⟩
+
 /-- The final quota store and two logs are shared by V2 through V2.2. -/
 theorem quotaStore {remaining : U256}
     (hs : SFunc.RunSpine c x t_20c0_c44 (some y))
@@ -24,7 +36,7 @@ theorem quotaStore {remaining : U256}
       d :: rest)
     (hw : x.start.state.world = w) :
     LocatedReturn F (fun r => (∃ b, r.start.state.stack = b :: rest) ∧
-      V1QuotaEffect F F.start.context.caller w r.start.state.world) x (some y) := by
+      Quota F w r.start.state.world) x (some y) := by
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_20c0_c44 at hs
   step_to_hash
@@ -33,9 +45,9 @@ theorem quotaStore {remaining : U256}
       readMapping x.start.state.memory F.start.context.caller.toU256 13) ?_
   intro nx hs hc hst hm hw seen
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw
+  refine LocatedReturn.storeAt hs hc hst hm hw
     (hashSlot_zero (mapPre (addrWord F.start.context.caller) 13)).symm ?_
-  intro nx post hs hc hst hm hw written
+  intro nx post hs hc hst hm hw written site
   rw [asUsdc] at written
   step_spine_all
   refine LocatedReturn.logThree hs hc hst hm hw ?_
@@ -48,7 +60,7 @@ theorem quotaStore {remaining : U256}
   intro r ended _ out _ world _ last same
   cases Option.some.inj (ended.symm.trans same)
   rw [world]
-  exact ⟨⟨_, out⟩, frameHashSeen (beq_iff_eq.mpr asUsdc) seen, _, written⟩
+  exact ⟨⟨_, out⟩, frameHashSeen (beq_iff_eq.mpr asUsdc) seen, _, written, _, site⟩
 
 structure Tags where
   minter : UInt8 × UInt8
@@ -152,7 +164,7 @@ private theorem storeBalance {credit : U256}
   intro loc last eq
   obtain ⟨out, updated⟩ := quotaStore cont back asUsdc returned kept loc last eq
   exact ⟨out, post, ⟨written.writes, written.other⟩, frameHashSeen (beq_iff_eq.mpr asUsdc) seen,
-    updated⟩
+    updated.effect⟩
 
 private theorem storeSupply {total : U256}
     (arith : Arithmetic c t.addIndex t.subIndex)

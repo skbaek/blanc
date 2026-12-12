@@ -27,13 +27,13 @@ def IsMinter (F : Frame.Run.Node) : Prop :=
 /-- Keep the role test and the exact addition, before the final quota update. -/
 def Issued (F : Frame.Run.Node) (target : Address) (amount : U256) (w : World) : Prop :=
   IsMinter F ∧ ∃ mid post balance,
-    WordStore usdc 11 (sload usdc F.start.state.world 11 + amount.toNat) F.start.state.world mid ∧
-    Store F target balance mid post ∧ V1QuotaEffect F F.start.context.caller post w ∧
+    LocatedWordStore F usdc 11 (sload usdc F.start.state.world 11 + amount.toNat) F.start.state.world mid ∧
+    Store F target balance mid post ∧ RawMint.Quota F post w ∧
     (11 ≠ v1BalanceSlot target → balance = usdcToken.balance F.start.state.world target + amount.toNat)
 
 theorem Issued.mint (effect : Issued F target amount w) : Mint F w := by
   obtain ⟨_, mid, post, balance, written, store, quota, added⟩ := effect
-  refine ⟨target, post, ⟨mid, _, balance, written, store, ?_⟩, quota⟩
+  refine ⟨target, post, ⟨mid, _, balance, written.toWordStore, store, ?_⟩, RawMint.Quota.effect quota⟩
   intro diff
   rw [added diff]
   omega
@@ -50,8 +50,8 @@ private theorem mintStores {total : U256}
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_21b5_c53 at hs
   step_spine_all
-  refine LocatedReturn.store hs hc hst hm hw (show (Bytes.toU256 [11]).toNat = 11 from rfl) ?_
-  intro nx mid hs hc hst hm hw first
+  refine LocatedReturn.storeAt hs hc hst hm hw (show (Bytes.toU256 [11]).toNat = 11 from rfl) ?_
+  intro nx mid hs hc hst hm hw first site
   rw [asUsdc] at first
   step_spine_all
   refine LocatedReturn.call hs hc hst hw ?_
@@ -80,8 +80,8 @@ private theorem mintStores {total : U256}
   obtain ⟨_, returned, kept⟩ := v22Arithmetic.sub got run stack world
   intro loc last eq
   obtain ⟨out, updated⟩ := RawMint.quotaStore cont back asUsdc returned kept loc last eq
-  rw [increase] at first
-  refine ⟨out, role, mid, _, _, first, second, updated, ?_⟩
+  rw [increase] at first site
+  refine ⟨out, role, mid, _, _, ⟨first, _, site⟩, second, updated, ?_⟩
   intro diff
   have same : usdcWord mid target = usdcWord F.start.state.world target :=
     first.other _ (Nat.mod_lt _ (by decide)) (Ne.symm diff)
