@@ -16,7 +16,8 @@ open Blanc.Lift.Usdc.ImplV2 (t_20c0_c44)
 variable {c : Cert} {F x y : Frame.Run.Node} {target : Address}
   {u v p quota amount d : U256} {rest : List U256} {w : World}
 
-private theorem quotaStore {remaining : U256}
+/-- The final quota store and two logs are shared by V2 through V2.2. -/
+theorem quotaStore {remaining : U256}
     (hs : SFunc.RunSpine c x t_20c0_c44 (some y))
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
     (hst : x.start.state.stack = remaining :: quota :: u :: v :: p :: amount :: target.toU256 ::
