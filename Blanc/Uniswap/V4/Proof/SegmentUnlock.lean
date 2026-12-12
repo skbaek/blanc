@@ -26,7 +26,7 @@ private theorem unlock_words_segment {F n m : Frame.Run.Node} {prev : Option Fra
     (start : ∀ c, pendingOf c F.start.context (startSpawnN prev) = 0)
     (pending : ∀ c, pendingOf c F.start.context (nodeSpawn m) = 0)
     (allowance : ∀ c, openedAllow c F.start.context (nodeSpawn m) = 0) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   let T := S ++ segPreN n m
   have count : deltaCount (nodeWorldN m) = deltaCount (nodeWorldN n) :=
     words.other _ (hashSlot_lt _ _) (by decide +kernel)
@@ -45,10 +45,10 @@ private theorem unlock_words_segment {F n m : Frame.Run.Node} {prev : Option Fra
   have oldCount := nonzeroDeltas_extend (S' := T) (fun _ hx => List.mem_append_left _ hx)
     (fun x hx notOld => fresh x ((List.mem_append.mp hx).resolve_left notOld) notOld)
   refine ⟨_, relOn_sload words.persistent extended, ?_⟩
-  refine ⟨?_, fun c _ e => Or.inl ⟨sync.symm.trans e, reserve⟩, fun _ => ⟨kept, count⟩,
+  refine ⟨⟨?_, fun c _ e => Or.inl ⟨sync.symm.trans e, reserve⟩, fun _ => ⟨kept, count⟩,
     fun hu hl => ⟨lock, relock hu hl, kept⟩, fun c h => (h (pending c)).elim, ?_, ?_,
     fun k _ _ => words.persistent k,
-    fun key _ h => by unfold sqrtPrice slot0; rwa [words.persistent]⟩
+    fun key _ h => by unfold sqrtPrice slot0; rwa [words.persistent]⟩, .kept kept⟩
   · intro c
     have hb := book_kept_deltas words.persistent kept (extendGhost S G) c
     rw [pending c, allowance c, start c]
@@ -216,7 +216,7 @@ private theorem unlock_segment_words {F n m : Frame.Run.Node} {prev : Option Fra
 
 /-- Every segment of the deployed manager's public `unlock` obeys the accounting rule. -/
 theorem segmentRulesAt_unlock {F : Frame.Run.Node}
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0x48c89491) : SegmentRulesAt F := by
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x48c89491) : SessionRulesAt F := by
   intro S prev n m G frame fin _ sized start finish _ _ _ _ _ code apart fresh parse related
   obtain ⟨lock, words, relock, startSp, pending, allowance⟩ :=
     unlock_segment_words sel frame fin sized start finish code

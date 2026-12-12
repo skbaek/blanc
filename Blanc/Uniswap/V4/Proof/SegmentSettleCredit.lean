@@ -71,7 +71,7 @@ theorem settlement_call_segment {F n m : Frame.Run.Node} {prev : Option Frame.Ru
     (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   obtain ⟨_, post, fin, paid, run, abi, _, _, funding⟩ := manager_settle_funding frame finished sized entry
   obtain ⟨last, tail, halt⟩ := settle_posting_terminal run abi
   have different : m ≠ last := fun eq => by
@@ -233,7 +233,7 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   let T := S ++ segPreN n m
   obtain ⟨extended, entryBook⟩ := extend_segment_book_of_words fresh parse rel (WordsEq.refl _)
   obtain ⟨count, lock, kept, nonzero, outside⟩ := effect.funding.accounting apart
@@ -249,7 +249,8 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
     exact h
   refine ⟨_, relOn_sload persistent extended, ⟨?_, ?_, fun h => (effect.unlocked h).elim,
     fun _ h => (afterUnlocked h).elim, fun _ _ => afterUnlocked, ?_, ?_, fun k _ _ => persistent k,
-    fun key _ h => by unfold sqrtPrice slot0; rwa [persistent]⟩⟩
+    fun key _ h => by unfold sqrtPrice slot0; rwa [persistent]⟩,
+    .single kept effect.observed effect.posted (fun _ _ => rfl)⟩
   · intro c
     have signed : paid.toInt = paid.toNat := toInt_of_toNat_lt (by have := effect.bound; omega)
     have sum := accountDelta_signed_sum apart effect.observed effect.posted c
@@ -274,7 +275,7 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
 /-- Both public settlement selectors satisfy every segment accounting rule. -/
 theorem segmentRulesAt_settlement {F : Frame.Run.Node}
     (entry : managerSelectorWord F.start.context = Nat.toU256 0x11da60b4 ∨
-      managerSelectorWord F.start.context = Nat.toU256 0x3dd45adb) : SegmentRulesAt F := by
+      managerSelectorWord F.start.context = Nat.toU256 0x3dd45adb) : SessionRulesAt F := by
   intro S prev n m G frame finished _ sized start finish _ _ _ _ _ code apart fresh parse rel
   cases flag : IsCallNode m with
   | true => exact settlement_call_segment frame finished sized entry start finish flag code fresh parse rel

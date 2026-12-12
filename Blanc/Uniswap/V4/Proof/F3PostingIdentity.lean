@@ -88,4 +88,37 @@ theorem ClearWorldEffect.point {target currency : Address}
     unfold delta
     rw [effect.other _ (hashSlot_lt _ _) distinct count]
 
+/-- If a listed balance changes during a segment, the segment supplies either
+a checked, bounded series of postings naming this account and currency, or
+a direct clear of this account's credit. The same list gives the exact net change. -/
+theorem AccountedDeltas.changed (steps : AccountedDeltas T w w')
+    (apart : PreApart (T ++ constantPres)) (read : deltaPre x c ∈ T)
+    (change : delta w' x c ≠ delta w x c) :
+    (∃ before after L, DeltasKept T w before ∧ Postings before L after ∧ PostingsListed T L ∧
+      L.length ≤ 4 ∧ DeltasKept T after w' ∧
+      delta w' x c = delta w x c + (L.map (Posting.contribution x c)).sum ∧
+      ∃ p ∈ L, p.target = x ∧ p.cur = c ∧ p.amount ≠ 0) ∨
+    (ClearWorldEffect x c w w' ∧ delta w' x c = 0) := by
+  cases steps with
+  | @posted before after L start posted listed bound finish =>
+    have cell := mem_deltaPresOf_of read (a := x) (c := c) rfl
+    have left : delta before x c = delta w x c := by
+      unfold delta
+      rw [start _ cell]
+    have right : delta w' x c = delta after x c := by
+      unfold delta
+      rw [finish _ cell]
+    refine Or.inl ⟨before, after, L, start, posted, listed, bound, finish, ?_,
+      Postings.changed apart posted listed read ?_⟩
+    · rw [right, Postings.point apart posted listed read, left]
+    · rwa [right, ← left] at change
+  | @cleared target currency written effect =>
+    have point := effect.point apart written read
+    by_cases same : x = target ∧ c = currency
+    · rw [ite_eq_left same] at point
+      obtain ⟨rfl, rfl⟩ := same
+      exact Or.inr ⟨effect, point⟩
+    · rw [ite_eq_right same] at point
+      exact (change point).elim
+
 end Blanc.V4.Proof

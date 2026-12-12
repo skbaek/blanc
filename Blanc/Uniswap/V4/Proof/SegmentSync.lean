@@ -69,17 +69,17 @@ theorem SyncWords.segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node
     (synced : ∀ c, c ≠ 0 → syncedCurrency (nodeWorldN m) = c →
       ∃ sp amount, startSpawnN prev = some sp ∧ IsStaticBalanceQuery F.start.context c sp ∧
         decodedWord? sp.result = some amount ∧ syncedReserve (nodeWorldN m) = amount) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   let T := S ++ segPreN n m
   obtain ⟨extended, bookAt⟩ := extend_segment_book_of_words fresh parse rel (WordsEq.refl _)
   obtain ⟨count, lock, kept, filterEq, outside⟩ := words.accounting apart
   have oldCount := nonzeroDeltas_extend (S' := T) (fun _ hx => List.mem_append_left _ hx)
     (fun x hx notOld => fresh x ((List.mem_append.mp hx).resolve_left notOld) notOld)
   refine ⟨_, relOn_sload words.persistent extended, ?_⟩
-  refine ⟨?_, fun c hc hs => Or.inr (synced c hc hs), fun _ => ⟨kept, count⟩, ?_, ?_, ?_,
+  refine ⟨⟨?_, fun c hc hs => Or.inr (synced c hc hs), fun _ => ⟨kept, count⟩, ?_, ?_, ?_,
     fun k hk ha => ⟨words.persistent k, outside k hk ha⟩,
     fun k _ _ => words.persistent k,
-    fun key _ h => by unfold sqrtPrice slot0; rwa [words.persistent]⟩
+    fun key _ h => by unfold sqrtPrice slot0; rwa [words.persistent]⟩, .kept kept⟩
   · intro c
     have hb := book_kept_deltas words.persistent kept (extendGhost S G) c
     rw [noPending c]

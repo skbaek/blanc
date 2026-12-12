@@ -66,7 +66,7 @@ theorem sync_stop_segment {F stop n m : Frame.Run.Node} {prev : Option Frame.Run
 
 theorem sync_native_segment {F stop : Frame.Run.Node}
     (run : SFunc.RunSpine cert stop (.last .stop) none) (quiet : QuietPrefix F stop)
-    (store : SyncStore manager syncedCurrencySlotU256 0 F.start.state.world stop.start.state.world) : SegmentRulesAt F := by
+    (store : SyncStore manager syncedCurrencySlotU256 0 F.start.state.world stop.start.state.world) : SessionRulesAt F := by
   intro S prev n m G _ _ _ _ start finish _ _ _ _ _ _ apart fresh parse rel
   obtain ⟨rfl, same, last, no⟩ := sync_stop_segment run quiet start finish
   subst n
@@ -97,7 +97,7 @@ theorem sync_native_segment {F stop : Frame.Run.Node}
 or manager storage word moves on its single segment. -/
 theorem segmentRulesAt_sync_native {F : Frame.Run.Node}
     (sel : managerSelectorWord F.start.context = Nat.toU256 0xa5841194)
-    (native : Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0) = 0) : SegmentRulesAt F := by
+    (native : Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0) = 0) : SessionRulesAt F := by
   intro S prev n m G frame finished static sized start finish pri keep kp ps rcp code apart fresh parse rel
   rcases manager_sync_path frame finished sized sel with ⟨stop, run, quiet, store⟩ | ⟨nz, _⟩
   · exact sync_native_segment run quiet store S prev n m G frame finished static sized start finish pri keep kp ps rcp

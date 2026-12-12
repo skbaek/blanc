@@ -58,7 +58,7 @@ private def selectorClosed (sel : U256) : Bool :=
     sel == Nat.toU256 0xf3cd914c || sel == Nat.toU256 0x5a6bcfda
 
 private theorem rules_of_closed {F : Frame.Run.Node} (closed : selectorClosed (managerSelectorWord F.start.context) = true) :
-    SegmentRulesAt F := by
+    SessionRulesAt F := by
   simp only [selectorClosed, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at closed
   rcases closed with ((((((((((((((((((((getter | perm) | clear) | controller) | owner) | claimTransfer) |
     claimTransferFrom) | feeProto) | feeLP) | collectFees) | sync) | settle) | settleFor) | take) | donate) | init) | mint) | burn) | unlock) | swap) | modify)
@@ -97,10 +97,10 @@ def remainingSegmentSelectors : List U256 := managerSelectors.filter (fun sel =>
 /-- Accounting for every remaining accepted selector suffices for every manager frame. -/
 theorem segmentRules_of_remaining
     (remaining : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
-      managerSelectorWord F.start.context ∈ remainingSegmentSelectors → SegmentRulesAt F) :
-    SegmentRulesDone := by
+      managerSelectorWord F.start.context ∈ remainingSegmentSelectors → SessionRulesAt F) :
+    ∀ F, SessionRulesAt F := by
   intro F S prev n m G frame ok static sized start stop prior keep keepPrice starts recipients code apart fresh parse related
-  have covered : SegmentRulesAt F := by
+  have covered : SessionRulesAt F := by
     by_cases closed : selectorClosed (managerSelectorWord F.start.context) = true
     · exact rules_of_closed closed
     · apply remaining F frame ok sized
@@ -114,11 +114,42 @@ theorem segmentRules_of_remaining
 theorem remainingSegmentSelectors_eq_nil : remainingSegmentSelectors = [] := by
   decide +kernel
 
-/-- **Every completed manager frame obeys the segment accounting rule**: the walk side's
-hypothesis of the solvency and fee-accrual statements, for the deployed bytecode. -/
-theorem segmentRulesDone : SegmentRulesDone :=
+/-- All successful manager segments retain the checked per-account postings. -/
+theorem sessionRulesDone : ∀ F, SessionRulesAt F :=
   segmentRules_of_remaining fun _ _ _ _ mem => by
     rw [remainingSegmentSelectors_eq_nil] at mem
     exact absurd mem (List.not_mem_nil)
+
+/-- **Every completed manager frame obeys the segment accounting rule**: the walk side's
+hypothesis of the solvency and fee-accrual statements, for the deployed bytecode. -/
+theorem segmentRulesDone : SegmentRulesDone :=
+  fun F => (sessionRulesDone F).solvency
+
+/-- The deployed manager, from the start of any successful segment up to
+its next external call or return. The accounting exposes a single witness
+for all listed cells, the exact count and the book inequality together. -/
+theorem session_accounting (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node)
+    (n m : Frame.Run.Node) (G : Ghost)
+    (frame : ManagerFrame F) (ok : Frame.rawFinished F.exit = true)
+    (static : AllStaticProtectedKept F) (sized : FrameSized F)
+    (start : SegStartDone F prev n) (stop : SegEndN n m)
+    (prior : PriorFrameHashes F n S) (keep : PriorCallsKeepUnlocked F prev n)
+    (price : PriorKeepsPrice F n S) (starts : PriorStartsRelated F n)
+    (recipients : Blanc.Chain.RecipientOK F.start) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
+    (apart : PreApart (S ++ segPreN n m ++ constantPres))
+    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
+    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
+    (related : RelOn S (nodeWorldN n) G) (count : deltaCount (nodeWorldN n) = nonzeroDeltas S (nodeWorldN n)) :
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' ∧
+      SessionCount (S ++ segPreN n m) (nodeWorldN m) := by
+  obtain ⟨G', rel, effect⟩ := sessionRulesDone F S prev n m G frame ok static sized start stop prior keep
+    price starts recipients code apart fresh parse related
+  have fits := count_fits (S ++ segPreN n m) (nodeWorldN m)
+    (preApart_sub apart fun _ hx => List.mem_append_left _ hx)
+  refine ⟨G', rel, effect, ?_, fits⟩
+  have change := effect.count
+  rw [count] at change
+  have word : deltaCount (nodeWorldN m) < 2 ^ 256 := tload_lt _ _ _
+  omega
 
 end Blanc.V4.Proof

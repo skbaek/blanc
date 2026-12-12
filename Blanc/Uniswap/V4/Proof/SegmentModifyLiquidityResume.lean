@@ -210,7 +210,7 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
       (freshR : FreshZero S (segPreN resumed m) (nodeWorldN resumed))
       (parseR : ParseZero S (S ++ segPreN resumed m) (nodeWorldN resumed))
       (relR : RelOn S (nodeWorldN resumed) G) :
-      ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+      ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
     have apartR : PreApart (S ++ segPreN resumed m ++ constantPres) := seg ▸ apart
     obtain ⟨ne, nf, nj, r, off, len, liq, c0, c1, x, y, z, pd, Wf, Wc, J⟩ := joinAt endR.1 endR.2.1
     have ahead : m ∈ Frame.Run.spine nj.run := J.path.boundary endR.1 endR.2.1
@@ -276,7 +276,7 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
         unfold syncedCurrency
         rw [world, transientN]
       refine ⟨G1, posting_tail_effect (L := []) rel1 bookN transientN (show Postings _ [] _ from world)
-        (fun _ h => nomatch h) unlockedN (fun c => ?_) (fun k lt free => world ▸ persistentN k lt free)
+        (fun _ h => nomatch h) (by decide) unlockedN (fun c => ?_) (fun k lt free => world ▸ persistentN k lt free)
         (fun key base nz => world ▸ priceN key base nz) apart fresh⟩
       have pending := packet.pending_side (ctx := F.start.context) frame.runsAs cur0 cur1 c
       rw [← spawn2] at pending
@@ -304,7 +304,7 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
         rw [show nodeWorldN m = m.start.state.world from rfl,
           chain.const apart chainListed "Currency" (Or.inr (Or.inl rfl))]
         rw [show nj.start.state.world = nodeWorldN nj from rfl, transientN]
-      refine ⟨G1, posting_tail_effect rel1 bookN transientN chain chainListed unlockedN (fun c => ?_)
+      refine ⟨G1, posting_tail_effect rel1 bookN transientN chain chainListed le_rfl unlockedN (fun c => ?_)
         (fun k lt free => (chain.sload k).trans (persistentN k lt free))
         (fun key base nz => by
           unfold sqrtPrice slot0
@@ -318,7 +318,7 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
   -- the segment after the after-hook call
   have afterSeg {c : Frame.Run.Node} (hprev : prev = some c) (cR : c ∈ Frame.Run.spine resumed.run)
       (kind : (IsRanCall c = true ∧ c.parentNext = some n) ∨ (IsDoneCall c = true ∧ c = n)) :
-      ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+      ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
     have cF : c ∈ Frame.Run.spine F.run := mem_spine_trans resumedF cR
     have cCall : IsCallNode c = true := by
       rcases kind with ⟨ran, _⟩ | ⟨done, _⟩
@@ -417,7 +417,7 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
       unfold syncedCurrency syncedCurrencySlot
       rw [show nodeWorldN m = m.start.state.world from rfl,
         chain.const apart chainListed "Currency" (Or.inr (Or.inl rfl)), words.2]
-    refine posting_segment_effect words chain chainListed unlockedN (fun a => ?_) apart fresh parse rel
+    refine posting_segment_effect words chain chainListed le_rfl unlockedN (fun a => ?_) apart fresh parse rel
     have pending := packet.pending_side (ctx := F.start.context) frame.runsAs cur0 cur1 a
     rw [postedSum_liquidityPostings_side distinct _ _ sum a, noSpawn, hprev]
     change _ ≤ (pendingOf a F.start.context (nodeSpawn c) : ℚ) + _
@@ -502,13 +502,13 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
         freshR parseR (relOn_words words rel)
     · exact afterSeg hprev nR (Or.inr ⟨done, rfl⟩)
 
-/-- **Every finished `PoolManager.modifyLiquidity` frame satisfies `SegmentRulesAt F`**, given the
+/-- **Every finished `PoolManager.modifyLiquidity` frame satisfies `SessionRulesAt F`**, given the
 body's store refinement from the frame entry (`ModifyLiquidityRefines`) and from the node resuming
 after an enabled before hook (`ModifyLiquidityRefinesB`): `segmentRulesAt_modifyLiquidity_of` with
 the resumed segments of `modifyLiquidityResumeRules_of`. -/
 theorem segmentRulesAt_modifyLiquidity_ofB {F : Frame.Run.Node} (refine : ModifyLiquidityRefines)
     (refineB : ModifyLiquidityRefinesB) (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) :
-    SegmentRulesAt F :=
+    SessionRulesAt F :=
   segmentRulesAt_modifyLiquidity_of refine (modifyLiquidityResumeRules_of refineB sel) sel
 
 end Blanc.V4.Proof

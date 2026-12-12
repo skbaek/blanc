@@ -112,7 +112,7 @@ theorem claimPermission_segment_frame {F n m : Frame.Run.Node} {prev : Option Fr
 /-- Both deployed ERC-6909 permission selectors satisfy the completed segment accounting rule. -/
 theorem segmentRulesAt_claimPermission {F : Frame.Run.Node}
     (selector : ClaimPermissionSelector (calldataSelector F.start.context.calldata)) :
-    SegmentRulesAt F := by
+    SessionRulesAt F := by
   intro S prev n m G frame finished _ _ start finish _ _ _ _ _ code apart fresh parse related
   have writes := claimPermission_segment_frame (S := S) frame finished selector start finish code
   refine claimPermission_segment writes.persistent (fun k => ?_) ?_ writes.noSpawn apart fresh parse related

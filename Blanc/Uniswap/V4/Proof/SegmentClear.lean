@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.SegmentParseInput
+import Blanc.Uniswap.V4.Proof.SessionPostings
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
 
 /-! The accounting consequence of clearing a nonnegative caller delta and decrementing its count. -/
@@ -6,17 +6,6 @@ import Blanc.Uniswap.V4.Proof.SolvencyDrop
 namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.V4
-
-/-- The world effect of a successful `clear`, including the count's zero-amount case. -/
-structure ClearWorldEffect (target currency : Address) (w w' : World) : Prop where
-  unlocked : Unlocked w
-  persistent : ∀ k, sload manager w' k = sload manager w k
-  oldDelta : tload manager w (hashSlot (deltaPre target currency) 0) < 2 ^ 127
-  newDelta : tload manager w' (hashSlot (deltaPre target currency) 0) = 0
-  count : ((deltaCount w' : Int) - (deltaCount w : Int)) % 2 ^ 256 =
-    (-(if tload manager w (hashSlot (deltaPre target currency) 0) = 0 then 0 else 1) : Int) % 2 ^ 256
-  other : ∀ k < 2 ^ 256, k ≠ hashSlot (deltaPre target currency) 0 → k ≠ countSlot →
-    tload manager w' k = tload manager w k
 
 theorem mem_constantPres_of_name (s : String)
     (hs : s ∈ (["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"] : List String)) :
@@ -166,7 +155,7 @@ theorem ClearWorldEffect.segment {F m : Frame.Run.Node} {target currency : Addre
     (written : deltaPre target currency ∈ S ++ segPreN F m)
     (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
     (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F)) (related : RelOn S (nodeWorldN F) G) :
-    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S none F m G G' := by
+    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SessionEffect F S none F m G G' := by
   obtain ⟨related', bookLe⟩ := effect.book_le apart written fresh parse related
   have keepsConst (s : String) (hs : s = "Unlocked" ∨ s = "Currency" ∨ s = "ReservesOf") :
       tload manager (nodeWorldN m) (stringSlot s) = tload manager (nodeWorldN F) (stringSlot s) := by
@@ -186,7 +175,8 @@ theorem ClearWorldEffect.segment {F m : Frame.Run.Node} {target currency : Addre
   refine ⟨_, related', ⟨?_, ?_, fun h => False.elim (effect.unlocked h),
     fun _ h => False.elim (endUnlocked h), fun _ _ => endUnlocked, effect.segment_count apart written fresh,
     ?_, fun k _ _ => effect.persistent k,
-    fun key _ h => by unfold sqrtPrice slot0; rwa [effect.persistent]⟩⟩
+    fun key _ h => by unfold sqrtPrice slot0; rwa [effect.persistent]⟩,
+    .cleared written effect⟩
   · intro c
     have noCredit : 0 ≤ creditStatic F none F (nodeWorldN F) (nodeWorldN m) c := by
       unfold creditStatic startSpawnN

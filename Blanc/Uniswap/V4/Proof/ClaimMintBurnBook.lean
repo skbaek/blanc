@@ -283,7 +283,7 @@ theorem ClaimMintBurnWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   let T := S ++ segPreN n m
   let w := nodeWorldN n
   let w' := nodeWorldN m
@@ -292,7 +292,8 @@ theorem ClaimMintBurnWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option
   have bookAtStart : ∀ c, book T w (extendGhost S G) c = book S w G c :=
     fun c => book_extend G hsub hf parse c
   have rel' : RelOn T w' (extendGhost S G) := effect.rel apart fresh parse related
-  refine ⟨extendGhost S G, rel', ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨extendGhost S G, rel', ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+    .single (fun _ _ => rfl) effect.deltaHashed effect.posting (fun _ _ => rfl)⟩
   · intro c
     have hpend0 : (pendingOf c F.start.context (nodeSpawn m) : ℚ) = 0 := by
       simp only [finish, pendingOf, Int.cast_zero]

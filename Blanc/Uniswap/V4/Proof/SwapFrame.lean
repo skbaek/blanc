@@ -10,8 +10,8 @@ and the accrued-fee word of the currency paid in (`SwapWrites`). This module rea
 world frames (the internal swap's `SwapCoreFrame`, the protocol credit's `SwapProtocolCredit`, and
 the storage-quiet tail to the segment's end) as one statement about the manager's words
 (`swapUpdate_kept`), derives from it the words `swap_relOn` asks to be unchanged, and closes the
-update's accounting: `swapUpdate_book` gives the ghost at the segment's end and the book
-inequality against the swap's unposted delta (`swapPending`).
+update's accounting. `swapUpdate_book_unwrapped` covers the whole protocol share and the
+swap's unposted delta. `swapUpdate_book` derives the inequality for the stored counter.
 
 The book inequality needs the pool's two currencies to differ: with `currency0 = currency1` the
 book counts only side 0 of the pool's potential while the protocol share of a one-for-zero swap is
@@ -241,14 +241,14 @@ theorem swapUpdate_fees {T : List Bytes} (apart : PreApart (T ++ constantPres)) 
   exact ⟨(show protocolFee W3 key = protocolFee W1 key by unfold protocolFee; rw [whole]).trans frame.protocolFee,
     (show lpFee W3 key = lpFee W1 key by unfold lpFee; rw [whole]).trans frame.lpFee⟩
 
-/-- The accrued fees of the currency paid in rise by at most the protocol's share: the internal
-swap keeps the word, the credit adds the share modulo `2^256`, and the tail keeps it. -/
-theorem swapUpdate_accrued {T : List Bytes} (apart : PreApart (T ++ constantPres)) {key : PoolKey}
+/-- The manager stores the sum reduced to a single 256-bit word. -/
+theorem swapUpdate_accrued_word {T : List Bytes} (apart : PreApart (T ++ constantPres)) {key : PoolKey}
     {q : Blanc.CL.SwapParams} {W W1 W2 W3 : World} {ctx : CallContext} {currency amount : U256}
     (pool : poolPre key ∈ T) (frame : SwapCoreFrame T key q W W1)
     (credit : SwapProtocolCredit ctx currency amount W1 W2) (recipient : ctx.recipient = manager)
     (listed : feesPre currency.toAddress ∈ T) (tail : ∀ k, sload manager W3 k = sload manager W2 k) :
-    protocolFeesAccrued W3 currency.toAddress ≤ protocolFeesAccrued W currency.toAddress + amount.toNat := by
+    protocolFeesAccrued W3 currency.toAddress =
+      (protocolFeesAccrued W currency.toAddress + amount.toNat) % 2 ^ 256 := by
   have slot : sload manager W1 (hashSlot (feesPre currency.toAddress) 0) =
       sload manager W (hashSlot (feesPre currency.toAddress) 0) := by
     refine congrArg U256.toNat (frame.storage _ fun store => ?_)
@@ -270,6 +270,16 @@ theorem swapUpdate_accrued {T : List Bytes} (apart : PreApart (T ++ constantPres
   rw [word, word] at added
   unfold protocolFeesAccrued
   rw [tail, added, slot]
+
+/-- The accrued fees of the currency paid in rise by at most the protocol's share: the internal
+swap keeps the word, the credit adds the share modulo `2^256`, and the tail keeps it. -/
+theorem swapUpdate_accrued {T : List Bytes} (apart : PreApart (T ++ constantPres)) {key : PoolKey}
+    {q : Blanc.CL.SwapParams} {W W1 W2 W3 : World} {ctx : CallContext} {currency amount : U256}
+    (pool : poolPre key ∈ T) (frame : SwapCoreFrame T key q W W1)
+    (credit : SwapProtocolCredit ctx currency amount W1 W2) (recipient : ctx.recipient = manager)
+    (listed : feesPre currency.toAddress ∈ T) (tail : ∀ k, sload manager W3 k = sload manager W2 k) :
+    protocolFeesAccrued W3 currency.toAddress ≤ protocolFeesAccrued W currency.toAddress + amount.toNat := by
+  rw [swapUpdate_accrued_word apart pool frame credit recipient listed tail]
   exact Nat.mod_le _ _
 
 /-! ## The update's book -/
@@ -296,14 +306,14 @@ theorem potentialSum_replace {T : List Bytes} {G G' : Ghost} {key : PoolKey} (li
   rw [(perm.map _).sum_eq, (perm.map _).sum_eq, List.map_cons, List.sum_cons, List.map_cons, List.sum_cons, rest]
   ring
 
-/-- **The update's book.** From a ghost related to the world `W` at the pool's swap, an initialized
-pool with two different currencies, the walk's result (`swapped`, its listed reads, the stored words
-at the end agreeing with the result's view, the fee fields kept), the words outside the swap's
-records kept (`SwapKept`), the accrued fees of the currency paid in raised by at most the protocol's
-share, and the manager's transient words kept: some ghost is related to the world `W'` at the end,
-the pool's price there lies in `[MIN_SQRT_PRICE, MAX_SQRT_PRICE)`, and for every currency the book
-there plus the swap's unposted amount is at most the book at the start. -/
-theorem swapUpdate_book {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey}
+/-- Substitute a mathematical protocol balance for the stored word in
+the manager's book. This balance can include fees carried across earlier wraps. -/
+def bookWithProtocol (T : List Bytes) (w : World) (G : Ghost) (c : Address) (balance : ℚ) : ℚ :=
+  book T w G c - (if feesPre c ∈ T then (protocolFeesAccrued w c : ℚ) else 0) + balance
+
+/-- The entire protocol share fits the swap's inequality before reducing
+the counter to a word. No premise about the updated fee word is needed. -/
+theorem swapUpdate_book_unwrapped {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey}
     {q : Blanc.CL.SwapParams} {res : Blanc.CL.SwapResult} {cur : Address}
     (apart : PreApart (T ++ constantPres)) (listed : key ∈ poolKeysOf T)
     (distinct : key.currency0 ≠ key.currency1) (rel : RelOn T W G)
@@ -316,15 +326,15 @@ theorem swapUpdate_book {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolK
     (lp : Blanc.V4.lpFee W' key = Blanc.V4.lpFee W key)
     (kept : SwapKept T key cur W W')
     (input : cur = if q.zeroForOne then key.currency0 else key.currency1)
-    (accrued : feesPre cur ∈ T → protocolFeesAccrued W' cur ≤ protocolFeesAccrued W cur + res.amountToProtocol)
     (transient : ∀ k, tload manager W' k = tload manager W k) :
     ∃ G' : Ghost, RelOn T W' G' ∧ (∀ k, k ≠ key → G' k = G k) ∧
       (Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice W' key ∧ sqrtPrice W' key < Blanc.CL.TickMath.maxSqrtPrice) ∧
-      ∀ c, book T W' G' c + (swapPending key res c : ℚ) ≤ book T W G c := by
+      ∀ c prior, bookWithProtocol T W' G' c (prior + if c = cur then (res.amountToProtocol : ℚ) else 0)
+        + (swapPending key res c : ℚ) ≤ bookWithProtocol T W G c prior := by
   have pool : poolPre key ∈ T := (mem_poolKeysOf_iff.mp listed).2
   obtain ⟨G', rel', others, law, inv, refines⟩ := swap_relOn rel listed initialized lo hi reads swapped agrees
     protocol lp (kept.bitmap apart pool) (kept.positions apart pool) (kept.others apart listed)
-  refine ⟨G', rel', others, refinesOn_price_range pool inv refines, fun c => ?_⟩
+  refine ⟨G', rel', others, refinesOn_price_range pool inv refines, fun c prior => ?_⟩
   have claims : ((claimHoldersOf T).map fun h => if claimOuterPre h c ∈ T then (claimBalance W' c h : ℚ) else 0) =
       (claimHoldersOf T).map fun h => if claimOuterPre h c ∈ T then (claimBalance W c h : ℚ) else 0 :=
     List.map_congr_left fun h holder => by
@@ -336,22 +346,8 @@ theorem swapUpdate_book {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolK
     List.map_congr_left fun a _ => by unfold delta; rw [transient]
   have pots := potentialSum_replace (T := T) listed others
     (fun k s => match k.side c with | some i => s.potential i | none => 0)
-  unfold book
+  unfold bookWithProtocol book
   rw [claims, deltas]
-  have fees : (if feesPre c ∈ T then (protocolFeesAccrued W' c : ℚ) else 0) ≤
-      (if feesPre c ∈ T then (protocolFeesAccrued W c : ℚ) else 0) +
-        (if c = cur then (res.amountToProtocol : ℚ) else 0) := by
-    by_cases seen : feesPre c ∈ T
-    · rw [ite_eq_left seen, ite_eq_left seen]
-      by_cases same : c = cur
-      · subst same
-        rw [ite_eq_left rfl]
-        exact_mod_cast accrued seen
-      · rw [ite_eq_right same, kept.fees apart pool c same seen, add_zero]
-    · rw [ite_eq_right seen, ite_eq_right seen, zero_add]
-      split
-      · exact Nat.cast_nonneg _
-      · exact le_refl 0
   have term : (match key.side c with | some i => (G' key).potential i | none => (0 : ℚ)) -
       (match key.side c with | some i => (G key).potential i | none => 0) +
         (if c = cur then (res.amountToProtocol : ℚ) else 0) + (swapPending key res c : ℚ) ≤ 0 := by
@@ -401,8 +397,56 @@ theorem swapUpdate_book {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolK
           · exact one same
         rw [ite_eq_right other]
         norm_num only [Int.cast_zero, add_zero, sub_self, le_refl]
-  have arith (A F' F P' P D pend X Y x : ℚ) (moved : P' = P + (X - Y)) (fee : F' ≤ F + x)
-      (side : X - Y + x + pend ≤ 0) : A + F' + P' + D + pend ≤ A + F + P + D := by linarith
-  exact arith _ _ _ _ _ _ _ _ _ _ pots fees term
+  have arith (A F' F P' P D pend X Y x : ℚ) (moved : P' = P + (X - Y))
+      (side : X - Y + x + pend ≤ 0) :
+      A + F' + P' + D - F' + (prior + x) + pend ≤ A + F + P + D - F + prior := by linarith
+  exact arith _ _ _ _ _ _ _ _ _ _ pots term
+
+/-- **The update's book.** From a ghost related to the world `W` at the pool's swap, an initialized
+pool with two different currencies, the walk's result (`swapped`, its listed reads, the stored words
+at the end agreeing with the result's view, the fee fields kept), the words outside the swap's
+records kept (`SwapKept`), the accrued fees of the currency paid in raised by at most the protocol's
+share, and the manager's transient words kept: some ghost is related to the world `W'` at the end,
+the pool's price there lies in `[MIN_SQRT_PRICE, MAX_SQRT_PRICE)`, and for every currency the book
+there plus the swap's unposted amount is at most the book at the start. -/
+theorem swapUpdate_book {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey}
+    {q : Blanc.CL.SwapParams} {res : Blanc.CL.SwapResult} {cur : Address}
+    (apart : PreApart (T ++ constantPres)) (listed : key ∈ poolKeysOf T)
+    (distinct : key.currency0 ≠ key.currency1) (rel : RelOn T W G)
+    (initialized : (poolView W key).sqrtPrice ≠ 0)
+    (lo : -2 ^ 255 ≤ q.amountSpecified) (hi : q.amountSpecified < 2 ^ 255)
+    (reads : SwapCoreListed T key (poolView W key) q)
+    (swapped : Blanc.CL.swap (poolView W key) q = .ok res)
+    (agrees : ViewAgreesOn T key (poolView W' key) res.view)
+    (protocol : Blanc.V4.protocolFee W' key = Blanc.V4.protocolFee W key)
+    (lp : Blanc.V4.lpFee W' key = Blanc.V4.lpFee W key)
+    (kept : SwapKept T key cur W W')
+    (input : cur = if q.zeroForOne then key.currency0 else key.currency1)
+    (accrued : feesPre cur ∈ T → protocolFeesAccrued W' cur ≤ protocolFeesAccrued W cur + res.amountToProtocol)
+    (transient : ∀ k, tload manager W' k = tload manager W k) :
+    ∃ G' : Ghost, RelOn T W' G' ∧ (∀ k, k ≠ key → G' k = G k) ∧
+      (Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice W' key ∧ sqrtPrice W' key < Blanc.CL.TickMath.maxSqrtPrice) ∧
+      ∀ c, book T W' G' c + (swapPending key res c : ℚ) ≤ book T W G c := by
+  obtain ⟨G', rel', others, price, full⟩ := swapUpdate_book_unwrapped apart listed distinct rel
+    initialized lo hi reads swapped agrees protocol lp kept input transient
+  refine ⟨G', rel', others, price, fun c => ?_⟩
+  have pool : poolPre key ∈ T := (mem_poolKeysOf_iff.mp listed).2
+  have fees : (if feesPre c ∈ T then (protocolFeesAccrued W' c : ℚ) else 0) ≤
+      (if feesPre c ∈ T then (protocolFeesAccrued W c : ℚ) else 0) +
+        (if c = cur then (res.amountToProtocol : ℚ) else 0) := by
+    by_cases seen : feesPre c ∈ T
+    · rw [ite_eq_left seen, ite_eq_left seen]
+      by_cases same : c = cur
+      · subst same
+        rw [ite_eq_left rfl]
+        exact_mod_cast accrued seen
+      · rw [ite_eq_right same, kept.fees apart pool c same seen, add_zero]
+    · rw [ite_eq_right seen, ite_eq_right seen, zero_add]
+      split
+      · exact Nat.cast_nonneg _
+      · exact le_refl 0
+  have gross := full c (if feesPre c ∈ T then (protocolFeesAccrued W c : ℚ) else 0)
+  unfold bookWithProtocol at gross
+  linarith only [gross, fees]
 
 end Blanc.V4.Proof

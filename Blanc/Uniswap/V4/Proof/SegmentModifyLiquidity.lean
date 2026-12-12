@@ -11,7 +11,7 @@ import Blanc.Chain.DoneCallFacts
 /-!
 # Segment accounting for `modifyLiquidity`
 
-Assembles `SegmentRulesAt F` for the manager's `modifyLiquidity` frames (`0x5a6bcfda`) from the
+Assembles `SessionRulesAt F` for the manager's `modifyLiquidity` frames (`0x5a6bcfda`) from the
 walks of `PM/ModifyLiquidity*` and two statements the walks do not carry.
 
 A frame that skips the before hook (its hook is the caller, or lacks the before flag for the
@@ -35,6 +35,49 @@ hook packet; `ModifyLiquidityResumeRules` names what those segments owe, and
 `modifyLiquidityResumeRules_of` (`SegmentModifyLiquidityResume`) proves it from
 `ModifyLiquidityRefinesB`.
 -/
+
+namespace Blanc.Lift.UniswapV4.PoolManager
+
+open Jaune Blanc.Lift Blanc.Chain
+
+open Blanc.V4.Proof in
+/-- On either enabled before-liquidity hook, the entry segment leaves the book unchanged,
+extends it for the newly observed preimages, and incurs no pending delta or transfer allowance. -/
+theorem manager_modifyLiquidity_before_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
+    (frame : ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) (edge : SegEndN F m)
+    (other : (frameKey F).hooks ≠ F.start.context.caller)
+    (enabled : (calldataWord F.start.context.calldata 132).and
+      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) ≠ 0)
+    (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
+    (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F)) (related : RelOn S (nodeWorldN F) G) :
+    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SessionEffect F S none F m G G' := by
+  obtain ⟨_, _, _, skipped | ⟨_, _, child⟩⟩ :=
+    manager_modifyLiquidity_firstChild frame finish sized entry edge.1 edge.2.1
+  · exact (skipped.1.elim other enabled).elim
+  obtain ⟨site, sp, _, path, call, atWorld, spawn, _, _, _, value, selector⟩ := child
+  have ends : site = m := by
+    by_contra ne
+    have casesAt := edge.2.2.2 site (path.suffix.subset (spine_self_mem site))
+      (path.boundary edge.1 edge.2.1) ne
+    rcases casesAt with quiet | ⟨rfl, _⟩
+    · rw [call, Bool.true_or] at quiet
+      cases quiet
+    · rw [managerFrame_entry_not_call frame] at call
+      cases call
+  subst site
+  refine quiet_segment_effect (show WordsEq (nodeWorldN F) (nodeWorldN m) by
+    unfold nodeWorldN
+    rw [atWorld]
+    exact WordsEq.refl _) (fun _ => le_refl (0 : Int)) ?_ ?_ fresh parse related
+  · intro c
+    rw [spawn]
+    exact beforeLiquidity_pending_zero selector c _
+  · intro c
+    rw [spawn]
+    exact beforeLiquidity_openedAllow_zero selector value c _
+
+end Blanc.Lift.UniswapV4.PoolManager
 
 namespace Blanc.V4.Proof
 
@@ -265,7 +308,7 @@ def ModifyLiquidityResumeRules (F : Frame.Run.Node) : Prop :=
     FreshZero S (segPreN n m) (nodeWorldN n) →
     ParseZero S (S ++ segPreN n m) (nodeWorldN n) →
     RelOn S (nodeWorldN n) G →
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G'
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G'
 
 /-! ## The segments of a frame that skips the before hook -/
 
@@ -291,7 +334,7 @@ theorem modifyLiquidity_skip_entry_segment {F m : Frame.Run.Node} {S : List Byte
     (apart : PreApart (S ++ segPreN F m ++ constantPres))
     (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
     (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F)) (rel : RelOn S (nodeWorldN F) G) :
-    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S none F m G G' := by
+    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧ SessionEffect F S none F m G G' := by
   obtain ⟨_, idSeen, baseSeen, price, -⟩ := manager_modifyLiquidity_before frame finished sized sel finish.1 finish.2.1
   obtain ⟨ne, nf, nj, off, len, liq, c0, c1, x, y, z, pd, Wf, Wc, J⟩ :=
     manager_modifyLiquidity_join frame finished sized sel finish.1 finish.2.1 skip
@@ -333,7 +376,7 @@ theorem modifyLiquidity_skip_entry_segment {F m : Frame.Run.Node} {S : List Byte
     have synced : syncedCurrency (nodeWorldN m) = syncedCurrency (nodeWorldN F) := by
       unfold syncedCurrency
       rw [world, transient]
-    refine ⟨G1, posting_tail_effect (L := []) rel1 book1 transient (show Postings _ [] _ from world) (fun _ h => nomatch h) unlockedF
+    refine ⟨G1, posting_tail_effect (L := []) rel1 book1 transient (show Postings _ [] _ from world) (fun _ h => nomatch h) (by decide) unlockedF
       (fun c => ?_) (fun k lt free => world ▸ persistent1 k lt free)
       (fun key base nz => world ▸ price1 key (List.mem_append_left _ base) nz) apart fresh⟩
     have pending := packet.pending_side (ctx := F.start.context) frame.runsAs cur0 cur1 c
@@ -359,7 +402,7 @@ theorem modifyLiquidity_skip_entry_segment {F m : Frame.Run.Node} {S : List Byte
       rw [show nodeWorldN m = m.start.state.world from rfl,
         chain.const apart chainListed "Currency" (Or.inr (Or.inl rfl))]
       rw [show nj.start.state.world = nodeWorldN nj from rfl, transient]
-    refine ⟨G1, posting_tail_effect rel1 book1 transient chain chainListed unlockedF (fun c => ?_)
+    refine ⟨G1, posting_tail_effect rel1 book1 transient chain chainListed le_rfl unlockedF (fun c => ?_)
       (fun k lt free => (chain.sload k).trans (persistent1 k lt free))
       (fun key base nz => by
         unfold sqrtPrice slot0
@@ -388,7 +431,7 @@ theorem modifyLiquidity_skip_after_segment {F n m c : Frame.Run.Node} {prev : Op
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SessionEffect F S prev n m G G' := by
   have cCall : IsCallNode c = true := by
     rcases kind with ⟨ran, _⟩ | ⟨done, _⟩
     · exact (isRanCall_isCallNode ran).1
@@ -478,7 +521,7 @@ theorem modifyLiquidity_skip_after_segment {F n m c : Frame.Run.Node} {prev : Op
     unfold syncedCurrency syncedCurrencySlot
     rw [show nodeWorldN m = m.start.state.world from rfl,
       chain.const apart chainListed "Currency" (Or.inr (Or.inl rfl)), words.2]
-  refine posting_segment_effect words chain chainListed unlockedN (fun a => ?_) apart fresh parse rel
+  refine posting_segment_effect words chain chainListed le_rfl unlockedN (fun a => ?_) apart fresh parse rel
   have pending := packet.pending_side (ctx := F.start.context) frame.runsAs cur0 cur1 a
   rw [postedSum_liquidityPostings_side distinct _ _ sum a, noSpawn, hprev]
   change _ ≤ (pendingOf a F.start.context (nodeSpawn c) : ℚ) + _
@@ -489,7 +532,7 @@ theorem modifyLiquidity_skip_after_segment {F n m c : Frame.Run.Node} {prev : Op
 
 /-! ## Every segment -/
 
-/-- **Every finished `PoolManager.modifyLiquidity` frame satisfies `SegmentRulesAt F`**, given the
+/-- **Every finished `PoolManager.modifyLiquidity` frame satisfies `SessionRulesAt F`**, given the
 body's store refinement (`ModifyLiquidityRefines`) and the segments after an enabled before hook
 (`ModifyLiquidityResumeRules`). A frame that skips the before hook has its entry segment
 (`modifyLiquidity_skip_entry_segment`) and the segment after its after-hook call
@@ -497,7 +540,7 @@ body's store refinement (`ModifyLiquidityRefines`) and the segments after an ena
 `manager_modifyLiquidity_before_segment`. -/
 theorem segmentRulesAt_modifyLiquidity_of {F : Frame.Run.Node} (refine : ModifyLiquidityRefines)
     (resume : ModifyLiquidityResumeRules F)
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) : SegmentRulesAt F := by
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) : SessionRulesAt F := by
   intro S prev n m G frame finished static sized start finish prior keep keepPrice starts _ code apart fresh parse rel
   have member : m ∈ Frame.Run.spine F.run := mem_spine_trans start.mem finish.1
   obtain ⟨_, _, _, skipped | ⟨other, enabled, _⟩⟩ :=
