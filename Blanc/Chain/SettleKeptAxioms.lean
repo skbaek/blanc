@@ -8,3 +8,6 @@ import AxiomAudit
 
 #expect_axioms Blanc.Chain.op_account_settled
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.Chain.op_account_settled_eq
+  [propext, Classical.choice, Quot.sound]

@@ -2,6 +2,7 @@ import Blanc.Chain.PlaceVisitsD
 import Blanc.Chain.PlaceRange
 import Blanc.Chain.CodeHistoryNoDeletion
 import Blanc.Chain.SpineNodes
+import Blanc.Chain.SpineMembership
 
 /-!
 # A word that a scheduled deletion implies, and a word kept along a spine's suffix
@@ -121,13 +122,6 @@ private theorem next_word {r : Frame.Running} {pc : Nat} {s : Frame.State}
     rw [next_sload_eq (.inl hcode) hs (fun hop hrec heq => hst ⟨hop, hrec, heq⟩)]
     exact hw
 
-private theorem events_head {r : Frame.Running} {out : Except Fault Frame.Exit}
-    (t : Frame.Run r (.exit out)) (path : List Nat) (kept fs : Bool) (enc : List CallContext)
-    (counter : Nat) :
-    Frame.Run.Event.visit ⟨⟨r, out, t⟩, path, kept, fs, enc⟩ ∈
-      Frame.Run.eventsFrom t path kept fs enc counter := by
-  cases t <;> rw [Frame.Run.eventsFrom] <;> exact List.mem_cons_self
-
 /-- **A scheduled deletion implies the word, at a finished exit.** Through a run under forks
 without state gas: if `a` scheduled for deletion where the run starts implies `b`'s word `k` is
 `v`, and among the run's visits (rolled back or not) `b` holds code, every `SSTORE` into its word
@@ -156,7 +150,7 @@ theorem frame_raw_deletion_word {r : Frame.Running} {out : Except Fault Frame.Ex
     intro e he fin ha
     cases he
     have hv : Frame.Run.Event.visit ⟨⟨r, .ok e, .halt hstep⟩, path, kept, start, enc⟩ ∈
-        Frame.Run.eventsFrom (.halt hstep) path kept start enc counter := events_head _ _ _ _ _ _
+        Frame.Run.eventsFrom (.halt hstep) path kept start enc counter := head_visit_mem _ _ _ _ _ _
     have hstep' : step r = .ok (.exit e) := by rw [hstep]; rfl
     have w0 := pre_word hn hs (sd _ hv) hstep' (fun h => h ha)
     let c : HaltAt ⟨r, .ok e, .halt hstep⟩ 0 := ⟨r, .ok e, hstep, spine_zero _⟩
@@ -165,7 +159,7 @@ theorem frame_raw_deletion_word {r : Frame.Running} {out : Except Fault Frame.Ex
     rw [kept]
     exact w0
   | next hstep rest =>
-    have hv := events_head (.next hstep rest) path kept start enc counter
+    have hv := head_visit_mem (.next hstep rest) path kept start enc counter
     have hsQ : a ∈ _ → _ := fun ha => next_word (hcode _ hv) hstep rest (stores _ hv)
       (pre_word hn hs (sd _ hv) hstep (fun h => h ha))
     exact frame_raw_deletion_word rest hn hsQ path kept false enc counter
@@ -174,7 +168,7 @@ theorem frame_raw_deletion_word {r : Frame.Running} {out : Except Fault Frame.Ex
       (fun w hw => sd w (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_of_mem _ hw))
       (fun w hw => mono w (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_of_mem _ hw))
   | @callDone _ f _ _ res s _ hstep he hres rest =>
-    have hv := events_head (.callDone hstep he hres rest) path kept start enc counter
+    have hv := head_visit_mem (.callDone hstep he hres rest) path kept start enc counter
     have hsQ : a ∈ s.selfDestructs → wordsOf b s.world k = v := by
       intro ha
       have hck : a ∈ f.checkpoint.selfDestructs := by
@@ -195,7 +189,7 @@ theorem frame_raw_deletion_word {r : Frame.Running} {out : Except Fault Frame.Ex
       (fun w hw => sd w (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_of_mem _ hw))
       (fun w hw => mono w (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_of_mem _ hw))
   | @callRan _ f _ _ cr raw s _ hstep he child hres rest =>
-    have hv := events_head (.callRan hstep he child hres rest) path kept start enc counter
+    have hv := head_visit_mem (.callRan hstep he child hres rest) path kept start enc counter
     have inChild : ∀ w, Frame.Run.Event.visit w ∈ Frame.Run.eventsFrom child (path ++ [counter])
         (kept && Frame.settlementCommits f raw) true (r.context :: enc) 0 →
         Frame.Run.Event.visit w ∈ Frame.Run.eventsFrom (.callRan hstep he child hres rest) path kept start
@@ -231,7 +225,7 @@ theorem frame_raw_deletion_word {r : Frame.Running} {out : Except Fault Frame.Ex
       (kept && Frame.settlementCommits f raw) true (r.context :: enc) 0
       (fun w hw => hcode w (inChild w hw)) (fun w hw => stores w (inChild w hw))
       (fun w hw => sd w (inChild w hw)) (fun w hw => mono w (inChild w hw))
-    have hmonoChild := mono _ (inChild _ (events_head child _ _ _ _ _)) rfl
+    have hmonoChild := mono _ (inChild _ (head_visit_mem child _ _ _ _ _)) rfl
     have hsQ : a ∈ s.selfDestructs → wordsOf b s.world k = v := by
       intro ha
       obtain ⟨res, hres', hworld⟩ := resumeCaller_ok_world hres

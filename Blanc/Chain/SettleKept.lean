@@ -73,26 +73,6 @@ theorem topLevel_settlement_code_notDeleting {input : TopLevel.Input} {run : Top
         simp only [TopLevel.Result.settlement, hn]
         exact ⟨hworld, fun ha => hdel (Std.HashSet.mem_toList.mpr ha)⟩
 
-private theorem top_settled_storage {input : TopLevel.Input} {run : TopLevel.Result} {a : Address}
-    {code : ByteArray} {P : Storage → Prop} (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
-    (hn : input.message.context.block.rules.stateGas = none)
-    (hck : input.checkpoint.world.state.getCode a = code) (h : TopLevel.run input = .ok run)
-    (hR : ∀ root, run.execution? = some root → P (root.frame.checkpoint.world.state.get a).storage →
-      P ((settledWorld root).state.get a).storage) :
-    P (input.checkpoint.world.state.get a).storage → P ((run.settlement input).state.get a).storage := by
-  have contract : HoldsContractCode input.checkpoint.world a :=
-    ⟨by change (input.checkpoint.world.state.getCode a).size ≠ 0; rw [hck]; exact hsize,
-      by change ¬ isValidDelegation (input.checkpoint.world.state.getCode a); rw [hck]; exact hnd⟩
-  intro hp
-  rcases topLevel_settlement_storage contract hn h with ⟨_, hu⟩ | ⟨root, hr, _, hu, hset⟩
-  · change ((run.settlement input).state.get a).storage = (input.checkpoint.world.state.get a).storage at hu
-    rw [hu]
-    exact hp
-  · rw [hset]
-    change (root.frame.checkpoint.world.state.get a).storage =
-      (input.checkpoint.world.state.get a).storage at hu
-    exact hR root hr (by rw [hu]; exact hp)
-
 private theorem foldl_credit_kept {α : Type} {a : Address} (f : α → Address) (v : α → U256)
     {code : ByteArray} (hsize : code.size ≠ 0) :
     ∀ (xs : List α) (s : State), s.getCode a = code →
@@ -106,19 +86,37 @@ private theorem foldl_credit_kept {α : Type} {a : Address} (f : α → Address)
     obtain ⟨h2, hs2⟩ := foldl_credit_kept f v hsize xs _ h1
     exact ⟨h2, hs1.trans hs2⟩
 
-/-- **A body operation keeps a contract absent from its root's deletion set**: the contract keeps
-its code, and a property `P` of its storage that the root carries from its checkpoint to its
-settled world (`hR`) holds after the operation. -/
-theorem op_account_settled {block : BlockContext} {q next : Jaune.Body.InterimResult}
+private theorem top_settled_eq {input : TopLevel.Input} {run : TopLevel.Result} {a : Address}
+    {code : ByteArray} (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
+    (hn : input.message.context.block.rules.stateGas = none)
+    (hck : input.checkpoint.world.state.getCode a = code) (h : TopLevel.run input = .ok run) :
+    (∀ root, run.execution? = some root →
+      ((run.settlement input).state.get a).storage = ((settledWorld root).state.get a).storage) ∧
+    (run.execution? = none →
+      ((run.settlement input).state.get a).storage = (input.checkpoint.world.state.get a).storage) := by
+  have contract : HoldsContractCode input.checkpoint.world a :=
+    ⟨by change (input.checkpoint.world.state.getCode a).size ≠ 0; rw [hck]; exact hsize,
+      by change ¬ isValidDelegation (input.checkpoint.world.state.getCode a); rw [hck]; exact hnd⟩
+  rcases topLevel_settlement_storage contract hn h with ⟨hnone, hu⟩ | ⟨root, hr, _, _, hset⟩
+  · exact ⟨fun root hr => (by rw [hnone] at hr; cases hr), fun _ => hu⟩
+  · refine ⟨fun root' hr' => ?_, fun hn' => (by rw [hr] at hn'; cases hn')⟩
+    rw [hr] at hr'
+    cases hr'
+    rw [hset]
+
+/-- **A body operation keeps a contract absent from its root's deletion set, with the storage of
+its root's settled world**: the contract keeps its code; after a root its storage is the root's
+settled world's; after an operation running no root, its storage is unchanged. -/
+theorem op_account_settled_eq {block : BlockContext} {q next : Jaune.Body.InterimResult}
     {op : BodyOperation} {rec : Body.OperationResult} {a : Address} {code : ByteArray}
-    {P : Storage → Prop} (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
+    (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.state.getCode a = code)
     (h : Body.stepRecorded block q op = .ok (rec, next))
-    (notDel : ∀ root, rec.execution? = some root → a ∉ settledDeleting root)
-    (hR : ∀ root, rec.execution? = some root → P (root.frame.checkpoint.world.state.get a).storage →
-      P ((settledWorld root).state.get a).storage)
-    (hp0 : P (q.state.get a).storage) :
-    next.state.getCode a = code ∧ P (next.state.get a).storage := by
+    (notDel : ∀ root, rec.execution? = some root → a ∉ settledDeleting root) :
+    next.state.getCode a = code ∧
+      (∀ root, rec.execution? = some root →
+        (next.state.get a).storage = ((settledWorld root).state.get a).storage) ∧
+      (rec.execution? = none → (next.state.get a).storage = (q.state.get a).storage) := by
   have hexec := h
   rw [stepRecorded_opAfter h]
   cases op with
@@ -135,16 +133,19 @@ theorem op_account_settled {block : BlockContext} {q next : Jaune.Body.InterimRe
     obtain ⟨hset, hdel⟩ := topLevel_settlement_code_notDeleting hsize hnd hn' hin hck (hinit a) htop
       (fun root hr => notDel root hr)
     have hfin := txSettledState_storageUnchanged hsize hn' hset hdel
-    change (run.state.getCode a = code) ∧ P (run.state.get a).storage
+    have heq := top_settled_eq hsize hnd hn' hck htop
+    change (run.state.getCode a = code) ∧ (∀ root, run.messageResult.execution? = some root →
+      (run.state.get a).storage = ((settledWorld root).state.get a).storage) ∧
+      (run.messageResult.execution? = none → (run.state.get a).storage = (q.state.get a).storage)
     rw [← txSettledState_of_run hrun]
-    refine ⟨txSettledState_keep_code hsize hset hdel, ?_⟩
     change ((txSettledState run).get a).storage =
       ((run.messageResult.settlement run.entry).state.get a).storage at hfin
-    rw [hfin]
-    exact top_settled_storage hsize hnd hn' hck htop hR (by
-      change (run.entry.checkpoint.world.state.get a).storage = (q.state.get a).storage at hpre
-      rw [hpre]
-      exact hp0)
+    change (run.entry.checkpoint.world.state.get a).storage = (q.state.get a).storage at hpre
+    refine ⟨txSettledState_keep_code hsize hset hdel, fun root hr => ?_, fun hr => ?_⟩
+    · rw [hfin]
+      exact heq.1 root hr
+    · rw [hfin, heq.2 hr]
+      exact hpre
   | systemCall addr d i =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨data, _, h⟩ := Except.bind_eq_ok h
@@ -153,8 +154,9 @@ theorem op_account_settled {block : BlockContext} {q next : Jaune.Body.InterimRe
     obtain ⟨hstate, hb', hin, hinit, htop⟩ := systemRun_input (Except.mapError_eq_ok_iff.mp hr)
     have hn' : sr.input.message.context.block.rules.stateGas = none := by rw [hb']; exact hn
     have hck : sr.input.checkpoint.world.state.getCode a = code := by rw [hstate]; exact hc
+    have heq := top_settled_eq hsize hnd hn' hck htop
     exact ⟨(topLevel_settlement_code_notDeleting hsize hnd hn' hin hck (hinit a) htop notDel).1,
-      top_settled_storage hsize hnd hn' hck htop hR (by rw [hstate]; exact hp0)⟩
+      heq.1, fun hr => (heq.2 hr).trans (by rw [hstate])⟩
   | requestCall kind addr i =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨sr, hr, h⟩ := Except.bind_eq_ok h
@@ -162,17 +164,16 @@ theorem op_account_settled {block : BlockContext} {q next : Jaune.Body.InterimRe
     obtain ⟨hstate, hb', hin, hinit, htop⟩ := systemRun_input (requestCall_native hr)
     have hn' : sr.input.message.context.block.rules.stateGas = none := by rw [hb']; exact hn
     have hck : sr.input.checkpoint.world.state.getCode a = code := by rw [hstate]; exact hc
+    have heq := top_settled_eq hsize hnd hn' hck htop
     exact ⟨(topLevel_settlement_code_notDeleting hsize hnd hn' hin hck (hinit a) htop notDel).1,
-      top_settled_storage hsize hnd hn' hck htop hR (by rw [hstate]; exact hp0)⟩
+      heq.1, fun hr => (heq.2 hr).trans (by rw [hstate])⟩
   | withdrawals ws i =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     obtain ⟨hcode, hu⟩ := foldl_credit_kept (fun wd : Withdrawal => wd.address)
       (fun wd => wd.amount * (10 ^ 9).toU256) hsize ws q.state hc
-    change (processWithdrawalsState q.state ws).getCode a = code ∧
-      P ((processWithdrawalsState q.state ws).get a).storage
     change ((processWithdrawalsState q.state ws).get a).storage = (q.state.get a).storage at hu
-    exact ⟨hcode, by rw [hu]; exact hp0⟩
+    exact ⟨hcode, fun root hr => (by cases hr), fun _ => hu⟩
   | rewards cb reward credits =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
@@ -183,23 +184,44 @@ theorem op_account_settled {block : BlockContext} {q next : Jaune.Body.InterimRe
       credits _ h1
     change ((creditAll credits (q.state.addBalance cb reward.toU256)).get a).storage =
       ((q.state.addBalance cb reward.toU256).get a).storage at hu
-    change (creditAll credits (q.state.addBalance cb reward.toU256)).getCode a = code ∧
-      P ((creditAll credits (q.state.addBalance cb reward.toU256)).get a).storage
     change ((q.state.addBalance cb reward.toU256).get a).storage = (q.state.get a).storage at hs1
-    exact ⟨hcode, by rw [hu, hs1]; exact hp0⟩
+    exact ⟨hcode, fun root hr => (by cases hr), fun _ => hu.trans hs1⟩
   | depositRequests =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
-    exact ⟨hc, hp0⟩
+    exact ⟨hc, fun root hr => (by cases hr), fun _ => rfl⟩
   | buildAccessList =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
-    exact ⟨hc, hp0⟩
+    exact ⟨hc, fun root hr => (by cases hr), fun _ => rfl⟩
   | checkAccessListLimit =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
-    exact ⟨hc, hp0⟩
+    exact ⟨hc, fun root hr => (by cases hr), fun _ => rfl⟩
+
+/-- **A body operation keeps a contract absent from its root's deletion set**: the contract keeps
+its code, and a property `P` of its storage that the root carries from its checkpoint to its
+settled world (`hR`) holds after the operation. -/
+theorem op_account_settled {block : BlockContext} {q next : Jaune.Body.InterimResult}
+    {op : BodyOperation} {rec : Body.OperationResult} {a : Address} {code : ByteArray}
+    {P : Storage → Prop} (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
+    (hn : block.rules.stateGas = none) (hc : q.state.getCode a = code)
+    (h : Body.stepRecorded block q op = .ok (rec, next))
+    (notDel : ∀ root, rec.execution? = some root → a ∉ settledDeleting root)
+    (hR : ∀ root, rec.execution? = some root → P (root.frame.checkpoint.world.state.get a).storage →
+      P ((settledWorld root).state.get a).storage)
+    (hp0 : P (q.state.get a).storage) :
+    next.state.getCode a = code ∧ P (next.state.get a).storage := by
+  obtain ⟨hcode, hsome, hnone⟩ := op_account_settled_eq hsize hnd hn hc h notDel
+  refine ⟨hcode, ?_⟩
+  cases hx : rec.execution? with
+  | none => rw [hnone hx]; exact hp0
+  | some root =>
+    rw [hsome root hx]
+    exact hR root hx (by
+      rw [PlaceCarry.stepRun_root_checkpoint_storage hsize hnd hn hc h hx]
+      exact hp0)
 
 end Blanc.Chain
