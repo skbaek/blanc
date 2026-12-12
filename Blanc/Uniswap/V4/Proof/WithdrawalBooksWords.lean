@@ -341,14 +341,14 @@ theorem getD_setStorageValue_other (τ : TransientStorage) (a : Address) {k s : 
 
 /-- **The manager's transient words where the callback is entered** are those where the withdrawal
 starts, but for the lock flag. -/
-theorem Lp.tget_callbackWorld {ctx : CallContext} (W : World) (a : Address)
+theorem Lp.tget_callbackWorld {ctx : CallContext} (W : World) (a : Address) {o : Address} (separate : o ≠ manager)
     (hrec : ctx.recipient = manager) {k : U256} (hk : k ≠ PoolManager.GasUnlock.unlockKey) :
-    tget (Lp.callbackWorld W a) ctx k = (W.transientStorage.getD manager .empty).get k := by
+    tget (Lp.callbackWorld W a o) ctx k = (W.transientStorage.getD manager .empty).get k := by
   unfold tget Lp.callbackWorld Lp.unlockedWorld tstoreWorld
   rw [hrec]
   dsimp only
   rw [getD_setStorageValue_other _ _ hk,
-    TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : Posm.addr ≠ manager)]
+    TransientStorage.getD_setStorageValue_ne _ separate]
 
 /-- A tracked delta's slot, as a word, is neither the delta count's slot nor the lock flag's. -/
 theorem deltaWord_ne_constants {S : List Bytes} (apart : Proof.PreApart (S ++ constantPres))
@@ -373,22 +373,22 @@ theorem deltaWord_ne_constants {S : List Bytes} (apart : Proof.PreApart (S ++ co
 
 /-- **A tracked delta's word is clear where the callback is entered**, when the withdrawal starts
 in a locked world that carries the lock facts. -/
-theorem Lp.callbackWorld_delta_clear {S : List Bytes} {W : World} {a : Address}
-    {ctx : CallContext} (facts : Headline.LockFactsOn S W) (locked : Locked W)
+theorem Lp.callbackWorld_delta_clear {S : List Bytes} {W : World} {a o : Address}
+    {ctx : CallContext} (separate : o ≠ manager) (facts : Headline.LockFactsOn S W) (locked : Locked W)
     (apart : Proof.PreApart (S ++ constantPres)) (hrec : ctx.recipient = manager)
     {target cur : Address} (tracked : deltaPre target cur ∈ S) :
-    tget (Lp.callbackWorld W a) ctx (Nat.toU256 (hashSlot (deltaPre target cur) 0)) = 0 := by
-  rw [Lp.tget_callbackWorld W a hrec (deltaWord_ne_constants apart tracked).2]
+    tget (Lp.callbackWorld W a o) ctx (Nat.toU256 (hashSlot (deltaPre target cur) 0)) = 0 := by
+  rw [Lp.tget_callbackWorld W a separate hrec (deltaWord_ne_constants apart tracked).2]
   apply U256.toNat_inj
   exact facts.delta_word_zero locked tracked
 
 /-- **The delta count is zero where the callback is entered**, when the withdrawal starts in a
 locked world that carries the lock facts. -/
-theorem Lp.callbackWorld_count_clear {S : List Bytes} {W : World} {a : Address}
-    {ctx : CallContext} (facts : Headline.LockFactsOn S W) (locked : Locked W)
+theorem Lp.callbackWorld_count_clear {S : List Bytes} {W : World} {a o : Address}
+    {ctx : CallContext} (separate : o ≠ manager) (facts : Headline.LockFactsOn S W) (locked : Locked W)
     (hrec : ctx.recipient = manager) :
-    tget (Lp.callbackWorld W a) ctx PoolManager.countSlotU256 = 0 := by
-  rw [Lp.tget_callbackWorld W a hrec
+    tget (Lp.callbackWorld W a o) ctx PoolManager.countSlotU256 = 0 := by
+  rw [Lp.tget_callbackWorld W a separate hrec
     (by decide +kernel : PoolManager.countSlotU256 ≠ PoolManager.GasUnlock.unlockKey),
     PoolManager.countSlotU256_eq]
   apply U256.toNat_inj

@@ -80,17 +80,18 @@ theorem Lp.zeroModifyBooks_of_booked
   have keys : key0 ≠ key1 := fun e => k01 (tk0.symm.trans (e.trans tk1))
   have keyCount0 : key0 ≠ PoolManager.countSlotU256 := fun e => k0c (tk0.symm.trans e)
   have keyCount1 : key1 ≠ PoolManager.countSlotU256 := fun e => k1c (tk1.symm.trans e)
+  have separate : Posm.addr ≠ manager := by decide +kernel
   have empty0 : tget V C key0 = 0 := by
     rw [hV]
     exact (congrArg (tget (Lp.callbackWorld W a) C) tk0).trans
-      (Lp.callbackWorld_delta_clear facts locked preApart childRec tracked0)
+      (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked0)
   have empty1 : tget V C key1 = 0 := by
     rw [hV]
     exact (congrArg (tget (Lp.callbackWorld W a) C) tk1).trans
-      (Lp.callbackWorld_delta_clear facts locked preApart childRec tracked1)
+      (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked1)
   have countEmpty : tget V C PoolManager.countSlotU256 = 0 := by
     rw [hV]
-    exact Lp.callbackWorld_count_clear facts locked childRec
+    exact Lp.callbackWorld_count_clear separate facts locked childRec
   exact ⟨owed, held, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty⟩
 
 /-- **The walk's book conditions for a zero-amount removal, from a ghost related to the world.**

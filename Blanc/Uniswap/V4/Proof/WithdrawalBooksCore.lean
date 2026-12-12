@@ -447,17 +447,18 @@ theorem Lp.negativeModifyCore_of_booked
   have keys : takeKey0 ≠ takeKey1 := fun e => k01 (tk0.symm.trans (e.trans tk1))
   have keyCount0 : takeKey0 ≠ PoolManager.countSlotU256 := fun e => k0c (tk0.symm.trans e)
   have keyCount1 : takeKey1 ≠ PoolManager.countSlotU256 := fun e => k1c (tk1.symm.trans e)
+  have separate : Posm.addr ≠ manager := by decide +kernel
   have empty0 : tget V C takeKey0 = 0 := by
     rw [hV]
     exact (congrArg (tget (Lp.callbackWorld W a) C) tk0).trans
-      (Lp.callbackWorld_delta_clear facts locked preApart childRec tracked0)
+      (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked0)
   have empty1 : tget V C takeKey1 = 0 := by
     rw [hV]
     exact (congrArg (tget (Lp.callbackWorld W a) C) tk1).trans
-      (Lp.callbackWorld_delta_clear facts locked preApart childRec tracked1)
+      (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked1)
   have countEmpty : tget V C PoolManager.countSlotU256 = 0 := by
     rw [hV]
-    exact Lp.callbackWorld_count_clear facts locked childRec
+    exact Lp.callbackWorld_count_clear separate facts locked childRec
   exact ⟨a0, a1, owed, ticks, fun _ => aligned.1, fun _ => aligned.2, positionFits, fits0,
     fits1, belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
     empty0, empty1, countEmpty, True.intro⟩

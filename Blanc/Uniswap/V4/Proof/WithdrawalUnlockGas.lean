@@ -169,14 +169,13 @@ theorem Lp.unlockedWorld_eq {ctx : CallContext} (W : World) (hrec : ctx.recipien
   unfold PoolManager.GasUnlock.unlockedWorld Lp.unlockedWorld
   rw [hrec]
 
-/-- **The world the callback of a withdrawal is entered from**: the request's sender `a` in the
-position manager's lock, and `1` in the manager's lock flag. Nothing else of `W` has changed;
-its accounts are `W`'s. -/
-def Lp.callbackWorld (W : World) (a : Address) : World :=
-  Lp.unlockedWorld (tstoreWorld W Posm.addr lockKey a.toU256)
+/-- **The world at callback entry.** The manager's caller `o` (by default the position manager)
+has stored the sender `a` in its lock. The manager's lock flag is `1`. All accounts are unchanged. -/
+def Lp.callbackWorld (W : World) (a : Address) (o : Address := Posm.addr) : World :=
+  Lp.unlockedWorld (tstoreWorld W o lockKey a.toU256)
 
-theorem Lp.callbackWorld_state (W : World) (a : Address) : (Lp.callbackWorld W a).state = W.state :=
-  rfl
+theorem Lp.callbackWorld_state (W : World) (a : Address) (o : Address := Posm.addr) :
+    (Lp.callbackWorld W a o).state = W.state := rfl
 
 /-! ### Address warmth down the calls -/
 
