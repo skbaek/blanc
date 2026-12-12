@@ -44,7 +44,7 @@ def check (ok : Option Report → Bool) (c : Cert) (cfg : Config := {}) : Bool :
     (List.range c.prog.length).all fun i =>
       c.prog[i]?.elim false (checkTree ok cfg (cfg.entry i))
 
-private theorem check_entry {ok : Option Report → Bool} {c : Cert} {cfg : Config} {i : Nat}
+theorem check_entry {ok : Option Report → Bool} {c : Cert} {cfg : Config} {i : Nat}
     {f : SFunc} (hc : check ok c cfg = true) (hg : c.prog[i]? = some f) :
     checkTree ok cfg (cfg.entry i) f = true := by
   have hi := List.getElem?_eq_some_iff.mp hg |>.1
