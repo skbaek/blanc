@@ -145,6 +145,16 @@ def AdminSendsOnce (hist : History) (n0 : Nat) : Prop :=
         v.node.start.context.recipient = usdc → v.node.start.context.caller = usdcAdmin →
         i = j ∧ u = v
 
+/-- **The admin's frame in a window's opening block is its root's own frame**: in the opening block
+of each window, a frame start into USDC with caller `usdcAdmin` starts where its root is entered
+(the transaction's own message). Derived, like `AdminSends` and `AdminSendsOnce`, from
+`usdcAdmin` having no code through the range (no frame runs as `usdcAdmin`, so only a
+transaction's own message has it as caller) and its nonce readings. -/
+def AdminFrameAtRoot (hist : History) (n0 : Nat) : Prop :=
+  ∀ w ∈ usdcWindows, ∀ r, hist.runs[w.opens - n0]? = some r → ∀ root ∈ r.body.executions,
+    ∀ u ∈ root.run.visits, u.frameStart = true → u.node.start.context.recipient = usdc →
+      u.node.start.context.caller = usdcAdmin → u.node.start = root.running
+
 /-- **Window `w`'s upgrader conduct** (named: the upgrader lift on branch `claude/v4-upconduct`,
 `Usdc/UpgraderConduct.lean`, discharges it). For every frame entered fresh that runs the upgrader's
 code `codeU` as `w.upgrader`, every call made from the frame's own spine into USDC is, with `s`
@@ -246,6 +256,14 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
   upgraderKeeps : ∀ w ∈ usdcWindows, UpgraderKeeps (upgraderCode w)
   /-- The upgraders self-destruct only after handing the admin back (named: the upgrader lift). -/
   upgraderDies : ∀ w ∈ usdcWindows, UpgraderDiesAfterHandback (upgraderCode w)
+
+/-- **The window premises with the admin frame's root** (`AdminFrameAtRoot`), the named premise the
+upgraders' phase argument adds beside `adminSends` and `adminOnce`. -/
+structure UsdcWindowPremisesR (hist : History) (n0 : Nat) (codeOf : Address → ByteArray)
+    (upgraderCode : UsdcWindow → ByteArray) : Prop extends UsdcWindowPremises hist n0 codeOf upgraderCode where
+  /-- The admin's frame in each window's opening block is its root's own frame (obligation: from
+  `adminNonces`, with `adminSends`). -/
+  adminAtRoot : AdminFrameAtRoot hist n0
 
 /-- **Block `n` is inside window `w`**: strictly after its opening block and strictly before its
 closing block. -/

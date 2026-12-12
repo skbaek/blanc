@@ -4,6 +4,7 @@ import Blanc.Chain.StaticSubtree
 import Blanc.Lift.CallBoundary
 import Blanc.Uniswap.V4.Usdc.FrameInterface
 import Blanc.Uniswap.V4.Usdc.ProxyWindows
+import Blanc.Chain.RootDeletion
 
 /-! # USDC's proxy slots and well-formedness at every point of a range of blocks
 
@@ -200,13 +201,113 @@ theorem post_words {F : Frame.Run.Node} {i : Nat} (c : NextAt F i)
     exact post.1
   · rw [Function.update_of_ne hk]
     exact post.2 k hk
+/-! ## 4. Per-root inputs, with the `changeAdmin` targets -/
 
-/-! ## 4. Facts at the visits of a root -/
+/-- **The frame predicate with `changeAdmin` targets `T`**: `UsdcFrm`, with an admin-path
+`changeAdmin` naming one of `T` (`UsdcFrm S` is `UsdcFrmT S S.admins`). -/
+def UsdcFrmT (S : UsdcPlaceSetup) (T : List Address) (root : TopLevel.Execution) (F : Frame.Run.Node) :
+    Prop :=
+  VisitIn (rootNode root) F ∧
+    (F.start.context.recipient = usdc → RunsMemberCode (usdc :: S.members) S.codeOf F.start.context) ∧
+    (F.start.context.recipient ∈ S.members → RunsMemberCode S.members S.codeOf F.start.context) ∧
+    (F.start.context.recipient = usdc → F.start.context.code = proxyCode →
+      F.start.context.isStatic = false →
+      F.start.context.caller.toU256 = admW F.start.context F.start.state.world &&& mask160 →
+      AdminAllowed S.impls T F.start.context)
+
+theorem usdcFrm_eq (S : UsdcPlaceSetup) : UsdcFrm S = UsdcFrmT S S.admins := rfl
+
+/-- **`UpgraderHeld` at one root.** -/
+def UpgraderHeldAt (root : TopLevel.Execution) (upgraderCode : UsdcWindow → ByteArray)
+    (admins : List Address) : Prop :=
+  ∀ u ∈ root.run.visits, u.frameStart = true →
+    ∀ w ∈ usdcWindows, w.upgrader ∈ admins → u.node.start.context.recipient = w.upgrader →
+    ∀ c ∈ Frame.Run.calls u.node.run, c.site.node ∈ Frame.Run.spine u.node.run →
+      c.child.message.context.recipient = usdc →
+      wordsOf usdc c.site.node.start.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 →
+      u.node.start.context.code = upgraderCode w ∧
+      (c.site.node.start.state.world.state.get w.upgrader).storage.get (2 : Nat).toU256 = w.new.toU256 ∧
+      (c.site.node.start.state.world.state.get w.upgrader).storage.get (3 : Nat).toU256 = usdcAdmin.toU256
+
+/-- **The setup's facts that hold everywhere**: the members' codes and kinds, and the
+implementation side's (D), (L), (E′), (E″). -/
+structure UsdcSetupFacts (S : UsdcPlaceSetup) : Prop where
+  memberCodes : MemberCodes (usdc :: S.members) S.codeOf
+  proxyOf : S.codeOf usdc = proxyCode
+  usdcOutside : usdc ∉ S.members
+  memberKinds : ∀ b ∈ S.members, (∃ I, S.codeOf b = S.codes.code I ∧
+      (I = .v22 → S.codes.libAddr ∈ S.members ∧ S.codeOf S.codes.libAddr = S.codes.lib)) ∨
+    S.codeOf b = S.codes.lib
+  proxyApart : ∀ b ∈ S.members, S.codeOf b ≠ proxyCode
+  implsMembers : ∀ v ∈ S.impls, v ∈ S.members
+  delegatesOnly : ∀ I, UsdcDelegatesOnly S.codes I
+  libPersists : LibraryPersists S.codes
+  slotsUntouched : ∀ I, UsdcSlotsUntouched S.codes I
+  storesKeep : ∀ I, UsdcStoresKeepWellFormed S.codes I
+
+/-- **What the carry assumes at one root**, with the `changeAdmin` targets `T` (a sublist of the
+admins containing `usdcAdmin`): the setup's facts, the admin's frames of the root (each allowed
+with targets `T`), the root's fork, its hash premise, the upgraders' code and slots where they call
+as the admin, their conduct, and that no upgrader sends the root while it is the admin. -/
+structure UsdcRootInputs (S : UsdcPlaceSetup) (T : List Address) (root : TopLevel.Execution) : Prop
+    extends UsdcSetupFacts S where
+  homeTarget : usdcAdmin ∈ T
+  targets : ∀ a ∈ T, a ∈ S.admins
+  adminKinds : ∀ a ∈ S.admins, a = usdcAdmin ∨ ∃ w ∈ usdcWindows, a = w.upgrader ∧ w.new ∈ S.impls
+  adminSends : ∀ u ∈ root.run.visits, u.frameStart = true → u.node.start.context.recipient = usdc →
+    u.node.start.context.caller = usdcAdmin → AdminAllowed S.impls T u.node.start.context
+  fork : UsdcForkScope root.running.context.block.fork
+  hashedApart : ∀ u ∈ root.run.visits, u.frameStart = true → u.node.start.context.recipient = usdc →
+    ∀ I, u.node.start.context.code = S.codes.code I →
+    UsdcFrameApart u.node [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)]
+  upgraderHeld : UpgraderHeldAt root S.upgraderCode S.admins
+  upgraders : ∀ w ∈ usdcWindows, UpgraderConduct w (S.upgraderCode w)
+  noUpgraderRoot : ∀ w ∈ usdcWindows, w.upgrader ∈ S.admins →
+    wordsOf usdc root.running.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 →
+    root.running.context.caller ≠ w.upgrader
+
+theorem UsdcPlaceInputs.facts {hist : History} {n0 k e : Nat} {S : UsdcPlaceSetup}
+    (P : UsdcPlaceInputs hist n0 k e S) : UsdcSetupFacts S :=
+  ⟨P.memberCodes, P.proxyOf, P.usdcOutside, P.memberKinds, P.proxyApart, P.implsMembers,
+    P.delegatesOnly, P.libPersists, P.slotsUntouched, P.storesKeep⟩
+
+/-- **The range's inputs at one of its roots**, with the targets all the admins. -/
+theorem UsdcPlaceInputs.atRoot {hist : History} {n0 k e : Nat} {S : UsdcPlaceSetup}
+    (P : UsdcPlaceInputs hist n0 k e S) {root : TopLevel.Execution} (hroot : RootsIn hist k e root) :
+    UsdcRootInputs S S.admins root where
+  toUsdcSetupFacts := P.facts
+  homeTarget := P.adminIn
+  targets := fun _ h => h
+  adminKinds := P.adminKinds
+  adminSends := fun u hu hs hrec hca => by
+    obtain ⟨j, r, hr, hkj, hje, hrt⟩ := hroot
+    have sends := P.adminSends (n0 + j) (by have := P.range.1; omega) (by have := P.range.2; omega)
+    rw [Nat.add_sub_cancel_left] at sends
+    obtain ⟨w, hw, hopen, -, hsel, harg⟩ := sends r hr root hrt u hu hs hrec hca
+    refine ⟨fun _ => ⟨w.upgrader, P.adminTargets w hw (by omega) (by omega), harg⟩, fun h => ?_⟩
+    rcases h with h | h <;> rw [hsel] at h
+    · exact absurd h (by decide +kernel)
+    · exact absurd h (by decide +kernel)
+  fork := P.forks root hroot
+  hashedApart := P.hashedApart root hroot
+  upgraderHeld := P.upgraderHeld root hroot
+  upgraders := P.upgraders
+  noUpgraderRoot := P.noUpgraderRoots root hroot
+
+/-! ## 5. Facts at the visits of a root -/
+
+theorem spine_start_inv {Q : World → Prop} {F : Frame.Run.Node} {i : Nat} (upTo : SpineUpTo Q F i) :
+    Q F.start.state.world := by
+  rcases F with ⟨r, out, t⟩
+  exact upTo 0 (Nat.zero_le i) _ (spine_zero t)
+
+
+namespace Root
 
 section
 
-variable {hist : History} {n0 k e : Nat} {S : UsdcPlaceSetup} (P : UsdcPlaceInputs hist n0 k e S)
-include P
+variable {S : UsdcPlaceSetup} (G : UsdcSetupFacts S)
+include G
 
 /-- **What a visited frame inherits from its root**: entered fresh, the root's block, and the
 members' codes where it starts. -/
@@ -224,7 +325,7 @@ theorem visit_facts {root : TopLevel.Execution}
     simp only [Frame.Run.Event.visit?, Option.some.injEq] at hvisit
     subst w
     exact fun c hcA =>
-      (frame_events_keep_code root.run (P.memberCodes.size_ne c hcA) (hca c hcA).entry [] true true [] 0).2
+      (frame_events_keep_code root.run (G.memberCodes.size_ne c hcA) (hca c hcA).entry [] true true [] 0).2
         (.visit u) hev 0 false []
 
 /-- **The operand facts of a frame running as USDC or a member**, given which code it runs and the
@@ -237,29 +338,29 @@ theorem frame_operands {F : Frame.Run.Node} (hent : F.start.Entered)
     ∀ x ∈ Frame.Run.spine F.run, OperandSafe S.members x := by
   obtain ⟨c, hc, hcode, hcu⟩ := hrun
   rcases List.mem_cons.mp hc with rfl | hcB
-  · rw [P.proxyOf] at hcode
+  · rw [G.proxyOf] at hcode
     obtain ⟨v, hv, hveq⟩ := hinv.1
-    refine proxy_operandSafe hcode hent ⟨v, P.implsMembers v hv, ?_⟩
+    refine proxy_operandSafe hcode hent ⟨v, G.implsMembers v hv, ?_⟩
     unfold implW
     rw [hcu rfl]
     exact hveq
   · intro x hx
-    rcases P.memberKinds c hcB with ⟨I, hI, hlib⟩ | hl
-    · obtain ⟨nsd, msgs⟩ := P.delegatesOnly I _ F hfork rfl (hcode.trans hI) hent x hx
+    rcases G.memberKinds c hcB with ⟨I, hI, hlib⟩ | hl
+    · obtain ⟨nsd, msgs⟩ := G.delegatesOnly I _ F hfork rfl (hcode.trans hI) hent x hx
       refine ⟨nsd, fun h => ?_, fun h => ?_⟩
       · rcases msgs _ h with h' | h' | ⟨-, h', -⟩ <;> cases h'
       · rcases msgs _ h with h' | h' | ⟨hv22, -, gas, rest, hst⟩
         · cases h'
         · cases h'
         · exact ⟨_, (hlib hv22).1, gas, rest, hst⟩
-    · obtain ⟨nsd, msgs, -⟩ := P.libPersists _ F hfork rfl (hcode.trans hl) hent x hx
+    · obtain ⟨nsd, msgs, -⟩ := G.libPersists _ F hfork rfl (hcode.trans hl) hent x hx
       refine ⟨nsd, fun h => ?_, fun h => ?_⟩
       · rcases msgs _ h with h' | h' <;> cases h'
       · rcases msgs _ h with h' | h' <;> cases h'
 
-/-- The code clause of `UsdcFrm`, as `frame_operands` asks it, for a frame running as a member. -/
-theorem runs_of_frm {root : TopLevel.Execution} {F : Frame.Run.Node} (frm : UsdcFrm S root F)
-    (hA : F.start.context.recipient ∈ usdc :: S.members) :
+/-- The code clause of `UsdcFrmT`, as `frame_operands` asks it, for a frame running as a member. -/
+theorem runs_of_frm {T : List Address} {root : TopLevel.Execution} {F : Frame.Run.Node}
+    (frm : UsdcFrmT S T root F) (hA : F.start.context.recipient ∈ usdc :: S.members) :
     ∃ c ∈ usdc :: S.members, F.start.context.code = S.codeOf c ∧
       (c = usdc → F.start.context.recipient = usdc) := by
   by_cases hu : F.start.context.recipient = usdc
@@ -269,69 +370,7 @@ theorem runs_of_frm {root : TopLevel.Execution} {F : Frame.Run.Node} (frm : Usdc
     obtain ⟨c, hc, hcode⟩ := frm.2.2.1 hB
     refine ⟨c, List.mem_cons_of_mem _ hc, hcode, fun h => ?_⟩
     subst h
-    exact absurd hc P.usdcOutside
-
-/-- **The admin path's provenance at a visited frame**: if the frame runs the proxy as USDC, not
-statically, and its caller is the admin word where it starts, the call is allowed, given what the
-route of the call says when the caller is an upgrader. -/
-theorem prov_of_admin {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
-    {G : Frame.Run.Node} (hG : VisitIn (rootNode root) G)
-    (hinv : UsdcInv S.impls S.admins (wordsOf usdc G.start.state.world))
-    (hup : ∀ w ∈ usdcWindows, w.upgrader ∈ S.admins → G.start.context.caller = w.upgrader →
-      wordsOf usdc G.start.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 → w.new ∈ S.impls →
-      AdminAllowed S.impls S.admins G.start.context)
-    (hrec : G.start.context.recipient = usdc)
-    (hcaller : G.start.context.caller.toU256 = admW G.start.context G.start.state.world &&& mask160) :
-    AdminAllowed S.impls S.admins G.start.context := by
-  obtain ⟨a, ha, haeq⟩ := hinv.2.1
-  have hadm : admW G.start.context G.start.state.world = a.toU256 := by
-    unfold admW
-    rw [hrec]
-    exact haeq
-  rw [hadm, mask_addr] at hcaller
-  have hca : G.start.context.caller = a := Address.toU256_inj hcaller
-  rcases P.adminKinds a ha with rfl | ⟨w, hw, rfl, hnew⟩
-  · obtain ⟨j, r, hr, hkj, hje, hrt⟩ := hroot
-    obtain ⟨u, hu, hs, hun⟩ := hG
-    have sends := P.adminSends (n0 + j) (by have := P.range.1; omega) (by have := P.range.2; omega)
-    rw [Nat.add_sub_cancel_left] at sends
-    obtain ⟨w, hw, hopen, -, hsel, harg⟩ :=
-      hun ▸ sends r hr root hrt u hu hs (hun ▸ hrec) (hun ▸ hca)
-    refine ⟨fun _ => ⟨w.upgrader, P.adminTargets w hw (by omega) (by omega), harg⟩, fun h => ?_⟩
-    rcases h with h | h <;> rw [hsel] at h
-    · exact absurd h sel_ne.1
-    · exact absurd h sel_ne.2
-  · refine hup w hw ha hca ?_ hnew
-    unfold admW at hadm
-    rw [hrec] at hadm
-    exact hadm
-
-/-- An upgrader's conduct at a call into USDC gives an allowed call. -/
-theorem allowed_of_conduct {w : UsdcWindow} {ctx : CallContext} {s : Storage}
-    (h2 : s.get (2 : Nat).toU256 = w.new.toU256) (h3 : s.get (3 : Nat).toU256 = usdcAdmin.toU256)
-    (hnew : w.new ∈ S.impls)
-    (hc : (selW ctx = selUpgradeTo ∧ argW ctx = s.get (2 : Nat).toU256 &&& mask160) ∨
-      (selW ctx = selChangeAdmin ∧ argW ctx = s.get (3 : Nat).toU256 &&& mask160) ∨
-      (selW ctx ≠ selUpgradeTo ∧ selW ctx ≠ selUpgradeToAndCall ∧ selW ctx ≠ selChangeAdmin)) :
-    AdminAllowed S.impls S.admins ctx := by
-  rcases hc with ⟨hsel, harg⟩ | ⟨hsel, harg⟩ | ⟨h1, h2', h3'⟩
-  · rw [h2, mask_addr] at harg
-    refine ⟨fun h => absurd (hsel.symm.trans h) (Ne.symm sel_ne.1), fun _ => ⟨w.new, hnew, harg⟩⟩
-  · rw [h3, mask_addr] at harg
-    refine ⟨fun _ => ⟨usdcAdmin, P.adminIn, harg⟩, fun h => ?_⟩
-    rcases h with h | h <;> rw [hsel] at h
-    · exact absurd h sel_ne.1
-    · exact absurd h sel_ne.2
-  · exact ⟨fun h => absurd h h3', fun h => by rcases h with h | h <;> contradiction⟩
-
-
-/-- A frame's hash premise, from the history's. -/
-theorem apart_of_visit {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
-    {F : Frame.Run.Node} (hF : VisitIn (rootNode root) F) (hrec : F.start.context.recipient = usdc)
-    {I : UsdcVersion} (hcode : F.start.context.code = S.codes.code I) :
-    UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)] := by
-  obtain ⟨u, hu, hs, rfl⟩ := hF
-  exact P.hashedApart root hroot u hu hs hrec I hcode
+    exact absurd hc G.usdcOutside
 
 /-- The property where a root is entered, from its checkpoint. -/
 theorem running_inv {root : TopLevel.Execution} (hca : CodesAtRoot (usdc :: S.members) S.codeOf root)
@@ -341,7 +380,7 @@ theorem running_inv {root : TopLevel.Execution} (hca : CodesAtRoot (usdc :: S.me
   have hcp : (root.frame.checkpoint.world.state.get usdc).code.size ≠ 0 := by
     change (root.frame.checkpoint.world.state.getCode usdc).size ≠ 0
     rw [hroot.checkpoint]
-    exact P.memberCodes.size_ne usdc List.mem_cons_self
+    exact G.memberCodes.size_ne usdc List.mem_cons_self
   have kent := (enterWith_keeps_account usdc root.frame root.frame.checkpoint (Or.inr hcp)
     hroot.depositOther).1 root.running root.entered
   have heq : wordsOf usdc root.running.state.world = wordsOf usdc root.frame.checkpoint.world := by
@@ -353,28 +392,76 @@ theorem running_inv {root : TopLevel.Execution} (hca : CodesAtRoot (usdc :: S.me
 
 end
 
-theorem spine_start_inv {Q : World → Prop} {F : Frame.Run.Node} {i : Nat} (upTo : SpineUpTo Q F i) :
-    Q F.start.state.world := by
-  rcases F with ⟨r, out, t⟩
-  exact upTo 0 (Nat.zero_le i) _ (spine_zero t)
+/-- An upgrader's conduct at a call into USDC gives an allowed call, when `usdcAdmin` is a
+target. -/
+theorem allowed_of_conduct {impls T : List Address} (hT : usdcAdmin ∈ T) {w : UsdcWindow}
+    {ctx : CallContext} {s : Storage}
+    (h2 : s.get (2 : Nat).toU256 = w.new.toU256) (h3 : s.get (3 : Nat).toU256 = usdcAdmin.toU256)
+    (hnew : w.new ∈ impls)
+    (hc : (selW ctx = selUpgradeTo ∧ argW ctx = s.get (2 : Nat).toU256 &&& mask160) ∨
+      (selW ctx = selChangeAdmin ∧ argW ctx = s.get (3 : Nat).toU256 &&& mask160) ∨
+      (selW ctx ≠ selUpgradeTo ∧ selW ctx ≠ selUpgradeToAndCall ∧ selW ctx ≠ selChangeAdmin)) :
+    AdminAllowed impls T ctx := by
+  rcases hc with ⟨hsel, harg⟩ | ⟨hsel, harg⟩ | ⟨h1, h2', h3'⟩
+  · rw [h2, mask_addr] at harg
+    refine ⟨fun h => absurd (hsel.symm.trans h) (Ne.symm sel_ne.1), fun _ => ⟨w.new, hnew, harg⟩⟩
+  · rw [h3, mask_addr] at harg
+    refine ⟨fun _ => ⟨usdcAdmin, hT, harg⟩, fun h => ?_⟩
+    rcases h with h | h <;> rw [hsel] at h
+    · exact absurd h sel_ne.1
+    · exact absurd h sel_ne.2
+  · exact ⟨fun h => absurd h h3', fun h => by rcases h with h | h <;> contradiction⟩
 
-/-! ## 5. The place rules for USDC -/
+/-- **The admin path's provenance at a visited frame**, from the root's inputs, given what the
+route of the call says when the caller is an upgrader. -/
+theorem prov_of_admin {S : UsdcPlaceSetup} {T : List Address} {root : TopLevel.Execution}
+    (P : UsdcRootInputs S T root) {G : Frame.Run.Node} (hG : VisitIn (rootNode root) G)
+    (hinv : UsdcInv S.impls S.admins (wordsOf usdc G.start.state.world))
+    (hup : ∀ w ∈ usdcWindows, w.upgrader ∈ S.admins → G.start.context.caller = w.upgrader →
+      wordsOf usdc G.start.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 → w.new ∈ S.impls →
+      AdminAllowed S.impls T G.start.context)
+    (hrec : G.start.context.recipient = usdc)
+    (hcaller : G.start.context.caller.toU256 = admW G.start.context G.start.state.world &&& mask160) :
+    AdminAllowed S.impls T G.start.context := by
+  obtain ⟨a, ha, haeq⟩ := hinv.2.1
+  have hadm : admW G.start.context G.start.state.world = a.toU256 := by
+    unfold admW
+    rw [hrec]
+    exact haeq
+  rw [hadm, mask_addr] at hcaller
+  have hca : G.start.context.caller = a := Address.toU256_inj hcaller
+  rcases P.adminKinds a ha with rfl | ⟨w, hw, rfl, hnew⟩
+  · obtain ⟨u, hu, hs, rfl⟩ := hG
+    exact P.adminSends u hu hs hrec hca
+  · refine hup w hw ha hca ?_ hnew
+    unfold admW at hadm
+    rw [hrec] at hadm
+    exact hadm
+
+/-- A frame's hash premise, from the root's. -/
+theorem apart_of_visit {S : UsdcPlaceSetup} {T : List Address} {root : TopLevel.Execution}
+    (P : UsdcRootInputs S T root) {F : Frame.Run.Node} (hF : VisitIn (rootNode root) F)
+    (hrec : F.start.context.recipient = usdc) {I : UsdcVersion} (hcode : F.start.context.code = S.codes.code I) :
+    UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)] := by
+  obtain ⟨u, hu, hs, rfl⟩ := hF
+  exact P.hashedApart u hu hs hrec I hcode
+
+/-! ## 6. The place rules for USDC at a root -/
 
 section
 
-variable {hist : History} {n0 k e : Nat} {S : UsdcPlaceSetup} (P : UsdcPlaceInputs hist n0 k e S)
+variable {S : UsdcPlaceSetup} {T : List Address} {root : TopLevel.Execution} (P : UsdcRootInputs S T root)
 include P
 
 /-- **An `SSTORE` into USDC keeps the property.** -/
-theorem usdc_sstore {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
-    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
-    {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) (frm : UsdcFrm S root F)
+theorem usdc_sstore (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) (frm : UsdcFrmT S T root F)
     (upTo : SpineUpTo (fun w => UsdcInv S.impls S.admins (wordsOf usdc w)) F i)
     (hrec : c.r.context.recipient = usdc) (st : Blanc.Lift.IsSStoreNode (nextNode c)) :
     UsdcInv S.impls S.admins (Function.update (wordsOf usdc c.r.state.world)
       (Blanc.Lift.SStoreKey (nextNode c)) (Blanc.Lift.SStoreVal (nextNode c))) := by
-  obtain ⟨hentF, hblk, hcodes⟩ := visit_facts P hca hent frm.1
-  have hfork : UsdcForkScope F.start.context.block.fork := by rw [hblk]; exact P.forks root hroot
+  obtain ⟨hentF, hblk, hcodes⟩ := visit_facts P.toUsdcSetupFacts hca hent frm.1
+  have hfork : UsdcForkScope F.start.context.block.fork := by rw [hblk]; exact P.fork
   have member : nextNode c ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
   have ctxEq : c.r.context = F.start.context := spine_context F.run (nextNode c) member
   have hrecF : F.start.context.recipient = usdc := ctxEq ▸ hrec
@@ -409,7 +496,7 @@ theorem usdc_sstore {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
       obtain ⟨⟨v, hv, hveq⟩, ⟨a, ha, haeq⟩, hwf⟩ := before
       rcases hcases with ⟨rfl, hsel⟩ | ⟨rfl, hsel⟩
       · obtain ⟨a', ha', harg⟩ := allowed.1 hsel
-        refine ⟨⟨v, hv, ?_⟩, ⟨a', ha', ?_⟩, ?_⟩
+        refine ⟨⟨v, hv, ?_⟩, ⟨a', P.targets a' ha', ?_⟩, ?_⟩
         · rw [Function.update_of_ne implSlot_ne_admin]
           exact hveq
         · rw [Function.update_self]
@@ -428,7 +515,7 @@ theorem usdc_sstore {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
     · have runs : UsdcRuns S.codes I F.start.context.block.fork F :=
         ⟨beq_iff_eq.mpr hrecF, hcode.trans hI, rfl, hentF, fun h => by
           rw [hcodes _ (List.mem_cons_of_mem _ (hlib h).1), (hlib h).2]⟩
-      have apart := apart_of_visit P hroot frm.1 hrecF (hcode.trans hI)
+      have apart := apart_of_visit P frm.1 hrecF (hcode.trans hI)
       have wf0 : UsdcFrameWellFormed F.start.state.world := startInv.2.2
       have untouched := P.slotsUntouched I _ F hfork runs wf0 apart (nextNode c) member st
       have wfPost := P.storesKeep I _ F hfork runs wf0 apart (nextNode c) member st before.2.2
@@ -443,29 +530,68 @@ theorem usdc_sstore {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
         exact wfPost
     · exact absurd st (P.libPersists _ F hfork rfl (hcode.trans hl) hentF (nextNode c) member).2.2
 
+/-- **An `SSTORE` into USDC's admin word writes one of the targets** `T`: on the spine of an
+admitted frame where the property holds at its start. -/
+theorem admin_store (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} (frm : UsdcFrmT S T root F)
+    (startInv : UsdcInv S.impls S.admins (wordsOf usdc F.start.state.world))
+    {x : Frame.Run.Node} (hx : x ∈ Frame.Run.spine F.run) (st : Blanc.Lift.IsSStoreNode x)
+    (hrec : x.start.context.recipient = usdc) (hk : Blanc.Lift.SStoreKey x = usdcAdminSlot.toU256) :
+    ∃ a ∈ T, Blanc.Lift.SStoreVal x = a.toU256 := by
+  obtain ⟨hentF, hblk, hcodes⟩ := visit_facts P.toUsdcSetupFacts hca hent frm.1
+  have hfork : UsdcForkScope F.start.context.block.fork := by rw [hblk]; exact P.fork
+  have ctxEq : x.start.context = F.start.context := spine_context F.run x hx
+  have hrecF : F.start.context.recipient = usdc := ctxEq ▸ hrec
+  obtain ⟨cc, hcc, hcode⟩ := frm.2.1 hrecF
+  rcases List.mem_cons.mp hcc with rfl | hcB
+  · rw [P.proxyOf] at hcode
+    have hst : F.start.context.isStatic = false := ctxEq ▸ sstore_not_static st
+    have g := proxy_frame hcode hentF x hx
+    have hop : opOf x = some (.next (.plain .sstore)) := st.1
+    obtain ⟨hcall, kk, rest, hstack, hcases⟩ := g.2.2.1 hop
+    have allowed := frm.2.2.2 hrecF hcode hst hcall
+    have hkey : Blanc.Lift.SStoreKey x = kk := by
+      unfold Blanc.Lift.SStoreKey
+      rw [hstack]
+      rfl
+    have hval : Blanc.Lift.SStoreVal x = argW F.start.context := by
+      unfold Blanc.Lift.SStoreVal
+      rw [hstack]
+      rfl
+    rcases hcases with ⟨rfl, hsel⟩ | ⟨rfl, hsel⟩
+    · obtain ⟨a', ha', harg⟩ := allowed.1 hsel
+      exact ⟨a', ha', hval.trans harg⟩
+    · exact absurd (hkey.symm.trans hk) implSlot_ne_admin
+  · rcases P.memberKinds cc hcB with ⟨I, hI, hlib⟩ | hl
+    · have runs : UsdcRuns S.codes I F.start.context.block.fork F :=
+        ⟨beq_iff_eq.mpr hrecF, hcode.trans hI, rfl, hentF, fun h => by
+          rw [hcodes _ (List.mem_cons_of_mem _ (hlib h).1), (hlib h).2]⟩
+      have apart := apart_of_visit P frm.1 hrecF (hcode.trans hI)
+      exact absurd hk (P.slotsUntouched I _ F hfork runs startInv.2.2 apart x hx st).2
+    · exact absurd st (P.libPersists _ F hfork rfl (hcode.trans hl) hentF x hx).2.2
+
 /-- **No frame running as USDC self-destructs.** -/
-theorem usdc_noDestruct {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
-    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
-    {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) (frm : UsdcFrm S root F)
+theorem usdc_noDestruct (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) (frm : UsdcFrmT S T root F)
     (upTo : SpineUpTo (fun w => UsdcInv S.impls S.admins (wordsOf usdc w)) F i)
     (hrec : c.r.context.recipient = usdc) : c.r.getOp ≠ some (.halt .selfdestruct) := by
-  obtain ⟨hentF, hblk, -⟩ := visit_facts P hca hent frm.1
-  have hfork : UsdcForkScope F.start.context.block.fork := by rw [hblk]; exact P.forks root hroot
+  obtain ⟨hentF, hblk, -⟩ := visit_facts P.toUsdcSetupFacts hca hent frm.1
+  have hfork : UsdcForkScope F.start.context.block.fork := by rw [hblk]; exact P.fork
   have member : (⟨c.r, c.out, .halt c.stepped⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run :=
     List.mem_of_getElem? c.onSpine
   have hrecF : F.start.context.recipient = usdc := (spine_context F.run _ member) ▸ hrec
   have hA : F.start.context.recipient ∈ usdc :: S.members := by rw [hrecF]; exact List.mem_cons_self
-  exact (frame_operands P hentF hfork (runs_of_frm P frm hA) (spine_start_inv upTo) _ member).1
+  exact (frame_operands P.toUsdcSetupFacts hentF hfork (runs_of_frm P.toUsdcSetupFacts frm hA)
+    (spine_start_inv upTo) _ member).1
 
 /-- **Every child of a spine node of an admitted frame is admitted**, rolled back or not. -/
-theorem usdc_child {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
-    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
-    {F : Frame.Run.Node} (frm : UsdcFrm S root F)
+theorem usdc_child (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} (frm : UsdcFrmT S T root F)
     (startInv : UsdcInv S.impls S.admins (wordsOf usdc F.start.state.world))
     {n G : Frame.Run.Node} (hn : n ∈ Frame.Run.spine F.run) (hG : childNode? n = some G)
-    (childInv : UsdcInv S.impls S.admins (wordsOf usdc G.start.state.world)) : UsdcFrm S root G := by
-  obtain ⟨hentF, hblk, hcodes⟩ := visit_facts P hca hent frm.1
-  have hfork : UsdcForkScope F.start.context.block.fork := by rw [hblk]; exact P.forks root hroot
+    (childInv : UsdcInv S.impls S.admins (wordsOf usdc G.start.state.world)) : UsdcFrmT S T root G := by
+  obtain ⟨hentF, hblk, hcodes⟩ := visit_facts P.toUsdcSetupFacts hca hent frm.1
+  have hfork : UsdcForkScope F.start.context.block.fork := by rw [hblk]; exact P.fork
   have hsgF : F.start.context.block.rules.stateGas = none := by
     rw [hblk]
     exact (hca usdc List.mem_cons_self).noStateGas
@@ -477,7 +603,8 @@ theorem usdc_child {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
   have hGctx : G.start.context = c.child.message.context := Frame.enter_run_context he
   have hmB := memberCodes_tail P.memberCodes
   have opsN : n.start.context.recipient ∈ usdc :: S.members → OperandSafe S.members n := fun hA =>
-    frame_operands P hentF hfork (runs_of_frm P frm (ctxEq ▸ hA)) startInv n hn
+    frame_operands P.toUsdcSetupFacts hentF hfork (runs_of_frm P.toUsdcSetupFacts frm (ctxEq ▸ hA))
+      startInv n hn
   have hdel : n.start.context.recipient ∈ usdc :: S.members →
       (n.start.getOp = some (.next (.message .delegatecall)) ∨
         n.start.getOp = some (.next (.message .callcode))) →
@@ -493,7 +620,7 @@ theorem usdc_child {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
   · rw [hGctx] at hrec ⊢
     exact spawn_runs_member_code hmB hs hsg (codesHeld_tail hcodesN)
       (fun hB hop => hdel (List.mem_cons_of_mem _ hB) hop) hrec
-  · refine prov_of_admin P hroot (visitIn_child frm.1 hn hG) childInv ?_ hrec hcaller
+  · refine prov_of_admin P (visitIn_child frm.1 hn hG) childInv ?_ hrec hcaller
     intro w hw hwA hcw hadmG hnew
     have hadmN : wordsOf usdc c.site.node.start.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 := by
       rw [hsite, ← (child_start_words (P.memberCodes.size_ne usdc List.mem_cons_self) hs he
@@ -512,8 +639,8 @@ theorem usdc_child {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
       have hFrec : F.start.context.recipient = w.upgrader := by rw [← ctxEq, ← hcaller', hcw]
       obtain ⟨u, hu, hus, hun⟩ := frm.1
       subst hun
-      obtain ⟨hcodeU, h2, h3⟩ := P.upgraderHeld root hroot u hu hus w hw hwA hFrec c hc hsiteMem hrec hadmN
-      exact allowed_of_conduct P h2 h3 hnew
+      obtain ⟨hcodeU, h2, h3⟩ := P.upgraderHeld u hu hus w hw hwA hFrec c hc hsiteMem hrec hadmN
+      exact allowed_of_conduct P.homeTarget h2 h3 hnew
         (P.upgraders w hw u.node hentF hsgF hFrec hcodeU c hc hsiteMem hrec)
     | staticcall =>
       obtain ⟨g0, target, ii, size, oi, os, rest, h6⟩ := Blanc.Lift.staticcall_spawn_stack hsg ho
@@ -550,16 +677,15 @@ theorem usdc_child {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
       · exact absurd hrec h
 
 /-- **The place rules for USDC at a root**, and the frame predicate passes to every child. -/
-theorem rules_at_root {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
-    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered) :
-    PlaceRules usdc (UsdcInv S.impls S.admins) (UsdcFrm S root) ∧
-      DescendAll usdc (UsdcInv S.impls S.admins) (UsdcFrm S root) := by
-  refine ⟨⟨fun c frm upTo hrec st => usdc_sstore P hroot hca hent c frm upTo hrec st,
-    fun c frm upTo hrec => usdc_noDestruct P hroot hca hent c frm upTo hrec,
-    fun c frm upTo entry _ => usdc_child P hroot hca hent frm (spine_start_inv upTo) c.node_mem rfl entry⟩,
+theorem rules_at_root (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered) :
+    PlaceRules usdc (UsdcInv S.impls S.admins) (UsdcFrmT S T root) ∧
+      DescendAll usdc (UsdcInv S.impls S.admins) (UsdcFrmT S T root) := by
+  refine ⟨⟨fun c frm upTo hrec st => usdc_sstore P hca hent c frm upTo hrec st,
+    fun c frm upTo hrec => usdc_noDestruct P hca hent c frm upTo hrec,
+    fun c frm upTo entry _ => usdc_child P hca hent frm (spine_start_inv upTo) c.node_mem rfl entry⟩,
     ?_⟩
   intro F frm spineInv n hn G hG
-  obtain ⟨-, -, hcodes⟩ := visit_facts P hca hent frm.1
+  obtain ⟨-, -, hcodes⟩ := visit_facts P.toUsdcSetupFacts hca hent frm.1
   obtain ⟨f, p, pc, hs, he⟩ := childNode?_spawn hG
   have hC := P.memberCodes.size_ne usdc List.mem_cons_self
   have codeN := (spine_keep_code F.run hC (hcodes usdc List.mem_cons_self)).1 n hn
@@ -567,46 +693,196 @@ theorem rules_at_root {root : TopLevel.Execution} (hroot : RootsIn hist k e root
   have hF : F ∈ Frame.Run.spine F.run := by
     rcases F with ⟨r, out, t⟩
     exact List.mem_of_getElem? (spine_zero t)
-  exact usdc_child P hroot hca hent frm (spineInv F hF) hn hG (words ▸ spineInv n hn)
+  exact usdc_child P hca hent frm (spineInv F hF) hn hG (words ▸ spineInv n hn)
+
+/-- **The root's own frame is admitted.** -/
+theorem frm_root (hca : CodesAtRoot (usdc :: S.members) S.codeOf root)
+    (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world)) :
+    UsdcFrmT S T root (rootNode root) := by
+  refine ⟨visitIn_self _, fun hrec => ?_, fun hrec => ?_, fun hrec _ _ hcaller => ?_⟩
+  · exact ⟨usdc, List.mem_cons_self, (hca usdc List.mem_cons_self).executes hrec⟩
+  · exact ⟨_, hrec, (hca _ (List.mem_cons_of_mem _ hrec)).executes rfl⟩
+  · exact prov_of_admin P (visitIn_self _) hinv
+      (fun w hw hwA hcw hadm _ => absurd hcw (P.noUpgraderRoot w hw hwA hadm)) hrec hcaller
+
+/-- **Every visit of a root sees the property, and every frame start is admitted.** -/
+theorem visits_at_root (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world)) :
+    ∀ v ∈ root.run.visits, UsdcInv S.impls S.admins (wordsOf usdc v.node.start.state.world) ∧
+      (v.frameStart = true → UsdcFrmT S T root v.node) := by
+  obtain ⟨rules, all⟩ := rules_at_root P hca hent
+  exact visits_place rules all (P.memberCodes.size_ne usdc List.mem_cons_self) (rootNode root)
+    (frm_root P hca hinv) (hca usdc List.mem_cons_self).entry hinv
+
+/-- **The members' guard at a root**, from the operand facts at its visits. -/
+theorem guard_at_root (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world)) :
+    MemberGuarded (usdc :: S.members) S.codeOf root.run.visits := by
+  have vp := visits_at_root P hca hent hinv
+  refine memberGuarded_of_operands P.memberCodes hca hent fun u hu hs hentU hA _ => ?_
+  obtain ⟨hinvU, hfrmU⟩ := vp u hu
+  have frmU := hfrmU hs
+  obtain ⟨-, hblk, -⟩ := visit_facts P.toUsdcSetupFacts hca hent frmU.1
+  have hfork : UsdcForkScope u.node.start.context.block.fork := by rw [hblk]; exact P.fork
+  intro x hx
+  exact operandSafe_cons usdc (frame_operands P.toUsdcSetupFacts hentU hfork
+    (runs_of_frm P.toUsdcSetupFacts frmU hA) hinvU x hx)
+
+/-- **Every `SSTORE` into USDC's admin word among a root's visits writes one of the targets.** -/
+theorem admin_stores (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world)) {F : Frame.Run.Node}
+    (hF : VisitIn (rootNode root) F) {x : Frame.Run.Node} (hx : x ∈ Frame.Run.spine F.run)
+    (st : Blanc.Lift.IsSStoreNode x) (hrec : x.start.context.recipient = usdc)
+    (hk : Blanc.Lift.SStoreKey x = usdcAdminSlot.toU256) :
+    ∃ a ∈ T, Blanc.Lift.SStoreVal x = a.toU256 := by
+  obtain ⟨u, hu, hs, rfl⟩ := hF
+  obtain ⟨hinvU, hfrmU⟩ := visits_at_root P hca hent hinv u hu
+  exact admin_store P hca hent (hfrmU hs) hinvU hx st hrec hk
+
+end
+
+end Root
+
+/-! ## 7. The range's facts at the visits of a root -/
+
+section
+
+variable {hist : History} {n0 k e : Nat} {S : UsdcPlaceSetup} (P : UsdcPlaceInputs hist n0 k e S)
+include P
+
+/-- **What a visited frame inherits from its root**: entered fresh, the root's block, and the
+members' codes where it starts. -/
+theorem visit_facts {root : TopLevel.Execution}
+    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} (hF : VisitIn (rootNode root) F) :
+    F.start.Entered ∧ F.start.context.block = root.running.context.block ∧
+      CodesHeld (usdc :: S.members) S.codeOf F.start.state.world.state :=
+  Root.visit_facts P.facts hca hent hF
+
+/-- **The operand facts of a frame running as USDC or a member**, given which code it runs and the
+property where it starts. -/
+theorem frame_operands {F : Frame.Run.Node} (hent : F.start.Entered)
+    (hfork : UsdcForkScope F.start.context.block.fork)
+    (hrun : ∃ c ∈ usdc :: S.members, F.start.context.code = S.codeOf c ∧
+      (c = usdc → F.start.context.recipient = usdc))
+    (hinv : UsdcInv S.impls S.admins (wordsOf usdc F.start.state.world)) :
+    ∀ x ∈ Frame.Run.spine F.run, OperandSafe S.members x :=
+  Root.frame_operands P.facts hent hfork hrun hinv
+
+/-- The code clause of `UsdcFrm`, as `frame_operands` asks it, for a frame running as a member. -/
+theorem runs_of_frm {root : TopLevel.Execution} {F : Frame.Run.Node} (frm : UsdcFrm S root F)
+    (hA : F.start.context.recipient ∈ usdc :: S.members) :
+    ∃ c ∈ usdc :: S.members, F.start.context.code = S.codeOf c ∧
+      (c = usdc → F.start.context.recipient = usdc) :=
+  Root.runs_of_frm P.facts frm hA
+
+/-- **The admin path's provenance at a visited frame**: if the frame runs the proxy as USDC, not
+statically, and its caller is the admin word where it starts, the call is allowed, given what the
+route of the call says when the caller is an upgrader. -/
+theorem prov_of_admin {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
+    {G : Frame.Run.Node} (hG : VisitIn (rootNode root) G)
+    (hinv : UsdcInv S.impls S.admins (wordsOf usdc G.start.state.world))
+    (hup : ∀ w ∈ usdcWindows, w.upgrader ∈ S.admins → G.start.context.caller = w.upgrader →
+      wordsOf usdc G.start.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 → w.new ∈ S.impls →
+      AdminAllowed S.impls S.admins G.start.context)
+    (hrec : G.start.context.recipient = usdc)
+    (hcaller : G.start.context.caller.toU256 = admW G.start.context G.start.state.world &&& mask160) :
+    AdminAllowed S.impls S.admins G.start.context :=
+  Root.prov_of_admin (P.atRoot hroot) hG hinv hup hrec hcaller
+
+/-- An upgrader's conduct at a call into USDC gives an allowed call. -/
+theorem allowed_of_conduct {w : UsdcWindow} {ctx : CallContext} {s : Storage}
+    (h2 : s.get (2 : Nat).toU256 = w.new.toU256) (h3 : s.get (3 : Nat).toU256 = usdcAdmin.toU256)
+    (hnew : w.new ∈ S.impls)
+    (hc : (selW ctx = selUpgradeTo ∧ argW ctx = s.get (2 : Nat).toU256 &&& mask160) ∨
+      (selW ctx = selChangeAdmin ∧ argW ctx = s.get (3 : Nat).toU256 &&& mask160) ∨
+      (selW ctx ≠ selUpgradeTo ∧ selW ctx ≠ selUpgradeToAndCall ∧ selW ctx ≠ selChangeAdmin)) :
+    AdminAllowed S.impls S.admins ctx :=
+  Root.allowed_of_conduct P.adminIn h2 h3 hnew hc
+
+
+/-- A frame's hash premise, from the history's. -/
+theorem apart_of_visit {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
+    {F : Frame.Run.Node} (hF : VisitIn (rootNode root) F) (hrec : F.start.context.recipient = usdc)
+    {I : UsdcVersion} (hcode : F.start.context.code = S.codes.code I) :
+    UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)] :=
+  Root.apart_of_visit (P.atRoot hroot) hF hrec hcode
+
+/-- The property where a root is entered, from its checkpoint. -/
+theorem running_inv {root : TopLevel.Execution} (hca : CodesAtRoot (usdc :: S.members) S.codeOf root)
+    {Q : (U256 → U256) → Prop} (h : Q (wordsOf usdc root.frame.checkpoint.world)) :
+    Q (wordsOf usdc root.running.state.world) :=
+  Root.running_inv P.facts hca h
+
+end
+
+/-! ## 8. The place rules for USDC -/
+
+section
+
+variable {hist : History} {n0 k e : Nat} {S : UsdcPlaceSetup} (P : UsdcPlaceInputs hist n0 k e S)
+include P
+
+/-- **An `SSTORE` into USDC keeps the property.** -/
+theorem usdc_sstore {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
+    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) (frm : UsdcFrm S root F)
+    (upTo : SpineUpTo (fun w => UsdcInv S.impls S.admins (wordsOf usdc w)) F i)
+    (hrec : c.r.context.recipient = usdc) (st : Blanc.Lift.IsSStoreNode (nextNode c)) :
+    UsdcInv S.impls S.admins (Function.update (wordsOf usdc c.r.state.world)
+      (Blanc.Lift.SStoreKey (nextNode c)) (Blanc.Lift.SStoreVal (nextNode c))) :=
+  Root.usdc_sstore (P.atRoot hroot) hca hent c frm upTo hrec st
+
+/-- **No frame running as USDC self-destructs.** -/
+theorem usdc_noDestruct {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
+    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) (frm : UsdcFrm S root F)
+    (upTo : SpineUpTo (fun w => UsdcInv S.impls S.admins (wordsOf usdc w)) F i)
+    (hrec : c.r.context.recipient = usdc) : c.r.getOp ≠ some (.halt .selfdestruct) :=
+  Root.usdc_noDestruct (P.atRoot hroot) hca hent c frm upTo hrec
+
+/-- **Every child of a spine node of an admitted frame is admitted**, rolled back or not. -/
+theorem usdc_child {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
+    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
+    {F : Frame.Run.Node} (frm : UsdcFrm S root F)
+    (startInv : UsdcInv S.impls S.admins (wordsOf usdc F.start.state.world))
+    {n G : Frame.Run.Node} (hn : n ∈ Frame.Run.spine F.run) (hG : childNode? n = some G)
+    (childInv : UsdcInv S.impls S.admins (wordsOf usdc G.start.state.world)) : UsdcFrm S root G :=
+  Root.usdc_child (P.atRoot hroot) hca hent frm startInv hn hG childInv
+
+/-- **The place rules for USDC at a root**, and the frame predicate passes to every child. -/
+theorem rules_at_root {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
+    (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered) :
+    PlaceRules usdc (UsdcInv S.impls S.admins) (UsdcFrm S root) ∧
+      DescendAll usdc (UsdcInv S.impls S.admins) (UsdcFrm S root) :=
+  Root.rules_at_root (P.atRoot hroot) hca hent
 
 /-- **The root's own frame is admitted.** -/
 theorem frm_root {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
     (hca : CodesAtRoot (usdc :: S.members) S.codeOf root)
     (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world)) :
-    UsdcFrm S root (rootNode root) := by
-  refine ⟨visitIn_self _, fun hrec => ?_, fun hrec => ?_, fun hrec _ _ hcaller => ?_⟩
-  · exact ⟨usdc, List.mem_cons_self, (hca usdc List.mem_cons_self).executes hrec⟩
-  · exact ⟨_, hrec, (hca _ (List.mem_cons_of_mem _ hrec)).executes rfl⟩
-  · exact prov_of_admin P hroot (visitIn_self _) hinv
-      (fun w hw hwA hcw hadm _ => absurd hcw (P.noUpgraderRoots root hroot w hw hwA hadm)) hrec hcaller
+    UsdcFrm S root (rootNode root) :=
+  Root.frm_root (P.atRoot hroot) hca hinv
 
 /-- **Every visit of a root sees the property, and every frame start is admitted.** -/
 theorem visits_at_root {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
     (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
     (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world)) :
     ∀ v ∈ root.run.visits, UsdcInv S.impls S.admins (wordsOf usdc v.node.start.state.world) ∧
-      (v.frameStart = true → UsdcFrm S root v.node) := by
-  obtain ⟨rules, all⟩ := rules_at_root P hroot hca hent
-  exact visits_place rules all (P.memberCodes.size_ne usdc List.mem_cons_self) (rootNode root)
-    (frm_root P hroot hca hinv) (hca usdc List.mem_cons_self).entry hinv
+      (v.frameStart = true → UsdcFrm S root v.node) :=
+  Root.visits_at_root (P.atRoot hroot) hca hent hinv
 
 /-- **The members' guard at a root**, from the operand facts at its visits. -/
 theorem guard_at_root {root : TopLevel.Execution} (hroot : RootsIn hist k e root)
     (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent : root.running.Entered)
     (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world)) :
-    MemberGuarded (usdc :: S.members) S.codeOf root.run.visits := by
-  have vp := visits_at_root P hroot hca hent hinv
-  refine memberGuarded_of_operands P.memberCodes hca hent fun u hu hs hentU hA _ => ?_
-  obtain ⟨hinvU, hfrmU⟩ := vp u hu
-  have frmU := hfrmU hs
-  obtain ⟨-, hblk, -⟩ := visit_facts P hca hent frmU.1
-  have hfork : UsdcForkScope u.node.start.context.block.fork := by rw [hblk]; exact P.forks root hroot
-  intro x hx
-  exact operandSafe_cons usdc (frame_operands P hentU hfork (runs_of_frm P frmU hA) hinvU x hx)
+    MemberGuarded (usdc :: S.members) S.codeOf root.run.visits :=
+  Root.guard_at_root (P.atRoot hroot) hca hent hinv
 
 end
 
-/-! ## 6. The carry -/
+
+/-! ## 9. The carry -/
 
 /-- **USDC's proxy slots and well-formedness at every point of blocks `k` to `e`.** From the
 members' codes and the property at the seed (the end of block `k - 1`, or the history's start):
