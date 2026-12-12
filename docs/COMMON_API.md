@@ -6378,9 +6378,10 @@ every shared module with its own summary and the branches that cite it.
   frame spine. `Search.keysWith` accepts a proved instruction transfer. To recognize
   the caller in a hashed key use `callerStep` with `callerStep_sound`, which maps
   CALLER to the distinguished word at offset zero.
-  Use `Search.localOps` to exclude messages and self-destruction,
-  or `Search.noStores` for a handler that may call other frames but cannot
-  write its own storage.
+  Use `Search.localOps` to exclude messages and self-destruction.
+  `Search.handlerOps` checks a broader opcode predicate that admits every
+  local operation, for example one permitting STATICCALL. Use `Search.noStores`
+  for a handler that may call other frames but cannot write its own storage.
 - [`Blanc/Lift/StorePrefix.lean`](../Blanc/Lift/StorePrefix.lean) provides
   `StoresToReturn P` for checking every executed store in a region, including
   paths that halt inside a helper. Use `.next` at a store, `.quiet` across

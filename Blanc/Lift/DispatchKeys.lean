@@ -143,22 +143,42 @@ instance : SpineStep LocalOps where
 instance : SpineCut LocalOps where
   cut hop quiet _ last := SpineAll.last last (by rw [hop]; exact local_op quiet)
 
+/-- Opcode restrictions for a handler, including every step of its dispatch. -/
+def HandlerOps (ok : Option Op → Bool) (x : Frame.Run.Node) (_ : Option Frame.Run.Node) : Prop :=
+  SpineAll (fun y => ok y.start.getOp = true) x
+
+/-- A permitted set can extend the local operations with selected message kinds. -/
+theorem Search.handlerOps (d : Search c) {mask : List Bool} {sels : List U256}
+    {ok : Option Op → Bool}
+    (admitLocal : ∀ op, localStorageOp op = true → ok op = true)
+    (certified : Cert.check code c = true) (bytes : F.start.context.code = code)
+    (entered : F.start.Entered) (checked : entriesOpsOk ok c.prog mask = true)
+    (targets : sels.all (fun s => mask.getD (d.index s) false) = true)
+    (which : word F.start.context.calldata ∈ sels) : HandlerOps ok F none := by
+  let : SpineStep (HandlerOps ok) := {
+    step := fun hop quiet _ next k =>
+      SpineAll.cons next (by rw [hop]; exact admitLocal _ (local_op quiet)) k }
+  let : SpineCut (HandlerOps ok) := {
+    cut := fun hop quiet _ last =>
+      SpineAll.last last (by rw [hop]; exact admitLocal _ (local_op quiet)) }
+  refine d.run (R := HandlerOps ok) certified bytes entered rfl ?_ ?_
+  · intro x h
+    refine SpineAll.halt (Φ := fun y => ok y.start.getOp = true) h ?_
+    change ok (x.start.context.code.getOp x.start.pc) = true
+    rw [h.headOp_eq]
+    exact admitLocal _ rfl
+  · intro f x found run _ _ _ _
+    have free := entry_opsOk checked (List.all_eq_true.mp targets _ which) found
+    exact run.spineAll_of_tree (inv := fun _ => True) checked (fun _ _ accepted => accepted)
+      (fun _ _ _ _ _ => trivial) free trivial fun _ eq => by cases eq
+
 /-- A separate check of the absence of messages allows an account's unwritten
 slots to be compared at entry and exit. -/
 theorem Search.localOps (d : Search c) {mask : List Bool} {sels : List U256}
     (certified : Cert.check code c = true) (bytes : F.start.context.code = code)
     (entered : F.start.Entered) (checked : entriesOpsOk localStorageOp c.prog mask = true)
     (targets : sels.all (fun s => mask.getD (d.index s) false) = true)
-    (which : word F.start.context.calldata ∈ sels) : LocalOps F none := by
-  refine d.run certified bytes entered rfl ?_ ?_
-  · intro x h
-    refine SpineAll.halt (Φ := fun y => localStorageOp y.start.getOp = true) h ?_
-    change localStorageOp (x.start.context.code.getOp x.start.pc) = true
-    rw [h.headOp_eq]
-    rfl
-  · intro f x found run _ _ _ _
-    have free := entry_opsOk checked (List.all_eq_true.mp targets _ which) found
-    exact run.spineAll_of_tree (inv := fun _ => True) checked (fun _ _ ok => ok)
-      (fun _ _ _ _ _ => trivial) free trivial fun _ eq => by cases eq
+    (which : word F.start.context.calldata ∈ sels) : LocalOps F none :=
+  d.handlerOps (fun _ h => h) certified bytes entered checked targets which
 
 end Blanc.Lift.BinaryDispatch
