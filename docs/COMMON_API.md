@@ -1935,8 +1935,9 @@ append.
 For a visit read at a place of `Blanc.Chain.History`, use
 [`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean).
 `History.visit_mem_roots` locates a visit in a root of an accepted block.
-[HistoryBlockContext](../Blanc/Chain/HistoryBlockContext.lean) gives
-`execution_block` for the block context of a recorded root without state gas
+[`Blanc/Chain/HistoryBlockContext.lean`](../Blanc/Chain/HistoryBlockContext.lean)
+gives `body_recorded_block` for the block context of a root of `Body.runRecorded`
+without state gas, `execution_block` for an accepted block's recorded root,
 and `timestamp_le_of_index` for comparing timestamps within a history.
 `History.frame_start_mem_roots` gives frame membership and the no-state-gas
 rule from a `History.ForksSatisfy` premise. `History.frame_start_sizes` applies Jaune's gas
