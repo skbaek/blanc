@@ -1,3 +1,4 @@
+import Blanc.Lift.SolcPush
 import Blanc.Lift.StorePrefix
 import Blanc.Lift.WordBits
 import Jaune.WordFacts
@@ -24,8 +25,7 @@ structure Tags where
   kClr : Nat
   kClrLoop : Nat
 
-def tag (t : UInt8 × UInt8) : NextOp := .push [t.1, t.2] (by simp only [List.length_cons, List.length_nil]; decide)
-def byte (b : UInt8) : NextOp := .push [b] (by simp only [List.length_cons, List.length_nil]; decide)
+export Blanc.Lift.SolcPush (tag byte)
 
 variable (t : Tags)
 

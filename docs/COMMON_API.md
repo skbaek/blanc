@@ -6373,6 +6373,14 @@ every shared module with its own summary and the branches that cite it.
   for walking a helper with a postcondition on the actual return node.
   Use `SFunc.RunSpine.noRet_some_false` with `entriesNoRet` and `noRet` when
   a reverting alternative contains a back edge to another program entry.
+- [LocatedReturn](../Blanc/Lift/LocatedReturn.lean) keeps a returning
+  helper on its original frame spine. Use `step_to_hash` followed by
+  `LocatedReturn.hashPair` to retain the observed preimage. Use
+  `readMappingKeyLast` when the base word is already at offset 32.
+  `LocatedReturn.call`, `.store` and `.logThree` carry the continuation
+  through a returning call, a persistent write and a three-topic event.
+- [SolcPush](../Blanc/Lift/SolcPush.lean) provides `tag`, `byte` and
+  `addressMask` for fixed pushes shared by Solidity instruction trees.
 - [SolcCheckedMath](../Blanc/Lift/SolcCheckedMath.lean) proves exact natural
   results and world preservation at returns from Solidity arithmetic helpers.
   Use `credit_run` for local or shared epilogues, `debit_run` for direct
