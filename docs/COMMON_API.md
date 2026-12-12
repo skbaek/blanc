@@ -6558,6 +6558,11 @@ every shared module with its own summary and the branches that cite it.
   Use `storage_of_local_next` for one edge and `invariant_of_local_frame` to
   carry a predicate determined by the persistent state through a finishing halt.
   `invariant_of_frame_edges` permits messages when the edge proof handles them.
+- [SolvencyLocalWithin](../Blanc/Uniswap/V4/Proof/SolvencyLocalWithin.lean)
+  proves `within_of_local_spine` for a persistent-state observation on a
+  finishing local frame. Bound each edge's fall by its allotted charge.
+  The sum of the spine's charges suffices for the call view, and the last
+  observation agrees with the committed exit.
 - [LocalWord](../Blanc/Lift/LocalWord.lean) proves `local_word` for a predicate
   carried by writes to a single slot, and `local_word_after_store` when
   the first store establishes that predicate.
