@@ -166,7 +166,7 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   clear * - hs hc hst hm hw owner operator ownerNZ cont inner outer
   rw [maskRightWord] at inner outer hst
   refine Ahead.storeQuiet hs ?_
-    (fun _ q => Or.inr ⟨_, owner, ownerNZ, inner, outer, ?_, ?_, q⟩) ?_
+    (fun _ q => Or.inr ⟨_, owner, ownerNZ, inner, outer, ?_, ?_, q, ?_⟩) ?_
   · intro nx hs
     exact hs.ahead_of_quiet quiet_checked (by decide +kernel)
       (fun mid same => (cont mid same).ahead_of_quiet quiet_checked (by decide +kernel) (fun _ h => by cases h))
@@ -175,6 +175,7 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   · intro h
     rw [SStoreVal, hst, List.tail_cons, List.headD_cons]
     exact flagLowByte _ _ h
+  · exact ApprovalWalk.stackAddressMask _
   intro nx hpn run hs
   obtain ⟨hst, hm'⟩ := step_sstore hst run
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc

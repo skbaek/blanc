@@ -39,7 +39,7 @@ def ApproveWrite (F w : Frame.Run.Node) : Prop :=
     QuietFrom w
 
 /-- **`permitForAll`'s operator store**: the key is `isApprovedForAll[owner][operator]` for the
-owner the call names (argument 0), which is not zero or else address zero has code in the frame's
+operator (argument 1) and owner (argument 0), which is not zero or else address zero has code in the frame's
 world; a cleared flag (argument 2) stores a word whose low byte is zero; and the frame makes no call
 from the store on. -/
 def OperatorPermitWrite (F w : Frame.Run.Node) : Prop :=
@@ -49,7 +49,7 @@ def OperatorPermitWrite (F w : Frame.Run.Node) : Prop :=
     op.toBytes ++ (keccakTwoWords (argWord F 0).toAddress.toU256 5).toBytes ∈ hashed F ∧
     SStoreKey w = keccakTwoWords op (keccakTwoWords (argWord F 0).toAddress.toU256 5) ∧
     (argWord F 2 = 0 → (SStoreVal w).toNat % 256 = 0) ∧
-    QuietFrom w
+    QuietFrom w ∧ op = (argWord F 1).toAddress.toU256
 
 /-- Entries of the two walks that neither store nor send a message. -/
 def quietMask : List Bool :=

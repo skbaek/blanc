@@ -225,7 +225,7 @@ theorem next (h : PosmStepHypsW hist run read t F) {i : Nat} (c : NextAt F i)
     · exact .inl same
     · right
       rw [val]
-      rcases (h.stores apart).operator node st with ⟨sel, sent⟩ | ⟨sel, w0, -, flag | cleared, -⟩
+      rcases (h.stores apart).operator node st with ⟨sel, sent, -⟩ | ⟨sel, w0, -, -, flag | cleared, -⟩
       · exact h.operator sent sel node a apart st
       · exact absurd ⟨sel, w0, flag⟩ h.notPermitForAll
       · exact cleared
