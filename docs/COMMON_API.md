@@ -6512,6 +6512,21 @@ every shared module with its own summary and the branches that cite it.
 - [VisitNodes](../Blanc/Chain/VisitNodes.lean) gives
   `PlaceCarry.VisitIn.rawNodes`. It locates any node in a visited frame
   within the enclosing run, including calls whose effects roll back.
+- To track a positive nonce through a call tree, use
+  [NonceRun](../Blanc/Chain/NonceRun.lean) for `NonceAtLeast` at frame
+  exits and attempted calls, including reverted paths. Use
+  [NonceSettlement](../Blanc/Chain/NonceSettlement.lean) across top-level
+  and transaction settlement. [NonceCodeless](../Blanc/Chain/NonceCodeless.lean)
+  rules out creation at the account and excludes a plain non-sender
+  from the callers of all entered frames.
+- For a nonzero nonce and empty code at a reading, use
+  [NoncePrepare](../Blanc/Chain/NoncePrepare.lean) to account for each
+  authorization and [NonceTransaction](../Blanc/Chain/NonceTransaction.lean)
+  for the prepared call, transaction and system operations. Either the
+  nonce advances or the account stays plain.
+  [NonceBody](../Blanc/Chain/NonceBody.lean) carries the alternative through
+  recorded operations. [NonceRange](../Blanc/Chain/NonceRange.lean)
+  gives `history_nonceAdvancesOrPlain` across a range of blocks.
 - [StorageCarryQuiet](../Blanc/Chain/StorageCarryQuiet.lean) gives
   `quiet_frame_carry` for a storage property determined by word reads.
   In blocks without state gas, a frame without successful persistent
