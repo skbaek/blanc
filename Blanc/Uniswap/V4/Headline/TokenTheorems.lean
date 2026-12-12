@@ -682,7 +682,7 @@ def usdcTransferGasHeld : Nat := 24232
 /-- **The recipient already holds USDC where each payment to it starts**: in what the call tried,
 its word is not zero in the world each of the manager's `transfer`s of USDC to it starts in. -/
 def RecipientHoldsAtPayment (r : Address) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), ∀ amount,
+  ∀ c ∈ contractCalls [run], ∀ amount,
     IsManagerCall (.transfer usdc r amount) c.call → usdcWord c.call.start r ≠ 0
 
 /-- **What is chosen for a payment in USDC**, for the payments in what the call tried (`run`).
