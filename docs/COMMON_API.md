@@ -6332,11 +6332,13 @@ every shared module with its own summary and the branches that cite it.
   `SpineSegAt` carries the optional `SpineOrigin` through those steppers.
   `SFunc.RunSpine.returnAt` transports the same spine-suffix evidence across an internal return.
 - [`Blanc/Lift/SpineStoreCount.lean`](../Blanc/Lift/SpineStoreCount.lean) bounds occurrences of
-  selected stores on a certified spine. `isSStore` counts successful in-frame stores
+  selected next instructions on a certified spine. `isSStore` counts successful in-frame stores
   (`isSStore_iff` identifies `IsSStoreNode`). `checkStoreCountBounds` checks the entry bounds
-  against the certificate, and `SFunc.RunSpine.count_stores_le_of_stop` transfers them to
-  recorded nodes when each counted node's executed instruction and tree continuation satisfy the
-  marker. `SFunc.RunPrefix.toSpine_of_stops` converts a certified prefix on a frame that stops,
+  against the certificate. `SFunc.RunSpine.count_next_le` bounds the count up to an internal return
+  when each counted node decodes to a `NextOp` other than `PC` and its executed instruction and
+  tree continuation satisfy the marker. `count_next_le_of_stop` bounds the full spine of a stopping
+  frame. `count_stores_le` and `count_stores_le_of_stop` specialize these bounds to `SSTORE`.
+  `SFunc.RunPrefix.toSpine_of_stops` converts a certified prefix on a frame that stops,
   with a `toSpine_of_rawFinished` specialization for successful frames.
 - [`Blanc/Lift/StoreCoverage.lean`](../Blanc/Lift/StoreCoverage.lean) characterizes a frame's stores.
   `spine_sstores_perm` derives an exact permutation of the successful in-frame stores
