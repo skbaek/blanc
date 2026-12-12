@@ -1,3 +1,4 @@
+import Blanc.Chain.SpineVisitBounds
 import Blanc.Uniswap.V4.Headline.SolvencyByRules
 import Blanc.Uniswap.V4.Proof.SolvencyTokenProof
 import Blanc.Uniswap.V4.Proof.SolvencyShared
@@ -194,24 +195,6 @@ private theorem isManagerCall_of_matches {role : Sent} {v : Frame.Run.Visit} {sp
     obtain ⟨-, ht, hv, hcd⟩ := hrest
     exact ⟨hmsg ▸ ht, hmsg ▸ hv, hmsg ▸ hcd⟩
 
-/-- A node of a frame's spine is the node of one of the frame's visits. -/
-theorem spine_visit_exists {F w : Frame.Run.Node} (found : w ∈ Frame.Run.spine F.run) :
-    ∃ v : Frame.Run.Visit, v.node = w ∧ v ∈ Frame.Run.visits F.run := by
-  obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp found
-  have inSpine : i < (Frame.Run.spine F.run).length := (List.getElem?_eq_some_iff.mp atIndex).1
-  have inOffsets : i < (spinePos F.run).length := by rwa [spinePos_length]
-  have atOffset := List.getElem?_eq_getElem inOffsets
-  have atEvent := (spine_events F.run [] true true [] 0 i w _ atIndex atOffset).1
-  exact ⟨spineVisit w [] true true [] i, rfl,
-    List.mem_filterMap.mpr ⟨.visit (spineVisit w [] true true [] i), List.mem_of_getElem? atEvent, rfl⟩⟩
-
-private theorem frame_spine_memPotential {F : Frame.Run.Node} (facts : FrameEntryFacts F) :
-    ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63 := by
-  intro z hz
-  obtain ⟨v, rfl, hv⟩ := spine_visit_exists hz
-  exact (Frame.Run.visits_memoryPotential_le F.run facts.noStateGas hv).trans_lt
-    (Blanc.Chain.entered_memoryPotential_lt facts.entered)
-
 private theorem node_lt_of_child {F w ch : Frame.Run.Node}
     (wMem : w ∈ Frame.Run.spine F.run) (childOf : Frame.Run.Node.Sub ch w) :
     Frame.Run.Node.lt ch F := by
@@ -256,7 +239,7 @@ private theorem spine_did_calls_classified {F : Frame.Run.Node} (facts : FrameEn
     · have wRec : w.start.context.recipient = manager := beq_iff_eq.mp hruns
       have fRec : F.start.context.recipient = manager := by rw [← wCtx]; exact wRec
       have hcls := managerFrame_classified (facts.executes fRec) facts.entered.pc facts.noStateGas fRec
-        (frame_spine_memPotential facts) w wMem (bare w) sp rfl hsp
+        (entered_spine_memoryPotential_lt facts.entered facts.noStateGas) w wMem (bare w) sp rfl hsp
       rcases hcls with ⟨role, hmatch⟩ | hst
       · exact Or.inl ⟨role, isManagerCall_of_matches hcaller (by rw [hmsg, hspc]) hmatch⟩
       · exact Or.inr (by rw [hmsg, ← hspc]; exact hst)

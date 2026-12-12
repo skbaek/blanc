@@ -1044,6 +1044,19 @@ For a source-level `mstoreAt 0 +++ returnMemoryRange 0 32` tail, use
 - Raw nodes (`Exec.rawNodes`, Jaune's `Jaune/ExecChronology.lean`), raw frame
   roots, and instruction occurrence:
   [`Blanc/ExecutionOccurrence.lean`](../Blanc/ExecutionOccurrence.lean).
+- For a successful recorded call before a later node on the caller's spine,
+  `call_ranAt` recovers the actual child, call site, and kept settlement
+  when successful entry-only returns are excluded. `RanAt.next_onSpine`
+  locates the caller's resumed node immediately after that call.
+  `visit_mem_spine_of_noSpawn` puts every visit of a childless frame on the
+  frame's own spine. These facts are in
+  [`Blanc/Chain/SpawnFinished.lean`](../Blanc/Chain/SpawnFinished.lean).
+- To carry a storage word once it reaches its only allowed store value, use
+  `onVisit_word_rules` for the frame carry or `spine_suffix_word` for two
+  ordered visits on the same spine. `root_deletion_word` uses the same
+  premises plus a local `SELFDESTRUCT` condition to derive the word where
+  the deleting root settles.
+  [`Blanc/Chain/DeletionWord.lean`](../Blanc/Chain/DeletionWord.lean).
 - `Prog.SourceSite.pcs` projects a source inventory to compiled counters;
   `Prog.SourceSite.coordinates` keeps each counter coupled to its owning
   function-table index for role-preserving finite inventory checks.
@@ -5975,6 +5988,17 @@ every shared module with its own summary and the branches that cite it.
   [`Blanc/Lift/WriteSiteChain.lean`](../Blanc/Lift/WriteSiteChain.lean), emitted by the registered
   `scripts/lift/ws_annot.py` (registry key `ws`).
 
+- For the first bytes of an outgoing CALL in a checked prefix run, use
+  [`Blanc/Lift/CallDataTrackRun.lean`](../Blanc/Lift/CallDataTrackRun.lean).
+  [`CallDataTrack.lean`](../Blanc/Lift/CallDataTrack.lean) defines symbolic operands. The packet
+  transfer in [`CallDataTrackStep.lean`](../Blanc/Lift/CallDataTrackStep.lean) describes the four header bytes, the first argument and the call operands relative to the
+  free pointer. `CallDataTrack.sound` checks an admitted report on each original CALL,
+  including a call at a cut, given the free-pointer spine theorem and state-gas absence.
+  `Observes.of_mem` connects the report to a recorded call. The description in
+  [`CallDataTrackReport.lean`](../Blanc/Lift/CallDataTrackReport.lean) accounts for short input
+  and identifies masked storage words when the argument and recipient are known. For the statement-level selector/dispatcher bridge, use
+  `calldataSelectorWord_shr` in [`CalldataSelectorWord.lean`](../Blanc/Lift/CalldataSelectorWord.lean).
+
 #### C9.3. I need the free-pointer or write-site checker's soundness
 
 - For the free-pointer checker's memory effect, use
@@ -5983,6 +6007,14 @@ every shared module with its own summary and the branches that cite it.
   `memEff_obs` and `memEff_mload_top`. `memEff_fpWord_noStateGas` uses the
   executing rules' state-gas absence with the same checker and memory-effect
   proof; `memEff_fpWord` retains its original covered-fork interface.
+- For an entered frame, use `nodeOk_of_entered` and `observations` in
+  [FreePtr/Entered](../Blanc/Lift/FreePtr/Entered.lean). A certificate may
+  use a bound from an exact storage key only when `StorageOk` holds at each
+  instruction on that frame's spine. The default list of bounds is empty.
+  [SpineVisitBounds](../Blanc/Chain/SpineVisitBounds.lean) gives
+  `spine_visit_exists` and `entered_spine_memoryPotential_lt`.
+  [MemoryWindows](../Blanc/Lift/MemoryWindows.lean) gives the extent of
+  a nonempty write and the memory effect of a static call.
 - For the free-pointer checker's facts and their soundness, use
   [`Blanc/Lift/FreePtr.lean`](../Blanc/Lift/FreePtr.lean),
   [`Blanc/Lift/SymTransfer.lean`](../Blanc/Lift/SymTransfer.lean), and

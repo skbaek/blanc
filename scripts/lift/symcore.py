@@ -164,13 +164,14 @@ def ninst_kind(op: int, lean_reg: Dict[int, str]):
     if s is None:
         raise Reject(f"no Ninst for opcode {op:#x}")
     s = s.strip()
-    if s.startswith('.reg'):
-        rest = s[len('.reg'):].strip().lstrip('(.').strip()
-        return ('reg', rest.split()[0].rstrip(')'))
-    if s.startswith('.exec'):
-        rest = s[len('.exec'):].strip().lstrip('(.').strip()
-        return ('exec', rest.split()[0].rstrip(')'))
-    raise Reject(f"cannot classify Ninst '{s}' for opcode {op:#x}")
+    # `lift.py` emits Jaune's `NextOp` grammar: `.plain X` (a frame-local instruction,
+    # the old `.reg X`) and `.message X` (a call or create, the old `.exec X`). The
+    # producers keep the old space tags 'reg'/'exec' internally.
+    for prefix, space in (('.plain', 'reg'), ('.message', 'exec')):
+        if s.startswith(prefix):
+            rest = s[len(prefix):].strip().lstrip('(.').strip()
+            return (space, rest.split()[0].rstrip(')'))
+    raise Reject(f"cannot classify NextOp '{s}' for opcode {op:#x}")
 
 
 def op_facts(fs, kind, xs, r) -> Set[Tuple]:

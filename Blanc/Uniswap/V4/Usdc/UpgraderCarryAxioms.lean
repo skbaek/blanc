@@ -11,3 +11,9 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Usdc.UpgraderCarry.upgrader_root_spines
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.UpgraderCarry.slotsInv_before
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.UpgraderCarry.arrayBound_of_spine
+  [propext, Classical.choice, Quot.sound]

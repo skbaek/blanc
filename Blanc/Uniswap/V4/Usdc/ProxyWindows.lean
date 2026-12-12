@@ -23,7 +23,8 @@ Obligations, as fields of `UsdcWindowPremises`:
 * `upgraders`, `upgraderKeeps` (named, the upgrader lifts): an upgrader's calls into USDC from its
   own spine are `upgradeTo` its slot 2, `changeAdmin` its slot 3, or no admin selector; its code
   stores only to key 0 and delegates nowhere; `upgraderSlots` reads slots 1, 2 and 3 (USDC, the
-  next implementation and `usdcAdmin`) before the window.
+  next implementation and `usdcAdmin`) before the window. For v2.2, `upgraderArrayLength`
+  also reads the length at slot 5.
 
 The proxy side is `Blanc.V4.Usdc.ProxyWalk.proxy_frame`: a proxy frame stores only on the admin's
 path, to the two slots, the call's address argument; and delegates only to the slot's value.
@@ -155,9 +156,16 @@ def AdminFrameAtRoot (hist : History) (n0 : Nat) : Prop :=
     ∀ u ∈ root.run.visits, u.frameStart = true → u.node.start.context.recipient = usdc →
       u.node.start.context.caller = usdcAdmin → u.node.start = root.running
 
+/-- V2.2 copies the array at slot 5. The exact length must hold along the entire frame,
+including after a nested call. Earlier versions need no bound. -/
+def UpgraderArrayBound (w : UsdcWindow) (F : Frame.Run.Node) : Prop :=
+  w.new = usdcImpl → ∀ z ∈ Frame.Run.spine F.run,
+    (z.start.state.world.state.get F.start.context.recipient).storage.get
+      (5 : Nat).toU256 = (206 : Nat).toU256
+
 /-- **Window `w`'s upgrader conduct** (named: the upgrader lift on branch `claude/v4-upconduct`,
 `Usdc/UpgraderConduct.lean`, discharges it). For every frame entered fresh that runs the upgrader's
-code `codeU` as `w.upgrader`, every call made from the frame's own spine into USDC is, with `s`
+code `codeU` as `w.upgrader` with the array bound, every `CALL` from its own spine into USDC is, with `s`
 the upgrader's storage at the call site: `upgradeTo` with the address in the upgrader's slot 2,
 `changeAdmin` with the address in its slot 3, or a selector the proxy does not treat as an admin
 operation. (The real upgraders call `upgradeTo`, `initializeV2_x`, `transfer`, `approve` and
@@ -166,9 +174,10 @@ every historical fork does. -/
 def UpgraderConduct (w : UsdcWindow) (codeU : ByteArray) : Prop :=
   ∀ F : Frame.Run.Node, F.start.Entered → F.start.context.block.rules.stateGas = none →
     F.start.context.recipient = w.upgrader →
-    F.start.context.code = codeU →
+    F.start.context.code = codeU → UpgraderArrayBound w F →
     ∀ c ∈ Frame.Run.calls F.run, c.site.node ∈ Frame.Run.spine F.run →
       c.child.message.context.recipient = usdc →
+      c.site.node.start.getOp = some (.next (.message .call)) →
       let s := (c.site.node.start.state.world.state.get w.upgrader).storage
       (ProxyWalk.selW c.child.message.context = ProxyWalk.selUpgradeTo ∧
           ProxyWalk.argW c.child.message.context = s.get (2 : Nat).toU256 &&& ProxyWalk.mask160) ∨
@@ -189,13 +198,13 @@ def UpgraderKeeps (codeU : ByteArray) : Prop :=
         x.start.getOp ≠ some (.next (.message .callcode))
 
 /-- **The upgrader self-destructs only after handing the admin back** (named: the upgrader lift).
-On the spine of every frame entered fresh that runs `codeU`, a `SELFDESTRUCT` comes after a call
+On the spine of a fresh frame running `codeU` with the array bound, a `SELFDESTRUCT` comes after a call
 made from the same spine, earlier on it, to the address in the upgrader's slot 1 (USDC, by
 `upgraderSlots`) with selector `changeAdmin` and the address in the upgrader's slot 3 as argument
 (both slots read from the upgrader's storage at the call site), and that call succeeded. -/
-def UpgraderDiesAfterHandback (codeU : ByteArray) : Prop :=
+def UpgraderDiesAfterHandback (w : UsdcWindow) (codeU : ByteArray) : Prop :=
   ∀ F : Frame.Run.Node, F.start.Entered → F.start.context.block.rules.stateGas = none →
-    F.start.context.code = codeU →
+    F.start.context.code = codeU → UpgraderArrayBound w F →
     ∀ x ∈ Frame.Run.spine F.run, x.start.getOp = some (.halt .selfdestruct) →
       ∃ c ∈ Frame.Run.calls F.run, c.site.node ∈ Frame.Run.spine F.run ∧
         (∃ i j : Nat, (Frame.Run.spine F.run)[i]? = some c.site.node ∧
@@ -250,12 +259,17 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
   upgraderSlots : ∀ w ∈ usdcWindows, SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 1 usdc ∧
     SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 2 w.new ∧
     SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 3 usdcAdmin
+  /-- The array length in the V2.2 upgrader at the end of block 18,963,709. -/
+  upgraderArrayLength : ∀ w ∈ usdcWindows, w.new = usdcImpl →
+    ∃ i : w.opens - 1 - n0 < hist.runs.length,
+      (hist.runs[w.opens - 1 - n0].post.state.get w.upgrader).storage.get
+        (5 : Nat).toU256 = (206 : Nat).toU256
   /-- The upgraders' conduct (named: the upgrader lift). -/
   upgraders : ∀ w ∈ usdcWindows, UpgraderConduct w (upgraderCode w)
   /-- The upgraders' own storage and delegation (named: the upgrader lift). -/
   upgraderKeeps : ∀ w ∈ usdcWindows, UpgraderKeeps (upgraderCode w)
   /-- The upgraders self-destruct only after handing the admin back (named: the upgrader lift). -/
-  upgraderDies : ∀ w ∈ usdcWindows, UpgraderDiesAfterHandback (upgraderCode w)
+  upgraderDies : ∀ w ∈ usdcWindows, UpgraderDiesAfterHandback w (upgraderCode w)
 
 /-- **The window premises with the admin frame's root** (`AdminFrameAtRoot`), the named premise the
 upgraders' phase argument adds beside `adminSends` and `adminOnce`. -/
