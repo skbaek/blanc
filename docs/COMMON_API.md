@@ -6420,6 +6420,7 @@ every shared module with its own summary and the branches that cite it.
   `StoresToReturn.callStack` and `.storeStack` for proofs using the actual
   callee input and the stack remaining after a persistent write.
   `.storeStackAfter` also passes the executed store and its operands to the continuation.
+  `.storeStackNext` additionally supplies the successor edge for induction on spine length.
 - [SolcStringStore](../Blanc/Lift/SolcStringStore.lean) defines the Solidity
   0.6 calldata assignment tree, its table entries and the four forms of
   `SolcStringStore.Write`. [SolcStringWalk](../Blanc/Lift/SolcStringWalk.lean)
