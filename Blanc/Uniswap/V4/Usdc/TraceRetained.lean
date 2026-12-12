@@ -100,4 +100,39 @@ theorem Live.retained (live : Live landing root freshAt readAt r)
       exact done_rules ((OpenSite.root live.current).reached walk) done.other head
     · exact ((OpenSite.root live.current).reached walk |>.noLostSuccess spawn ended.2.1 ok).elim
 
+/-- Every outside call obeys the rules on what it retains. On failure its
+inner trace is discarded, and even the manager's full word is restored. -/
+theorem Live.effects (live : Live landing root freshAt readAt r)
+    (entry : FrameEntryFacts (rootNode root))
+    (tried : TriedOutside usdc landing tx admitted root c) :
+    RulesOver usdcBook c.made.call.start
+      [.call c.made.call (if succeeded c.made.call.result then
+        keeping (fun _ => False) c.made.inside else []) c.made.after] c.made.after := by
+  split
+  · rename_i ok
+    exact live.retained entry tried ok
+  rename_i failed
+  have restored := (live.current.failure_restores tried (Bool.eq_false_iff.mpr failed)).symm
+  refine RulesOver.of_call reads_proxy ?_ ⟨?_, ?_⟩ ?_
+  · rw [movesFrom_nil]
+    exact ⟨(fun _ mem => nomatch mem), restored⟩
+  · intro amount _
+    refine ⟨amount, c.made.call.start, by rw [within], ?_⟩
+    have same : ProxyWithin.managerBalance c.made.call.start =
+        ProxyWithin.managerBalance c.made.after :=
+      ProxyWithin.balance_of_slot (congrArg U256.toNat
+        (congrFun restored (v1BalanceSlot manager).toU256))
+    change (fallTo ProxyWithin.managerBalance _ _ _).isSome
+    rw [ProxyWithin.fall_unchanged same]
+    rfl
+  · intro _ x answer
+    cases result : c.made.call.result with
+    | error => rw [result] at answer; cases answer
+    | ok out =>
+      rw [result] at failed answer
+      cases out <;> first | cases answer | exact (failed rfl).elim
+  · intro _ _ _ mem
+    rw [everywhere] at mem
+    exact nomatch mem
+
 end Blanc.V4.Usdc.Trace
