@@ -6506,6 +6506,12 @@ every shared module with its own summary and the branches that cite it.
 - [NestedCallRecord](../Blanc/Chain/NestedCallRecord.lean) gives
   `CallView.RanAt.recorded` for lifting the site node, child and result
   of an inner call into the enclosing frame.
+- [StorageCarryQuiet](../Blanc/Chain/StorageCarryQuiet.lean) gives
+  `quiet_frame_carry` for a storage property determined by word reads.
+  In blocks without state gas, a frame without successful persistent
+  writes or selfdestruction on its own spine can delegate the proof to
+  its child calls. Use `ownFramesCarry_of_quiet` to discharge nested
+  frames and `history_storage_carry_of_quiet_members` for a history.
 - [DelegateRun](../Blanc/Chain/DelegateRun.lean) gives
   `CallView.delegateRun` for a successful direct DELEGATECALL to
   a regular account. It recovers the executed code and exact return data.
