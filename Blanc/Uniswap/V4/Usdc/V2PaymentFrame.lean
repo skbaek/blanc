@@ -60,7 +60,7 @@ theorem payment {c : Cert} {code : ByteArray} {pay mark : Nat}
     exact prior
   · intro a b loc next free covered
     have mem := (loc F rfl).subset (spine_self_mem a)
-    have linked := checked.linked scope frame.toUsdcRuns (apart usdc) a mem
+    have linked := checked.linked scope frame.toUsdcRuns a mem
     have keep (k : Nat) (small : k < 2 ^ 256) :=
       (checked.edge scope frame.toUsdcRuns mem next linked small (fun store => (free store).elim)).2
     exact Ledger.of_kept covered (keep 11 (by decide)) (fun _ => keep _ (Nat.mod_lt _ (by decide)))
