@@ -61,7 +61,7 @@ theorem death_home {root : TopLevel.Execution} {S : UsdcPlaceSetup} {w : UsdcWin
     (hent : root.running.Entered)
     (hinv : UsdcInv S.impls S.admins (wordsOf usdc root.running.state.world))
     (hup : RootCodeAt root w.upgrader codeU) (hsize : codeU.size ≠ 0) (hnd : ¬ isValidDelegation codeU)
-    (keeps : UpgraderKeeps codeU) (dies : UpgraderDiesAfterHandback codeU)
+    (keeps : UpgraderKeeps codeU) (dies : UpgraderDiesAfterHandback w codeU)
     (slots : SlotsInv w (wordsOf w.upgrader root.frame.checkpoint.world))
     (miss : ImplAdminMiss S)
     (notPre : ∀ t ∈ S.impls, ¬ root.running.context.block.rules.isPrecompile t)
@@ -103,15 +103,16 @@ theorem death_home {root : TopLevel.Execution} {S : UsdcPlaceSetup} {w : UsdcWin
     have hrU : u.node.start.context.recipient = w.upgrader :=
       (congrArg CallContext.recipient hctx).symm.trans hr
     have codeU' := visit_runs_code keeps hsize hnd hup hent u hu hrU
+    have spineSlots := upgrader_root_spines (fun _ v h => slotsInv_update v h)
+      keeps hsize hnd hup hent slots u hu hfs
     obtain ⟨c, hc, hcSp, ⟨i, j, hi, hj, hij⟩, hrecv, hsel, harg, hok⟩ :=
-      dies u.node hentU (hnVisit _ hU) codeU' v.node hsp sd
-    have slotsC := upgrader_root_spines (fun _ v h => slotsInv_update v h)
-      keeps hsize hnd hup hent slots u hu hfs _ hcSp
+      dies u.node hentU (hnVisit _ hU) codeU' (arrayBound_of_spine hrU spineSlots) v.node hsp sd
+    have slotsC := spineSlots _ hcSp
     rw [hrU] at hrecv harg
     change _ = wordsOf w.upgrader c.site.node.start.state.world (1 : Nat).toU256 &&& mask160 at hrecv
     change _ = wordsOf w.upgrader c.site.node.start.state.world (3 : Nat).toU256 &&& mask160 at harg
     rw [slotsC.1, mask_addr] at hrecv
-    rw [slotsC.2.2, mask_addr] at harg
+    rw [slotsC.2.2.1, mask_addr] at harg
     have recv := Address.toU256_inj hrecv
     have ns := keeps u.node hentU codeU' c.site.node hcSp
     have hnC : c.site.node.start.context.block.rules.stateGas = none := by

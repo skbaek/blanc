@@ -100,7 +100,7 @@ def UsdcHashedApart (hist : History) (codes : UsdcCodes) (k e : Nat) : Prop :=
 
 /-- **The upgraders' code and slots where they call as the admin** over blocks `k` to `e`, for the
 upgraders among `admins`. Every frame running as window `w`'s upgrader that makes a call into USDC
-from its own spine, where USDC's admin word is the upgrader, runs the upgrader's code, and at the
+from its own spine, where USDC's admin word is the upgrader, runs the upgrader's code with its array bound, and at the
 call site the upgrader's slot 2 holds `w.new` and its slot 3 `usdcAdmin`. -/
 def UpgraderHeld (hist : History) (k e : Nat) (upgraderCode : UsdcWindow → ByteArray)
     (admins : List Address) : Prop :=
@@ -109,7 +109,7 @@ def UpgraderHeld (hist : History) (k e : Nat) (upgraderCode : UsdcWindow → Byt
     ∀ c ∈ Frame.Run.calls u.node.run, c.site.node ∈ Frame.Run.spine u.node.run →
       c.child.message.context.recipient = usdc →
       wordsOf usdc c.site.node.start.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 →
-      u.node.start.context.code = upgraderCode w ∧
+      u.node.start.context.code = upgraderCode w ∧ UpgraderArrayBound w u.node ∧
       (c.site.node.start.state.world.state.get w.upgrader).storage.get (2 : Nat).toU256 = w.new.toU256 ∧
       (c.site.node.start.state.world.state.get w.upgrader).storage.get (3 : Nat).toU256 = usdcAdmin.toU256
 
@@ -225,7 +225,7 @@ def UpgraderHeldAt (root : TopLevel.Execution) (upgraderCode : UsdcWindow → By
     ∀ c ∈ Frame.Run.calls u.node.run, c.site.node ∈ Frame.Run.spine u.node.run →
       c.child.message.context.recipient = usdc →
       wordsOf usdc c.site.node.start.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 →
-      u.node.start.context.code = upgraderCode w ∧
+      u.node.start.context.code = upgraderCode w ∧ UpgraderArrayBound w u.node ∧
       (c.site.node.start.state.world.state.get w.upgrader).storage.get (2 : Nat).toU256 = w.new.toU256 ∧
       (c.site.node.start.state.world.state.get w.upgrader).storage.get (3 : Nat).toU256 = usdcAdmin.toU256
 
@@ -639,9 +639,10 @@ theorem usdc_child (hca : CodesAtRoot (usdc :: S.members) S.codeOf root) (hent :
       have hFrec : F.start.context.recipient = w.upgrader := by rw [← ctxEq, ← hcaller', hcw]
       obtain ⟨u, hu, hus, hun⟩ := frm.1
       subst hun
-      obtain ⟨hcodeU, h2, h3⟩ := P.upgraderHeld u hu hus w hw hwA hFrec c hc hsiteMem hrec hadmN
+      obtain ⟨hcodeU, hbound, h2, h3⟩ := P.upgraderHeld u hu hus w hw hwA hFrec c hc hsiteMem hrec hadmN
       exact allowed_of_conduct P.homeTarget h2 h3 hnew
-        (P.upgraders w hw u.node hentF hsgF hFrec hcodeU c hc hsiteMem hrec)
+        (P.upgraders w hw u.node hentF hsgF hFrec hcodeU hbound c hc hsiteMem hrec
+          (by rw [hsite]; exact hop))
     | staticcall =>
       obtain ⟨g0, target, ii, size, oi, os, rest, h6⟩ := Blanc.Lift.staticcall_spawn_stack hsg ho
       have hstatic := (Blanc.Lift.message_step_spawn_eq_of_staticcall h6 hsg ho).2.1

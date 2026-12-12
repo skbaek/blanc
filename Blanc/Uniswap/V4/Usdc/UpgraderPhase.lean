@@ -7,7 +7,7 @@ Goal `blanc-uniswap-line-v1`, the USDC upgraders (part (iii), the held/coded dis
 window an upgrader is, at each root, in one of two phases:
 
 * **alive** (`UpgraderAlive`): the root is entered with the upgrader holding its code `codeU`
-  (`RootCodeAt`) and its slots 1, 2 and 3 (`SlotsInv`) at the root's checkpoint;
+  (`RootCodeAt`) and its slots 1, 2, 3 and, for V2.2, 5 (`SlotsInv`) at the root's checkpoint;
 * **handed back** (`AdminHome`): USDC's admin word is `usdcAdmin` where the root is entered and
   along the spine of every frame among the root's visits.
 
@@ -92,8 +92,9 @@ theorem held_of_phase {upgraderCode : UsdcWindow → ByteArray} (hw : w ∈ usdc
   rcases ph root hroot with ⟨code, slots⟩ | ⟨-, home⟩
   · have runs := visit_runs_code keeps hsz hnd code hent u hu hrec
     have sp := upgrader_root_spines (fun _ v h => slotsInv_update v h) keeps hsz hnd code hent slots
-      u hu hfs c.site.node hsite
-    exact ⟨runs.trans hcode.symm, sp.2.1, sp.2.2⟩
+      u hu hfs
+    have atSite := sp c.site.node hsite
+    exact ⟨runs.trans hcode.symm, arrayBound_of_spine hrec sp, atSite.2.1, atSite.2.2.1⟩
   · exact (not_home hw (home u hu hfs c.site.node hsite) hadm).elim
 
 /-- **`UpgraderCodedAsAdmin` from the phase.** A root entered with the admin word the upgrader
