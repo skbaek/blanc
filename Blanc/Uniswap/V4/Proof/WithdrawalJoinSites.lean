@@ -95,10 +95,10 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
     (siteHi : site.state.machine.gasLeft ≤ cbGas) (accessBound : access ≤ 100)
     (packet : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
-    (req : Req site.context (Lp.valsWith W a t x min0 min1))
-    (flag : U256.and 0xff (Lp.valsWith W a t x min0 min1).info = 0)
-    (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
-    (depth : 2 + max d0 d1 ≤ site.context.depthLeft)
+    (fork : WalkRules site.context.block.fork) (notStatic : site.context.isStatic = false)
+    (script : Lp.TakesAfterRemoval site (Lp.valsWith W a t x min0 min1)
+      (modifyChild site.context (Lp.callbackWorld W a) site.state
+        (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access) T0 g0 g1 d0 d1)
     (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
     (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
@@ -140,9 +140,9 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
     exact floorBound
   have enough : M ≤ child.message.gas := (Lp.removalGrant within hgas callbackFloor).trans childFloor
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, delta, fees, _, accrued, receipt,
-      quietCalls, upperFits, lowerFits, upperOK, lowerOK, _, _, _, _, _, ⟨⟨_, _, principal⟩, _⟩⟩ :=
-    Lp.callback_negativeModify_settleKeepFeesQuietAt hx hmgr quiet notStatic packet req
-      childCaller childRec childPacket childWorld spawned within.1 enough (within.budget childCaller childRec childPacket childWorld)
+      quietCalls, upperFits, lowerFits, upperOK, lowerOK, _, _, _, _, _, _, ⟨⟨_, _, principal⟩, _⟩⟩ :=
+    Lp.callback_negativeModify_settleKeepFeesQuietKept hx hmgr quiet notStatic packet fork
+      (quiet.caller_ne childCaller) childRec childPacket childWorld spawned within.1 enough (within.budget childCaller childRec childPacket childWorld)
       (Lp.NegativeModifyCore.exact hx wordsApart packet childCaller childRec childPacket childWorld core)
   have meet := Lp.lanesMeet_of_principal (principal delta fees receipt.2.1 receipt.2.2.1 accrued) minima
   obtain ⟨after, charge, receipt⟩ :
@@ -164,9 +164,9 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
   have width : child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 := by
     rw [sum]
     omega
-  exact Lp.pair_finishRemovalKept packet token req.fork siteGas apart
+  exact Lp.pair_finishRemovalKept packet token fork siteGas apart
     member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted
-    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) receipt' quietCalls upperFits lowerFits upperOK lowerOK meet reserve width tracked
+    script receipt' quietCalls upperFits lowerFits upperOK lowerOK meet reserve width tracked
     (by rw [childWorld]; exact layout) (by rw [childWorld]; exact covered)
     (by rw [childWorld]; exact zero) (by rw [childWorld]; exact code) (by rw [childWorld]; exact firstAt)
     stage0 stage1 sites keeps tariffs
@@ -221,8 +221,8 @@ theorem Lp.negativeRemoval_fundedAt {root : CallMade} {W : World} {a r rword : A
         PoolManager.countSlotU256 = 0 := by
   intro child childCaller childRec childPacket childWorld spawned childFloor core payments
   obtain ⟨out, run, countZero⟩ := Lp.negativeRemoval_fundedAtKept (carry := fun _ => True) hx hmgr quiet
-    wordsApart minima within hgas hG callbackFloor callbackLe siteLo siteHi accessBound packet req flag paid notStatic depth
-    token apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules
+    wordsApart minima within hgas hG callbackFloor callbackLe siteLo siteHi accessBound packet req.fork notStatic
+    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) token apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules
     layout covered zero code firstAt (fun _ _ _ => trivial) childCaller childRec childPacket childWorld spawned
     childFloor core payments (fun after _ => Lp.EtherTokenKeepSites.trivial site 0x280 after)
   exact ⟨out, run.mono fun _ kept => kept.funded, countZero⟩
@@ -353,36 +353,32 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       callbackLe width fresh mgrWarm actual
     have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
     have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
-    obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending', _, spawned,
-        childFloor, _, _, childCaller, childRec, _, _, _, _, _, childPacket, childWorld, _, _, _, _,
-        paid, access, accessBound, modeled, pendingEq⟩ :=
-      Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency W t 0) (Lp.currency W t 1) rword
-        code' cbFork packet value (by omega) rec caller hside hpart hmgr fresh mgrWarm cbMin width
-    have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
-        (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access := by
-      simpa only [context] using modeled
-    rw [model, pendingEq] at spawned
-    rw [model] at childFloor childCaller childRec childPacket childWorld
+    obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, access, accessBound,
+        spawned, childFloor, childRec, childPacket, childWorld, script⟩ :=
+      Lp.posm_ownerRemoves (W := W) (T0 := T0) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
+        ctx.caller t x rword code' cbFork packet value static (by omega) rec caller hside hpart
+        hmgr fresh mgrWarm cbMin width flag
+    change site.context = callback.message.context at context
     have sitePacket : site.context.calldata =
         Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword := by
       rw [context]
       exact packet
-    have request : PositionManager.GasCallback.Req site.context (Lp.valsWith W ctx.caller t x min0 min1) := by
+    have fork : WalkRules site.context.block.fork := by
       rw [context]
-      exact Lp.callback_reqWith W ctx.caller t x min0 min1 _ _ rword code' cbFork packet value caller
+      exact managerForks_walkRules cbFork
     have siteRec : site.context.recipient = Posm.addr := by rw [context]; exact rec
     have core := Lp.negativeModifyCore_of_books (a := ctx.caller) (access := access) hx hpart related
       positionListed owedFits facts hlocked preApart tracked0 tracked1 apart sitePacket
-      childCaller childRec childPacket childWorld
+      siteRec childRec childPacket childWorld
     have atSite : Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access :=
       ⟨rec, code', caller, value, static, depth, block, packet, saved, callbackFloor, callbackLe, fresh,
         callbackWalk.map Subtype.val, atCall, context, siteLo, siteHi.trans callbackLe, accessBound,
         spawned, childWorld⟩
     obtain ⟨out, tail, countZero⟩ := Lp.negativeRemoval_fundedAtKept hx hmgr quiet apart minima within hgas hG callbackFloor
-      callbackLe siteLo siteHi accessBound sitePacket request flag paid (by rw [context]; exact static)
-      (by rw [context, depth]; omega) token seedsApart (by rw [siteRec]; exact member0)
+      callbackLe siteLo siteHi accessBound sitePacket fork (by rw [context]; exact static)
+      script token seedsApart (by rw [siteRec]; exact member0)
       (by rw [siteRec]; exact tokenMember) pending pending0 ours admitted tokenOutside firstPays tokenPays
-      rules layout covered zero code firstAt posted childCaller childRec childPacket childWorld spawned
+      rules layout covered zero code firstAt posted siteRec childRec childPacket childWorld spawned
       childFloor core (fun after receipt => payments callback state site access after atSite actual receipt)
       (fun after receipt => kept callback state site access after atSite actual receipt)
     obtain ⟨walk⟩ := callbackWalk
