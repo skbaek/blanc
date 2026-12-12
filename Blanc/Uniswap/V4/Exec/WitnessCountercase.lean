@@ -151,7 +151,7 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
   check (readyAtOldB c.made.call.start held (sentBy c.made.call))
     "(a) ReadyAtOld where the call starts (readyAtOldB_iff)"
   check (asksB held ask depth c.made.call) "Asks (but its gas part)"
-  check (plainAtB c.made.call.start ask.recipient) "PlainAt the recipient"
+  check (plainAtB c.made.call.start.state ask.recipient) "PlainAt the recipient"
   check (untouchedInsideB held.t (attemptC c.made)) "UntouchedInside on attempt"
 
 /-! ### The runs -/
@@ -198,7 +198,7 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
   check (!succeeded c.made.call.result) s!"(b) the call reverts ({Additions.describe c.made.call.result})"
   check (!withdrawnInB books h1 a1 c.made.call.result (keptC c.made))
     "(b) WithdrawnIn on CallMade.kept is false: the old conclusion fails (withdrawnInB_iff)"
-  check (Lp.liquidity (stateWorld σ) 1 == L) "(b) position 1 still holds 10^18 after the transaction"
+  check (Lp.liquidityAt σ 1 == L) "(b) position 1 still holds 10^18 after the transaction"
   IO.println s!"  repaired ReadyAt parts: {partsOf (readyAtParts c h1 (sentBy c.made.call))}"
   check (!readyAtB c h1 (sentBy c.made.call)) "(c) the repaired ReadyAt is false (readyAtB_iff)"
   check ((((readyAtParts c h1 (sentBy c.made.call)).filter fun p => !p.2).map (·.1)) == ["3 caller owns"])

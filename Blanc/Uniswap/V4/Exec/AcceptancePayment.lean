@@ -53,7 +53,7 @@ theorem figure_of_landing_reads {w : World} {fork : Fork} (reads : LandingReads 
 theorem reading_of_slots {hist : History} {readAt freshAt posmFreshAt : Nat}
     (contracts : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
     (inHist : readAt < hist.runs.length)
-    (slots : BlockEnd.HoldingSlotsAgree (stateWorld hist.runs[readAt].post.state))
+    (slots : BlockEnd.HoldingSlotsAgree hist.runs[readAt].post.state)
     (checked : Withdrawal.heldAsB BlockEnd.reading WidenedRequest.held = true) :
     ReadAndWorld hist freshAt posmFreshAt readAt WidenedRequest.held
       (stateWorld hist.runs[readAt].post.state) := by
@@ -105,7 +105,7 @@ theorem payment_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
     (last : readAt + 1 = hist.runs.length)
     (forks : UnderManagerForks hist)
     (contracts : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
-    (slots : BlockEnd.HoldingSlotsAgree (stateWorld (hist.runs[readAt]'(by omega)).post.state))
+    (slots : BlockEnd.HoldingSlotsAgree (hist.runs[readAt]'(by omega)).post.state)
     (holding : Withdrawal.heldAsB BlockEnd.reading WidenedRequest.held = true)
     (timestamp : landing.block.timestamp.toNat = 1795775627)
     (fork : landing.block.fork = .bpo2)

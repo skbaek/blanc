@@ -1,6 +1,6 @@
 import Blanc.Uniswap.V4.Exec.Harness
 import Blanc.Uniswap.V4.Exec.WidenedRequestCheck
-import Blanc.Uniswap.V4.Proof.WithdrawalLiquidityKept
+import Blanc.Chain.SlotOffset
 
 /-!
 # The six authenticated words for position 484266
@@ -19,7 +19,6 @@ through the headline's decision procedure on those six words.
 namespace Blanc.V4.Witness.Acceptance.BlockEnd
 
 open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Exec Blanc.V4.Headline
-open Blanc.V4.Proof (RecordKept filedSlot)
 
 private def positionManagerWords : List (Nat × Nat) :=
   [(0x90595502d0b26646241a67bd3d113775bea15b017a3d632d4db66f45ae11bc71,
@@ -37,45 +36,48 @@ private def poolManagerWords : List (Nat × Nat) :=
   [(0x593d8d5003274ea1fca6378d74a5fd57c376139c915c7d6e28624d85fb71a20f,
     0x125008f530570)]
 
-/-- The world that places the authenticated values in their named account slots. -/
-def reading : World :=
+/-- The state that places the authenticated values in their named account slots. -/
+def reading : State :=
   let s : State := Std.TreeMap.empty
-  let s : State := s.insert Posm.addr { State.get s Posm.addr with storage := storageOf positionManagerWords }
-  let s : State := s.insert manager { State.get s manager with storage := storageOf poolManagerWords }
-  stateWorld s
+  let s := s.insert Posm.addr { State.get s Posm.addr with storage := storageOf positionManagerWords }
+  s.insert manager { State.get s manager with storage := storageOf poolManagerWords }
 
 /-- The owner, record and filed-key slots read for the holding. -/
 def positionManagerKeys : List Nat :=
   let t := WidenedRequest.held.t
-  let filed := Posm.poolKeyPre reading t
+  let filed := Posm.poolKeyPreAt reading t
   [hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0, hashSlot (Posm.tokenPre t Posm.infoBase) 0,
    hashSlot filed 0, hashSlot filed 1, hashSlot filed 2]
 
 /-- The pool manager slot whose low 128 bits give the holding's liquidity. -/
-def liquidityKey : Nat := hashSlot (positionPre (Lp.position reading WidenedRequest.held.t)) 0
+def liquidityKey : Nat := hashSlot (positionPre (Lp.positionAt reading WidenedRequest.held.t)) 0
 
 #guard positionManagerKeys == positionManagerWords.map Prod.fst
 #guard [liquidityKey] == poolManagerWords.map Prod.fst
 #guard Withdrawal.heldAsB reading WidenedRequest.held
 
-/-- The actual world agrees with the reading on the five position manager slots and the
+/-- The actual state agrees with the reading on the five position manager slots and the
 liquidity slot of the pool manager. -/
-structure HoldingSlotsAgree (actual : World) : Prop where
-  positionManager : ∀ k ∈ positionManagerKeys, sload Posm.addr actual k = sload Posm.addr reading k
-  poolManager : sload manager actual liquidityKey = sload manager reading liquidityKey
+structure HoldingSlotsAgree (actual : State) : Prop where
+  positionManager : ∀ k ∈ positionManagerKeys,
+    storageWord Posm.addr actual k = storageWord Posm.addr reading k
+  poolManager : storageWord manager actual liquidityKey = storageWord manager reading liquidityKey
 
-/-- The six authenticated slot reads suffice to transport the checked holding to the actual world. -/
-theorem heldAs_of_slots {actual : World} (slots : HoldingSlotsAgree actual)
+/-- The six authenticated slot reads suffice to transport the checked holding to the actual state. -/
+theorem heldAs_of_slots {actual : State} (slots : HoldingSlotsAgree actual)
     (checked : Withdrawal.heldAsB reading WidenedRequest.held = true) :
-    HeldAs actual.state WidenedRequest.held := by
+    HeldAs actual WidenedRequest.held := by
   let t := WidenedRequest.held.t
-  have info : Posm.info actual t = Posm.info reading t := by
-    unfold Posm.info
+  have info : Posm.infoAt actual t = Posm.infoAt reading t := by
+    unfold Posm.infoAt
     apply slots.positionManager
     exact List.mem_cons_of_mem _ (List.mem_cons_self ..)
-  have kept : RecordKept reading t actual := by
-    refine ⟨congrArg (fun v : Nat => v / 2 ^ 8) info, ?_⟩
-    intro j bound
+  have preimage : Posm.poolKeyPreAt actual t = Posm.poolKeyPreAt reading t := by
+    unfold Posm.poolKeyPreAt
+    rw [info]
+  have word (j : Nat) (bound : j < 3) :
+      storageWord Posm.addr actual (hashSlot (Posm.poolKeyPreAt reading t) j) =
+        storageWord Posm.addr reading (hashSlot (Posm.poolKeyPreAt reading t) j) := by
     have which : j = 0 ∨ j = 1 ∨ j = 2 := by omega
     apply slots.positionManager
     simp only [positionManagerKeys, List.mem_cons]
@@ -83,18 +85,21 @@ theorem heldAs_of_slots {actual : World} (slots : HoldingSlotsAgree actual)
     · exact Or.inr (Or.inr (Or.inl rfl))
     · exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
-  have position : Lp.position actual t = Lp.position reading t := Lp.position_eq_of_recordKept kept
-  have pool : Lp.poolKey actual t = Lp.poolKey reading t := congrArg Pos.key position
-  have owner : Lp.owner actual t = Lp.owner reading t := by
-    unfold Lp.owner
+  have pool : Lp.poolKeyAt actual t = Lp.poolKeyAt reading t := by
+    simp only [Lp.poolKeyAt, preimage, hashSlot_add, word 0 (by decide), word 1 (by decide), word 2 (by decide)]
+  have position : Lp.positionAt actual t = Lp.positionAt reading t := by
+    unfold Lp.positionAt
+    rw [pool, info]
+  have owner : Lp.ownerAt actual t = Lp.ownerAt reading t := by
+    unfold Lp.ownerAt
     exact congrArg wordAddr
       (slots.positionManager (hashSlot (Posm.tokenPre t Posm.ownerOfBase) 0) (List.mem_cons_self ..))
-  have liquidity : Lp.liquidity actual t = Lp.liquidity reading t := by
-    unfold Lp.liquidity positionLiquidity
+  have liquidity : Lp.liquidityAt actual t = Lp.liquidityAt reading t := by
+    unfold Lp.liquidityAt positionLiquidityAt
     rw [position]
     exact congrArg (fun v : Nat => bits v 0 128) slots.poolManager
-  have flag : Lp.hasSubscriber actual t = Lp.hasSubscriber reading t := by
-    unfold Lp.hasSubscriber
+  have flag : Lp.hasSubscriberAt actual t = Lp.hasSubscriberAt reading t := by
+    unfold Lp.hasSubscriberAt
     rw [info]
   obtain ⟨ownerNonzero, ownerRead, poolRead, liquidityRead, flagRead⟩ :=
     (Withdrawal.heldAsB_iff reading WidenedRequest.held).mp checked
@@ -103,7 +108,7 @@ theorem heldAs_of_slots {actual : World} (slots : HoldingSlotsAgree actual)
 
 /-- Six matching reads at the indexed block end give the holding premise for the withdrawal. -/
 theorem heldAtBlockEnd_of_slots {hist : History} {readAt : Nat} (inHist : readAt < hist.runs.length)
-    (slots : HoldingSlotsAgree (stateWorld hist.runs[readAt].post.state))
+    (slots : HoldingSlotsAgree hist.runs[readAt].post.state)
     (checked : Withdrawal.heldAsB reading WidenedRequest.held = true) :
     HeldAtBlockEnd hist readAt WidenedRequest.held :=
   ⟨inHist, heldAs_of_slots slots checked⟩
