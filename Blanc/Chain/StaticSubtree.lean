@@ -1,3 +1,4 @@
+import Blanc.Chain.CodeKeeps
 import Blanc.Chain.StaticCallFacts
 import Blanc.Chain.RunFacts
 import Blanc.Chain.SpineBridgeFacts
@@ -150,7 +151,10 @@ def CodePost (W : State) (ctx : CallContext) : MessageOp.Outcome → Prop
   | .spawn f _ => f.message.kind = .call → f.checkpoint.world.state = W ∧
       (f.message.context.code.size ≠ 0 →
         W.Protected f.message.context.recipient ∨
-          (f.message.context.recipient = ctx.recipient ∧ f.message.context.isStatic = ctx.isStatic))
+          (f.message.context.recipient = ctx.recipient ∧ f.message.context.isStatic = ctx.isStatic)) ∧
+      (ctx.recipient ≠ f.message.context.recipient →
+        getDelegatedCodeAddress (W.getCode f.message.context.recipient) = none →
+        f.message.codeAddress = some f.message.context.recipient)
 
 theorem codePost_ofExcept {W : State} {ctx : CallContext}
     {H : Frame.State → Prop} {x : Except (ExceptionalHalt × Frame.State) MessageOp.Outcome}
@@ -199,18 +203,42 @@ theorem completeDelegation_code {rules : ForkRules} {s s' : Frame.State} {a : Ad
   · rw [← hs']
     split at h <;> exact h
 
+private theorem access_address {rules : ForkRules} {s : Frame.State} {a : Address} {W : State}
+    (hs : WK (StateIs W) s) (hd : getDelegatedCodeAddress (W.getCode a) = none) :
+    (rules.accessDelegation s a).2.1 = a := by
+  change s.world.state = W at hs
+  subst W
+  change getDelegatedCodeAddress (s.code a) = none at hd
+  unfold ForkRules.accessDelegation
+  split
+  · simp only [GasSchedule.accessDelegation, hd]
+  · rfl
+
+private theorem cost_address {rules : ForkRules} {s : Frame.State} {a : Address} {W : State}
+    (hs : WK (StateIs W) s) (hd : getDelegatedCodeAddress (W.getCode a) = none) :
+    (rules.delegationCost s a).2.1 = a := by
+  change s.world.state = W at hs
+  subst W
+  change getDelegatedCodeAddress (s.code a) = none at hd
+  unfold ForkRules.delegationCost
+  split
+  · simp only [GasSchedule.delegationCost, hd]
+  · rfl
+
 theorem prepareCall_code (ctx : CallContext) {W : State} {s : Frame.State} (gas : Nat) (value : U256)
     (caller target codeAddress : Address) (transfersValue isStaticcall : Bool)
     (inputIndex inputSize outputIndex outputSize : Nat) {code : ByteArray} (disablePrecompiles : Bool)
     (hs : WK (StateIs W) s)
     (hc : code.size ≠ 0 → W.Protected target ∨
-      (target = ctx.recipient ∧ (isStaticcall || ctx.isStatic) = ctx.isStatic)) :
+      (target = ctx.recipient ∧ (isStaticcall || ctx.isStatic) = ctx.isStatic))
+    (direct : ctx.recipient ≠ target → getDelegatedCodeAddress (W.getCode target) = none →
+      codeAddress = target) :
     CodePost W ctx (prepareCall.step ctx s gas value caller target codeAddress transfersValue
       isStaticcall inputIndex inputSize outputIndex outputSize code disablePrecompiles) := by
   unfold prepareCall.step
   split
   · exact codePost_ofExcept (walkAny' fun _ => trivial)
-  · exact fun _ => ⟨hs, hc⟩
+  · exact fun _ => ⟨hs, hc, fun ne hd => congrArg some (direct ne hd)⟩
 
 theorem prepareCallAmsterdam_code (ctx : CallContext) (state : StateGasRules) {W : State}
     {s : Frame.State} (gas reservoir : Nat) (value : U256) (caller target codeAddress : Address)
@@ -218,14 +246,16 @@ theorem prepareCallAmsterdam_code (ctx : CallContext) (state : StateGasRules) {W
     {code : ByteArray} (disablePrecompiles newAccountCharged insufficientBalance : Bool)
     (hs : WK (StateIs W) s)
     (hc : code.size ≠ 0 → W.Protected target ∨
-      (target = ctx.recipient ∧ (isStaticcall || ctx.isStatic) = ctx.isStatic)) :
+      (target = ctx.recipient ∧ (isStaticcall || ctx.isStatic) = ctx.isStatic))
+    (direct : ctx.recipient ≠ target → getDelegatedCodeAddress (W.getCode target) = none →
+      codeAddress = target) :
     CodePost W ctx (prepareCallAmsterdam.step ctx state s gas reservoir value caller target
       codeAddress transfersValue isStaticcall inputIndex inputSize outputIndex outputSize code
       disablePrecompiles newAccountCharged insufficientBalance) := by
   unfold prepareCallAmsterdam.step
   split
   · exact codePost_ofExcept (walkAny' fun _ => trivial)
-  · exact fun _ => ⟨hs, hc⟩
+  · exact fun _ => ⟨hs, hc, fun ne hd => congrArg some (direct ne hd)⟩
 
 theorem codePost_of_kind {W : State} {ctx : CallContext} {o : MessageOp.Outcome}
     (h : KindPost .create o) : CodePost W ctx o := by
@@ -289,6 +319,11 @@ local macro "sc_code" : tactic => `(tactic| first
   | exact fun hc => Or.inl (accessDelegation_code (by sc_leaf) hc)
   | exact fun hc => Or.inl (completeDelegation_code (by sc_leaf) (by sc_leaf) hc))
 
+local macro "sc_address" : tactic => `(tactic| first
+  | exact fun ne => (ne rfl).elim
+  | exact fun _ hd => access_address (by sc_leaf) hd
+  | exact fun _ hd => cost_address (by sc_leaf) hd)
+
 local macro "code_message " name:ident " for " op:term : command =>
   `(theorem $name (ctx : CallContext) {W : State} (s : Frame.State)
       (h : WK (StateIs W) s) : CodePost W ctx (MessageOp.step ctx s $op) := by
@@ -302,8 +337,8 @@ local macro "code_message " name:ident " for " op:term : command =>
       | dsimp only
       | split
     all_goals first
-      | (apply prepareCall_code; (· sc_leaf); (· sc_code))
-      | (apply prepareCallAmsterdam_code; (· sc_leaf); (· sc_code)))
+      | (apply prepareCall_code; (· sc_leaf); (· sc_code); (· sc_address))
+      | (apply prepareCallAmsterdam_code; (· sc_leaf); (· sc_code); (· sc_address)))
 
 code_message message_call_code for .call
 code_message message_callcode_code for .callcode
@@ -320,13 +355,37 @@ theorem MessageOp.step_code (ctx : CallContext) {W : State} (s : Frame.State) (h
   | create => exact codePost_of_kind (message_create_kind ctx s)
   | create2 => exact codePost_of_kind (message_create2_kind ctx s)
 
+/-- A spawned child away from the caller's account uses its recipient's code address
+when that account holds nonempty code without a delegation designator. A creation cannot
+target that account. CALLCODE and DELEGATECALL keep the caller's recipient. -/
+theorem MessageOp.step_spawn_codeAddress_eq_recipient {ctx : CallContext} {s : Frame.State}
+    {op : Jaune.MessageOp} {f : Frame} {p : Pending}
+    (spawn : MessageOp.step ctx s op = .spawn f p)
+    (away : ctx.recipient ≠ f.message.context.recipient)
+    (coded : (s.code f.message.context.recipient).size ≠ 0)
+    (direct : getDelegatedCodeAddress (s.code f.message.context.recipient) = none) :
+    f.message.codeAddress = some f.message.context.recipient := by
+  cases kind : f.message.kind with
+  | call =>
+    have h := MessageOp.step_code ctx (W := s.world.state) s rfl op
+    rw [spawn] at h
+    exact (h kind).2.2 away direct
+  | create =>
+    have fresh := MessageOp.step_fresh ctx s op
+    have keeps := MessageOp.step_wk ctx (codeRel_closed f.message.context.recipient
+      (s.code f.message.context.recipient) ctx) s ⟨rfl, coded⟩ op
+    rw [spawn] at fresh keeps
+    have empty := (fresh kind).1
+    rw [keeps.1] at empty
+    exact (coded empty).elim
+
 /-- **A call child with code runs at a protected recipient or at its caller's.** -/
 theorem spawn_code : SpawnCodeStatement := by
   intro r child p pc hs hk hc
   obtain ⟨x, hx⟩ := step_spawn_message hs
   have h := MessageOp.step_code r.context (W := r.state.world.state) r.state rfl x
   rw [hx] at h
-  obtain ⟨hw, hcode⟩ := h hk
+  obtain ⟨hw, hcode, -⟩ := h hk
   rw [hw]
   exact hcode hc
 
