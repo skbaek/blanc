@@ -5,7 +5,7 @@ import Blanc.Uniswap.V4.Proof.IntegrityBlockCarry
 # The owner-and-record invariant of the mint window: its statement, base and conclusion
 
 Goal `blanc-uniswap-line-v1`, brief `v4-mac-mintwindow-20261211`. The wrap-free route to the mint's
-base case (`UnmintedEmptyFrom`, `Proof/MintBase.lean`): carry, over every block after
+base case (`UnmintedEmptyFrom`, `Proof/AddsAsAsked.lean`): carry, over every block after
 `posmFreshAt`, that a position of the position manager with liquidity has a token with an owner
 whose record names that position (`PosmLiquidityOwned`). At the mint's `ALREADY_MINTED` check the
 token `T` has no owner, so no position of the position manager at salt `T` holds liquidity there

@@ -18,12 +18,11 @@ theorem mintPostState : MintPostState := by
 /-- Additions use the checked liquidity round, guard, ownership before the
 request's manager call, and the mint handler's stores. -/
 theorem v4_adds_as_asked (ownersAfter : RequestKeepsOwnerAfter)
-    (ownerAfter : MintKeepsOwnerAfter) (ownerBefore : MintOwnerBefore)
-    (empty : UnmintedEmpty) : Headline.v4_adds_as_asked_headline :=
+    (mintIso : MintRequestIsolated) (empty : UnmintedEmptyFrom) : Headline.v4_adds_as_asked_headline :=
   let rounds := RoundCallsRequest.liquidityRoundCalls
-  v4_adds_as_asked_of_named rounds LiquidityCallData.increaseCallNamed
+  v4_adds_as_asked_of rounds LiquidityCallData.increaseCallNamed
     (requestKeepsOwnerBefore rounds) ownersAfter (TokenExistsRequest.tokenExistsAtGuard rounds)
-    mintPostState ownerAfter ownerBefore empty
+    mintPostState mintIso empty
 
 /-- A removal does what it asks if ownership is preserved after the manager call. -/
 theorem v4_removes_as_asked_of_owner (ownersAfter : RequestKeepsOwnerAfter) :

@@ -6,15 +6,10 @@ import Blanc.Uniswap.V4.Proof.FeesAccrueUndisturbed
 /-!
 # The mint's base case: the position a mint asks for is empty where its call reads the pool
 
-Goal `blanc-uniswap-line-v1`, the additions assembly's `UnmintedEmpty` (`Proof/AddsAsAsked.lean`),
-from the state premise the user approved on 2026-12-11 (`ManagerEmptyForPosmAt`,
-`Headline/ManagerEmptyForPosm.lean`): at the end of block `posmFreshAt` the manager holds no
+Goal `blanc-uniswap-line-v1`, an alternate reduction of the additions assembly's
+`UnmintedEmptyFrom` (`Proof/AddsAsAsked.lean`). Its base is the state premise the user approved
+on 2026-12-11 (`ManagerEmptyForPosmAt`): at the end of block `posmFreshAt` the manager holds no
 liquidity under the position manager's address.
-
-`UnmintedEmptyFrom` is `UnmintedEmpty` with that premise inserted after `ContractsInPlaceBy`, and
-three facts the assembly holds where it uses `UnmintedEmpty` added at the end: the liquidity call
-names the position asked for, the headline's hash premise for the new token, and the token's record
-where the request returns.
 
 **The manager's side is the fee statement's.** `v4_fees_owed_headline` (proved,
 `v4_fees_owed_headline_native`) says that at every moment of a pool from the end of block `freshAt`
@@ -29,7 +24,7 @@ before-hook stretch and everything any other account does to the manager are cov
 * from there to the mint's call it stays zero if no liquidity call on the position lies in between
   (`replayed_zero_of_undisturbed`, the fee statement's `Undisturbed`).
 
-**What is left is the position manager's conduct**, `MintWindowUndisturbed`: no liquidity call on
+The alternate reduction uses `MintWindowUndisturbed`: no liquidity call on
 the position the mint asks for (the key and range named, owned by the position manager, salt the
 next number where the request starts) lies among the pool's moments from the end of block
 `posmFreshAt` up to the mint's own call. It speaks of the calls the position manager sends and of
@@ -86,11 +81,11 @@ theorem replayed_base_zero {hist : History} (forks : UnderManagerForks hist) {fr
     unfold replayedLiquidity
     rw [List.take_zero, List.map_nil, List.sum_nil]
 
-/-! ## 2. The position manager's conduct, and the consumer form -/
+/-! ## 2. The undisturbed mint window -/
 
 /-- **No liquidity call on the position a mint asks for, from the end of block `posmFreshAt` up to
 the mint's own call**, for a mint request, its action frame and its liquidity call as in
-`UnmintedEmpty`, the call naming the position asked for: the mint's liquidity call is, for some
+`UnmintedEmptyFrom`, the call naming the position asked for: the mint's liquidity call is, for some
 `count`, the moment `count` moments after the end of block `posmFreshAt` among the moments of the
 pool from the end of block `freshAt`, and no liquidity call on the position asked for (the key and
 range named, owned by the position manager, salt `T`, the next number where the request starts)
@@ -130,42 +125,6 @@ def MintWindowUndisturbed : Prop :=
           some (.op ⟨c.made, did c.child, c.state.world⟩) ∧
         Undisturbed (momentsOnPool hist key freshAt) ((Addition.mint key lo hi owner).pos made.start)
           (blockEndPlace hist key freshAt posmFreshAt) count
-
-/-- **The position a mint asks for is empty where its liquidity call reads the pool, from the
-manager empty under the position manager at the end of block `posmFreshAt`**: `UnmintedEmpty` with
-`ManagerEmptyForPosmAt hist posmFreshAt` inserted after `ContractsInPlaceBy`, then no call reaching the
-position manager from the zero address in any block after `posmFreshAt` (`NoCallFromZero`, master
-decision 2026-12-12: a request from address zero passes the approval check and leaves the reentrancy
-lock clear, so it can start inside a burn's manager call), and, at the end, three
-facts the assembly holds where it uses `UnmintedEmpty`: the liquidity call names the position asked
-for (`positionNamed_addCalldata` of `MintCallNamed`'s bytes), the headline's hash premise for the
-new token `T` (`PositionSlotsApart`), and `T`'s record where the request returns is the position
-asked for (`MintRequestIsolated` with `MintPostState`). -/
-def UnmintedEmptyFrom : Prop :=
-  ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
-    ContractsInPlaceBy hist freshAt posmFreshAt readAt →
-    ManagerEmptyForPosmAt hist posmFreshAt →
-    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
-    ∀ (entry : Headline.Entry) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
-      (ask : AddAsk), pay.Settles →
-    (actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)).length <
-      2 ^ 32 →
-    ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
-    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
-    made.message.context.calldata =
-      actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) →
-    succeeded made.result = true → sentBy made ≠ 0 →
-    ∀ (A : Frame.Run.Node) (i : Nat) (c : RanAt A i), ScopeFrame (blockDid blk) A → PosmFrame A →
-    Frame.rawFinished A.exit = true →
-    c.childNode.start.context.recipient = manager →
-    calldataSelector c.made.message.context.calldata = selModifyLiquidity →
-    succeeded c.made.result = true →
-    liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] →
-    positionNamed c.made = (Addition.mint key lo hi owner).pos made.start →
-    PositionSlotsApart hist after (nextPositionNumber made.start)
-      (Lp.owner after (nextPositionNumber made.start)) →
-    Lp.position after (nextPositionNumber made.start) = (Addition.mint key lo hi owner).pos made.start →
-    positionLiquidity (readsPoolIn c.made (did c.child)) ((Addition.mint key lo hi owner).pos made.start) = 0
 
 /-- **The mint's base case** (`UnmintedEmptyFrom`), from the position manager's conduct over the
 window (`MintWindowUndisturbed`). The manager's side is the fee statement's first part at the

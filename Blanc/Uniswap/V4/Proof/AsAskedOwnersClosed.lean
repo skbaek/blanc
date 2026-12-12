@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.AddsAsAskedClosed
 import Blanc.Uniswap.V4.Proof.IsolationMintRequest
+import Blanc.Uniswap.V4.Proof.MintCarryFinal
 
 /-!
 # The owner facts of the additions and removals assemblies, closed (WP5, R6)
@@ -13,10 +14,9 @@ assemblies take, from the liquidity round's walk (`LiquidityRoundCalls`):
   `mintKeepsOwnerAfter_of_rounds`, both from `mintRequest_frame_owner`'s one frame (so
   `MintFrameFacts` and the owner facts are of the same frame).
 
-With WSL's proof of `LiquidityRoundCalls` (`RoundCallsRequest.liquidityRoundCalls`) and WSL's
-assemblies (`AddsAsAskedClosed`), the removals headline takes no input
-(`v4_removes_as_asked_closed`) and the additions headline only `UnmintedEmpty`
-(`v4_adds_as_asked_owners_closed`).
+The liquidity round's walk (`RoundCallsRequest.liquidityRoundCalls`) and the mint carry
+(`unmintedEmptyFrom`) close the assemblies in `AddsAsAskedClosed`. Both headline theorems take
+no additional inputs.
 -/
 
 namespace Blanc.V4.Proof
@@ -63,12 +63,10 @@ theorem mintRequestIsolated_of_rounds (rounds : LiquidityRoundCalls) : MintReque
 theorem v4_removes_as_asked_closed : Headline.v4_removes_as_asked_headline :=
   v4_removes_as_asked_of_owner (requestKeepsOwnerAfter RoundCallsRequest.liquidityRoundCalls)
 
-/-- **The additions headline**, with no owner input: WSL's assembly (`v4_adds_as_asked`) with the
-owner facts of WSL's `liquidityRoundCalls`. `UnmintedEmpty` awaits the user's decision on the mint
-premise. -/
-theorem v4_adds_as_asked_owners_closed (empty : UnmintedEmpty) : Headline.v4_adds_as_asked_headline :=
+/-- **The additions headline**, with the owner facts from the liquidity round's walk and the
+mint's emptiness from the history carry. -/
+theorem v4_adds_as_asked_owners_closed : Headline.v4_adds_as_asked_headline :=
   let rounds := RoundCallsRequest.liquidityRoundCalls
-  v4_adds_as_asked (requestKeepsOwnerAfter rounds) (mintKeepsOwnerAfter_of_rounds rounds)
-    (mintOwnerBefore_of_rounds rounds) empty
+  v4_adds_as_asked (requestKeepsOwnerAfter rounds) (mintRequestIsolated_of_rounds rounds) unmintedEmptyFrom
 
 end Blanc.V4.Proof

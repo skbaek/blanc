@@ -4,7 +4,7 @@ import Blanc.Uniswap.V4.Proof.IsolationMintRequest
 import Blanc.Uniswap.V4.Proof.MintAtCallRequest
 
 /-!
-# The additions assembly (WP6): an addition does what it asks, from its pending pieces
+# The additions assembly (WP6): an addition does what it asks
 
 Goal `blanc-uniswap-line-v1`, WP6, the mirror of the removals assembly (`RemovesAsAsked`).
 `v4_adds_as_asked_of` proves the approved statement `v4_adds_as_asked_headline`
@@ -29,10 +29,9 @@ once:
   and the manager's words of the position change only as the mint and its liquidity call change
   them. Proved as `mintRequestIsolated` from `MintKeepsOwnerAfter` (transfer guard) and
   `MintOwnerBefore` (the request's own frame, as `mintRequest_frame_own` gives it from
-  `LiquidityRoundCalls` and `mintAfterCallQuiet`, with the owner-store classification);
-  `v4_adds_as_asked_of_named` plugs it in.
-* `UnmintedEmpty`: the position a mint asks for is empty where the liquidity call reads the pool.
-  **Pending the user's decision on the mint premise**; stated in the consumer form.
+  `LiquidityRoundCalls` and `mintAfterCallQuiet`, with the owner-store classification).
+* `UnmintedEmptyFrom`: the position a mint asks for is empty where the liquidity call reads the pool,
+  from the approved state and history premises and the facts supplied by the assembly.
 
 The mint's call bytes and its unminted token are WSL's `mintAtCallBase` (`MintAtCallRequest`), not
 assumed. Proved here, not assumed: the spine (`request_spine`), the request's isolation for an increase
@@ -304,16 +303,16 @@ theorem bits_idPrefix_of_div {v v' : Nat} (h : v / 2 ^ 8 = v' / 2 ^ 8) :
   rw [show (2 : Nat) ^ 56 = 2 ^ 8 * 2 ^ 48 by norm_num only, ← Nat.div_div_eq_div_mul,
     ← Nat.div_div_eq_div_mul, h]
 
-/-- **The position a mint asks for is empty where its liquidity call reads the pool** (plan item
-(e), consumer form), for a mint request, its action frame and its liquidity call as in
-`MintRequestIsolated`.
-
-`[antecedent]`: **pending the user's decision on the mint premise**; the master replaces it by the
-form the user picks (a premise at the call's start plus the manager words' carry, or a history
-invariant). -/
-def UnmintedEmpty : Prop :=
+/-- **The position a mint asks for is empty where its liquidity call reads the pool.**
+The history premises are the manager's emptiness under the position manager at the end of block
+`posmFreshAt` and the exclusion of calls from zero to the position manager after that block. The
+assembly supplies the position named by the call, the headline's hash premise for the minted
+token, and the record at request return. `MintCarryFinal` proves this fact as `unmintedEmptyFrom`. -/
+def UnmintedEmptyFrom : Prop :=
   ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
     ContractsInPlaceBy hist freshAt posmFreshAt readAt →
+    ManagerEmptyForPosmAt hist posmFreshAt →
+    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
     ∀ (entry : Headline.Entry) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
       (ask : AddAsk), pay.Settles →
     (actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)).length <
@@ -329,6 +328,10 @@ def UnmintedEmpty : Prop :=
     calldataSelector c.made.message.context.calldata = selModifyLiquidity →
     succeeded c.made.result = true →
     liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] →
+    positionNamed c.made = (Addition.mint key lo hi owner).pos made.start →
+    PositionSlotsApart hist after (nextPositionNumber made.start)
+      (Lp.owner after (nextPositionNumber made.start)) →
+    Lp.position after (nextPositionNumber made.start) = (Addition.mint key lo hi owner).pos made.start →
     positionLiquidity (readsPoolIn c.made (did c.child)) ((Addition.mint key lo hi owner).pos made.start) = 0
 
 /-! ## 2. Decoding the addition call -/
@@ -524,17 +527,18 @@ data (`IncreaseCallNamed`; the mint's is `mintAtCallBase`), the owner's carry ac
 (`RequestKeepsOwnerBefore`, `RequestKeepsOwnerAfter`), the increased token's existence at its handler's check
 (`TokenExistsAtGuard`), the mint's stores (`MintPostState`), a mint request's isolation
 (`MintRequestIsolated`) and the minted position's emptiness where its call reads the pool
-(`UnmintedEmpty`, pending). An increase of figure zero is covered. The state premise
-`ManagerEmptyForPosmAt` is taken and not used here: it is what `UnmintedEmpty` is to be proved from
-(the mint carry). The call's sender is nonzero by `AdditionCertain.sentBy_ne_zero`. -/
+(`UnmintedEmptyFrom`). The mint branch uses the headline's `ManagerEmptyForPosmAt` and
+`AdditionCertain` premises to obtain that last fact. An increase of figure zero is covered.
+The call's sender is nonzero by `AdditionCertain.sentBy_ne_zero`. -/
 theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseCallNamed)
     (ownersBefore : RequestKeepsOwnerBefore) (ownersAfter : RequestKeepsOwnerAfter)
-    (guarded : TokenExistsAtGuard) (post : MintPostState) (mintIso : MintRequestIsolated) (empty : UnmintedEmpty) :
+    (guarded : TokenExistsAtGuard) (post : MintPostState) (mintIso : MintRequestIsolated)
+    (empty : UnmintedEmptyFrom) :
     v4_adds_as_asked_headline := by
-  intro hist freshAt posmFreshAt readAt move ask entry pay forks placed _managerEmpty settles short blk
+  intro hist freshAt posmFreshAt readAt move ask entry pay forks placed managerEmpty settles short blk
     member made inside after hm carries certain
   have nonzero := certain.sentBy_ne_zero placed.2.2 member hm carries.1
-  obtain ⟨-, filed, apart⟩ := certain
+  obtain ⟨noZero, filed, apart⟩ := certain
   obtain ⟨posm, request, kept⟩ := carries
   rw [additionRequest_eq_actionsRequest] at request short
   have low : (move.action ask).code.toNat ≤ 0x02 := by
@@ -665,9 +669,9 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
         (hashSlot (positionPre ((Addition.mint key lo hi owner).pos made.start)) j) =
         sload manager c.state.world (hashSlot (positionPre ((Addition.mint key lo hi owner).pos made.start)) j) := by
       rw [← afterRec, hstate]; exact words
-    have emptyR := empty hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles
-      short blk member made inside after hm posm request kept nonzero A i c scope frame fin toManager sel
-      keptC liqEq
+    have emptyR := empty hist freshAt posmFreshAt readAt forks placed managerEmpty noZero
+      entry pay key lo hi owner ask settles short blk member made inside after hm posm request kept nonzero
+      A i c scope frame fin toManager sel keptC liqEq (positionNamed_addCalldata callEq callerC) apart afterRec
     obtain ⟨asks, exact, settled, moved, feesRep, len⟩ :=
       tail _ (nextPositionNumber made.start) rfl callEq readRec afterRec apart wordsC 0 emptyR
     have replyOf : ReplyOf ⟨c.f, c.made.result, false, Frame.settlementCommits c.f c.raw⟩
@@ -687,18 +691,6 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
     · show Lp.owner made.start (nextPositionNumber made.start) = 0
       by_contra owned
       exact ownerKept owned g gIn gFree
-
-/-- **Uniswap v4: an addition of liquidity does what it asks**, with a mint request's isolation
-proved (`mintRequestIsolated`): from the liquidity round's walk, the increase handler's call data,
-the owner's carry across an increase request, the increased token's existence at its handler's
-check, the mint's stores, the two owner facts of a mint request, and the minted position's emptiness where its call reads the pool (pending). -/
-theorem v4_adds_as_asked_of_named (rounds : LiquidityRoundCalls) (incNamed : IncreaseCallNamed)
-    (ownersBefore : RequestKeepsOwnerBefore) (ownersAfter : RequestKeepsOwnerAfter)
-    (guarded : TokenExistsAtGuard) (post : MintPostState)
-    (ownerAfter : MintKeepsOwnerAfter) (ownerBefore : MintOwnerBefore)
-    (empty : UnmintedEmpty) : v4_adds_as_asked_headline :=
-  v4_adds_as_asked_of rounds incNamed ownersBefore ownersAfter guarded post
-    (mintRequestIsolated ownerAfter ownerBefore) empty
 
 /-- **The removals assembly, closed on the manager side**: `v4_removes_as_asked_of` with the
 manager's liquidity accounting proved (`managerRemovalMoves`). -/
