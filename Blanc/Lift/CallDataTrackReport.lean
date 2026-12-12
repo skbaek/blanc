@@ -89,7 +89,7 @@ theorem Packet.report_sound {p : Packet} {r : Report} {s : Frame.Running}
       unfold Report.Matches
       rw [hcd, heq, Memory.read_length]
       refine ⟨?_, ?_, ?_, ?_⟩
-      · rw [take_call_header, hm.2.1 _ hh]
+      · rw [take_call_header, (hm.2.1 _ hh).2]
       · intro k hk
         cases hv : atWord p.stack 4 <;> simp only [hv, reduceCtorEq, Option.some.injEq] at hk
         case constant w =>
@@ -103,7 +103,7 @@ theorem Packet.report_sound {p : Packet} {r : Report} {s : Frame.Running}
             rw [hv] at hsize
             have hlen : 36 ≤ len.toNat := by rw [show len = w from hsize]; exact hwlen
             rw [take_call_argument _ _ _ hlen]
-            have harg := hm.2.2
+            have harg := hm.2.2.1
             rw [Value.argSlot_eq hk] at harg
             exact harg
           · cases hk

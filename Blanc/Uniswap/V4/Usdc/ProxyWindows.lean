@@ -220,9 +220,9 @@ def UpgraderDiesAfterHandback (w : UsdcWindow) (codeU : ByteArray) : Prop :=
 
 /-! ## 4. The premises and the conclusion -/
 
-/-- **What the window argument assumes**, for a history numbered from `n0` whose range covers
-`S*` to `F`, the implementations' codes `codeOf` and the upgraders' `upgraderCode`. -/
-structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → ByteArray)
+/-- The numbered history's window readings and upgrader facts, independent of any
+inductive claim about the admin's frames. -/
+structure UsdcWindowReadings (hist : History) (n0 : Nat) (codeOf : Address → ByteArray)
     (upgraderCode : UsdcWindow → ByteArray) : Prop where
   numbered : Numbered hist n0
   covers : n0 ≤ proxyFrom ∧ proxyTo - n0 < hist.runs.length
@@ -250,10 +250,6 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
   /-- `usdcAdmin` is plain, with nonce 0 at `S*` and 3 at `F`. -/
   adminNonces : NonceAtBlockEnd hist (proxyFrom - n0) usdcAdmin 0 ∧
     NonceAtBlockEnd hist (proxyTo - n0) usdcAdmin 3 ∧ CodeAtBlockEnd hist (proxyTo - n0) usdcAdmin .empty
-  /-- The admin's frames in range (obligation: from `adminNonces`). -/
-  adminSends : AdminSends hist n0
-  /-- One admin-sent frame per window (obligation: from `adminNonces`, with `adminSends`). -/
-  adminOnce : AdminSendsOnce hist n0
   /-- Each upgrader's slots at the end of the block before its window: slot 1 USDC, slot 2 the
   next implementation, slot 3 `usdcAdmin`. -/
   upgraderSlots : ∀ w ∈ usdcWindows, SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 1 usdc ∧
@@ -271,6 +267,15 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
   /-- The upgraders self-destruct only after handing the admin back (named: the upgrader lift). -/
   upgraderDies : ∀ w ∈ usdcWindows, UpgraderDiesAfterHandback w (upgraderCode w)
 
+/-- **What the window argument assumes**, for a history numbered from `n0` whose range covers
+`S*` to `F`, the implementations' codes `codeOf` and the upgraders' `upgraderCode`. -/
+structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → ByteArray)
+    (upgraderCode : UsdcWindow → ByteArray) : Prop extends readings : UsdcWindowReadings hist n0 codeOf upgraderCode where
+  /-- The admin's frames in range (obligation: from `adminNonces`). -/
+  adminSends : AdminSends hist n0
+  /-- One admin-sent frame per window (obligation: from `adminNonces`, with `adminSends`). -/
+  adminOnce : AdminSendsOnce hist n0
+
 /-- **The window premises with the admin frame's root** (`AdminFrameAtRoot`), the named premise the
 upgraders' phase argument adds beside `adminSends` and `adminOnce`. -/
 structure UsdcWindowPremisesR (hist : History) (n0 : Nat) (codeOf : Address → ByteArray)
@@ -278,6 +283,16 @@ structure UsdcWindowPremisesR (hist : History) (n0 : Nat) (codeOf : Address → 
   /-- The admin's frame in each window's opening block is its root's own frame (obligation: from
   `adminNonces`, with `adminSends`). -/
   adminAtRoot : AdminFrameAtRoot hist n0
+
+/-- Reattach the global admin facts once the local joint carry has proved them. -/
+theorem UsdcWindowReadings.withAdmin {hist : History} {n0 : Nat} {codeOf : Address → ByteArray}
+    {uc : UsdcWindow → ByteArray} (R : UsdcWindowReadings hist n0 codeOf uc)
+    (sends : AdminSends hist n0) (once : AdminSendsOnce hist n0) (atRoot : AdminFrameAtRoot hist n0) :
+    UsdcWindowPremisesR hist n0 codeOf uc where
+  readings := R
+  adminSends := sends
+  adminOnce := once
+  adminAtRoot := atRoot
 
 /-- **Block `n` is inside window `w`**: strictly after its opening block and strictly before its
 closing block. -/

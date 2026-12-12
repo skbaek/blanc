@@ -121,15 +121,16 @@ theorem accepts_sound {note : Option Report} {s : Frame.Running} {ctx : CallCont
           first | exact hu he' | exact ha he' | exact hc' he'
 
 /-- Connect the checked report to any recorded CALL on the upgrader's own frame. -/
-theorem callConduct_of_check {C : ByteArray} {c : Cert} (hc : Cert.check C c = true)
-    (ht : check accepts c = true) {F : Frame.Run.Node} (hcode : F.start.context.code = C)
-    (hpc : F.start.pc = 0) (hn : F.start.context.block.rules.stateGas = none)
-    (hfp : SpineAll FpNodeObs F) {event : Frame.Run.Call} (he : event ∈ Frame.Run.calls F.run)
+theorem callConduct_of_check {C : ByteArray} {c : Cert} {cfg : Config} (hc : Cert.check C c = true)
+    (ht : check accepts c cfg = true) {F : Frame.Run.Node} (hcode : F.start.context.code = C)
+    (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
+    (hs : SpineAll (fun x => cfg.storage.Holds (storageAt x.start.context.recipient x.start.state)) F)
+    {event : Frame.Run.Call} (he : event ∈ Frame.Run.calls F.run)
     (hsite : event.site.node ∈ Frame.Run.spine F.run)
     (hop : event.site.node.start.getOp = some (.next (.message .call))) :
     CallConductAt event.site.node.start event.child.message.context := by
   obtain ⟨note, accepted, observed⟩ :=
-    Observes.of_mem (sound ht (lift_prefix_node hc hcode hpc) hfp hn event.site.node hsite) he hop
+    Observes.of_mem (sound ht (lift_prefix_node hc hcode hpc) hfp hok hs event.site.node hsite) he hop
   exact accepts_sound accepted observed
 
 end Blanc.V4.Usdc.UpgraderConduct

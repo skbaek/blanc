@@ -184,7 +184,7 @@ theorem slotsInv_update {w : UsdcWindow} {wd : U256 → U256} (v : U256) (h : Sl
 
 /-- Read the upgrader's initial invariant from the block immediately before the window. -/
 theorem slotsInv_before {hist : History} {n0 : Nat} {codeOf : Address → ByteArray}
-    {uc : UsdcWindow → ByteArray} (P : UsdcWindowPremises hist n0 codeOf uc)
+    {uc : UsdcWindow → ByteArray} (P : UsdcWindowReadings hist n0 codeOf uc)
     {w : UsdcWindow} (hw : w ∈ usdcWindows) (i : w.opens - 1 - n0 < hist.runs.length) :
     WordsHold (SlotsInv w) (hist.runs[w.opens - 1 - n0].post.state.get w.upgrader).storage := by
   obtain ⟨⟨_, h1⟩, ⟨_, h2⟩, ⟨_, h3⟩⟩ := P.upgraderSlots w hw

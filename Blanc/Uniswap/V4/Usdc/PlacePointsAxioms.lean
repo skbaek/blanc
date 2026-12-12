@@ -12,6 +12,9 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.PlacePoints.usdc_place_points
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Usdc.PlacePoints.usdc_place_points_of_roots
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Usdc.PlacePoints.Root.rules_at_root
   [propext, Classical.choice, Quot.sound]
 
