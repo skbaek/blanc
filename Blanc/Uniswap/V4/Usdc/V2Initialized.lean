@@ -45,7 +45,7 @@ private theorem initialized {v : UsdcVersion} {code : ByteArray} {wrapper part1 
     {j : Nat} {ds : Bytes} {hd : ds.length ≤ 32}
     (routes : Routes v c) (frame : UsdcRuns codes v fork F)
     (runtime : codes.code v = code) (certified : Cert.check code c = true)
-    (formed : UsdcFrameWellFormed F.start.state.world)
+    (flag : sload usdc F.start.state.world 8 / 2 ^ 160 % 2 ^ 8 ≠ 0)
     (selector : word F.start.context.calldata = 0x3357162b)
     (lookup : c.prog[routes.search.index 0x3357162b]? = some wrapper)
     (found : c.prog[j]? = some (firstGuard ds hd fail pass)) (mask : List Bool)
@@ -73,7 +73,7 @@ private theorem initialized {v : UsdcVersion} {code : ByteArray} {wrapper part1 
     exact List.suffix_rfl
   refine routes.enter frame runtime certified selector lookup (fun _ h _ => StoresToReturn.halt h) ?_
   intro x hs _ _ _ hw atX
-  have start : InitSeen F x := ⟨atX, by rw [hw]; exact formed.1⟩
+  have start : InitSeen F x := ⟨atX, by rw [hw]; exact flag⟩
   refine StoresToReturn.suffixInv start advance clear 59 hs decode0 ?_
   intro mid start hs
   refine StoresToReturn.suffixInv start advance clear 64 hs decode1 ?_
@@ -105,7 +105,7 @@ theorem v2Initialized (frame : UsdcRuns codes .v2 fork F)
     (fail := t_17a2_c51) (pass := t_17f2_c51)
     (part1 := t_05a7_c139) (part2 := t_05fa_c139)
     (part3 := t_0681_c139) (part4 := t_06b5_c139)
-    v2Routes frame runtime cert_check formed selector rfl rfl
+    v2Routes frame runtime cert_check formed.1 selector rfl rfl
     ((List.range cert.prog.length).map fun i =>
       [8, 51, 64, 65, 80, 82, 90, 139].contains i)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl rfl rfl
@@ -120,24 +120,31 @@ theorem v21Initialized (frame : UsdcRuns codes .v21 fork F)
     (fail := t_1718_c52) (pass := t_1768_c52)
     (part1 := t_05bc_c136) (part2 := t_060f_c136)
     (part3 := t_0696_c136) (part4 := t_06ca_c136)
-    v21Routes frame runtime cert_check formed selector rfl rfl
+    v21Routes frame runtime cert_check formed.1 selector rfl rfl
     ((List.range cert.prog.length).map fun i =>
       [9, 52, 66, 68, 78, 81, 88, 136].contains i)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl rfl rfl
 
 open Blanc.Lift.Usdc.Impl in
-theorem v22Initialized (frame : UsdcRuns codes .v22 fork F)
+theorem v22Initialized_of_flag (frame : UsdcRuns codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
-    (formed : UsdcFrameWellFormed F.start.state.world)
+    (flag : sload usdc F.start.state.world 8 / 2 ^ 160 % 2 ^ 8 ≠ 0)
     (selector : word F.start.context.calldata = 0x3357162b) :
     LocalOps F none ∧ SpineSStoreP F (fun _ => False) :=
   initialized (wrapper := t_058d_c168) (j := 61) (ds := [0x1a, 0x55]) (hd := by decide)
     (fail := t_1a05_c61) (pass := t_1a55_c61)
     (part1 := t_05f3_c168) (part2 := t_0646_c168)
     (part3 := t_06cd_c168) (part4 := t_0701_c168)
-    v22Routes frame runtime cert_check formed selector rfl rfl
+    v22Routes frame runtime cert_check flag selector rfl rfl
     ((List.range cert.prog.length).map fun i =>
       [14, 61, 82, 85, 103, 108, 116, 168].contains i)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl rfl rfl
+
+theorem v22Initialized (frame : UsdcRuns codes .v22 fork F)
+    (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
+    (formed : UsdcFrameWellFormed F.start.state.world)
+    (selector : word F.start.context.calldata = 0x3357162b) :
+    LocalOps F none ∧ SpineSStoreP F (fun _ => False) :=
+  v22Initialized_of_flag frame runtime formed.1 selector
 
 end Blanc.V4.Usdc

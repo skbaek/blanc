@@ -120,15 +120,15 @@ theorem contract (legacy : ctx.block.rules.stateGas = none) (asUsdc : RunsAs usd
 
 /-- At the library's signature check either path must establish the
 owner's authorization before returning a nonzero result. -/
-theorem checked {g : SFunc} (scope : UsdcForkScope ctx.block.fork)
+theorem checked {g : SFunc}
     (legacy : ctx.block.rules.stateGas = none) (asUsdc : RunsAs usdc ctx = true)
     (got : cert.prog[6]? = some g) (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = ctx) (hst : x.start.state.stack = 128 :: digest :: raw :: ret :: rest)
     (hm : x.start.state.memory.ByteEq m) (base : Buffer free m)
     (low : 128 ≤ free.toNat) (high : free.toNat ≤ 2 ^ 65)
     (size : (m.wordAt 128).toNat ≤ 2 ^ 64) :
-    LocatedReturn F (Answer F raw.toAddress rest) x (some y) := by
-  refine check scope legacy asUsdc got hs hc hst hm ?_ ?_
+    LocatedReturn F (fun z => Accepted F raw.toAddress ∨ Answer F raw.toAddress rest z) x (some y) := by
+  refine check legacy asUsdc got hs hc hst hm ?_ ?_
   · rw [base.ptr]
     exact ⟨by omega, by omega⟩
   · intro a b d tail run context stack memory

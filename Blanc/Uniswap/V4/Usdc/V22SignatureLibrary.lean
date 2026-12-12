@@ -18,7 +18,7 @@ open Blanc.Lift.UniswapV4.PoolManager (mask160 mask160_and_toAddress)
 
 variable {F x : Frame.Run.Node}
 
-private theorem arguments {sel addr : U256} (scope : UsdcForkScope F.start.context.block.fork)
+private theorem arguments {sel addr : U256}
     (legacy : F.start.context.block.rules.stateGas = none) (asUsdc : RunsAs usdc F.start.context = true)
     (positive : Positive F) (hs : SFunc.RunPrefix cert x t_003a_c13 none)
     (hc : x.start.context = F.start.context) (hst : x.start.state.stack = [sel, addr])
@@ -58,7 +58,7 @@ private theorem arguments {sel addr : U256} (scope : UsdcForkScope F.start.conte
     step_spine_all
     exact fun _ => FinishAhead.revert hs
   intro nx ok run context stack memory _
-  have claim := decode scope legacy asUsdc positive run context stack memory
+  have claim := decode legacy asUsdc positive run context stack memory
     (SolcStringDecode.boundedLength ok)
   rw [mask160_and_toAddress] at claim
   exact claim
@@ -73,7 +73,7 @@ private theorem rejected {Q : Prop} {st : List U256} {m : Memory}
   step_spine_all
   exact fun _ => FinishAhead.revert hs
 
-theorem library (scope : UsdcForkScope F.start.context.block.fork)
+theorem library
     (legacy : F.start.context.block.rules.stateGas = none) (asUsdc : RunsAs usdc F.start.context = true)
     (positive : Positive F) (runtime : F.start.context.code = code) (entered : F.start.Entered) :
     Accepted F (calldataWord F.start.context 4).toAddress := by
@@ -104,6 +104,6 @@ theorem library (scope : UsdcForkScope F.start.context.block.fork)
   refine cpsPre_branchTo hs hc hst hm hw (fun _ _ hs hc hst hm _ => rejected hs hc hst hm) ?_
   intro y g _ got run context stack memory _
   cases Option.some.inj (got.symm.trans (show cert.prog[13]? = some t_003a_c13 from rfl))
-  exact arguments scope legacy asUsdc positive run context stack memory
+  exact arguments legacy asUsdc positive run context stack memory
 
 end Blanc.V4.Usdc.Authorization.Signature

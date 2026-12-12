@@ -6,3 +6,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.Authorization.Signature.sendCheck [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.Signature.copyCheck [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.Signature.encodeCheck [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.Authorization.Signature.payCopyCheck [propext, Classical.choice, Quot.sound]

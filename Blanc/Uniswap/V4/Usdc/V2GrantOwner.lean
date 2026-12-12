@@ -79,7 +79,7 @@ theorem changed (writes : Writes F) (checked : Guard F v .grant)
     a = owner F := by
   by_contra ne
   apply diff
-  refine checked.keepsAt scope frame exit _ (Nat.mod_lt _ (by decide)) ?_
+  refine checked.keepsAt (usdcScope_noStateGas scope) frame exit _ (Nat.mod_lt _ (by decide)) ?_
   intro x mem st same
   exact ne (identifies frame.runsAs (writes x mem st) apart same)
 

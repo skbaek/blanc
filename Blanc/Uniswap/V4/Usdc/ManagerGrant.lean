@@ -21,8 +21,8 @@ variable {F T : Frame.Run.Node}
 def ManagerAtQuery (n : Frame.Run.Node) : Prop :=
   n.start.context.code.size = 0 ∨ ManagerFrame n ∧ FrameSized n
 
-theorem not_approved (inside : VisitIn T F) (entered : F.start.Entered)
-    (scope : UsdcForkScope F.start.context.block.fork)
+theorem not_approved_of_noStateGas (inside : VisitIn T F) (entered : F.start.Entered)
+    (scope : F.start.context.block.rules.stateGas = none)
     (code : ∀ n ∈ Frame.Run.rawNodes T.run, n.start.Entered →
       n.start.context.recipient = manager →
       calldataSelector n.start.context.calldata = selIsValidSignature → ManagerAtQuery n) :
@@ -34,7 +34,7 @@ theorem not_approved (inside : VisitIn T F) (entered : F.start.Entered)
     rw [result] at done
     have hn : c.site.node.start.context.block.rules.stateGas = none := by
       rw [Frame.Run.visits_block F.run (Frame.Run.calls_site_mem hc)]
-      exact usdcScope_noStateGas scope
+      exact scope
     obtain ⟨p, pc, step⟩ := Frame.Run.calls_step_spawn hc
     have diff : c.child.message.context.recipient ≠ c.site.node.start.context.recipient := by
       rw [recipient, show c.site.node.start.context.recipient = usdc from beq_iff_eq.mp site]
@@ -77,6 +77,14 @@ theorem not_approved (inside : VisitIn T F) (entered : F.start.Entered)
       have none := replyBytes_settle_of_unfinished (f := c.child) failed
       rw [result] at none
       cases none
+
+theorem not_approved (inside : VisitIn T F) (entered : F.start.Entered)
+    (scope : UsdcForkScope F.start.context.block.fork)
+    (code : ∀ n ∈ Frame.Run.rawNodes T.run, n.start.Entered →
+      n.start.context.recipient = manager →
+      calldataSelector n.start.context.calldata = selIsValidSignature → ManagerAtQuery n) :
+    ¬ Approved1271 F manager :=
+  not_approved_of_noStateGas inside entered (usdcScope_noStateGas scope) code
 
 /-- Before creation, an internal call with the manager as caller
 would have to inherit that caller from the top level. -/

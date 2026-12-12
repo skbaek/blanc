@@ -13,3 +13,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.RawTransferFrame.Effect.allowance [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.RawTransferFrame.v2Transfer [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.RawTransferFrame.v21Transfer [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.BoolFrame.twoDecoded [propext, Classical.choice, Quot.sound]

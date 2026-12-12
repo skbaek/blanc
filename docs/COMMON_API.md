@@ -1977,7 +1977,8 @@ exact child state by `history_child_entry_at`.
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
 [CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient (`spawn_call_code_at_recipient` includes empty code for a known call) and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`),
-[SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`), and
+[SpawnCaller.lean](../Blanc/Chain/SpawnCaller.lean) for the sender of a spawned child without state gas (`step_spawn_callerRoute`)
+and the transfer flag on CALL, even at zero value (`call_spawn_transfersValue`), and
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
@@ -3387,6 +3388,11 @@ including the case where both accounts coincide.
 [`BalancesWithin.of_nonincrease`](../Blanc/Uniswap/V4/Proof/TokenBalanceBound.lean)
 reuses the same finite support and bound when a second balance reader
 at another world is pointwise no larger.
+In the same module, `Token.onAccounts` restricts a balance reader to a fixed
+predicate on addresses. Use `Token.onAccounts_of_mem` or
+`Token.onAccounts_of_not_mem` to evaluate it. `BalancesWithin.onAccounts`
+preserves the supply bound under this restriction, and
+`BalancesWithin.balance_le` bounds an individual balance.
 
 A token contract that keeps balances at address-shaped keys and a total
 supply at one reserved non-address key satisfies one invariant: the word at
@@ -6322,9 +6328,12 @@ every shared module with its own summary and the branches that cite it.
   `SpineSegAt` carries the optional `SpineOrigin` through those steppers.
   `SFunc.RunSpine.returnAt` transports the same spine-suffix evidence across an internal return.
 - [`Blanc/Lift/SpineStoreCount.lean`](../Blanc/Lift/SpineStoreCount.lean) bounds occurrences of
-  selected stores on a certified spine. `checkStoreCountBounds` checks the entry bounds against the
-  certificate, and `SFunc.RunSpine.count_stores_le_of_stop` transfers them to recorded nodes when
-  each counted node's executed instruction and tree continuation satisfy the marker.
+  selected stores on a certified spine. `isSStore` counts successful in-frame stores
+  (`isSStore_iff` identifies `IsSStoreNode`). `checkStoreCountBounds` checks the entry bounds
+  against the certificate, and `SFunc.RunSpine.count_stores_le_of_stop` transfers them to
+  recorded nodes when each counted node's executed instruction and tree continuation satisfy the
+  marker. `SFunc.RunPrefix.toSpine_of_stops` converts a certified prefix on a frame that stops,
+  with a `toSpine_of_rawFinished` specialization for successful frames.
 - [`Blanc/Lift/StoresFirst.lean`](../Blanc/Lift/StoresFirst.lean): **stores before calls**.
   `StoresFirst nd` says no `SSTORE` on `nd`'s spine lies at or after a call node. The kernel check
   `SFunc.storesFirst pre post msgFree` (with `entriesStoresFirst` for jump targets) lets a tree store
@@ -6493,6 +6502,8 @@ every shared module with its own summary and the branches that cite it.
   `LocatedReturn.call`, `.store` and `.logTopics` carry the continuation
   through a returning call, a persistent write and an event with a checked
   topic count. Use `.logThree` for the three-topic case.
+  Use `.storeAt` to retain a `StoreSite` with the spine node, operands
+  and both worlds of the individual write, including a same-value write.
 - [ClaimReturn](../Blanc/Lift/ClaimReturn.lean) extends `BinaryDispatch.LocatedClaim`
   with `resume` for inspecting both the callee and its continuation and
   `returned` for reading the root exit at a finishing RETURN.
@@ -6566,6 +6577,21 @@ every shared module with its own summary and the branches that cite it.
 - [VisitNodes](../Blanc/Chain/VisitNodes.lean) gives
   `PlaceCarry.VisitIn.rawNodes`. It locates any node in a visited frame
   within the enclosing run, including calls whose effects roll back.
+- To track a positive nonce through a call tree, use
+  [NonceRun](../Blanc/Chain/NonceRun.lean) for `NonceAtLeast` at frame
+  exits and attempted calls, including reverted paths. Use
+  [NonceSettlement](../Blanc/Chain/NonceSettlement.lean) across top-level
+  and transaction settlement. [NonceCodeless](../Blanc/Chain/NonceCodeless.lean)
+  rules out creation at the account and excludes a plain non-sender
+  from the callers of all entered frames.
+- For a nonzero nonce and empty code at a reading, use
+  [NoncePrepare](../Blanc/Chain/NoncePrepare.lean) to account for each
+  authorization and [NonceTransaction](../Blanc/Chain/NonceTransaction.lean)
+  for the prepared call, transaction and system operations. Either the
+  nonce advances or the account stays plain.
+  [NonceBody](../Blanc/Chain/NonceBody.lean) carries the alternative through
+  recorded operations. [NonceRange](../Blanc/Chain/NonceRange.lean)
+  gives `history_nonceAdvancesOrPlain` across a range of blocks.
 - [StorageCarryQuiet](../Blanc/Chain/StorageCarryQuiet.lean) gives
   `quiet_frame_carry` for a storage property determined by word reads.
   In blocks without state gas, a frame without successful persistent
@@ -6585,6 +6611,9 @@ every shared module with its own summary and the branches that cite it.
   a regular account. It recovers the executed code and exact return data.
 - [DelegateReply](../Blanc/Lift/DelegateReply.lean) describes a
   DELEGATECALL's success flag, child, calldata and output copy.
+  `delegateInputs` recovers the inherited caller, input bytes, post-pop
+  stack, memory expansion and return destination as soon as a child is
+  spawned. Use `delegateReply` for the resumed caller's view.
 - [SpineCallRecord](../Blanc/Chain/SpineCallRecord.lean) gives
   `spine_call_record` to recover the exact site, child and result in
   `Frame.Run.calls` from a spine member and its `nodeSpawn`.

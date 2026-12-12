@@ -65,10 +65,15 @@ theorem v21Handler (frame : UsdcRuns codes .v21 fork F)
   splitBook (by decide +kernel) (v21OutsideBook frame runtime formed)
     (v21DirectApproval frame runtime) (v21Single frame runtime) (v21Nested frame runtime)
 
+theorem v22Handler_of_flag (frame : UsdcRuns codes .v22 fork F)
+    (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
+    (flag : sload usdc F.start.state.world 8 / 2 ^ 160 % 2 ^ 8 ≠ 0) : V2Handler .v22 F :=
+  splitBook (by decide +kernel) (v22OutsideBook_of_flag frame runtime flag)
+    (v22DirectApproval frame runtime) (v22Single frame runtime) (v22Nested frame runtime)
+
 theorem v22Handler (frame : UsdcRuns codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
     (formed : UsdcFrameWellFormed F.start.state.world) : V2Handler .v22 F :=
-  splitBook (by decide +kernel) (v22OutsideBook frame runtime formed)
-    (v22DirectApproval frame runtime) (v22Single frame runtime) (v22Nested frame runtime)
+  v22Handler_of_flag frame runtime formed.1
 
 end Blanc.V4.Usdc

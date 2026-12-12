@@ -15,7 +15,7 @@ open SolcPush Signature
 
 variable {nonce masked mask separator owner tmp : U256}
 
-private theorem digest {g : SFunc} (got : cert.prog[79]? = some g)
+theorem digest {g : SFunc} (got : cert.prog[79]? = some g)
     (hs : SFunc.RunSpine cert x g (some y))
     (hst : x.start.state.stack = a :: b :: ret :: rest)
     (hm : x.start.state.memory.ByteEq m) (ok : Saved sig ptr m)
@@ -45,7 +45,7 @@ private def finish : SFunc :=
     (.next (.plain (.swap 1)) (.next (.plain .add) (.next (.plain .keccak256)
     (.next (tag (0x50,0x8b)) (.callNext 79 t_47d3_c8)))))))))))))))))))))))
 
-private theorem finishDigest (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+private theorem finishDigest (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (hs : SFunc.RunSpine cert x finish (some y))
     (hc : x.start.context = F.start.context)
     (hst : x.start.state.stack = 192 :: 64 :: ptr :: 32 :: separator :: ret :: tmp ::
@@ -88,7 +88,7 @@ private def fields : SFunc :=
     (.next (.plain .add) (.next (.plain (.dup 9)) (.next (.plain (.swap 0))
     (.next (.plain .mstore) finish)))))))))))))))))))))))))))))))))))))))))
 
-private theorem encode (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+private theorem encode (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (hs : SFunc.RunSpine cert x fields (some y))
     (hc : x.start.context = F.start.context)
     (hst : x.start.state.stack = nonce :: 32 :: 64 :: masked :: mask :: separator :: ret :: tmp ::
@@ -108,7 +108,7 @@ private theorem encode (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCo
   iterate 2 refine Saved.keepLeft ?_ _ big (by decide)
   exact ok
 
-theorem withNonce (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+theorem withNonce (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (hs : SFunc.RunSpine cert x t_4738_c8 (some y))
     (hc : x.start.context = F.start.context)
     (hst : x.start.state.stack = separator :: ret :: tmp :: sig :: u :: v :: w :: owner :: rest)
@@ -123,7 +123,7 @@ theorem withNonce (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .
   exact encode scope frame guard run context stack mem
     ((ok.scratch (i := 0) _ (by decide)).scratch (i := 32) _ (by decide)) room
 
-theorem withDomain (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes .v22 fork F)
+theorem withDomain (scope : fork.ruleSet.stateGas = none) (frame : UsdcFrame mainnetCodes .v22 fork F)
     (guard : Guard F .v22 .grant) (hs : SFunc.RunSpine cert x t_472b_c8 (some y))
     (hc : x.start.context = F.start.context)
     (hst : x.start.state.stack = sig :: u :: v :: w :: owner :: rest)
@@ -134,7 +134,7 @@ theorem withDomain (scope : UsdcForkScope fork) (frame : UsdcFrame mainnetCodes 
   step_spine_all
   refine LocatedReturn.callMemory hs hc hst hm hw ?_
   intro g inner n got run _ stack mem _ loc cont context
-  obtain ⟨sep, top, words, saved, bound⟩ := domain got run stack mem ok room loc n rfl
+  obtain ⟨sep, top, words, saved, bound⟩ := domain got run stack mem ok (by omega) loc n rfl
   exact withNonce scope frame guard cont context words (fun _ => rfl) saved bound
 
 end Blanc.V4.Usdc.Authorization.Permit22

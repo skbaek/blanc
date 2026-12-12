@@ -14,17 +14,18 @@ open Jaune Blanc.Chain
 variable {ctx : CallContext} {s : Frame.State} {gas target ii size oi os : U256}
   {rest : List U256}
 
-private def Aligned (left right : MessageOp.Outcome) : Prop :=
+private def Aligned (sender : Address) (left right : MessageOp.Outcome) : Prop :=
   match left with
   | .done r => right = .done r
   | .spawn f p => ∃ g, right = .spawn g p ∧
-      g.checkpoint = f.checkpoint ∧ g.message.context.calldata = f.message.context.calldata
+      g.checkpoint = f.checkpoint ∧ g.message.context.calldata = f.message.context.calldata ∧
+      f.message.context.caller = sender
 
 /-- Before state gas, the two instructions have identical preflight
 and memory handling. Their messages differ in caller and value. -/
 private theorem paired (rules : ctx.block.rules.stateGas = none)
     (args : s.stack = gas :: target :: ii :: size :: oi :: os :: rest) :
-    Aligned (MessageOp.step ctx s .delegatecall) (MessageOp.step ctx s .staticcall) := by
+    Aligned ctx.caller (MessageOp.step ctx s .delegatecall) (MessageOp.step ctx s .staticcall) := by
   rcases s with ⟨⟨operands, memory, gasLeft, stateGas, returnData⟩, world, substate, trail⟩
   change operands = _ at args
   subst operands
@@ -35,14 +36,13 @@ private theorem paired (rules : ctx.block.rules.stateGas = none)
   · rfl
   · simp only [prepareCall.step, pure, Except.pure, MessageOp.Outcome.ofExcept]
     split
-    · simp only [bind, Except.bind]
-      split
-      · rfl
-      · rename_i response _
-        cases response
-        · rfl
-        · exact ⟨_, rfl, rfl, rfl⟩
-    · exact ⟨_, rfl, rfl, rfl⟩
+    · have done (e : Except (ExceptionalHalt × Frame.State) Frame.State) :
+          Aligned ctx.caller
+            (MessageOp.Outcome.ofExcept (do let a ← e; pure (.done (.ok a))))
+            (MessageOp.Outcome.ofExcept (do let a ← e; pure (.done (.ok a)))) := by
+        cases e <;> rfl
+      exact done _
+    · exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 private theorem refused {s' : Frame.State} (rules : ctx.block.rules.stateGas = none)
     (args : s.stack = gas :: target :: ii :: size :: oi :: os :: rest)
@@ -52,9 +52,12 @@ private theorem refused {s' : Frame.State} (rules : ctx.block.rules.stateGas = n
   rw [done] at pair
   exact (message_step_done_eq_of_staticcall args rules pair).2
 
-private theorem fields {f : Frame} {p : Pending} (rules : ctx.block.rules.stateGas = none)
+/-- A delegated message keeps the sender and reads exactly the input
+slice selected by the two input operands. -/
+theorem delegateInputs {f : Frame} {p : Pending} (rules : ctx.block.rules.stateGas = none)
     (args : s.stack = gas :: target :: ii :: size :: oi :: os :: rest)
     (spawn : MessageOp.step ctx s .delegatecall = .spawn f p) :
+    f.message.context.caller = ctx.caller ∧
     f.message.context.calldata = (s.memory.read ii.toNat size.toNat).1 ∧
     f.checkpoint.stack = rest ∧
     f.checkpoint.memory = s.memory.extends [(ii.toNat, size.toNat), (oi.toNat, os.toNat)] ∧
@@ -62,10 +65,10 @@ private theorem fields {f : Frame} {p : Pending} (rules : ctx.block.rules.stateG
   have pair := paired rules args
   rw [spawn] at pair
   unfold Aligned at pair
-  obtain ⟨g, step, cp, data⟩ := pair
+  obtain ⟨g, step, cp, data, caller⟩ := pair
   obtain ⟨_, _, _, _, cd, _, _, stack, memory, tgt⟩ := message_step_spawn_eq_of_staticcall args rules step
   rw [← cp, ← data]
-  exact ⟨cd, stack, memory, tgt⟩
+  exact ⟨caller, cd, stack, memory, tgt⟩
 
 private theorem resumed {r : Frame.Running} {p : Pending} {pc : Nat}
     {sp : Spawn} {s' : Frame.State}
@@ -84,7 +87,7 @@ private theorem resumed {r : Frame.Running} {p : Pending} {pc : Nat}
   obtain ⟨kind, eq, spawn⟩ := spawn_opcode stepEq
   rw [op] at eq
   cases eq
-  obtain ⟨data, stack, memory, tgt⟩ := fields rules args spawn
+  obtain ⟨_, data, stack, memory, tgt⟩ := delegateInputs rules args spawn
   obtain ⟨v, result, hr⟩ := resumeCaller_ok resume
   rcases resume_call_result rules tgt hr with
     ⟨_, failed, _⟩ | ⟨out, g, meter, w, sub, trail, rfl, ok, world, rd, mem⟩

@@ -53,7 +53,7 @@ private def inside : List Bool := [false, true, true, true, true, true, true,
 
 private theorem internal : entriesNoFinish true cert.prog inside = true := by decide +kernel
 
-theorem invoke {d digest raw ret free : U256} (scope : UsdcForkScope F.start.context.block.fork)
+theorem invoke {d digest raw ret free : U256}
     (legacy : F.start.context.block.rules.stateGas = none) (asUsdc : RunsAs usdc F.start.context = true)
     (positive : Positive F) (hs : SFunc.RunPrefix cert x (.callNext 6 t_0102_c13) e)
     (hc : x.start.context = F.start.context)
@@ -64,7 +64,8 @@ theorem invoke {d digest raw ret free : U256} (scope : UsdcForkScope F.start.con
     LocatedClaim F (Accepted F raw.toAddress) x e := by
   refine LocatedClaim.resume internal rfl hs hc hst hm ?_
   intro g inner y got run context stack memory loc cont
-  exact result positive cont (checked scope legacy asUsdc got run context stack memory
-    base low high size loc y rfl)
+  rcases checked legacy asUsdc got run context stack memory base low high size loc y rfl with ok | ans
+  · exact fun _ => FinishAhead.of_all (fun _ => ok) (fun _ _ => trivial)
+  exact result positive cont ans
 
 end Blanc.V4.Usdc.Authorization.Signature
