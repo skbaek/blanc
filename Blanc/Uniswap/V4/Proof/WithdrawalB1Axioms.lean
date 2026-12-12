@@ -120,6 +120,12 @@ frames, and both complete request traces (`WithdrawalRunCalls.lean`).
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.NegativeModifyCallbackReceiptAt.receipt
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.modifyChild_req
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.NoRemovalHook.caller_ne
+  [propext]
+#expect_axioms Blanc.V4.Lp.modify_facts
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeepsAt
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsAt

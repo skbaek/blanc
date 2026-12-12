@@ -199,13 +199,22 @@ structure Lp.ModifyOwed (W : World) (a : Address) (t : U256) (x : Nat) (ctx : Ca
   loMin : -887272 ≤ (Lp.position W t).lo.val
   hiMax : (Lp.position W t).hi.val ≤ 887272
 
+/-- The position manager has the before-removal bit set in its address.
+A pool that never calls the before-removal hook has a different hook address. -/
+theorem Lp.NoRemovalHook.caller_ne {k : PoolKey} {caller : Address}
+    (quiet : Lp.NoRemovalHook k) (atPosm : caller = Posm.addr) : caller ≠ k.hooks := by
+  intro same
+  have off := quiet.1
+  rw [← same, atPosm] at off
+  exact absurd off (by decide +kernel)
+
 /-- **The head's tests pass** (`GasModify.Facts`) for the withdrawal's `modifyLiquidity` frame:
 from the call data read as fields (the seven width tests, the delta's sign), the world the
 callback is entered from (the manager's lock flag is `1`), the pool's hook having no removal-time
-callback (`Lp.NoRemovalHook`: the caller, the position manager, is not the hook, and the hook's
+callback (`Lp.NoRemovalHook`: the caller is distinct from the hook, and the hook's
 address does not ask for `beforeRemoveLiquidity`), and what is owed (`Lp.ModifyOwed`). -/
 theorem Lp.modify_facts {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
-    (hcd : ctx.calldata = Lp.modifyCalldata W t x) (hcaller : ctx.caller = Posm.addr)
+    (hcd : ctx.calldata = Lp.modifyCalldata W t x) (apart : ctx.caller ≠ (Lp.poolKey W t).hooks)
     (hrec : ctx.recipient = manager) (hquiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (O : Lp.ModifyOwed W a t x ctx) : Facts (Lp.callbackWorld W a) ctx := by
   have w0 := Lp.modify_cw W t x hcd 0x4 0 _ (by decide +kernel) rfl
@@ -242,13 +251,9 @@ theorem Lp.modify_facts {ctx : CallContext} (W : World) (a : Address) (t : U256)
       exact getD_setStorageValue_self _ _ _ _
     rw [h1]
     decide +kernel
-  · rw [hcaller, w4, and_mask160_addr]
+  · rw [w4, and_mask160_addr]
     intro h
-    have e : Posm.addr = (Lp.poolKey W t).hooks :=
-      Address.toU256_inj (WordBits.U256.sub_eq_zero_iff'.mp h)
-    have h9 := hquiet.1
-    rw [← e] at h9
-    exact absurd h9 (by decide +kernel)
+    exact apart (Address.toU256_inj (WordBits.U256.sub_eq_zero_iff'.mp h))
   · rw [w7, WordBits.sgtCheck_eq, toInt_intW (by omega) (by omega),
       show (0x0 : U256).toInt = 0 from rfl, ite_eq_right (by omega)]
   · rw [w4, and_flag9_of_not_hookHas hquiet.1]
@@ -1002,7 +1007,7 @@ theorem Lp.withdrawalUntil_zero_finishesCountedKeeps {ctx : CallContext} {s : Fr
   have facts : PoolManager.GasModify.Facts V C := by
     change V = Lp.callbackWorld W ctx.caller at childWorld
     rw [childWorld]
-    exact Lp.modify_facts W ctx.caller t 0 childPacket childCaller childRec quiet owed
+    exact Lp.modify_facts W ctx.caller t 0 childPacket (quiet.caller_ne childCaller) childRec quiet owed
   have hookWord : cw C 0x84 = (Lp.poolKey W t).hooks.toU256 :=
     Lp.modify_cw W t 0 childPacket 0x84 4 _ (by decide +kernel) rfl
   have disabled : ((cw C 0x84).and PoolManager.mask160W).and 0x100 = 0 := by
@@ -1065,7 +1070,7 @@ theorem Lp.withdrawalUntil_zero_finishesCountedKeeps {ctx : CallContext} {s : Fr
   have childReq : PoolManager.GasModify.Req C :=
     PositionManager.GasCallback.modifyChild_req (ctx := site.context) (W := Lp.callbackWorld W ctx.caller)
       (s := site.state) (v := Lp.vals W ctx.caller t 0) (L := site.state.machine.gasLeft) (acc := access)
-      request installed siteStatic
+      request.fork installed siteStatic
   have zeroDelta : U256.signextend 0xf (cw C 0xe4) = 0 := by
     have arg : cw C 0xe4 = 0 - (Lp.vals W ctx.caller t 0).x :=
       PositionManager.GasCallback.modifyChild_deltaWord (ctx := site.context)
@@ -1273,7 +1278,7 @@ theorem Lp.zeroModifyBooks_returns {W : World} {a : Address} {t : U256} {recipie
   have childReq : PoolManager.GasModify.Req C :=
     PositionManager.GasCallback.modifyChild_req (ctx := site.context) (W := Lp.callbackWorld W a)
       (s := site.state) (v := Lp.vals W a t 0) (L := site.state.machine.gasLeft) (acc := access)
-      request installed siteStatic
+      request.fork installed siteStatic
   have zeroDelta : U256.signextend 0xf (cw C 0xe4) = 0 := by
     have arg : cw C 0xe4 = 0 - (Lp.vals W a t 0).x :=
       PositionManager.GasCallback.modifyChild_deltaWord (ctx := site.context)
@@ -1286,7 +1291,7 @@ theorem Lp.zeroModifyBooks_returns {W : World} {a : Address} {t : U256} {recipie
   have facts : PoolManager.GasModify.Facts V C := by
     change V = Lp.callbackWorld W a at childWorld
     rw [childWorld]
-    exact Lp.modify_facts W a t 0 childPacket childCaller childRec quiet owed
+    exact Lp.modify_facts W a t 0 childPacket (quiet.caller_ne childCaller) childRec quiet owed
   have hookWord : cw C 0x84 = (Lp.poolKey W t).hooks.toU256 :=
     Lp.modify_cw W t 0 childPacket 0x84 4 _ (by decide +kernel) rfl
   have disabled : ((cw C 0x84).and PoolManager.mask160W).and 0x100 = 0 := by
@@ -2196,10 +2201,10 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
     (siteStatic : site.context.isStatic = false)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
-    (request : PositionManager.GasCallback.Req site.context (Lp.valsWith W a t x min0 min1)) :
+    (rules : WalkRules site.context.block.fork) :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
       (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr →
+    child.message.context.caller ≠ (Lp.poolKey W t).hooks →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
@@ -2426,7 +2431,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
       (r := site) (v := Lp.valsWith W a t x min0 min1) (before := Lp.callbackWorld W a)
       (L := site.state.machine.gasLeft) (acc := access)
       (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
-      request siteStatic installed negIn spawned facts ticks lowerAligned upperAligned disabled
+      rules siteStatic installed negIn spawned facts ticks lowerAligned upperAligned disabled
       prefixGas enough budget positionFits loValid upValid loPrice' upPrice' fits0 fits1
       (fun h => ⟨lt_min pLoPos pUpPos, belowMath h⟩)
       (fun h1 h2 =>
@@ -2555,7 +2560,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
       tail child' after (U256.signextend 0xf delta) finalCharge := by
   intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   refine (Lp.callback_negativeModify_settleKeepFeesQuietKept hx hmgr quiet siteStatic sitePacket
-    request childCaller childRec childPacket childWorld spawned prefixGas enough budget core).mono ?_
+    request.fork (quiet.caller_ne childCaller) childRec childPacket childWorld spawned prefixGas enough budget core).mono ?_
   rintro after low finalCharge ⟨delta, fees, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
     -, tl⟩
   exact ⟨delta, fees, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, tl⟩
@@ -3449,7 +3454,7 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
   have modReq : Req C :=
     PositionManager.GasCallback.modifyChild_req (ctx := site.context)
       (W := Lp.callbackWorld W ctx.caller) (s := site.state) (v := Lp.vals W ctx.caller t 0)
-      (L := site.state.machine.gasLeft) (acc := access) request installed siteStatic
+      (L := site.state.machine.gasLeft) (acc := access) request.fork installed siteStatic
   have zeroDelta : U256.signextend 0xf (cw C 0xe4) = 0 := by
     have arg : cw C 0xe4 = 0 - (Lp.vals W ctx.caller t 0).x :=
       PositionManager.GasCallback.modifyChild_deltaWord (ctx := site.context)
@@ -3460,7 +3465,7 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
   have facts : Facts V C := by
     change V = Lp.callbackWorld W ctx.caller at childWorld
     rw [childWorld]
-    exact Lp.modify_facts W ctx.caller t 0 childPacket childCaller childRec quiet owed
+    exact Lp.modify_facts W ctx.caller t 0 childPacket (quiet.caller_ne childCaller) childRec quiet owed
   have hookWord : cw C 0x84 = (Lp.poolKey W t).hooks.toU256 :=
     Lp.modify_cw W t 0 childPacket 0x84 4 _ (by decide +kernel) rfl
   have disabled : ((cw C 0x84).and PoolManager.mask160W).and 0x100 = 0 := by

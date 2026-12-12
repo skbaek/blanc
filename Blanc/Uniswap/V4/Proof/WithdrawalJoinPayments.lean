@@ -655,7 +655,7 @@ theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a 
     rw [key1Eq]
     exact (deltaWord_ne_constants preApart tracked1).2
   have core3 := Lp.callback_negativeModify_settleKeepFeesQuietKept hx hmgr quiet siteStatic sitePacket
-    request childCaller childRec childPacket childWorld spawned prefixGas enough budget
+    request.fork (quiet.caller_ne childCaller) childRec childPacket childWorld spawned prefixGas enough budget
     (Lp.NegativeModifyCore.exact hx apart sitePacket childCaller childRec childPacket childWorld
       (Lp.NegativeModifyCore.unlockKept sitePacket childPacket u0 u1 core))
   obtain ⟨A, _, _, delta, _, _, _, receipt, keeps, _, _, _, _, _, k0c, k1c, codes, posm, others,
@@ -771,7 +771,7 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
     have := within.1
     omega
   obtain ⟨zr, keeps, -, -⟩ := Lp.callback_zeroModify_settleQuiet (access := access) hmgr quiet
-    siteStatic sitePacket request childCaller childRec childPacket childWorld spawned enough books
+    siteStatic sitePacket request.fork (quiet.caller_ne childCaller) childRec childPacket childWorld spawned enough books
   have same := Lp.receipt_world_unique given zr
   have others : Lp.OthersKept manager (Lp.callbackWorld W a) after := by
     have kept : Lp.OthersKept child.message.context.recipient child.checkpoint.world after := by
