@@ -1,0 +1,6 @@
+import Blanc.Uniswap.V4.Usdc.TraceRetained
+import AxiomAudit
+
+/-! # Axiom audit for retained USDC effects -/
+
+#expect_axioms Blanc.V4.Usdc.Trace.Live.retained [propext, Classical.choice, Quot.sound]
