@@ -34,6 +34,14 @@ structure Store (F : Frame.Run.Node) (a : Address) (value : Nat) (before after :
   written : V1BalanceStore a value before after
   below : value < 2 ^ 255
   seen : (mapPre (addrWord a) 9, 0) ∈ usdcFrameRefs F
+  site : ∃ x, StoreSite F (v1BalanceSlot a) value before after x
+
+/-- The return address distinguishes the two calls to entry 99 even
+when both stores write zero to the same key. -/
+structure TaggedStore (F : Frame.Run.Node) (a : Address) (value : Nat) (before after : World)
+    (tag : U256) : Prop extends Store F a value before after where
+  tagged : ∃ x, StoreSite F (v1BalanceSlot a) value before after x ∧
+    x.start.state.stack[2]? = some tag
 
 theorem Store.balance {value : Nat} {post : World} (s : Store F a value w post) :
     usdcToken.balance post a = value := by
@@ -127,11 +135,11 @@ theorem writeWord {g : SFunc} {arg : U256}
     (hc : x.start.context = F.start.context) (asUsdc : F.start.context.recipient = usdc)
     (hst : x.start.state.stack = amount :: arg :: d :: rest)
     (hw : x.start.state.world = w) (loc : (⟨some F⟩ : SpineOrigin).At x) :
-    y.start.state.stack = rest ∧ Store F arg.toAddress amount.toNat w y.start.state.world := by
+    y.start.state.stack = rest ∧ TaggedStore F arg.toAddress amount.toNat w y.start.state.world d := by
   have entry : cert.prog[99]? = some t_4430_c99 := rfl
   cases Option.some.inj (found.symm.trans entry)
   let Q := fun r : Frame.Run.Node =>
-    r.start.state.stack = rest ∧ Store F arg.toAddress amount.toNat w r.start.state.world
+    r.start.state.stack = rest ∧ TaggedStore F arg.toAddress amount.toNat w r.start.state.world d
   suffices h : LocatedReturn F Q x (some y) from h loc y rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_4430_c99 at hs
@@ -159,14 +167,16 @@ theorem writeWord {g : SFunc} {arg : U256}
     Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256 arg] at hm
   refine LocatedReturn.hashPair hs hc hst hm hw (v1MappingInput _ arg.toAddress) ?_
   intro nx hs hc hst hm hw seen
-  refine LocatedReturn.store hs hc hst hm hw (v1BalanceKey_toNat arg.toAddress) ?_
-  intro nx post hs hc hst hm hw written
+  have tag : nx.start.state.stack[2]? = some d := by rw [hst]; rfl
+  refine LocatedReturn.storeAt hs hc hst hm hw (v1BalanceKey_toNat arg.toAddress) ?_
+  intro nx post hs hc hst hm hw written site
   rw [asUsdc] at written
   refine cpsStep_ret hs hc hst hm hw ?_
   intro r ended _ out _ world _ last same
   cases Option.some.inj (ended.symm.trans same)
-  exact ⟨out, world.symm ▸ (show Store F arg.toAddress amount.toNat w post from
-    ⟨⟨written.writes, written.other⟩, bound, frameHashSeen (beq_iff_eq.mpr asUsdc) seen⟩)⟩
+  exact ⟨out, world.symm ▸ (show TaggedStore F arg.toAddress amount.toNat w post d from
+    ⟨⟨⟨written.writes, written.other⟩, bound, frameHashSeen (beq_iff_eq.mpr asUsdc) seen,
+      _, site⟩, _, site, tag⟩)⟩
 
 theorem write {g : SFunc}
     (found : cert.prog[99]? = some g) (hs : SFunc.RunSpine cert x g (some y))
@@ -176,6 +186,6 @@ theorem write {g : SFunc}
     y.start.state.stack = rest ∧ Store F a amount.toNat w y.start.state.world := by
   have result := writeWord found hs hc asUsdc hst hw loc
   rw [toAddress_toU256] at result
-  exact result
+  exact ⟨result.1, result.2.toStore⟩
 
 end Blanc.V4.Usdc.Packed

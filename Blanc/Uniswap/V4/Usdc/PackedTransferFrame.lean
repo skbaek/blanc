@@ -19,15 +19,20 @@ def Direct (F : Frame.Run.Node) (w : World) : Prop :=
 
 def Delegated (F : Frame.Run.Node) (w : World) : Prop :=
   ∃ source target amount mid left, Transfer F F.start.state.world mid source target amount ∧
-    AllowanceStore F source F.start.context.caller left mid w ∧
+    RawSpend.Debit F source F.start.context.caller left mid w ∧
     left + amount = usdcBook.allowance mid source F.start.context.caller
 
+/-- The amount and recipient come from the actual calldata. -/
+def DirectResult (F : Frame.Run.Node) (w : World) : Prop :=
+  Transfer F F.start.state.world w F.start.context.caller (BoolFrame.account F)
+    (BoolFrame.quantity F).toNat
+
 theorem directHandler (asUsdc : F.start.context.recipient = usdc) :
-    BoolFrame.TwoEffect cert 37 F (Direct F) := by
-  intro x y f a amount d rest got hs hc hst hw loc
+    BoolFrame.Decoded cert 37 F (DirectResult F) := by
+  intro x y f d rest got hs hc hst hw loc
   have entry : cert.prog[37]? = some t_2fa6_c37 := rfl
   cases Option.some.inj (got.symm.trans entry)
-  let Q := fun r : Frame.Run.Node => (∃ flag, r.start.state.stack = flag :: rest) ∧ Direct F r.start.state.world
+  let Q := fun r : Frame.Run.Node => (∃ flag, r.start.state.stack = flag :: rest) ∧ DirectResult F r.start.state.world
   suffices h : LocatedReturn F Q x (some y) from h loc y rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   unfold t_2fa6_c37 at hs
@@ -69,7 +74,7 @@ theorem directHandler (asUsdc : F.start.context.recipient = usdc) :
   refine cpsStep_ret hs hc hst hm hw ?_
   intro z ended _ out _ world _ last same
   cases Option.some.inj (ended.symm.trans same)
-  exact ⟨⟨_, out⟩, _, _, world.symm ▸ moved⟩
+  exact ⟨⟨_, out⟩, world.symm ▸ moved⟩
 
 theorem delegatedHandler (asUsdc : F.start.context.recipient = usdc) :
     BoolFrame.ThreeEffect cert 68 F (Delegated F) := by
@@ -132,15 +137,21 @@ theorem delegatedHandler (asUsdc : F.start.context.recipient = usdc) :
     RawSpend.afterPayment (0x16, 0xb3) (0x41, 0x63) v22Arithmetic hs hc asUsdc hst rfl pos last eq
   exact ⟨out, _, _, _, _, left, moved, store, less⟩
 
+theorem directResult (frame : UsdcFrame codes .v22 fork F)
+    (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
+    (selector : word F.start.context.calldata = 0xa9059cbb)
+    (exit : exitWorld? F.exit = some w) : DirectResult F w := by
+  let mask := (List.range cert.prog.length).map fun i => [7, 37, 83, 93, 96, 98, 99, 100].contains i
+  refine BoolFrame.twoDecoded v22Routes ⟨(0x04, 0x28), (0x0c, 0xb1), (0x2f, 0xa6), 37⟩
+    (mask := mask) frame runtime cert_check selector ?_ (by decide +kernel) (by decide +kernel)
+    (directHandler (beq_iff_eq.mp frame.runsAs)) exit
+  rfl
+
 theorem direct (frame : UsdcFrame codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
     (selector : word F.start.context.calldata = 0xa9059cbb)
     (exit : exitWorld? F.exit = some w) : Direct F w := by
-  let mask := (List.range cert.prog.length).map fun i => [7, 37, 83, 93, 96, 98, 99, 100].contains i
-  refine BoolFrame.two v22Routes ⟨(0x04, 0x28), (0x0c, 0xb1), (0x2f, 0xa6), 37⟩
-    (mask := mask) frame runtime cert_check selector ?_ (by decide +kernel) (by decide +kernel)
-    (directHandler (beq_iff_eq.mp frame.runsAs)) exit
-  rfl
+  exact ⟨_, _, directResult frame runtime selector exit⟩
 
 theorem delegated (frame : UsdcFrame codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)

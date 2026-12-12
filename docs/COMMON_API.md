@@ -6445,6 +6445,8 @@ every shared module with its own summary and the branches that cite it.
   `LocatedReturn.call`, `.store` and `.logTopics` carry the continuation
   through a returning call, a persistent write and an event with a checked
   topic count. Use `.logThree` for the three-topic case.
+  Use `.storeAt` to retain a `StoreSite` with the spine node, operands
+  and both worlds of the individual write, including a same-value write.
 - [ClaimReturn](../Blanc/Lift/ClaimReturn.lean) extends `BinaryDispatch.LocatedClaim`
   with `resume` for inspecting both the callee and its continuation and
   `returned` for reading the root exit at a finishing RETURN.
