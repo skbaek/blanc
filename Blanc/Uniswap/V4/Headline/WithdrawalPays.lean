@@ -131,13 +131,6 @@ def SpanVirtuallyCertain (hist : History) (readAt : Nat) (landing : BlockInProgr
 def ReadForPayment (hist : History) (freshAt posmFreshAt readAt : Nat) (held : Holding) : Prop :=
   ReadAtBlockEnds hist freshAt posmFreshAt readAt held ∧ SubscriberSetAtBlockEnd hist readAt held
 
-/-- The holding proof identifies a block in the history. Its state fixes both the owner's
-side and the starting fee growth. -/
-def ReadForPayment.state {hist : History} {freshAt posmFreshAt readAt : Nat} {held : Holding}
-    (reading : ReadForPayment hist freshAt posmFreshAt readAt held) : State :=
-  have inHist : readAt < hist.runs.length := reading.1.2.1.elim fun h _ => h
-  hist.runs[readAt].post.state
-
 /-! ## 3. The statement -/
 
 /-- **Uniswap v4: what a withdrawal pays.** The owner of a position reads it at the end of a
@@ -191,12 +184,14 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
     -- The block the withdrawal lands in, as far as it has run when the withdrawal's turn comes.
     (landing : BlockInProgress hist)
     -- The fees and gas limit she picks for her transaction, and her signature of it.
-    (choice : Lp.TxChoice) (sig : Lp.Signature),
+    (choice : Lp.TxChoice) (sig : Lp.Signature)
+    -- The state at the end of the block where she read the position.
+    (read : State),
+    (∃ inHist : readAt < hist.runs.length, read = hist.runs[readAt].post.state) →
     -- Every block so far ran under a fork the manager has run under since it was deployed.
     UnderManagerForks hist →
     -- The position, its subscriber word, and the contracts as deployed.
-    ∀ reading : ReadForPayment hist freshAt posmFreshAt readAt held,
-    let read := reading.state
+    ReadForPayment hist freshAt posmFreshAt readAt held →
     -- What she picks and signs is in order for `landing`, and its gas covers `gasFigure`.
     Lp.SendsWith gasFigure landing held ask choice sig →
     -- The execution of the transaction's call: everything it did, from start to finish.
