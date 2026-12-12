@@ -213,8 +213,7 @@ theorem feesCountAfresh_of_removedExactly {removal : CallMade} {t : U256} {x : N
     (live : Lp.TicksLive removal.call.start t removal.after) : FeesCountAfresh removal t := by
   dsimp only [FeesCountAfresh]
   intro side
-  rw [removed.snapshot side.idx]
-  exact (removed.growthKept live.1 live.2 side.idx).symm
+  exact (removed.snapshot side.idx).trans (removed.growthKept live.1 live.2 side.idx).symm
 
 /-! ## The composition -/
 

@@ -367,7 +367,8 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       rw [context]
       exact managerForks_walkRules cbFork
     have siteRec : site.context.recipient = Posm.addr := by rw [context]; exact rec
-    have core := Lp.negativeModifyCore_of_books (a := ctx.caller) (access := access) hx hpart related
+    have core := Lp.negativeModifyCore_of_books (a := ctx.caller) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) hx hpart related
       positionListed owedFits facts hlocked preApart tracked0 tracked1 apart sitePacket
       siteRec childRec childPacket childWorld
     have atSite : Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access :=
@@ -398,7 +399,8 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword := by
     rw [context]
     exact packet
-  have accounting := Lp.negativeModifyCore_of_books (a := ctx.caller) (access := access) hx hpart
+  have accounting := Lp.negativeModifyCore_of_books (a := ctx.caller) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) hx hpart
     related positionListed owedFits facts hlocked preApart tracked0 tracked1 apart sitePacket
     childCaller childRec childPacket childWorld
   have request : PositionManager.GasCallback.Req site.context (Lp.valsWith W ctx.caller t x min0 min1) := by

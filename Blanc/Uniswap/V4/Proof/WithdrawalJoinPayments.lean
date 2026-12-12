@@ -644,7 +644,8 @@ theorem Lp.negativeSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a 
         PoolManager.GasUnlock.unlockKey ≠ 0 ∧
       Lp.OthersKept manager (Lp.callbackWorld W a) after := by
   intro child childCaller childRec childPacket childWorld spawned prefixGas within enough budget ⟨_, _, _, given⟩
-  have core := Lp.negativeModifyCore_of_books (a := a) (access := access) hx hpart related
+  have core := Lp.negativeModifyCore_of_books (a := a) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) hx hpart related
     positionListed owedFits facts hlocked preApart tracked0 tracked1 apart sitePacket
     childCaller childRec childPacket childWorld
   obtain ⟨key0Eq, key1Eq⟩ := Lp.takeKey_eq siteRec sitePacket
@@ -756,7 +757,8 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
       Lp.OthersKept manager (Lp.callbackWorld W a) after := by
   intro child childFloor childCaller childRec childPacket childWorld spawned
     ⟨delta, fees, charge, given⟩
-  have books := Lp.zeroModifyBooks_of_books (a := a) (access := access) holds related
+  have books := Lp.zeroModifyBooks_of_books (a := a) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) holds related
     positionListed feesFit facts hlocked preApart tracked0 tracked1 sitePacket
     childCaller childRec childPacket childWorld
   obtain ⟨key0Eq, key1Eq⟩ := Lp.takeKey_eq (x := 0) (min0 := 0) (min1 := 0) siteRec sitePacket

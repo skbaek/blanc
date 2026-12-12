@@ -66,7 +66,8 @@ theorem Lp.negativeModifyCore_of_covered
     child.checkpoint.world = Lp.callbackWorld W a →
     Lp.NegativeModifyCore W a t x min0 min1 site access fun _ _ _ _ => True := by
   obtain ⟨facts, G, related, -⟩ := covered
-  exact Lp.negativeModifyCore_of_books hx part related listed fits facts locked preApart tracked0
+  exact Lp.negativeModifyCore_of_books
+      (by decide +kernel : Posm.addr ≠ manager) hx part related listed fits facts locked preApart tracked0
     tracked1 apart sitePacket
 
 /-- **The walk's book conditions for a zero-amount removal, at a locked world the invariant
@@ -92,7 +93,8 @@ theorem Lp.zeroModifyBooks_of_covered
     child.checkpoint.world = Lp.callbackWorld W a →
     Lp.ZeroModifyBooks W a t site access := by
   obtain ⟨facts, G, related, -⟩ := covered
-  exact Lp.zeroModifyBooks_of_books holds related listed fits facts locked preApart tracked0
+  exact Lp.zeroModifyBooks_of_books
+      (by decide +kernel : Posm.addr ≠ manager) holds related listed fits facts locked preApart tracked0
     tracked1 sitePacket
 
 end Blanc.V4

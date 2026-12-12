@@ -26,25 +26,25 @@ are apart: the call succeeded with two words `delta`, `fees`, in a world where t
 `Lp.RemovedExactly` says for the amount `0`; each half of `delta` is what the token is owed, and
 each half of `fees` is the fees owed. -/
 theorem Lp.ZeroModifyBooks.exact
-    {W : World} {a : Address} {t : U256} {recipient : Address}
+    {W : World} {a o : Address} {t : U256} {recipient : Address}
     {site : Frame.Running} {access : Nat}
-    (apart : Lp.WordsApart W t)
+    (apart : Lp.WordsApart W t o)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
     {result : Except Fault Frame.Result} :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr →
+    child.message.context.caller = o →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
-    child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.ZeroModifyBooks W a t site access →
-    Lp.ZeroModifyReturns W a t site access result →
+    child.checkpoint.world = Lp.callbackWorld W a o →
+    Lp.ZeroModifyBooks W a t site access o →
+    Lp.ZeroModifyReturns W a t site access result o →
     ∃ delta fees : U256, ∃ gas meter after sub trail,
       result = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail) ∧
-      Lp.RemovedExactly W t 0 after ∧
-      (∀ i : Fin 2, balanceDeltaPart delta.toNat i = (Lp.owed W t 0 i : Int)) ∧
-      ∀ i : Fin 2, balanceDeltaPart fees.toNat i = (Lp.feesOwed W t i : Int) := by
+      Lp.RemovedExactly W t 0 after o ∧
+      (∀ i : Fin 2, balanceDeltaPart delta.toNat i = (Lp.owedFor W t o 0 i : Int)) ∧
+      ∀ i : Fin 2, balanceDeltaPart fees.toNat i = (Lp.feesFor W t o i : Int) := by
   intro child childCaller childRec childPacket childWorld inputs returns
   unfold Lp.ZeroModifyBooks at inputs
   unfold Lp.ZeroModifyReturns at returns
@@ -78,11 +78,11 @@ theorem Lp.ZeroModifyBooks.exact
     inputs
   obtain ⟨gas, meter, sub, trail, res⟩ := returns
   -- The frame's words, as the statements' position names them.
-  have R : Lp.ModifyWords W t 0 C := Lp.modifyWords childCaller childRec childPacket
+  have R : Lp.ModifyWords W t 0 C o := Lp.modifyWords childCaller childRec childPacket
   have hrec : C.recipient = manager := childRec
   have hVState : V.state = W.state := by
-    change V = Lp.callbackWorld W a at childWorld
-    rw [childWorld, Lp.callbackWorld_state]
+    change V = Lp.callbackWorld W a o at childWorld
+    rw [childWorld, Lp.callbackWorld_state W a o]
   have hVs : ∀ s : U256, sget V C s = sget W C s := sget_of_state_eq hVState C
   have N := R.ne apart
   -- Reading through the call's writes: the two checkpoints, then transient words only.
@@ -100,8 +100,8 @@ theorem Lp.ZeroModifyBooks.exact
     (toFinal _).trans (sget_positionCheckpointWorld_two V C slot growth0 growth1)
   -- The five words the fees are computed from.
   have F : Lp.FeeReads W t (sget V C slot) growth0 growth1 (sget V C (slot + 1))
-      (sget V C (slot + 2)) := R.feeReads_at hVState
-  have snap : ∀ i : Fin 2, positionLast final (Lp.position W t) i =
+      (sget V C (slot + 2)) o := R.feeReads_at hVState
+  have snap : ∀ i : Fin 2, positionLast final (Lp.positionFor W t o) i =
       feeGrowthInsideAt W (Lp.poolKey W t) i (Lp.position W t).lo (Lp.position W t).hi :=
     F.snapshot R last0 last1
   have keptGrowth : ∀ i : Fin 2,
@@ -148,17 +148,17 @@ theorem Lp.ZeroModifyBooks.exact
     ((beforePost _).trans countEmpty)
   have credit0w : tget final C postKey0 = high := posted.1
   have credit1w : tget final C postKey1 = low := posted.2.1
-  have hk0 : postKey0 = PoolManager.deltaSlotU256 Posm.addr.toU256
+  have hk0 : postKey0 = PoolManager.deltaSlotU256 o.toU256
       (Lp.poolKey W t).currency0.toU256 := by
     change PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0) = _
-    rw [event0, show C.caller = Posm.addr from childCaller]
-  have hk1 : postKey1 = PoolManager.deltaSlotU256 Posm.addr.toU256
+    rw [event0, show C.caller = o from childCaller]
+  have hk1 : postKey1 = PoolManager.deltaSlotU256 o.toU256
       (Lp.poolKey W t).currency1.toU256 := by
     change PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xc0) = _
-    rw [event1, show C.caller = Posm.addr from childCaller]
+    rw [event1, show C.caller = o from childCaller]
   have deltaAt : ∀ (c : Address) (k : U256),
-      k = PoolManager.deltaSlotU256 Posm.addr.toU256 c.toU256 →
-      Blanc.V4.delta final Posm.addr c = (tget final C k).toInt := by
+      k = PoolManager.deltaSlotU256 o.toU256 c.toU256 →
+      Blanc.V4.delta final o c = (tget final C k).toInt := by
     intro c k hk
     have ht : tget final C k = (final.transientStorage.getD manager Storage.empty).get k := by
       unfold tget
@@ -168,16 +168,16 @@ theorem Lp.ZeroModifyBooks.exact
     exact wrapI256_word _
   -- The numbers the two words hold.
   obtain ⟨fHigh, fLow, fIn⟩ := F.word (fees := fees) fits0 fits1 rfl
-  have highInt : high.toInt = (Lp.feesOwed W t 0 : Int) := (packedHigh_toInt _ fIn).trans fHigh
-  have lowInt : low.toInt = (Lp.feesOwed W t 1 : Int) :=
+  have highInt : high.toInt = (Lp.feesFor W t o 0 : Int) := (packedHigh_toInt _ fIn).trans fHigh
+  have lowInt : low.toInt = (Lp.feesFor W t o 1 : Int) :=
     (packedLow_toInt _ (inI128_signextend fees)).trans fLow
-  have owedZero : ∀ i : Fin 2, (Lp.owed W t 0 i : Int) = (Lp.feesOwed W t i : Int) := by
+  have owedZero : ∀ i : Fin 2, (Lp.owedFor W t o 0 i : Int) = (Lp.feesFor W t o i : Int) := by
     intro i
-    unfold Lp.owed
+    unfold Lp.owedFor Lp.principal
     dsimp only
     rw [Blanc.CL.principalDown_zero_liquidity, Nat.zero_add]
   have credit : ∀ i : Fin 2,
-      Blanc.V4.delta final Posm.addr (Lp.currency W t i) = (Lp.owed W t 0 i : Int) := by
+      Blanc.V4.delta final o (Lp.currency W t i) = (Lp.owedFor W t o 0 i : Int) := by
     refine Fin.forall_fin_two.mpr ⟨?_, ?_⟩
     · rw [show Lp.currency W t 0 = (Lp.poolKey W t).currency0 from ite_eq_left rfl,
         deltaAt _ postKey0 hk0, credit0w, owedZero]
@@ -185,7 +185,7 @@ theorem Lp.ZeroModifyBooks.exact
     · rw [show Lp.currency W t 1 = (Lp.poolKey W t).currency1 from ite_eq_right (by decide),
         deltaAt _ postKey1 hk1, credit1w, owedZero]
       exact lowInt
-  have liqKept : positionLiquidity final (Lp.position W t) = Lp.liquidity W t - 0 := by
+  have liqKept : positionLiquidity final (Lp.positionFor W t o) = positionLiquidity W (Lp.positionFor W t o) - 0 := by
     rw [Nat.sub_zero]
     refine (R.liquidity_eq final).trans (Eq.trans ?_ (R.liquidity_eq W).symm)
     rw [keptI 10 (Lp.frameSlot C) rfl (by decide)]

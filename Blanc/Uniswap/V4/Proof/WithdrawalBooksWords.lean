@@ -101,8 +101,8 @@ theorem grossLess_toNat {w : U256} {x : Nat} (hx : 0 < x) (small : x ≤ 2 ^ 127
 /-- A storage word of the manager where the callback is entered is the word where the withdrawal
 starts. -/
 theorem Lp.sget_callbackWorld {ctx : CallContext} (W : World) (a : Address)
-    (hrec : ctx.recipient = manager) (s : U256) :
-    sget (Lp.callbackWorld W a) ctx s = PoolManager.liftWord W s := by
+    (hrec : ctx.recipient = manager) (s : U256) (o : Address := Posm.addr) :
+    sget (Lp.callbackWorld W a o) ctx s = PoolManager.liftWord W s := by
   unfold sget PoolManager.liftWord
   rw [hrec]
   rfl
@@ -129,23 +129,23 @@ theorem tickInfo_halves (w : World) (k : PoolKey) (tk : TickIndex) :
 /-- **The head's five facts, from the books.** A token whose position the books hold with
 liquidity (`PositionBooked`), and an amount at most that liquidity: the pool is initialized, the
 amount is at most `2^127`, and the range is ordered and inside the tick bounds. -/
-theorem Lp.modifyOwed_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
-    {ctx : CallContext} (booked : PositionBooked W (Lp.position W t))
-    (part : x ≤ Lp.liquidity W t) (hcd : ctx.calldata = Lp.modifyCalldata W t x)
-    (hrec : ctx.recipient = manager) : Lp.ModifyOwed W a t x ctx := by
+theorem Lp.modifyOwed_of_booked {W : World} {a o : Address} {t : U256} {x : Nat}
+    {ctx : CallContext} (booked : PositionBooked W (Lp.positionFor W t o))
+    (part : x ≤ positionLiquidity W (Lp.positionFor W t o)) (hcd : ctx.calldata = Lp.modifyCalldata W t x)
+    (hrec : ctx.recipient = manager) : Lp.ModifyOwed W a t x ctx o := by
   refine ⟨?_, ?_, booked.range.1, booked.range.2.1, booked.range.2.2⟩
   · rw [U256.eqCheck_eq_zero_iff]
     intro zero
     have hn := congrArg U256.toNat zero
     unfold priceWord Blanc.Lift.UniswapV4.PoolManager.GasModify.slot0 at hn
-    rw [Lp.modify_poolSlot hcd, Lp.sget_callbackWorld W a hrec, U256.toNat_and,
+    rw [Lp.modify_poolSlot hcd, Lp.sget_callbackWorld W a hrec _ o, U256.toNat_and,
       show (0xffffffffffffffffffffffffffffffffffffffff : U256).toNat = 2 ^ 160 - 1 from
         by decide +kernel,
       Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod, show (0 : U256).toNat = 0 from rfl] at hn
     have price : Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice W (Lp.poolKey W t) := booked.price.1
     rw [PoolManager.sqrtPrice_eq, PoolManager.toNat_and_lowMask _ (by decide), hn] at price
     exact absurd price (by decide)
-  · have liq : x ≤ positionLiquidity W (Lp.position W t) := part
+  · have liq : x ≤ positionLiquidity W (Lp.positionFor W t o) := part
     have gross := booked.lowerGross
     omega
 
@@ -154,13 +154,13 @@ theorem Lp.modifyOwed_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
 /-- **The two ticks' first words as the walk reads them** where the callback is entered: the
 lower tick's word and the upper tick's (read after the lower tick's is written, at a distinct
 word) are the records' first words where the withdrawal starts. -/
-theorem Lp.tickWords_callback {W : World} {a : Address} {t : U256} {x : Nat}
-    {ctx : CallContext} (apart : Lp.WordsApart W t)
+theorem Lp.tickWords_callback {W : World} {a o : Address} {t : U256} {x : Nat}
+    {ctx : CallContext} (apart : Lp.WordsApart W t o)
     (hcd : ctx.calldata = Lp.modifyCalldata W t x) (hrec : ctx.recipient = manager) :
-    lowerWord (Lp.callbackWorld W a) ctx =
+    lowerWord (Lp.callbackWorld W a o) ctx =
         PoolManager.liftWord W (PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
           (intW (Lp.position W t).lo.val)) ∧
-      upperWord (Lp.callbackWorld W a) ctx =
+      upperWord (Lp.callbackWorld W a o) ctx =
         PoolManager.liftWord W (PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
           (intW (Lp.position W t).hi.val)) := by
   have cLo : cw ctx 0xa4 = intW (Lp.position W t).lo.val :=
@@ -182,20 +182,20 @@ theorem Lp.tickWords_callback {W : World} {a : Address} {t : U256} {x : Nat}
     exact ne_of_nodup apart.records 7 4 rfl rfl (by decide)
   refine ⟨?_, ?_⟩
   · unfold lowerWord
-    rw [lowerAt, Lp.sget_callbackWorld W a hrec]
+    rw [lowerAt, Lp.sget_callbackWorld W a hrec _ o]
   · unfold upperWord worldLower
-    rw [sget_sstoreWorld_ne _ _ slotsDiffer, upperAt, Lp.sget_callbackWorld W a hrec]
+    rw [sget_sstoreWorld_ne _ _ slotsDiffer, upperAt, Lp.sget_callbackWorld W a hrec _ o]
 
 /-- **The two tick updates' tests, from the books.** For a token whose position the books hold
 with liquidity, an amount `0 < x` at most that liquidity, and the two ticks' records at distinct
 words: each tick's gross liquidity covers the amount and is not zero, each tick's new net
 liquidity is an `int128`, and the delta is negative. -/
-theorem Lp.tickFacts_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
-    {ctx : CallContext} (booked : PositionBooked W (Lp.position W t)) (hx : 0 < x)
-    (part : x ≤ Lp.liquidity W t) (apart : Lp.WordsApart W t)
+theorem Lp.tickFacts_of_booked {W : World} {a o : Address} {t : U256} {x : Nat}
+    {ctx : CallContext} (booked : PositionBooked W (Lp.positionFor W t o)) (hx : 0 < x)
+    (part : x ≤ positionLiquidity W (Lp.positionFor W t o)) (apart : Lp.WordsApart W t o)
     (hcd : ctx.calldata = Lp.modifyCalldata W t x) (hrec : ctx.recipient = manager) :
-    TickFacts (Lp.callbackWorld W a) ctx := by
-  have liq : x ≤ positionLiquidity W (Lp.position W t) := part
+    TickFacts (Lp.callbackWorld W a o) ctx := by
+  have liq : x ≤ positionLiquidity W (Lp.positionFor W t o) := part
   obtain ⟨lowerCovers, lowerLt⟩ := booked.lowerGross
   obtain ⟨upperCovers, upperLt⟩ := booked.upperGross
   obtain ⟨lowerNetLo, lowerNetHi⟩ := booked.lowerNet
@@ -217,7 +217,7 @@ theorem Lp.tickFacts_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
     tickInfo_halves W (Lp.poolKey W t) (Lp.position W t).lo
   obtain ⟨upperGrossIs, upperNetIs⟩ :=
     tickInfo_halves W (Lp.poolKey W t) (Lp.position W t).hi
-  have key : (Lp.position W t).key = Lp.poolKey W t := rfl
+  have key : (Lp.positionFor W t o).key = Lp.poolKey W t := rfl
   rw [key] at lowerCovers lowerLt lowerNetLo lowerNetHi upperCovers upperLt upperNetLo upperNetHi
   rw [lowerGrossIs] at lowerCovers lowerLt lowerNetLo lowerNetHi
   rw [lowerNetIs] at lowerNetLo lowerNetHi
@@ -226,31 +226,31 @@ theorem Lp.tickFacts_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
   rw [← lowerIs] at lowerCovers lowerLt lowerNetLo lowerNetHi
   rw [← upperIs] at upperCovers upperLt upperNetLo upperNetHi
   -- The lower tick.
-  have lowerSum : (lowerGross (Lp.callbackWorld W a) ctx).toNat =
-      (lowerWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 - x := by
+  have lowerSum : (lowerGross (Lp.callbackWorld W a o) ctx).toNat =
+      (lowerWord (Lp.callbackWorld W a o) ctx).toNat % 2 ^ 128 - x := by
     unfold lowerGross
     rw [delta3]
     exact grossLess_toNat hx small (by omega)
-  obtain ⟨lowerHalf, lowerHalfIn⟩ := toInt_highHalf (lowerWord (Lp.callbackWorld W a) ctx)
-  have lowerNew : (lowerNet (Lp.callbackWorld W a) ctx).toInt =
-      ((lowerWord (Lp.callbackWorld W a) ctx).arithmeticShiftRight 128).toInt - (x : Int) := by
+  obtain ⟨lowerHalf, lowerHalfIn⟩ := toInt_highHalf (lowerWord (Lp.callbackWorld W a o) ctx)
+  have lowerNew : (lowerNet (Lp.callbackWorld W a o) ctx).toInt =
+      ((lowerWord (Lp.callbackWorld W a o) ctx).arithmeticShiftRight 128).toInt - (x : Int) := by
     unfold lowerNet
     rw [delta3, Proof.toInt_add_small (by rw [lowerHalf]; exact lowerHalfIn) negIn, lowerHalf,
       negInt]
     omega
-  have lowerNewIn : Blanc.CL.InI 128 (lowerNet (Lp.callbackWorld W a) ctx).toInt := by
+  have lowerNewIn : Blanc.CL.InI 128 (lowerNet (Lp.callbackWorld W a o) ctx).toInt := by
     unfold Blanc.CL.InI
     rw [show (128 : Nat) - 1 = 127 from rfl, lowerNew]
     constructor <;> omega
   -- The upper tick.
-  have upperSum : (upperGross (Lp.callbackWorld W a) ctx).toNat =
-      (upperWord (Lp.callbackWorld W a) ctx).toNat % 2 ^ 128 - x := by
+  have upperSum : (upperGross (Lp.callbackWorld W a o) ctx).toNat =
+      (upperWord (Lp.callbackWorld W a o) ctx).toNat % 2 ^ 128 - x := by
     unfold upperGross
     rw [delta3]
     exact grossLess_toNat hx small (by omega)
-  obtain ⟨upperHalf, upperHalfIn⟩ := toInt_highHalf (upperWord (Lp.callbackWorld W a) ctx)
-  have upperNew : (upperNet (Lp.callbackWorld W a) ctx).toInt =
-      ((upperWord (Lp.callbackWorld W a) ctx).arithmeticShiftRight 128).toInt + (x : Int) := by
+  obtain ⟨upperHalf, upperHalfIn⟩ := toInt_highHalf (upperWord (Lp.callbackWorld W a o) ctx)
+  have upperNew : (upperNet (Lp.callbackWorld W a o) ctx).toInt =
+      ((upperWord (Lp.callbackWorld W a o) ctx).arithmeticShiftRight 128).toInt + (x : Int) := by
     unfold upperNet
     rw [delta2, WordBits.U256.toInt_sub, upperHalf, negInt]
     obtain ⟨i1, i2⟩ := upperHalfIn
@@ -258,7 +258,7 @@ theorem Lp.tickFacts_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
     rw [PoolManager.bmod_eq_self (k := 256) (by decide) (by norm_num only; omega)
       (by norm_num only; omega)]
     omega
-  have upperNewIn : Blanc.CL.InI 128 (upperNet (Lp.callbackWorld W a) ctx).toInt := by
+  have upperNewIn : Blanc.CL.InI 128 (upperNet (Lp.callbackWorld W a o) ctx).toInt := by
     unfold Blanc.CL.InI
     rw [show (128 : Nat) - 1 = 127 from rfl, upperNew]
     constructor <;> omega
@@ -295,8 +295,8 @@ theorem Lp.tickFacts_of_booked {W : World} {a : Address} {t : U256} {x : Nat}
 
 /-- **Both ticks of the range are multiples of the spacing**, as the flip test reads the two
 words: the signed remainder of each tick's word by the spacing's is zero. -/
-theorem Lp.modify_aligned {W : World} {t : U256} {x : Nat} {ctx : CallContext}
-    (booked : PositionBooked W (Lp.position W t))
+theorem Lp.modify_aligned {W : World} {o : Address} {t : U256} {x : Nat} {ctx : CallContext}
+    (booked : PositionBooked W (Lp.positionFor W t o))
     (hcd : ctx.calldata = Lp.modifyCalldata W t x) :
     (U256.signextend 2 (U256.signextend 2 (cw ctx 0xa4))).smod
         (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw ctx 0x64)))) = 0 ∧

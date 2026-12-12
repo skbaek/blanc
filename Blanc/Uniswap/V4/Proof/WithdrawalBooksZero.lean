@@ -23,24 +23,24 @@ position the books hold with liquidity (`PositionBooked`), the fees owed to it b
 both sides, and a locked world that carries the lock facts over preimages that list the position
 manager's two deltas. -/
 theorem Lp.zeroModifyBooks_of_booked
-    {S : List Bytes} {W : World} {a : Address} {t : U256} {recipient : Address}
+    {S : List Bytes} {W : World} {a o : Address} {t : U256} {recipient : Address}
     {site : Frame.Running} {access : Nat}
-    (holds : 0 < Lp.liquidity W t)
-    (booked : PositionBooked W (Lp.position W t))
-    (fits : ∀ i : Fin 2, Lp.feesOwed W t i < 2 ^ 127)
+    (separate : o ≠ manager) (holds : 0 < positionLiquidity W (Lp.positionFor W t o))
+    (booked : PositionBooked W (Lp.positionFor W t o))
+    (fits : ∀ i : Fin 2, Lp.feesFor W t o i < 2 ^ 127)
     (facts : Headline.LockFactsOn S W) (locked : Locked W)
     (preApart : Proof.PreApart (S ++ constantPres))
-    (tracked0 : deltaPre Posm.addr (Lp.poolKey W t).currency0 ∈ S)
-    (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
+    (tracked0 : deltaPre o (Lp.poolKey W t).currency0 ∈ S)
+    (tracked1 : deltaPre o (Lp.poolKey W t).currency1 ∈ S)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr →
+    child.message.context.caller = o →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
-    child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.ZeroModifyBooks W a t site access := by
+    child.checkpoint.world = Lp.callbackWorld W a o →
+    Lp.ZeroModifyBooks W a t site access o := by
   intro child childCaller childRec childPacket childWorld
   let C := child.message.context
   let V := child.checkpoint.world
@@ -54,13 +54,13 @@ theorem Lp.zeroModifyBooks_of_booked
   let key0 := currencyDeltaKey site.context (cw site.context 0x224)
   let key1 := currencyDeltaKey site.context (cw site.context 0x244)
   -- The frame's words, as the statements' position names them.
-  have R : Lp.ModifyWords W t 0 C := Lp.modifyWords childCaller childRec childPacket
-  have hV : V = Lp.callbackWorld W a := childWorld
-  have hVState : V.state = W.state := by rw [hV, Lp.callbackWorld_state]
-  have owed : Lp.ModifyOwed W a t 0 C :=
+  have R : Lp.ModifyWords W t 0 C o := Lp.modifyWords childCaller childRec childPacket
+  have hV : V = Lp.callbackWorld W a o := childWorld
+  have hVState : V.state = W.state := by rw [hV, Lp.callbackWorld_state W a o]
+  have owed : Lp.ModifyOwed W a t 0 C o :=
     Lp.modifyOwed_of_booked booked (Nat.zero_le _) childPacket childRec
   have F : Lp.FeeReads W t (sget V C slot) growth0 growth1 (sget V C (slot + 1))
-      (sget V C (slot + 2)) := R.feeReads_at hVState
+      (sget V C (slot + 2)) o := R.feeReads_at hVState
   have held : liq ≠ 0 := by
     intro zero
     have h := congrArg U256.toNat zero
@@ -68,7 +68,7 @@ theorem Lp.zeroModifyBooks_of_booked
     exact (Nat.ne_of_gt holds) h
   obtain ⟨fits0, fits1⟩ := F.fits fits
   -- The two slots TAKE_PAIR reads.
-  have siteRec : site.context.recipient = Posm.addr := childCaller
+  have siteRec : site.context.recipient = o := childCaller
   obtain ⟨tk0, tk1⟩ := Lp.takeKey_eq (W := W) siteRec sitePacket
   have distinct : (Lp.poolKey W t).currency0 ≠ (Lp.poolKey W t).currency1 := by
     intro same
@@ -80,14 +80,13 @@ theorem Lp.zeroModifyBooks_of_booked
   have keys : key0 ≠ key1 := fun e => k01 (tk0.symm.trans (e.trans tk1))
   have keyCount0 : key0 ≠ PoolManager.countSlotU256 := fun e => k0c (tk0.symm.trans e)
   have keyCount1 : key1 ≠ PoolManager.countSlotU256 := fun e => k1c (tk1.symm.trans e)
-  have separate : Posm.addr ≠ manager := by decide +kernel
   have empty0 : tget V C key0 = 0 := by
     rw [hV]
-    exact (congrArg (tget (Lp.callbackWorld W a) C) tk0).trans
+    exact (congrArg (tget (Lp.callbackWorld W a o) C) tk0).trans
       (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked0)
   have empty1 : tget V C key1 = 0 := by
     rw [hV]
-    exact (congrArg (tget (Lp.callbackWorld W a) C) tk1).trans
+    exact (congrArg (tget (Lp.callbackWorld W a o) C) tk1).trans
       (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked1)
   have countEmpty : tget V C PoolManager.countSlotU256 = 0 := by
     rw [hV]
@@ -98,25 +97,25 @@ theorem Lp.zeroModifyBooks_of_booked
 As `Lp.zeroModifyBooks_of_booked`, with the books' facts of the token's position read off the
 model refinement (`Proof.RelOn`) over preimages that list the position's. -/
 theorem Lp.zeroModifyBooks_of_books
-    {S : List Bytes} {G : Proof.Ghost} {W : World} {a : Address} {t : U256} {recipient : Address}
+    {S : List Bytes} {G : Proof.Ghost} {W : World} {a o : Address} {t : U256} {recipient : Address}
     {site : Frame.Running} {access : Nat}
-    (holds : 0 < Lp.liquidity W t)
-    (related : Proof.RelOn S W G) (listed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
-    (fits : ∀ i : Fin 2, Lp.feesOwed W t i < 2 ^ 127)
+    (separate : o ≠ manager) (holds : 0 < positionLiquidity W (Lp.positionFor W t o))
+    (related : Proof.RelOn S W G) (listed : ∀ pre ∈ (Lp.positionFor W t o).readPre, pre ∈ S)
+    (fits : ∀ i : Fin 2, Lp.feesFor W t o i < 2 ^ 127)
     (facts : Headline.LockFactsOn S W) (locked : Locked W)
     (preApart : Proof.PreApart (S ++ constantPres))
-    (tracked0 : deltaPre Posm.addr (Lp.poolKey W t).currency0 ∈ S)
-    (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
+    (tracked0 : deltaPre o (Lp.poolKey W t).currency0 ∈ S)
+    (tracked1 : deltaPre o (Lp.poolKey W t).currency1 ∈ S)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr →
+    child.message.context.caller = o →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
-    child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.ZeroModifyBooks W a t site access :=
-  Lp.zeroModifyBooks_of_booked holds (positionBooked_of_relOn related listed holds) fits facts
+    child.checkpoint.world = Lp.callbackWorld W a o →
+    Lp.ZeroModifyBooks W a t site access o :=
+  Lp.zeroModifyBooks_of_booked separate holds (positionBooked_of_relOn related listed holds) fits facts
     locked preApart tracked0 tracked1 sitePacket
 
 end Blanc.V4

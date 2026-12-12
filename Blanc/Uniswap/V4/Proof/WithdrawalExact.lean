@@ -35,13 +35,13 @@ open Blanc.Lift.UniswapV4.PositionManager.GasCallback
 
 /-- **What the removal of `x` leaves of the token's position**, at the world `after` the
 manager's `modifyLiquidity` returns in, against the world `W` the withdrawal starts from. -/
-structure Lp.RemovedExactly (W : World) (t : U256) (x : Nat) (after : World) : Prop where
+structure Lp.RemovedExactly (W : World) (t : U256) (x : Nat) (after : World) (o : Address := Posm.addr) : Prop where
   /-- The position held at least `x`. -/
-  enough : x ≤ Lp.liquidity W t
+  enough : x ≤ positionLiquidity W (Lp.positionFor W t o)
   /-- The position's liquidity is `x` less. -/
-  liquidity : positionLiquidity after (Lp.position W t) = Lp.liquidity W t - x
+  liquidity : positionLiquidity after (Lp.positionFor W t o) = positionLiquidity W (Lp.positionFor W t o) - x
   /-- The position's checkpoints are the fee growth inside its range when the removal starts. -/
-  snapshot : ∀ i : Fin 2, positionLast after (Lp.position W t) i =
+  snapshot : ∀ i : Fin 2, positionLast after (Lp.positionFor W t o) i =
     feeGrowthInsideAt W (Lp.poolKey W t) i (Lp.position W t).lo (Lp.position W t).hi
   /-- With neither tick's record cleared, the fee growth inside the range reads as it did. -/
   growthKept : (tickInfo after (Lp.poolKey W t) (Lp.position W t).lo).liquidityGross ≠ 0 →
@@ -49,9 +49,9 @@ structure Lp.RemovedExactly (W : World) (t : U256) (x : Nat) (after : World) : P
     ∀ i : Fin 2,
       feeGrowthInsideAt after (Lp.poolKey W t) i (Lp.position W t).lo (Lp.position W t).hi =
         feeGrowthInsideAt W (Lp.poolKey W t) i (Lp.position W t).lo (Lp.position W t).hi
-  /-- The manager's delta for the position manager, in each currency, is what the token is owed
+  /-- The manager's delta for the position owner, in each currency, is what the token is owed
   for `x`: the principal rounded down plus the fees owed, at the world the removal starts from. -/
-  credit : ∀ i : Fin 2, delta after Posm.addr (Lp.currency W t i) = (Lp.owed W t x i : Int)
+  credit : ∀ i : Fin 2, delta after o (Lp.currency W t i) = (Lp.owedFor W t o x i : Int)
 
 /-! ### The liquidity word -/
 
@@ -102,21 +102,21 @@ half by half, as what the token is owed; and, less the fees word the removal acc
 halves are the principal of the amount (`Lp.principal`), the lanes the callback's slippage check
 reads. -/
 theorem Lp.NegativeModifyCore.exact
-    {W : World} {a : Address} {t : U256} {x min0 min1 : Nat} {recipient : Address}
+    {W : World} {a o : Address} {t : U256} {x min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     {tail : Frame → World → U256 → Nat → Prop}
-    (hx : 0 < x) (apart : Lp.WordsApart W t)
+    (hx : 0 < x) (apart : Lp.WordsApart W t o)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr →
+    child.message.context.caller = o →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
-    child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
-    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
-      (Lp.RemovedExactly W t x after ∧
+    child.checkpoint.world = Lp.callbackWorld W a o →
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access fun child' after low finalCharge =>
+      (Lp.RemovedExactly W t x after o ∧
         (∀ word : U256,
           tget after child'.message.context
             (currencyDeltaKey site.context (cw site.context 0x224)) =
@@ -124,7 +124,7 @@ theorem Lp.NegativeModifyCore.exact
           tget after child'.message.context
             (currencyDeltaKey site.context (cw site.context 0x244)) =
               U256.signextend 0xf word →
-          ∀ i : Fin 2, balanceDeltaPart word.toNat i = (Lp.owed W t x i : Int)) ∧
+          ∀ i : Fin 2, balanceDeltaPart word.toNat i = (Lp.owedFor W t o x i : Int)) ∧
         (∀ word fees : U256,
           tget after child'.message.context
             (currencyDeltaKey site.context (cw site.context 0x224)) =
@@ -220,11 +220,11 @@ theorem Lp.NegativeModifyCore.exact
   let w1 := accountDeltaWorld finalWorld C key0 high
   let w2 := accountDeltaWorld w1 C key1 low
   -- The frame's words, as the statements' position names them.
-  have R : Lp.ModifyWords W t x C := Lp.modifyWords childCaller childRec childPacket
+  have R : Lp.ModifyWords W t x C o := Lp.modifyWords childCaller childRec childPacket
   have hrec : C.recipient = manager := childRec
   have hVState : V.state = W.state := by
-    change V = Lp.callbackWorld W a at childWorld
-    rw [childWorld, Lp.callbackWorld_state]
+    change V = Lp.callbackWorld W a o at childWorld
+    rw [childWorld, Lp.callbackWorld_state W a o]
   have hVs : ∀ s : U256, sget V C s = sget W C s := sget_of_state_eq hVState C
   let tl := PoolManager.tickSlot base lo
   let tu := PoolManager.tickSlot base up
@@ -304,7 +304,7 @@ theorem Lp.NegativeModifyCore.exact
     (throughI 12 (slot + 2) rfl (by decide)).trans
       (sget_positionCheckpointWorld_two written C slot in0 in1)
   -- The five words the fees are computed from, and the delta.
-  have F : Lp.FeeReads W t old in0 in1 (sget written C (slot + 1)) (sget written C (slot + 2)) :=
+  have F : Lp.FeeReads W t old in0 in1 (sget written C (slot + 1)) (sget written C (slot + 2)) o :=
     R.feeReads_ticks apart hVState _
   have hdeq : d = intW (-(x : Int)) := (R.removed owed.small).1
   have hdI : d.toInt.bmod (2 ^ 128) = -(x : Int) := (R.removed owed.small).2
@@ -313,7 +313,7 @@ theorem Lp.NegativeModifyCore.exact
   have upLo : -887272 ≤ (Lp.position W t).hi.val :=
     le_of_lt (lt_of_le_of_lt owed.loMin owed.ordered)
   obtain ⟨hle, hnew⟩ := removedLiquidity_toNat owed.small hdeq positionFits
-  have liqW : Lp.liquidity W t = old.toNat % 2 ^ 128 := F.liquidity_mod
+  have liqW : positionLiquidity W (Lp.positionFor W t o) = old.toNat % 2 ^ 128 := F.liquidity_mod
   -- A cleared tick's first word is zero.
   have grossAt : ∀ (w : World) (tk : TickIndex) (s : U256),
       s = PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t)) (intW tk.val) →
@@ -341,7 +341,7 @@ theorem Lp.NegativeModifyCore.exact
     refine hg (grossAt w2 _ tu htu ?_)
     exact (toW2 tu (N 7 3 rfl rfl (by decide))).trans
       (sget_ite_clearTickWorld_self (upper = 0) W1 C tu hu)
-  have snap : ∀ i : Fin 2, positionLast w2 (Lp.position W t) i =
+  have snap : ∀ i : Fin 2, positionLast w2 (Lp.positionFor W t o) i =
       feeGrowthInsideAt W (Lp.poolKey W t) i (Lp.position W t).lo (Lp.position W t).hi :=
     F.snapshot R last0 last1
   have keptGrowth : lower = 0 → upper = 0 → ∀ i : Fin 2,
@@ -394,17 +394,17 @@ theorem Lp.NegativeModifyCore.exact
     ((beforePost _).trans countEmpty)
   have credit0w : tget w2 C key0 = high := posted.1
   have credit1w : tget w2 C key1 = low := posted.2.1
-  have hk0 : key0 = PoolManager.deltaSlotU256 Posm.addr.toU256
+  have hk0 : key0 = PoolManager.deltaSlotU256 o.toU256
       (Lp.poolKey W t).currency0.toU256 := by
     change PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0) = _
-    rw [event0, show C.caller = Posm.addr from childCaller]
-  have hk1 : key1 = PoolManager.deltaSlotU256 Posm.addr.toU256
+    rw [event0, show C.caller = o from childCaller]
+  have hk1 : key1 = PoolManager.deltaSlotU256 o.toU256
       (Lp.poolKey W t).currency1.toU256 := by
     change PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xc0) = _
-    rw [event1, show C.caller = Posm.addr from childCaller]
+    rw [event1, show C.caller = o from childCaller]
   have deltaAt : ∀ (c : Address) (k : U256),
-      k = PoolManager.deltaSlotU256 Posm.addr.toU256 c.toU256 →
-      Blanc.V4.delta w2 Posm.addr c = (tget w2 C k).toInt := by
+      k = PoolManager.deltaSlotU256 o.toU256 c.toU256 →
+      Blanc.V4.delta w2 o c = (tget w2 C k).toInt := by
     intro c k hk
     have ht : tget w2 C k = (w2.transientStorage.getD manager Storage.empty).get k := by
       unfold tget
@@ -440,18 +440,18 @@ theorem Lp.NegativeModifyCore.exact
     rw [← sqrtEq, ← tickEq]
     exact pLow
   obtain ⟨fHigh, fLow, fIn⟩ := F.word (fees := fees) fits0 fits1 rfl
-  have highInt : high.toInt = (Lp.owed W t x 0 : Int) := by
+  have highInt : high.toInt = (Lp.owedFor W t o x 0 : Int) := by
     have h : high.toInt = (principal.arithmeticShiftRight 128).toInt +
         (fees.arithmeticShiftRight 128).toInt := joinDelta_high_toInt highFits pIn fIn
     rw [h, pHigh', fHigh]
     exact (Nat.cast_add _ _).symm
-  have lowInt : low.toInt = (Lp.owed W t x 1 : Int) := by
+  have lowInt : low.toInt = (Lp.owedFor W t o x 1 : Int) := by
     have h : low.toInt = (U256.signextend 0xf principal).toInt +
         (U256.signextend 0xf fees).toInt := joinDelta_low_toInt lowFits
     rw [h, pLow', fLow]
     exact (Nat.cast_add _ _).symm
   have credit : ∀ i : Fin 2,
-      Blanc.V4.delta w2 Posm.addr (Lp.currency W t i) = (Lp.owed W t x i : Int) := by
+      Blanc.V4.delta w2 o (Lp.currency W t i) = (Lp.owedFor W t o x i : Int) := by
     refine Fin.forall_fin_two.mpr ⟨?_, ?_⟩
     · rw [show Lp.currency W t 0 = (Lp.poolKey W t).currency0 from ite_eq_left rfl,
         deltaAt _ key0 hk0, credit0w]
@@ -461,7 +461,7 @@ theorem Lp.NegativeModifyCore.exact
       exact lowInt
   have tie : ∀ word : U256, tget w2 C takeKey0 = word.arithmeticShiftRight 128 →
       tget w2 C takeKey1 = U256.signextend 0xf word →
-      ∀ i : Fin 2, balanceDeltaPart word.toNat i = (Lp.owed W t x i : Int) := by
+      ∀ i : Fin 2, balanceDeltaPart word.toNat i = (Lp.owedFor W t o x i : Int) := by
     intro word h0 h1
     have e0 : word.arithmeticShiftRight 128 = high :=
       h0.symm.trans ((congrArg (tget w2 C) mapped0.symm).trans credit0w)
@@ -494,11 +494,11 @@ theorem Lp.NegativeModifyCore.exact
       exact hPacked
     rw [same]
     exact ⟨toNat_mod_of_toInt_eq pHigh' pIn, toNat_mod_of_toInt_eq pLow' (inI128_signextend _)⟩
-  have liqAfter : positionLiquidity w2 (Lp.position W t) = Lp.liquidity W t - x := by
+  have liqAfter : positionLiquidity w2 (Lp.positionFor W t o) = positionLiquidity W (Lp.positionFor W t o) - x := by
     refine (R.liquidity_eq w2).trans ?_
     rw [liqW, ← hnew]
     exact congrArg (fun w : U256 => w.toNat % 2 ^ 128) liqWord
-  have exactly : Lp.RemovedExactly W t x w2 :=
+  have exactly : Lp.RemovedExactly W t x w2 o :=
     ⟨by rw [liqW]; exact hle, liqAfter, snap,
       fun gl gu => keptGrowth (lowerKept gl) (upperKept gu), credit⟩
   exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,

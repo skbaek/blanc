@@ -44,6 +44,10 @@ def Lp.feesFor (W : World) (t : U256) (o : Address) (i : Fin 2) : Nat :=
   Blanc.CL.feesOwed (feeGrowthInsideAt W p.key i p.lo p.hi) (positionLast W p i)
     (positionLiquidity W p)
 
+/-- Principal for the amount removed plus fees at the manager caller's checkpoint. -/
+def Lp.owedFor (W : World) (t : U256) (o : Address) (x : Nat) (i : Fin 2) : Nat :=
+  Lp.principal W t x i + Lp.feesFor W t o i
+
 /-- **The thirteen storage words a removal reads and writes for the token's position**: the pool
 record's first four (price and tick, the two global fee growths, the active liquidity), the three
 of each tick's record, and the three of the position's record. -/

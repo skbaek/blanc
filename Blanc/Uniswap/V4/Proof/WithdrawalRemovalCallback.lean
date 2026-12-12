@@ -13,13 +13,16 @@ open PoolManager.GasModify (cw)
 /-- **The callback's funded rows, with the payout's carry to the callback's exit**: as
 `Lp.WithdrawalFundedCalls`, and if `carry` holds in the world the removal returned in (`after`, the
 rows' own), it holds in `final`, the world the callback finishes in. -/
-def Lp.WithdrawalFundedCallsKept (carry : World → Prop) (firstOK middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
+def Lp.OwnerFundedCallsKept (o : Address) (carry : World → Prop) (firstOK middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
     (W : World) (a : Address) (t : U256) (x min0 min1 : Nat) (recipient : Address) (final : World)
     (items : List CallView.Item) : Prop :=
   ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
     firstOK after ∧ middleOK middle ∧ (carry after → carry final) ∧
       Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
-        (some (g0, d0)) (some (g1, d1))
+        (some (g0, d0)) (some (g1, d1)) o
+
+/-- The funded callback records for the deployed position manager. -/
+abbrev Lp.WithdrawalFundedCallsKept := Lp.OwnerFundedCallsKept Posm.addr
 
 theorem Lp.WithdrawalFundedCallsKept.funded {carry F P : World → Prop} {g0 d0 g1 d1 : Nat}
     {W : World} {a r : Address} {t : U256} {x min0 min1 : Nat} {final : World} {items : List CallView.Item}
@@ -142,7 +145,7 @@ two-word result drives the next action. The removal's checkpoint supplies token 
 and zero allowances, and its posted credits determine the two payments in the call list.
 Each positive take records its grant against the gas and depth floors of its payment. -/
 theorem Lp.pair_finishRemovalKeptOfSeen {seenAt : CallMade → Prop} {site : Frame.Running} {W : World} {T0 : Nat}
-    {a r rword : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
+    {a o r rword : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
     {after : World} {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     {carry : World → Prop}
     (packet : site.context.calldata =
@@ -160,7 +163,7 @@ theorem Lp.pair_finishRemovalKeptOfSeen {seenAt : CallMade → Prop} {site : Fra
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key)) :
     let ctx := site.context
     let v := Lp.valsWith W a t x min0 min1
-    let child := modifyChild ctx (Lp.callbackWorld W a) site.state v site.state.machine.gasLeft access
+    let child := modifyChild ctx (Lp.callbackWorld W a o) site.state v site.state.machine.gasLeft access
     let first := cw ctx 0x224
     let other := cw ctx 0x244
     let selected := takePairRecipient ctx after (cw ctx 0x264)
@@ -185,7 +188,7 @@ theorem Lp.pair_finishRemovalKeptOfSeen {seenAt : CallMade → Prop} {site : Fra
     Lp.EtherTokenPaymentSitesAt seenAt site 0x280 after seeds B0 B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     PairTariffs site 0x280 first other selected after T0 36600 →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+      (Lp.OwnerFundedCallsKept o carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
         site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
@@ -238,7 +241,7 @@ theorem Lp.pair_finishRemovalKeptOfSeen {seenAt : CallMade → Prop} {site : Fra
       atPayout.2.2.imp fun _ related => related.1⟩
   refine ⟨out, tail.mono (fun items observed => ?_), countZero⟩
   refine ⟨site, access, after, middle, delta, fees, firstOK, ⟨middleState, openCount⟩, kept, ?_⟩
-  exact Lp.WithdrawalCallbackRows.of_settled site access after middle delta fees packet
+  exact Lp.WithdrawalCallbackRows.of_settled (o := o) site access after middle delta fees packet
     ⟨running, state, _, meter, sub, trail, entered, ⟨run⟩, settled⟩ quiet observed
 
 /-- Specialize the owner's removal to the position manager's own payment records. -/
@@ -289,10 +292,10 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
         site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 :=
-  Lp.pair_finishRemovalKeptOfSeen (a := a) (access := access) (charge := charge) (delta := delta)
+  Lp.pair_finishRemovalKeptOfSeen (o := Posm.addr) (a := a) (access := access) (charge := charge) (delta := delta)
     (fees := fees) (after := after) (T0 := T0) packet token fork siteGas apart member0 tokenMember
     pending pending0 admitted tokenOutside (firstPays.answersAt ours)
-    (fun c found outside => tokenPays.at_raw_payment ours outside found) (rules.at_payment ours) posted
+    (fun _ found outside => tokenPays.at_raw_payment ours outside found) (rules.at_payment ours) posted
 
 /-- `Lp.pair_finishRemovalKept` with no carry. -/
 theorem Lp.pair_finishRemoval {root : CallMade} {site : Frame.Running} {W : World} {T0 : Nat}

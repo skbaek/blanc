@@ -818,8 +818,8 @@ def Lp.ZeroModifyContinuation (W : World) (a : Address) (t : U256)
 /-- **What the walk of a zero-amount removal takes of the manager's books**: the ten conditions of
 `Lp.ZeroModifyContinuation` that precede the two takes' transfers, over the same words. -/
 def Lp.ZeroModifyBooks (W : World) (a : Address) (t : U256) (site : Frame.Running)
-    (access : Nat) : Prop :=
-  let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    (access : Nat) (o : Address := Posm.addr) : Prop :=
+  let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
     (Lp.vals W a t 0) site.state.machine.gasLeft access
   let C := child.message.context
   let V := child.checkpoint.world
@@ -832,7 +832,7 @@ def Lp.ZeroModifyBooks (W : World) (a : Address) (t : U256) (site : Frame.Runnin
   let growth1 := PoolManager.insideWord V C.recipient base lo hi 2
   let key0 := currencyDeltaKey site.context (cw site.context 0x224)
   let key1 := currencyDeltaKey site.context (cw site.context 0x244)
-  Lp.ModifyOwed W a t 0 C ∧ liq ≠ 0 ∧
+  Lp.ModifyOwed W a t 0 C o ∧ liq ≠ 0 ∧
   (growth0 - sget V C (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
   (growth1 - sget V C (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
   key0 ≠ key1 ∧ key0 ≠ PoolManager.countSlotU256 ∧ key1 ≠ PoolManager.countSlotU256 ∧
@@ -1180,8 +1180,8 @@ and whose world is `final`: the world the callback is entered from with the posi
 checkpoints moved to the growth inside its range and the two currency deltas posted. The lets are
 those of `Lp.ZeroModifyContinuation`. -/
 def Lp.ZeroModifyReturns (W : World) (a : Address) (t : U256) (site : Frame.Running)
-    (access : Nat) (result : Except Fault Frame.Result) : Prop :=
-  let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    (access : Nat) (result : Except Fault Frame.Result) (o : Address := Posm.addr) : Prop :=
+  let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
     (Lp.vals W a t 0) site.state.machine.gasLeft access
   let C := child.message.context
   let V := child.checkpoint.world

@@ -159,32 +159,32 @@ theorem negativeRemoval_keeps_etherState {seeds listed : List Bytes} {site : Fra
   exact final
 
 /-- When the removal posts a positive ether credit, the other open delta, if any, is the
-same position manager's token credit. Coverage at this world funds the first take in full. -/
-theorem firstEtherTake_funded {W after : World} {t : U256} {x : Nat} {token : Address}
+same caller's token credit. Coverage at this world funds the first take in full. -/
+theorem firstEtherTake_funded {W after : World} {t : U256} {x : Nat} {o token : Address}
     {S : List Bytes} {U : Int} {K : Nat}
-    (removed : Lp.RemovedExactly W t x after)
+    (removed : Lp.RemovedExactly W t x after o)
     (native : Lp.currency W t 0 = 0) (other : Lp.currency W t 1 = token) (erc20 : token ≠ 0)
-    (etherTracked : deltaPre Posm.addr 0 ∈ S) (tokenTracked : deltaPre Posm.addr token ∈ S)
+    (etherTracked : deltaPre o 0 ∈ S) (tokenTracked : deltaPre o token ∈ S)
     (covered : CoveredAt S 0 U K after (etherBalance after)) (pending : 0 ≤ U)
-    (live : Lp.owed W t x 0 ≠ 0)
-    (count : deltaCount after ≤ if Lp.owed W t x 1 = 0 then 1 else 2) :
-    Lp.owed W t x 0 ≤ etherBalance after := by
+    (live : Lp.owedFor W t o x 0 ≠ 0)
+    (count : deltaCount after ≤ if Lp.owedFor W t o x 1 = 0 then 1 else 2) :
+    Lp.owedFor W t o x 0 ≤ etherBalance after := by
   have eth := removed.credit 0
   have tok := removed.credit 1
   rw [native] at eth
   rw [other] at tok
-  have activeEth : delta after Posm.addr 0 ≠ 0 := by rw [eth]; omega
-  have limit : delta after Posm.addr 0 + (K : Int) ≤ (etherBalance after : Int) := by
-    by_cases zero : Lp.owed W t x 1 = 0
+  have activeEth : delta after o 0 ≠ 0 := by rw [eth]; omega
+  have limit : delta after o 0 + (K : Int) ≤ (etherBalance after : Int) := by
+    by_cases zero : Lp.owedFor W t o x 1 = 0
     · rw [ite_eq_left zero] at count
-      exact covered.credit_le_of_count pending (opened := [(Posm.addr, 0)])
+      exact covered.credit_le_of_count pending (opened := [(o, 0)])
         (by simp only [List.nodup_cons, List.not_mem_nil, not_false_eq_true, List.nodup_nil, and_self])
         (fun p hp => List.mem_singleton.mp hp ▸ etherTracked)
         (fun p hp => List.mem_singleton.mp hp ▸ activeEth) count etherTracked
         (fun _ hp => congrArg Prod.fst (List.mem_singleton.mp hp))
     · rw [ite_eq_right zero] at count
-      have activeTok : delta after Posm.addr token ≠ 0 := by rw [tok]; omega
-      apply covered.credit_le_of_count pending (opened := [(Posm.addr, 0), (Posm.addr, token)])
+      have activeTok : delta after o token ≠ 0 := by rw [tok]; omega
+      apply covered.credit_le_of_count pending (opened := [(o, 0), (o, token)])
       · simp only [List.nodup_cons, List.mem_singleton, Prod.mk.injEq, true_and, erc20.symm,
           not_false_eq_true, List.not_mem_nil, List.nodup_nil, and_self]
       · intro p hp
@@ -208,25 +208,25 @@ theorem firstEtherTake_funded {W after : World} {t : U256} {x : Nat} {token : Ad
 ether invariant. The count in the receipt decides whether one or two credits are open. -/
 theorem negativeRemoval_etherFunds {seeds listed : List Bytes} {site : Frame.Running}
     {W atRemoval after : World} {v : Vals} {L access charge x : Nat} {t packed fees : U256}
-    {token : Address} {U : Int} (apart : PreApart (seeds ++ listed ++ constantPres))
+    {o token : Address} {U : Int} (apart : PreApart (seeds ++ listed ++ constantPres))
     (native : Lp.currency atRemoval t 0 = 0) (other : Lp.currency atRemoval t 1 = token)
-    (erc20 : token ≠ 0) (etherTracked : deltaPre Posm.addr 0 ∈ seeds ++ listed)
-    (tokenTracked : deltaPre Posm.addr token ∈ seeds ++ listed) (pending : 0 ≤ U) :
+    (erc20 : token ≠ 0) (etherTracked : deltaPre o 0 ∈ seeds ++ listed)
+    (tokenTracked : deltaPre o token ∈ seeds ++ listed) (pending : 0 ≤ U) :
     let child := modifyChild site.context W site.state v L access
     let high := packed.arithmeticShiftRight 128
     Lp.TransferTracked seeds child → NegativeModifyCallbackReceipt site child packed fees after charge →
     totalEther child.checkpoint.world.state < 2 ^ 256 → EtherState (seeds ++ listed) U child.checkpoint.world 0 →
-    Lp.RemovedExactly atRemoval t x after →
-    (∀ i : Fin 2, balanceDeltaPart packed.toNat i = (Lp.owed atRemoval t x i : Int)) →
+    Lp.RemovedExactly atRemoval t x after o →
+    (∀ i : Fin 2, balanceDeltaPart packed.toNat i = (Lp.owedFor atRemoval t o x i : Int)) →
     high ≠ 0 → ¬ (after.state.get UniswapV4.PositionManager.GasToCall.managerWord.toAddress).balance < high := by
   intro child high tracked receipt fits covered removed amounts active
   have atTake := negativeRemoval_keeps_etherState apart tracked receipt fits covered
   have highInt := (balanceDeltaPart_word packed).1.symm.trans (amounts 0)
   have lowInt := (balanceDeltaPart_word packed).2.symm.trans (amounts 1)
-  have highNat : high.toNat = Lp.owed atRemoval t x 0 := by
+  have highNat : high.toNat = Lp.owedFor atRemoval t o x 0 := by
     change high.toInt = _ at highInt
     rw [← WordBits.toInt_toNat_of_nonneg (by omega : ¬ high.toInt < 0), highInt, Int.toNat_natCast]
-  have live : Lp.owed atRemoval t x 0 ≠ 0 := by
+  have live : Lp.owedFor atRemoval t o x 0 ≠ 0 := by
     intro zero
     apply active
     apply U256.toNat_inj
@@ -236,7 +236,7 @@ theorem negativeRemoval_etherFunds {seeds listed : List Bytes} {site : Frame.Run
     UniswapV4.PoolManager.countSlotU256 =
       (if high = 0 then 0 else 1) + (if U256.signextend 0xf packed = 0 then 0 else 1) at observed
   rw [managerWord_toAddress, UniswapV4.PoolManager.countSlotU256_eq, ite_eq_right active] at observed
-  have count : deltaCount after ≤ if Lp.owed atRemoval t x 1 = 0 then 1 else 2 := by
+  have count : deltaCount after ≤ if Lp.owedFor atRemoval t o x 1 = 0 then 1 else 2 := by
     by_cases zero : U256.signextend 0xf packed = 0
     · have number := WordBits.U256.toInt_eq_zero_iff.mpr zero
       rw [ite_eq_left zero] at observed

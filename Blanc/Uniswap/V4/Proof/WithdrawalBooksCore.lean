@@ -163,12 +163,12 @@ theorem Lp.owed_lt_of_solvent {W : World} {t : U256} {x : Nat} {holders : Finset
 /-! ### The conditions, monotone in their tail -/
 
 /-- **The walk's conditions are monotone in their tail.** -/
-theorem Lp.NegativeModifyCore.imp {W : World} {a : Address} {t : U256} {x min0 min1 : Nat}
+theorem Lp.NegativeModifyCore.imp {W : World} {a o : Address} {t : U256} {x min0 min1 : Nat}
     {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
     (weaker : ∀ (child : Frame) (after : World) (low : U256) (charge : Nat),
       tail child after low charge → tail' child after low charge)
-    (core : Lp.NegativeModifyCore W a t x min0 min1 site access tail) :
-    Lp.NegativeModifyCore W a t x min0 min1 site access tail' := by
+    (core : Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access tail) :
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access tail' := by
   unfold Lp.NegativeModifyCore at core
   obtain ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
       belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
@@ -186,25 +186,25 @@ carries the lock facts over preimages that list the position manager's two delta
 condition of `Lp.NegativeModifyCore` but its tail holds, with the two principal amounts the
 statements' `Blanc.CL.principalDown`. -/
 theorem Lp.negativeModifyCore_of_booked
-    {S : List Bytes} {W : World} {a : Address} {t : U256} {x min0 min1 : Nat} {recipient : Address}
+    {S : List Bytes} {W : World} {a o : Address} {t : U256} {x min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
-    (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
-    (booked : PositionBooked W (Lp.position W t))
-    (fits : ∀ i : Fin 2, Lp.owed W t x i < 2 ^ 127)
+    (separate : o ≠ manager) (hx : 0 < x) (part : x ≤ positionLiquidity W (Lp.positionFor W t o))
+    (booked : PositionBooked W (Lp.positionFor W t o))
+    (fits : ∀ i : Fin 2, Lp.owedFor W t o x i < 2 ^ 127)
     (facts : Headline.LockFactsOn S W) (locked : Locked W)
     (preApart : Proof.PreApart (S ++ constantPres))
-    (tracked0 : deltaPre Posm.addr (Lp.poolKey W t).currency0 ∈ S)
-    (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
-    (apart : Lp.WordsApart W t)
+    (tracked0 : deltaPre o (Lp.poolKey W t).currency0 ∈ S)
+    (tracked1 : deltaPre o (Lp.poolKey W t).currency1 ∈ S)
+    (apart : Lp.WordsApart W t o)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr →
+    child.message.context.caller = o →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
-    child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x min0 min1 site access fun _ _ _ _ => True := by
+    child.checkpoint.world = Lp.callbackWorld W a o →
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access fun _ _ _ _ => True := by
   intro child childCaller childRec childPacket childWorld
   let C := child.message.context
   let V := child.checkpoint.world
@@ -257,10 +257,10 @@ theorem Lp.negativeModifyCore_of_booked
   let principal := if tickW.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
     else if tickW.toInt < up.toInt then PoolManager.feesDeltaWord a0 a1
     else PoolManager.mask128W.and a1
-  have owedEq : ∀ i : Fin 2, Lp.owed W t x i =
+  have owedEq : ∀ i : Fin 2, Lp.owedFor W t o x i =
       Blanc.CL.principalDown i x (Lp.position W t).lo.val (Lp.position W t).hi.val
         (sqrtPrice W (Lp.poolKey W t)) (Blanc.V4.tick W (Lp.poolKey W t)) +
-        Lp.feesOwed W t i := fun _ => rfl
+        Lp.feesFor W t o i := fun _ => rfl
   have P0lt : P0 < 2 ^ 127 := by
     have h := fits 0
     rw [owedEq 0] at h
@@ -269,16 +269,16 @@ theorem Lp.negativeModifyCore_of_booked
     have h := fits 1
     rw [owedEq 1] at h
     exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h
-  have feeLt : ∀ i : Fin 2, Lp.feesOwed W t i < 2 ^ 127 := by
+  have feeLt : ∀ i : Fin 2, Lp.feesFor W t o i < 2 ^ 127 := by
     intro i
     have h := fits i
     rw [owedEq i] at h
     exact Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h
   -- The frame's words, as the statements' position names them.
-  have R : Lp.ModifyWords W t x C := Lp.modifyWords childCaller childRec childPacket
-  have hV : V = Lp.callbackWorld W a := childWorld
-  have hVState : V.state = W.state := by rw [hV, Lp.callbackWorld_state]
-  have owed : Lp.ModifyOwed W a t x C := Lp.modifyOwed_of_booked booked part childPacket childRec
+  have R : Lp.ModifyWords W t x C o := Lp.modifyWords childCaller childRec childPacket
+  have hV : V = Lp.callbackWorld W a o := childWorld
+  have hVState : V.state = W.state := by rw [hV, Lp.callbackWorld_state W a o]
+  have owed : Lp.ModifyOwed W a t x C o := Lp.modifyOwed_of_booked booked part childPacket childRec
   have small : x ≤ 2 ^ 127 := owed.small
   have ticks : TickFacts V C := by
     rw [hV]
@@ -302,7 +302,7 @@ theorem Lp.negativeModifyCore_of_booked
   have rd : ∀ (i : Nat) (s : U256), (Lp.frameWords C)[i]? = some s → i < 4 →
       sget W2 C s = sget W C s := fun i s hi h4 =>
     R.sget_cleared apart hVState _ in0 in1 (lower = 0) (upper = 0) i hi h4
-  have F : Lp.FeeReads W t old in0 in1 (sget written C (slot + 1)) (sget written C (slot + 2)) :=
+  have F : Lp.FeeReads W t old in0 in1 (sget written C (slot + 1)) (sget written C (slot + 2)) o :=
     R.feeReads_ticks apart hVState _
   have hdeq : d = intW (-(x : Int)) := (R.removed small).1
   have dNat : d.toNat = 2 ^ 256 - x := by
@@ -313,7 +313,7 @@ theorem Lp.negativeModifyCore_of_booked
   have upLo : -887272 ≤ (Lp.position W t).hi.val :=
     le_of_lt (lt_of_le_of_lt owed.loMin owed.ordered)
   have hdI : d.toInt.bmod (2 ^ 128) = -(x : Int) := (R.removed small).2
-  have liqW : Lp.liquidity W t = old.toNat % 2 ^ 128 := F.liquidity_mod
+  have liqW : positionLiquidity W (Lp.positionFor W t o) = old.toNat % 2 ^ 128 := F.liquidity_mod
   -- The position's liquidity covers the amount.
   have positionFits : positionLiquiditySum old d >>> (128 : Nat) = 0 :=
     liquiditySum_fits dNat (by rw [← liqW]; exact part)
@@ -378,9 +378,9 @@ theorem Lp.negativeModifyCore_of_booked
     have m0 := removalAmount0 hx x128
       (lt_min sqrtPos (Blanc.CL.TickMath.sqrtPriceAtTick_pos _)) e0 P0lt
     have m1 := removalAmount1 hx x128 loLt sqrtLt' e1 P1lt
-    have covers : positionLiquidity W (Lp.position W t) ≤
+    have covers : positionLiquidity W (Lp.positionFor W t o) ≤
         Blanc.V4.liquidity W (Lp.poolKey W t) := booked.active (Int.not_lt.mp n1) (lt2.mp h2)
-    have liq : x ≤ positionLiquidity W (Lp.position W t) := part
+    have liq : x ≤ positionLiquidity W (Lp.positionFor W t o) := part
     have newFits : new >>> (128 : Nat) = 0 :=
       liquiditySum_fits dNat (by rw [← activeW]; omega)
     rw [hdI, hpLo, hpUp, sqrtEq]
@@ -409,11 +409,11 @@ theorem Lp.negativeModifyCore_of_booked
     rw [← sqrtEq, ← tickEq]
     exact pLow
   obtain ⟨fHigh, fLow, fIn⟩ := F.word (fees := fees) fits0 fits1 rfl
-  have sum0 : P0 + Lp.feesFor W t Posm.addr 0 < 2 ^ 127 := by
+  have sum0 : P0 + Lp.feesFor W t o 0 < 2 ^ 127 := by
     have h := fits 0
     rw [owedEq 0] at h
     exact h
-  have sum1 : P1 + Lp.feesFor W t Posm.addr 1 < 2 ^ 127 := by
+  have sum1 : P1 + Lp.feesFor W t o 1 < 2 ^ 127 := by
     have h := fits 1
     rw [owedEq 1] at h
     exact h
@@ -435,7 +435,7 @@ theorem Lp.negativeModifyCore_of_booked
     rw [show (128 : Nat) - 1 = 127 from rfl]
     constructor <;> omega
   -- The two slots TAKE_PAIR reads.
-  have siteRec : site.context.recipient = Posm.addr := childCaller
+  have siteRec : site.context.recipient = o := childCaller
   obtain ⟨tk0, tk1⟩ := Lp.takeKey_eq (W := W) siteRec sitePacket
   have distinct : (Lp.poolKey W t).currency0 ≠ (Lp.poolKey W t).currency1 := by
     intro same
@@ -447,14 +447,13 @@ theorem Lp.negativeModifyCore_of_booked
   have keys : takeKey0 ≠ takeKey1 := fun e => k01 (tk0.symm.trans (e.trans tk1))
   have keyCount0 : takeKey0 ≠ PoolManager.countSlotU256 := fun e => k0c (tk0.symm.trans e)
   have keyCount1 : takeKey1 ≠ PoolManager.countSlotU256 := fun e => k1c (tk1.symm.trans e)
-  have separate : Posm.addr ≠ manager := by decide +kernel
   have empty0 : tget V C takeKey0 = 0 := by
     rw [hV]
-    exact (congrArg (tget (Lp.callbackWorld W a) C) tk0).trans
+    exact (congrArg (tget (Lp.callbackWorld W a o) C) tk0).trans
       (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked0)
   have empty1 : tget V C takeKey1 = 0 := by
     rw [hV]
-    exact (congrArg (tget (Lp.callbackWorld W a) C) tk1).trans
+    exact (congrArg (tget (Lp.callbackWorld W a o) C) tk1).trans
       (Lp.callbackWorld_delta_clear separate facts locked preApart childRec tracked1)
   have countEmpty : tget V C PoolManager.countSlotU256 = 0 := by
     rw [hV]
@@ -467,26 +466,26 @@ theorem Lp.negativeModifyCore_of_booked
 `Lp.negativeModifyCore_of_booked`, with the books' facts of the token's position read off the
 model refinement (`Proof.RelOn`) over preimages that list the position's. -/
 theorem Lp.negativeModifyCore_of_books
-    {S : List Bytes} {G : Proof.Ghost} {W : World} {a : Address} {t : U256} {x min0 min1 : Nat}
+    {S : List Bytes} {G : Proof.Ghost} {W : World} {a o : Address} {t : U256} {x min0 min1 : Nat}
     {recipient : Address} {site : Frame.Running} {access : Nat}
-    (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
-    (related : Proof.RelOn S W G) (listed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
-    (fits : ∀ i : Fin 2, Lp.owed W t x i < 2 ^ 127)
+    (separate : o ≠ manager) (hx : 0 < x) (part : x ≤ positionLiquidity W (Lp.positionFor W t o))
+    (related : Proof.RelOn S W G) (listed : ∀ pre ∈ (Lp.positionFor W t o).readPre, pre ∈ S)
+    (fits : ∀ i : Fin 2, Lp.owedFor W t o x i < 2 ^ 127)
     (facts : Headline.LockFactsOn S W) (locked : Locked W)
     (preApart : Proof.PreApart (S ++ constantPres))
-    (tracked0 : deltaPre Posm.addr (Lp.poolKey W t).currency0 ∈ S)
-    (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
-    (apart : Lp.WordsApart W t)
+    (tracked0 : deltaPre o (Lp.poolKey W t).currency0 ∈ S)
+    (tracked1 : deltaPre o (Lp.poolKey W t).currency1 ∈ S)
+    (apart : Lp.WordsApart W t o)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
-    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    let child := modifyChild site.context (Lp.callbackWorld W a o) site.state
       (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
-    child.message.context.caller = Posm.addr →
+    child.message.context.caller = o →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
-    child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x min0 min1 site access fun _ _ _ _ => True :=
-  Lp.negativeModifyCore_of_booked hx part
+    child.checkpoint.world = Lp.callbackWorld W a o →
+    Lp.NegativeModifyCore (o := o) W a t x min0 min1 site access fun _ _ _ _ => True :=
+  Lp.negativeModifyCore_of_booked separate hx part
     (positionBooked_of_relOn related listed (Nat.lt_of_lt_of_le hx part)) fits facts locked
     preApart tracked0 tracked1 apart sitePacket
 

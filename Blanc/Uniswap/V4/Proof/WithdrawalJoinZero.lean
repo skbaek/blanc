@@ -308,7 +308,8 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooksKept {ctx : CallContext} {s : 
       rw [context]
       exact managerForks_walkRules cbFork
     have siteRec : site.context.recipient = Posm.addr := by rw [context]; exact rec
-    have books := Lp.zeroModifyBooks_of_books (a := ctx.caller) (access := access) holds related
+    have books := Lp.zeroModifyBooks_of_books (a := ctx.caller) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) holds related
       positionListed feesFit facts hlocked preApart tracked0 tracked1 sitePacket
       siteRec childRec childPacket childWorld
     have atSite : Lp.NegativeRemovalSite W ctx G t 0 0 0 rword callback state site access :=
@@ -344,7 +345,8 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooksKept {ctx : CallContext} {s : 
     rw [context]
     exact Lp.callback_req W ctx.caller t 0 _ _ rword code' (by rw [block]; exact hfork) packet
       value caller
-  have books := Lp.zeroModifyBooks_of_books (a := ctx.caller) (access := access) holds related
+  have books := Lp.zeroModifyBooks_of_books (a := ctx.caller) (access := access)
+      (by decide +kernel : Posm.addr ≠ manager) holds related
     positionListed feesFit facts hlocked preApart tracked0 tracked1 sitePacket
     childCaller childRec childPacket childWorld
   obtain ⟨delta, fees, gas, meter, after, sub, trail, res, exactly, tie, _⟩ :=
