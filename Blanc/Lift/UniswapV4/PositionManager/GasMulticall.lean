@@ -54,7 +54,6 @@ theorem bytes_window_skip (A B : Bytes) (m n : Nat) (d : UInt8) :
   rw [List.drop_append, List.drop_eq_nil_of_le (by omega), List.nil_append,
     Nat.add_sub_cancel_left]
 
-export _root_.Blanc.Lift (bytes_window_all)
 
 /-! ### The bundle's call data -/
 
@@ -90,7 +89,7 @@ theorem bundle_first {a b : Bytes} (ha : a.length = 36) :
   rw [show U256.toNat 0xa4 = bundleHead.length + 0 by rw [bundleHead_length]; decide +kernel,
     bundleCalldata, bytes_window_skip,
     show U256.toNat 0x24 = a.length by rw [ha]; decide +kernel,
-    bytes_window_left (Nat.le_of_eq (Nat.zero_add _)), bytes_window_all]
+    bytes_window_left (Nat.le_of_eq (Nat.zero_add _)), Blanc.Lift.bytes_window_all]
 
 /-- The second element read back out of the bundle. -/
 theorem bundle_second {a b : Bytes} (ha : a.length = 36) (hb : b.length = 676) :
@@ -101,7 +100,7 @@ theorem bundle_second {a b : Bytes} (ha : a.length = 36) (hb : b.length = 676) :
         rw [bundleHead_length, ha, hw]; decide +kernel,
     bundleCalldata, bytes_window_skip, bytes_window_skip, bytes_window_skip, bytes_window_skip,
     show U256.toNat 0x2a4 = b.length by rw [hb]; decide +kernel,
-    bytes_window_left (Nat.le_of_eq (Nat.zero_add _)), bytes_window_all]
+    bytes_window_left (Nat.le_of_eq (Nat.zero_add _)), Blanc.Lift.bytes_window_all]
 
 /-- The second element's length word. -/
 theorem bundle_secondLength {a b : Bytes} (ha : a.length = 36) :
