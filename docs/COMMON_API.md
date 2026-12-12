@@ -3374,6 +3374,11 @@ including the case where both accounts coincide.
 [`BalancesWithin.of_nonincrease`](../Blanc/Uniswap/V4/Proof/TokenBalanceBound.lean)
 reuses the same finite support and bound when a second balance reader
 at another world is pointwise no larger.
+In the same module, `Token.onAccounts` restricts a balance reader to a fixed
+predicate on addresses. Use `Token.onAccounts_of_mem` or
+`Token.onAccounts_of_not_mem` to evaluate it. `BalancesWithin.onAccounts`
+preserves the supply bound under this restriction, and
+`BalancesWithin.balance_le` bounds an individual balance.
 
 A token contract that keeps balances at address-shaped keys and a total
 supply at one reserved non-address key satisfies one invariant: the word at
