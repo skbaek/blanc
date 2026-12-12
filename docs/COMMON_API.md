@@ -6542,7 +6542,13 @@ every shared module with its own summary and the branches that cite it.
   a known byte offset. Use with `Search.keysWith`.
 - [NestedCallRecord](../Blanc/Chain/NestedCallRecord.lean) gives
   `CallView.RanAt.recorded` for lifting the site node, child and result
-  of an inner call into the enclosing frame.
+  of an inner call into the enclosing frame. Apply `CallView.visit_call_record`
+  for an arbitrary visit in the enclosing execution, including one whose
+  effects roll back.
+- [HistoryFromBlock](../Blanc/Chain/HistoryFromBlock.lean) gives `fromBlock`
+  to start at an indexed run of an existing history. `fromBlock_first`
+  identifies the first retained run and `fromBlock_time` bounds all the
+  retained timestamps from below.
 - [VisitNodes](../Blanc/Chain/VisitNodes.lean) gives
   `PlaceCarry.VisitIn.rawNodes`. It locates any node in a visited frame
   within the enclosing run, including calls whose effects roll back.
@@ -6556,6 +6562,10 @@ every shared module with its own summary and the branches that cite it.
   identify the words a property reads and `SparesKeys` to exclude writes
   to those words on the frame's own spine. Apply `frame_carry_on` for
   a single frame or `ownFramesCarry_on` for the nested calls.
+  For a condition on the old and new values of a written word, use
+  `RespectsWrites` and `WritesOnly`. Apply `frame_carry_writes` to the
+  local writes or `ownFramesCarry_writes` to include nested calls.
+  `RespectsKeys.writes` gives the special case of unchanged watched keys.
 - [DelegateRun](../Blanc/Chain/DelegateRun.lean) gives
   `CallView.delegateRun` for a successful direct DELEGATECALL to
   a regular account. It recovers the executed code and exact return data.

@@ -10,3 +10,6 @@ import AxiomAudit
 #expect_axioms Blanc.Chain.QuietFrame.spares [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.frame_carry_on [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.ownFramesCarry_on [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.frame_carry_writes [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.ownFramesCarry_writes [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.RespectsKeys.writes [propext, Classical.choice, Quot.sound]

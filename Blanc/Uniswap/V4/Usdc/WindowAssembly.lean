@@ -316,10 +316,16 @@ abbrev StretchAt (hist : History) (codeOf : Address → ByteArray) (members impl
       u.node.start.context.recipient = usdc →
         u.node.start.context.code = proxyCode ∨ ∃ a ∈ usdcRunsAs, u.node.start.context.code = codeOf a
 
+/-- In a stretch that admits V2.2, any active upgrader installs V2.2. -/
+abbrev FinalTargets (impls admins : List Address) : Prop :=
+  usdcImpl ∈ impls → ∀ w ∈ usdcWindows, w.upgrader ∈ admins → w.new = usdcImpl
+
 /-- Code at entry to the block and the storage invariant at its checkpoints.
 The setup and the endpoints of the stretch may vary from block to block. -/
-def BlockFacts (hist : History) (n0 : Nat) (codes : UsdcCodes) (r : Block.Run hist.cfg) : Prop :=
-  ∃ k e S, UsdcPlaceInputs hist n0 k e S ∧ S.codes = codes ∧
+def BlockFacts (hist : History) (n0 : Nat) (codes : UsdcCodes) (map : Address → ByteArray)
+    (r : Block.Run hist.cfg) : Prop :=
+  ∃ k e S, UsdcPlaceInputs hist n0 k e S ∧ S.codes = codes ∧ S.codeOf = map ∧
+    (∀ v ∈ S.impls, v ∈ usdcRunsAs) ∧ FinalTargets S.impls S.admins ∧
     CodesHeld (usdc :: S.members) S.codeOf r.parent.state ∧
     ∀ root ∈ r.body.executions, RootsIn hist k e root ∧
       UsdcInv S.impls S.admins (wordsOf usdc root.frame.checkpoint.world)
@@ -329,6 +335,7 @@ to `b` the members hold their codes and the property holds, and every frame runn
 those blocks runs the proxy's code or a member's. -/
 theorem stretch (hcov : hist.ForksSatisfy HistoryFork) {a b : Nat} {S : UsdcPlaceSetup}
     (P : UsdcPlaceInputs hist n0 (a - n0) (b - n0) S) (hn0 : n0 < a)
+    (members : ∀ v ∈ S.impls, v ∈ usdcRunsAs) (final : FinalTargets S.impls S.admins)
     (seed : ∀ r, hist.runs[a - 1 - n0]? = some r → CodesHeld (usdc :: S.members) S.codeOf r.post.state ∧
       WordsHold (UsdcInv S.impls S.admins) (r.post.state.get usdc).storage) :
     ∀ n, a ≤ n → n ≤ b → ∀ r, hist.runs[n - n0]? = some r →
@@ -337,7 +344,7 @@ theorem stretch (hcov : hist.ForksSatisfy HistoryFork) {a b : Nat} {S : UsdcPlac
       (∀ root ∈ r.body.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
         u.node.start.context.recipient = usdc →
           RunsMemberCode (usdc :: S.members) S.codeOf u.node.start.context) ∧
-      BlockFacts hist n0 S.codes r := by
+      BlockFacts hist n0 S.codes S.codeOf r := by
   have main := usdc_place_points hist hcov n0 (a - n0) (b - n0) S P (fun h => absurd h (by omega))
     (fun i r hr hi => by
       have : i = a - 1 - n0 := by omega
@@ -346,7 +353,7 @@ theorem stretch (hcov : hist.ForksSatisfy HistoryFork) {a b : Nat} {S : UsdcPlac
   intro n han hnb r hr
   obtain ⟨hc, hw, hroots⟩ := main (n - n0) r hr (by omega) (by omega)
   refine ⟨hc, hw, (fun root hrt u hu hs hrec => ((hroots root hrt).2 u hu).2 hs hrec),
-    _, _, S, P, rfl, ?_, fun root hrt => ⟨⟨n - n0, r, hr, by omega, by omega, hrt⟩,
+    _, _, S, P, rfl, rfl, members, final, ?_, fun root hrt => ⟨⟨n - n0, r, hr, by omega, by omega, hrt⟩,
       (hroots root hrt).1⟩⟩
   obtain ⟨inside, rfl⟩ := List.getElem?_eq_some_iff.mp hr
   have prev : n - 1 - n0 + 1 = n - n0 := by omega
@@ -371,14 +378,16 @@ theorem stretch_of (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
     (htargets : ∀ w ∈ usdcWindows, a ≤ w.opens → w.opens ≤ b → w.upgrader ∈ admins)
     (hheld : UpgraderHeld hist (a - n0) (b - n0) upgraderCode admins)
     (hroots : NoUpgraderRoots hist (a - n0) (b - n0) admins)
+    (final : FinalTargets impls admins)
     (seed : ∀ r, hist.runs[a - 1 - n0]? = some r →
       CodesHeld (usdc :: members) (codeMap codeOf) r.post.state ∧
       WordsHold (UsdcInv impls admins) (r.post.state.get usdc).storage) :
     ∀ n, a ≤ n → n ≤ b → ∀ r, hist.runs[n - n0]? = some r →
-      StretchAt hist codeOf members impls admins r ∧ BlockFacts hist n0 codes r := by
+      StretchAt hist codeOf members impls admins r ∧ BlockFacts hist n0 codes (codeMap codeOf) r := by
   have hn0 : n0 < a := by have := W.covers.1; omega
   have h := stretch (S := setupOf codes codeOf upgraderCode members impls admins) hcov
-    (place_inputs W I hra hab hrb hmem hlib himpls hadmIn hadmK htargets hheld hroots) hn0 seed
+    (place_inputs W I hra hab hrb hmem hlib himpls hadmIn hadmK htargets hheld hroots) hn0
+    (fun v hv => hmem v (himpls v hv)) final seed
   intro n han hnb r hr
   obtain ⟨hc, hw, hf, facts⟩ := h n han hnb r hr
   exact ⟨⟨hc, hw, fun root hrt u hu hs hrec => runs_conv hmem (hf root hrt u hu hs hrec)⟩, facts⟩
@@ -743,27 +752,31 @@ theorem track_and_blocks (hist : History) (hcov : hist.ForksSatisfy HistoryFork)
     (U : UpgraderWindowFacts hist n0 upgraderCode) :
     UsdcImplTrack hist n0 codeOf ∧
       ∀ n, proxyFrom < n → n ≤ proxyTo → ∀ r, hist.runs[n - n0]? = some r →
-        BlockFacts hist n0 codes r := by
+        BlockFacts hist n0 codes (codeMap codeOf) r := by
   suffices h : (UsdcImplTrack hist n0 codeOf ∧ ∀ _w ∈ usdcWindows, True) ∧
       ∀ n, proxyFrom < n → n ≤ proxyTo → ∀ r, hist.runs[n - n0]? = some r →
-        BlockFacts hist n0 codes r from ⟨h.1.1, h.2⟩
+        BlockFacts hist n0 codes (codeMap codeOf) r from ⟨h.1.1, h.2⟩
   refine assemble hist n0 codeOf upgraderCode codes W.readings I (P := fun _ => True) ?_ ?_
   · intro a b members impl lo ord hi noOpen hmem hlib himpl seed
     refine stretch_of W I hcov lo ord hi hmem hlib himpl List.mem_cons_self ?_
       (fun w hw l u => (noOpen w hw l u).elim) (upgraderHeld_none _ _ _ _)
-      (noUpgraderRoots_none _ _ _) seed
-    exact fun x hx => .inl (List.mem_singleton.mp hx)
+      (noUpgraderRoots_none _ _ _) ?_ seed
+    · exact fun x hx => .inl (List.mem_singleton.mp hx)
+    · exact fun _ w hw mem => (upgrader_ne_admin w hw (List.mem_singleton.mp mem)).elim
   intro w hw members hmem hlib himpl seed
   have bounds : ∀ v ∈ usdcWindows, proxyFrom < v.opens ∧ v.opens ≤ v.closes ∧ v.closes ≤ proxyTo := by
     decide +kernel
   have only : ∀ v ∈ usdcWindows, ∀ t ∈ usdcWindows, v.opens ≤ t.opens → t.opens ≤ v.closes →
       t.upgrader ∈ [usdcAdmin, v.upgrader] := by
     decide +kernel
+  have final : ∀ v ∈ usdcWindows, FinalTargets [v.old, v.new] [usdcAdmin, v.upgrader] := by
+    unfold FinalTargets
+    decide +kernel
   obtain ⟨lo, ord, hi⟩ := bounds w hw
   refine ⟨trivial, stretch_of W I hcov lo ord hi hmem hlib himpl List.mem_cons_self ?_
     (fun t ht => only w hw t ht) (U.held w hw)
     (noUpgraderRoots_of_coded hcov hw (U.codeLong w hw) (U.coded w hw))
-    (fun r hr => ⟨(seed r hr).1, (seed r hr).2.1⟩)⟩
+    (final w hw) (fun r hr => ⟨(seed r hr).1, (seed r hr).2.1⟩)⟩
   intro a ha
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
   rcases ha with rfl | rfl

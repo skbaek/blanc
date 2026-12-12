@@ -21,16 +21,16 @@ def AllowanceApart (F : Frame.Run.Node) : Prop :=
 
 /-- Every block after the seed has a setup justified by its stretch.
 The last block of an upgrade window is included. -/
-theorem through_windows (hcov : hist.ForksSatisfy HistoryFork)
+theorem through_ready (hcov : hist.ForksSatisfy HistoryFork)
     (windows : UsdcWindowPremises hist n0 mainnetCodeOf upgraderCode)
     (I : UsdcAssemblyInputs hist n0 mainnetCodeOf mainnetCodes)
     (U : UpgraderWindowFacts hist n0 upgraderCode)
-    (listed : UsdcListedApart usdcSeedPres) {Q : Storage → Prop}
-    (reads : RespectsKeys BookKey Q)
+    {Q : Storage → Prop}
     (initial : ∀ h : proxyFrom - n0 < hist.runs.length,
       Q (hist.runs[proxyFrom - n0].post.state.get usdc).storage)
     (steps : ∀ i r, hist.runs[i]? = some r → proxyFrom < n0 + i → n0 + i ≤ proxyTo →
-      KeepsBook Q r) :
+      ∀ k e S, Ready hist n0 r k e S → HistoryFork r.fork →
+      Q (r.parent.state.get usdc).storage → Q (r.post.state.get usdc).storage) :
     ∀ j (inside : j < hist.runs.length), proxyFrom ≤ n0 + j → n0 + j ≤ proxyTo →
       Q (hist.runs[j].post.state.get usdc).storage := by
   have built := (track_and_blocks hist hcov n0 _ _ _ windows I U).2
@@ -43,13 +43,28 @@ theorem through_windows (hcov : hist.ForksSatisfy HistoryFork)
   | succ j hj ih =>
     have found := List.getElem?_eq_getElem inside
     have after : proxyFrom < n0 + (j + 1) := by omega
-    obtain ⟨k, e, S, P, main, parent, roots⟩ :=
+    obtain ⟨k, e, S, P, main, mapping, addresses, final, parent, roots⟩ :=
       built _ after upper _ (by rw [Nat.add_sub_cancel_left]; exact found)
-    refine through_block (S := S) (k := k) (e := e) (hist := hist) (n0 := n0)
-      ⟨P, main, parent, roots⟩ (hcov _ (List.get_mem _ _)) listed reads
-      (steps _ _ found after upper) ?_
+    refine steps _ _ found after upper k e S ⟨P, main, mapping, addresses, final, parent, roots⟩
+      (hcov _ (List.get_mem _ _)) ?_
     rw [← CallView.consecutive_block_boundary hist.isHistory j inside]
     exact ih (by omega) (by omega)
+
+theorem through_windows (hcov : hist.ForksSatisfy HistoryFork)
+    (windows : UsdcWindowPremises hist n0 mainnetCodeOf upgraderCode)
+    (I : UsdcAssemblyInputs hist n0 mainnetCodeOf mainnetCodes)
+    (U : UpgraderWindowFacts hist n0 upgraderCode)
+    (listed : UsdcListedApart usdcSeedPres) {Q : Storage → Prop}
+    (reads : RespectsKeys BookKey Q)
+    (initial : ∀ h : proxyFrom - n0 < hist.runs.length,
+      Q (hist.runs[proxyFrom - n0].post.state.get usdc).storage)
+    (steps : ∀ i r, hist.runs[i]? = some r → proxyFrom < n0 + i → n0 + i ≤ proxyTo →
+      KeepsBook Q r) :
+    ∀ j (inside : j < hist.runs.length), proxyFrom ≤ n0 + j → n0 + j ≤ proxyTo →
+      Q (hist.runs[j].post.state.get usdc).storage := by
+  refine through_ready hcov windows I U initial ?_
+  intro i r found after upper k e S ready fork
+  exact through_block ready fork listed reads (steps i r found after upper)
 
 /-- No allowance at the end of the creation block, conditional on the grant
 exclusions and storage separation for implementation frames. -/
