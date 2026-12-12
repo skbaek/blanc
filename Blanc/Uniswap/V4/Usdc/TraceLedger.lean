@@ -19,8 +19,9 @@ variable {hist : History} {run : List Item} {r a b : Address} {F : Frame.Run.Nod
     {before mid after : World} {value amount : Nat}
 
 theorem from_creation {freshAt : Nat} (created : UsdcFromCreation hist freshAt)
-    (i : freshAt < hist.runs.length) : Covered hist run r (stateWorld hist.runs[freshAt].post.state) :=
-  (created.2 i).onAccounts _
+    (i : freshAt < hist.runs.length) : Covered hist run r (stateWorld hist.runs[freshAt].post.state) := by
+  apply BalancesWithin.onAccounts
+  exact created.2 i
 
 theorem Covered.balance_le (h : Covered hist run r before) (ha : watch hist run r a) :
     usdcToken.balance before a ≤ sload usdc before 11 := by

@@ -157,7 +157,7 @@ theorem bits_eq_of_div8 {x y : Nat} (h : x / 2 ^ 8 = y / 2 ^ 8) {lo : Nat} (le :
 /-- The position the record names is the reading's. -/
 theorem Wk.position_eq {s : World} (wk : Wk hist run read t s) :
     Lp.position s t = Lp.position read t := by
-  unfold Lp.position
+  unfold Lp.position Posm.decodePosition
   rw [wk.poolKey_eq, bits_eq_of_div8 wk.2.1 (by decide : 8 ≤ 8) 24,
     bits_eq_of_div8 wk.2.1 (by decide : 8 ≤ 32) 24]
 

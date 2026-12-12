@@ -56,6 +56,22 @@ theorem Current.listed (h : Current hist run root) (ok : succeeded root.settled 
   rw [executionDid, everywhere]
   exact List.mem_cons_self
 
+/-- Availability depends only on the USDC words carried by the block walk. -/
+def Available (r : Address) (words : U256 → U256) : Prop :=
+  ∀ w, wordsOf usdc w = words → UsdcUsable w r
+
+theorem available_iff {w : World} : Available r (wordsOf usdc w) ↔ UsdcUsable w r :=
+  ⟨fun h => h w rfl, fun h _ eq => readsUsable h eq⟩
+
+theorem Current.usableEnd (h : Current hist run root) (silent : NoAdmin (rootNode root))
+    (apart : UsdcSlotsApart hist run r) (conduct : UsdcRolesSendNothing r items)
+    (seen : ∀ x ∈ everywhere [executionDid root], x ∈ everywhere items)
+    (prior : UsdcUsable root.running.state.world r) : UsdcUsable (settledWorld root) r := by
+  refine h.carry readsUsable prior ?_
+  intro ok
+  have node := h.during ok
+  exact node.usable silent apart node.readyAt (h.listed ok seen) conduct prior
+
 theorem Current.keeps (h : Current hist run root) (silent : NoAdmin (rootNode root))
     (apart : UsdcSlotsApart hist run r) (conduct : UsdcRolesSendNothing r items)
     (seen : ∀ x ∈ everywhere [executionDid root], x ∈ everywhere items) :
@@ -65,10 +81,7 @@ theorem Current.keeps (h : Current hist run root) (silent : NoAdmin (rootNode ro
   rcases member with same | inner
   · cases same
     intro _ prior
-    refine h.carry readsUsable prior ?_
-    intro ok
-    have node := h.during ok
-    exact node.usable silent apart node.readyAt (h.listed ok seen) conduct prior
+    exact h.usableEnd silent apart conduct seen prior
   split at inner
   · rename_i ok
     have node := h.during ok

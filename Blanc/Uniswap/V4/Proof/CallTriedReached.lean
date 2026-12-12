@@ -33,6 +33,17 @@ structure ReachedCall (a : Address) (P : Frame.Run.Node → Prop) (F : Frame.Run
     made.call.result = G.exit >>= settle f
   start : made.call.start = G.start.state.world
   inside : made.inside = tried G.run
+  /-- A caller that resumes records its new world. If resumption fails, the trace
+  records the entry world, even when the child itself returned successfully. -/
+  outcome : (∃ (prior : List Item) (site : Frame.Run.Node) (c : RanAt site 0), extra = prior ++ [.step site.start] ∧
+    ReachedOutside a F prior site ∧ site.start.context.recipient ≠ a ∧ c.node = site ∧
+    made.call = c.made ∧ G = c.childNode ∧ made.after = c.state.world) ∨
+    (made.after = made.call.start ∧ ∃ (prior : List Item) (site : Frame.Run.Node)
+        (f : Frame) (p : Pending) (pc : Nat), ReachedOutside a F prior site ∧
+      step site.start = .ok (.spawn f p pc) ∧
+      resumeCaller site.start.context.block.rules f p made.call.result = .error site.exit ∧
+      site.start.context.recipient ≠ a ∧ enteredNode? site = some G ∧
+      enter f = .run G.start ∧ made.call.message = f.message)
 
 /-- A call whose entry finished immediately, reached at the spawning instruction. Its recorded
 post-world is the resumed caller's world, or the call's entry world if the caller failed to take
@@ -88,7 +99,11 @@ private theorem reached_prepend {a : Address} {P : Frame.Run.Node → Prop} {F w
     (∃ G, ReachedCall a P F (items ++ before) made G) ∨
       (∃ site, ReachedDone a P F (items ++ before) made site) := by
   rcases reached with ⟨G, frame⟩ | ⟨site, done⟩
-  · exact .inl ⟨G, ⟨extend frame.reached, frame.holds, frame.spawn, frame.start, frame.inside⟩⟩
+  · refine .inl ⟨G, ⟨extend frame.reached, frame.holds, frame.spawn, frame.start, frame.inside, ?_⟩⟩
+    rcases frame.outcome with ⟨prior, site, c, eq, reached, facts⟩ | unchanged
+    · exact .inl ⟨items ++ prior, site, c, by rw [eq, List.append_assoc], extend reached, facts⟩
+    · obtain ⟨same, prior, site, f, p, pc, walk, rest⟩ := unchanged
+      exact .inr ⟨same, items ++ prior, site, f, p, pc, extend walk, rest⟩
   · obtain ⟨prior, beforeEq, walk⟩ := done.reached
     exact .inr ⟨site, ⟨⟨items ++ prior, by rw [beforeEq, List.append_assoc], extend walk⟩,
       done.other, done.parent, done.caller, done.ranCode, done.inside, done.spawn⟩⟩
@@ -139,7 +154,11 @@ private theorem callsTried_reached_or_done_aux {a : Address} {P : Frame.Run.Node
     rcases List.mem_cons.mp member with rfl | member
     · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨[Item.step r], rfl, .inl ⟨⟨cr, raw, childRun⟩, ?_⟩⟩
-      exact ⟨ReachedOutside.enter other rfl (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl⟩
+      let site : Frame.Run.Node := ⟨r, out, .callRan hs hen childRun hres rest⟩
+      let c : RanAt site 0 :=
+        ⟨r, f, pending, pc, cr, raw, state, out, hs, hen, childRun, hres, rest, spine_zero _⟩
+      exact ⟨ReachedOutside.enter other rfl (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl,
+        .inl ⟨[], site, c, rfl, .here _, other, rfl, rfl, rfl, rfl⟩⟩
     rcases List.mem_append.mp member with member | member
     · obtain ⟨extra, before, reached⟩ :=
         callsTried_reached_or_done_aux child _ childP childRun (Blanc.Lift.spine_self_mem _) _ member outside
@@ -171,7 +190,8 @@ private theorem callsTried_reached_or_done_aux {a : Address} {P : Frame.Run.Node
     rcases List.mem_cons.mp member with rfl | member
     · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨[Item.step r], rfl, .inl ⟨⟨cr, raw, childRun⟩, ?_⟩⟩
-      exact ⟨ReachedOutside.enter other rfl (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl⟩
+      exact ⟨ReachedOutside.enter other rfl (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl,
+        .inr ⟨rfl, [], _, f, pending, pc, .here _, hs, hres, other, rfl, hen, rfl⟩⟩
     rcases List.mem_append.mp member with member | member
     · obtain ⟨extra, before, reached⟩ :=
         callsTried_reached_or_done_aux child _ childP childRun (Blanc.Lift.spine_self_mem _) _ member outside

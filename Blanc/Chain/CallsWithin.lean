@@ -112,4 +112,28 @@ theorem CallsWithin.forall {xs ys : List Item} (h : CallsWithin xs ys) {Q : Call
   obtain ⟨inside', member'⟩ := h made inside after member
   exact all made inside' after member'
 
+/-- The retained calls of a child are still listed when a trace also follows
+some failed calls. The child itself is present either way. -/
+theorem callsWithin_kept (follow : CallContext → Prop) :
+    ∀ items : List Item, CallsWithin (keeping (fun _ => False) items) (keeping follow items)
+  | [] => by rw [keeping, keeping]; exact CallsWithin.refl _
+  | .step b :: rest => by
+    rw [keeping, keeping]
+    exact (CallsWithin.refl [.step b]).append_both (callsWithin_kept follow rest)
+  | .call made inside after :: rest => by
+    rw [keeping, keeping]
+    refine (callsWithin_call (made := made) (after := after) ?_).append_both
+      (callsWithin_kept follow rest)
+    rw [ite_eq_right (fun h : False => h)]
+    by_cases seen : follow made.message.context
+    · rw [ite_eq_left seen]
+      split
+      · exact callsWithin_kept follow inside
+      · intro _ _ _ mem
+        rw [everywhere] at mem
+        exact nomatch mem
+    · rw [ite_eq_right seen]
+      exact CallsWithin.refl _
+termination_by items => sizeOf items
+
 end Blanc.Chain.CallView

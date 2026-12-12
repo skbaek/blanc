@@ -32,11 +32,16 @@ theorem Codes.spine (h : Codes F.start.state.world) (mem : x ∈ Frame.Run.spine
     (spine_keep_code F.run (mainnetMemberCodes.size_ne _ implMember) h.impl).1 x mem,
     (spine_keep_code F.run (mainnetMemberCodes.size_ne _ checkerMember) h.checker).1 x mem⟩
 
-theorem Codes.child (c : RanAt F i) (h : Codes F.start.state.world) : Codes c.cr.state.world := by
-  have atSite := h.spine c.node_mem
-  exact ⟨(child_start_words ProxyCarry.code_size_ne c.stepped c.entered atSite.proxy).2,
-    (child_start_words (mainnetMemberCodes.size_ne _ implMember) c.stepped c.entered atSite.impl).2,
-    (child_start_words (mainnetMemberCodes.size_ne _ checkerMember) c.stepped c.entered atSite.checker).2⟩
+/-- The three code accounts survive entry to any spawned frame. -/
+theorem Codes.spawn {r cr : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
+    (h : Codes r.state.world) (stepped : step r = .ok (.spawn f p pc))
+    (entered : enter f = .run cr) : Codes cr.state.world :=
+  ⟨(child_start_words ProxyCarry.code_size_ne stepped entered h.proxy).2,
+    (child_start_words (mainnetMemberCodes.size_ne _ implMember) stepped entered h.impl).2,
+    (child_start_words (mainnetMemberCodes.size_ne _ checkerMember) stepped entered h.checker).2⟩
+
+theorem Codes.child (c : RanAt F i) (h : Codes F.start.state.world) : Codes c.cr.state.world :=
+  (h.spine c.node_mem).spawn c.stepped c.entered
 
 def Executes (F : Frame.Run.Node) : Prop :=
   F.start.context.code = PlacePoints.proxyCode ∨ F.start.context.code = mainnetCodes.v22 ∨

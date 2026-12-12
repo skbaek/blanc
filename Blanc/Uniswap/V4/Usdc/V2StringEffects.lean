@@ -104,7 +104,10 @@ theorem StringFrame.nameLedger (scope : StringFrame F)
     kept.imp (congrArg U256.toNat) (fun h => (congrArg U256.toNat h).trans U256.toNat_zero)
   rcases words with same | cleared
   · cases v <;> first | exact le_of_eq same | exact le_of_eq (congrArg (· % 2 ^ 255) same)
-  · cases v <;> simp only [usdcTokenOf, usdcRawToken, usdcToken, cleared, Nat.zero_mod, Nat.zero_le]
+  · have low := (congrArg (· % 2 ^ 255) cleared).trans (Nat.zero_mod _)
+    cases v <;> first
+      | exact Nat.le_trans (le_of_eq cleared) (Nat.zero_le _)
+      | exact Nat.le_trans (le_of_eq low) (Nat.zero_le _)
 
 /-- In V2.2 the symbol initializer can set the blacklist bit. No store
 in either metadata initializer can increase the low 255 bits. -/

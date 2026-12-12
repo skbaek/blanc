@@ -20,7 +20,7 @@ structure FundsReady (r : Address) (w : World) : Prop where
   bounds : usdcWord w manager < 2 ^ 127 ∧ usdcWord w r < 2 ^ 127
 
 theorem payout (root : Site (rootNode execution))
-    (found : c ∈ callsTried [] [allTried execution])
+    (found : c ∈ ownCall execution :: callsTried [] (tried execution.run))
     (chosen : UsdcPaymentChosen r gas depth c.made.attempt)
     (apart : hashSlot (mapPre (addrWord manager) 9) 0 ≠ hashSlot (mapPre (addrWord r) 9) 0)
     (ready : ∀ pay ∈ contractCalls [c.made.attempt], ∀ x,
@@ -30,6 +30,7 @@ theorem payout (root : Site (rootNode execution))
   have seen := mem
   rw [contractCalls_eq] at seen
   have listed := Proof.mem_everywhere_of_ownCalls _ (Proof.mem_of_callsAmong seen)
+  rw [← callsTried_allTried] at found
   have within := (Proof.attempt_within c.made).trans
     (callsWithin_of_mem_everywhere (Proof.mem_everywhere_of_callsTried _ _ found))
   obtain ⟨inside, hit⟩ := within _ _ _ listed

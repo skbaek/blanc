@@ -9,41 +9,51 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.V4.Headline
 
 variable {F : Frame.Run.Node} {i : Nat} {items : List Item}
 
-theorem Routed.direct (frm : Routed F) (c : RanAt F i)
-    (who : c.cr.context.recipient = usdc) (mutableCall : c.cr.context.isStatic = false)
-    (noDelegate : c.r.getOp ≠ some (.next (.message .delegatecall)))
-    (noCode : c.r.getOp ≠ some (.next (.message .callcode))) :
-    entersToken usdc c.made = true := by
-  have ctx : c.r.context = F.start.context := spine_context F.run c.node c.node_mem
-  have gas : c.r.context.block.rules.stateGas = none := by rw [ctx]; exact frm.legacy
-  have code : (c.r.state.world.state.get usdc).code.size ≠ 0 := by
-    change (c.r.state.world.state.getCode usdc).size ≠ 0
-    have atSite : Codes c.r.state.world := frm.codes.spine c.node_mem
+theorem Routed.directSpawn (frm : Routed F) {x : Frame.Run.Node}
+    {f : Frame} {p : Pending} {pc : Nat} {made : Call}
+    (mem : x ∈ Frame.Run.spine F.run) (spawn : step x.start = .ok (.spawn f p pc))
+    (msgEq : made.message = f.message)
+    (who : f.message.context.recipient = usdc) (mutableCall : f.message.context.isStatic = false)
+    (noDelegate : x.start.getOp ≠ some (.next (.message .delegatecall)))
+    (noCode : x.start.getOp ≠ some (.next (.message .callcode))) :
+    entersToken usdc made = true := by
+  have ctx : x.start.context = F.start.context := spine_context F.run x mem
+  have gas : x.start.context.block.rules.stateGas = none := by rw [ctx]; exact frm.legacy
+  have code : (x.start.state.world.state.get usdc).code.size ≠ 0 := by
+    change (x.start.state.world.state.getCode usdc).size ≠ 0
+    have atSite : Codes x.start.state.world := frm.codes.spine mem
     rw [atSite.proxy]
     exact ProxyCarry.code_size_ne
-  rw [Frame.enter_run_context c.entered] at who mutableCall
-  have kind := (create_recipient_ne c.stepped code).resolve_right (fun h => h who)
-  obtain ⟨op, hop, msg⟩ := spawn_opcode c.stepped
+  have kind := (create_recipient_ne spawn code).resolve_right (fun h => h who)
+  obtain ⟨op, hop, msg⟩ := spawn_opcode spawn
   cases op with
   | delegatecall => exact (noDelegate hop).elim
   | callcode => exact (noCode hop).elim
   | create =>
-    have h := message_create_kind c.r.context c.r.state
+    have h := message_create_kind x.start.context x.start.state
     rw [msg] at h
-    exact absurd kind (by rw [show c.f.message.kind = .create from h]; decide)
+    exact absurd kind (by rw [show f.message.kind = .create from h]; decide)
   | create2 =>
-    have h := message_create2_kind c.r.context c.r.state
+    have h := message_create2_kind x.start.context x.start.state
     rw [msg] at h
-    exact absurd kind (by rw [show c.f.message.kind = .create from h]; decide)
+    exact absurd kind (by rw [show f.message.kind = .create from h]; decide)
   | staticcall =>
     obtain ⟨_, _, _, _, _, _, _, stack⟩ := staticcall_spawn_stack gas msg
     exact Bool.noConfusion (mutableCall.symm.trans (staticcall_spawn_static stack gas msg))
   | call =>
     obtain ⟨_, _, _, _, _, _, _, _, stack⟩ := call_spawn_stack gas msg
     obtain ⟨_, target, recipient, _⟩ := call_spawn_message stack gas msg
-    rw [entersToken, RanAt.made]
+    rw [entersToken, msgEq]
     simp only [kind, call_spawn_transfersValue gas msg, Bool.or_true, and_true, decide_eq_true_eq]
     exact ⟨target.trans (congrArg some (recipient.symm.trans who)), who⟩
+
+theorem Routed.direct (frm : Routed F) (c : RanAt F i)
+    (who : c.cr.context.recipient = usdc) (mutableCall : c.cr.context.isStatic = false)
+    (noDelegate : c.r.getOp ≠ some (.next (.message .delegatecall)))
+    (noCode : c.r.getOp ≠ some (.next (.message .callcode))) :
+    entersToken usdc c.made = true := by
+  rw [Frame.enter_run_context c.entered] at who mutableCall
+  exact frm.directSpawn c.node_mem c.stepped rfl who mutableCall noDelegate noCode
 
 /-- The caller and bytes of any mutable USDC handler come from the call that
 entered the proxy. The predicate records how to locate that call. -/

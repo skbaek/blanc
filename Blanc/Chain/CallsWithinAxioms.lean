@@ -13,3 +13,4 @@ import AxiomAudit
 #expect_axioms Blanc.Chain.CallView.callsWithin_call [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.CallView.callsWithin_of_mem_everywhere [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.CallView.CallsWithin.forall [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.CallView.callsWithin_kept [propext, Classical.choice, Quot.sound]
