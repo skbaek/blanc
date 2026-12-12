@@ -64,11 +64,6 @@ theorem callsTried_before_within :
         ((callsWithin_call kept).append_both (CallsWithin.refl rest)))
 termination_by _ items => sizeOf items
 
-/-- **What a call tried, as the premises read it, is within what it tried.** -/
-theorem attempt_within (c : CallMade) :
-    CallsWithin [c.attempt] [Item.call c.call c.inside c.after] :=
-  callsWithin_call (callsWithin_keeping Lp.Ours c.inside)
-
 /-- **The transaction statement's list is within everything the transaction tried.** -/
 theorem attempt_within_allTried {hist : History} (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) :
