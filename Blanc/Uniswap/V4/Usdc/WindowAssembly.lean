@@ -84,6 +84,87 @@ structure UsdcAssemblyInputs (hist : History) (n0 : Nat) (codeOf : Address → B
   slotsUntouched : ∀ I, UsdcSlotsUntouched codes I
   storesKeep : ∀ I, UsdcStoresKeepWellFormed codes I
 
+/-- The numbered history's window readings and upgrader facts, independent of any
+inductive claim about the admin's frames. -/
+structure UsdcWindowReadings (hist : History) (n0 : Nat) (codeOf : Address → ByteArray)
+    (upgraderCode : UsdcWindow → ByteArray) : Prop where
+  numbered : Numbered hist n0
+  covers : n0 ≤ proxyFrom ∧ proxyTo - n0 < hist.runs.length
+  /-- The proxy's code at `S*`. -/
+  proxyCode : CodeAtBlockEnd hist (proxyFrom - n0) usdc Blanc.Lift.Usdc.Proxy.code
+  /-- The implementations' codes: v1's at `S*`; each window's next implementation's at the end of
+  the block before the window opens (where the upgrader's code and slots are read), and, for the
+  window to v2.2, the library's there too. -/
+  implCode : CodeAtBlockEnd hist (proxyFrom - n0) usdcImplV1 (codeOf usdcImplV1) ∧
+    ∀ w ∈ usdcWindows, CodeAtBlockEnd hist (w.opens - 1 - n0) w.new (codeOf w.new) ∧
+      (w.new = usdcImpl →
+        CodeAtBlockEnd hist (w.opens - 1 - n0) usdcSignatureChecker (codeOf usdcSignatureChecker))
+  /-- The proxy's slots at `S*`: admin `usdcAdmin`, implementation v1. -/
+  start : SlotAtBlockEnd hist (proxyFrom - n0) usdc usdcAdminSlot usdcAdmin ∧
+    SlotAtBlockEnd hist (proxyFrom - n0) usdc usdcImplSlot usdcImplV1
+  /-- At each window's opening block end the admin is the upgrader and the implementation `old`;
+  at its closing block end the admin is `usdcAdmin` again and the implementation `new`. -/
+  edges : ∀ w ∈ usdcWindows,
+    SlotAtBlockEnd hist (w.opens - n0) usdc usdcAdminSlot w.upgrader ∧
+      SlotAtBlockEnd hist (w.opens - n0) usdc usdcImplSlot w.old ∧
+      SlotAtBlockEnd hist (w.closes - n0) usdc usdcAdminSlot usdcAdmin ∧
+      SlotAtBlockEnd hist (w.closes - n0) usdc usdcImplSlot w.new
+  /-- The upgraders' codes at the end of the block before their window. -/
+  upgraderCodes : ∀ w ∈ usdcWindows, CodeAtBlockEnd hist (w.opens - 1 - n0) w.upgrader (upgraderCode w)
+  /-- `usdcAdmin` is plain, with nonce 0 at `S*` and 3 at `F`. -/
+  adminNonces : NonceAtBlockEnd hist (proxyFrom - n0) usdcAdmin 0 ∧
+    NonceAtBlockEnd hist (proxyTo - n0) usdcAdmin 3 ∧ CodeAtBlockEnd hist (proxyTo - n0) usdcAdmin .empty
+  /-- Each upgrader's slots at the end of the block before its window: slot 1 USDC, slot 2 the
+  next implementation, slot 3 `usdcAdmin`. -/
+  upgraderSlots : ∀ w ∈ usdcWindows, SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 1 usdc ∧
+    SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 2 w.new ∧
+    SlotAtBlockEnd hist (w.opens - 1 - n0) w.upgrader 3 usdcAdmin
+  /-- The upgraders' conduct (named: the upgrader lift). -/
+  upgraders : ∀ w ∈ usdcWindows, UpgraderConduct w (upgraderCode w)
+  /-- The upgraders' own storage and delegation (named: the upgrader lift). -/
+  upgraderKeeps : ∀ w ∈ usdcWindows, UpgraderKeeps (upgraderCode w)
+  /-- The upgraders self-destruct only after handing the admin back (named: the upgrader lift). -/
+  upgraderDies : ∀ w ∈ usdcWindows, UpgraderDiesAfterHandback (upgraderCode w)
+
+/-- Forget the admin-frame obligations while retaining the history and window readings. -/
+theorem _root_.Blanc.V4.Usdc.ProxyWindows.UsdcWindowPremises.readings
+    {hist : History} {n0 : Nat} {codeOf : Address → ByteArray}
+    {uc : UsdcWindow → ByteArray} (W : UsdcWindowPremises hist n0 codeOf uc) :
+    UsdcWindowReadings hist n0 codeOf uc where
+  numbered := W.numbered
+  covers := W.covers
+  proxyCode := W.proxyCode
+  implCode := W.implCode
+  start := W.start
+  edges := W.edges
+  upgraderCodes := W.upgraderCodes
+  adminNonces := W.adminNonces
+  upgraderSlots := W.upgraderSlots
+  upgraders := W.upgraders
+  upgraderKeeps := W.upgraderKeeps
+  upgraderDies := W.upgraderDies
+
+/-- Reattach the global admin facts once the local joint carry has proved them. -/
+theorem UsdcWindowReadings.withAdmin {hist : History} {n0 : Nat} {codeOf : Address → ByteArray}
+    {uc : UsdcWindow → ByteArray} (R : UsdcWindowReadings hist n0 codeOf uc)
+    (sends : AdminSends hist n0) (once : AdminSendsOnce hist n0) (atRoot : AdminFrameAtRoot hist n0) :
+    UsdcWindowPremisesR hist n0 codeOf uc where
+  numbered := R.numbered
+  covers := R.covers
+  proxyCode := R.proxyCode
+  implCode := R.implCode
+  start := R.start
+  edges := R.edges
+  upgraderCodes := R.upgraderCodes
+  adminNonces := R.adminNonces
+  upgraderSlots := R.upgraderSlots
+  upgraders := R.upgraders
+  upgraderKeeps := R.upgraderKeeps
+  upgraderDies := R.upgraderDies
+  adminSends := sends
+  adminOnce := once
+  adminAtRoot := atRoot
+
 /-- **The upgrader holds its code wherever a root of blocks `k` to `e` is entered with it as the
 admin.** -/
 def UpgraderCodedAsAdmin (hist : History) (k e : Nat) (w : UsdcWindow) (code : ByteArray) : Prop :=
@@ -428,10 +509,67 @@ def SeededWindow (hist : History) (n0 : Nat) (codeOf : Address → ByteArray) (P
     P w ∧ ∀ n, w.opens ≤ n → n ≤ w.closes → ∀ r, hist.runs[n - n0]? = some r →
       StretchAt hist codeOf members [w.old, w.new] [usdcAdmin, w.upgrader] r
 
+/-- The four gaps have no admin-sent frame into USDC. The proof is scoped to the blocks it
+inspects, so it can use the opening schedule before any window has been carried. -/
+def GapNoAdminSends (hist : History) (n0 : Nat) : Prop :=
+  ∀ a b, proxyFrom < a → b ≤ proxyTo →
+    (∀ w ∈ usdcWindows, a ≤ w.opens → w.opens ≤ b → False) →
+    ∀ j r, hist.runs[j]? = some r → a - n0 ≤ j → j ≤ b - n0 → ∀ root ∈ r.body.executions,
+      ∀ u ∈ root.run.visits, u.frameStart = true → u.node.start.context.recipient = usdc →
+      u.node.start.context.caller ≠ usdcAdmin
+
+section
+
+variable {hist : History} {n0 : Nat} {codeOf : Address → ByteArray}
+  {upgraderCode : UsdcWindow → ByteArray} {codes : UsdcCodes}
+
+/-- A gap carries USDC with only the home admin and only its one implementation. -/
+theorem gap_stretch (R : UsdcWindowReadings hist n0 codeOf upgraderCode)
+    (I : UsdcAssemblyInputs hist n0 codeOf codes) (hcov : hist.ForksSatisfy HistoryFork)
+    (noAdmin : GapNoAdminSends hist n0) {a b : Nat} {members : List Address} {impl : Address}
+    (lo : proxyFrom < a) (hi : b ≤ proxyTo)
+    (noOpen : ∀ w ∈ usdcWindows, a ≤ w.opens → w.opens ≤ b → False)
+    (hmem : ∀ m ∈ members, m ∈ usdcRunsAs)
+    (hlib : usdcImpl ∈ members → usdcSignatureChecker ∈ members)
+    (himpl : ∀ t ∈ [impl], t ∈ members)
+    (seed : ∀ r, hist.runs[a - 1 - n0]? = some r →
+      CodesHeld (usdc :: members) (codeMap codeOf) r.post.state ∧
+      WordsHold (UsdcInv [impl] [usdcAdmin]) (r.post.state.get usdc).storage) :
+    ∀ n, a ≤ n → n ≤ b → ∀ r, hist.runs[n - n0]? = some r →
+      StretchAt hist codeOf members [impl] [usdcAdmin] r := by
+  let S := setupOf codes codeOf upgraderCode members [impl] [usdcAdmin]
+  have G : UsdcSetupFacts S := setup_facts I hmem hlib himpl
+  have hn0 := R.covers.1
+  have inputs : ∀ root, RootsIn hist (a - n0) (b - n0) root → UsdcRootInputs S S.admins root := by
+    intro root hroot
+    obtain ⟨j, r, hr, hlow, hhigh, hrt⟩ := hroot
+    exact {
+      toUsdcSetupFacts := G
+      homeTarget := List.mem_singleton_self _
+      targets := fun _ h => h
+      adminKinds := fun _ h => .inl (List.mem_singleton.mp h)
+      adminSends := fun u hu hs hrec hcal => (noAdmin a b lo hi noOpen j r hr hlow hhigh root hrt u hu hs hrec hcal).elim
+      fork := I.forks j r hr (by omega) (by omega) root hrt
+      hashedApart := I.hashedApart root ⟨j, r, hr, by omega, by omega, hrt⟩
+      upgraderHeld := fun _ _ _ w hw ha => (upgrader_ne_admin w hw (List.mem_singleton.mp ha)).elim
+      upgraders := R.upgraders
+      noUpgraderRoot := fun w hw ha => (upgrader_ne_admin w hw (List.mem_singleton.mp ha)).elim }
+  have carried := usdc_place_points_of_roots hist hcov (a - n0) (b - n0) S G inputs
+    (fun h => by omega) (fun i r hr hi' => by
+      have eq : i = a - 1 - n0 := by omega
+      subst i
+      exact seed r hr)
+  intro n hlo hhi r hr
+  obtain ⟨hc, hp, roots⟩ := carried (n - n0) r hr (by omega) (by omega)
+  exact ⟨hc, hp, fun root hrt u hu hs hrec => runs_conv hmem (((roots root hrt).2 u hu).2 hs hrec)⟩
+
+end
+
 /-- Assemble the implementation track with each window proved from its actual preceding seed. -/
-theorem usdcImplTrack_of_seeded_windows (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (n0 : Nat)
+theorem usdcImplTrack_of_local_carries (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (n0 : Nat)
     (codeOf : Address → ByteArray) (upgraderCode : UsdcWindow → ByteArray) (codes : UsdcCodes)
-    (W : UsdcWindowPremises hist n0 codeOf upgraderCode) (I : UsdcAssemblyInputs hist n0 codeOf codes)
+    (W : UsdcWindowReadings hist n0 codeOf upgraderCode) (I : UsdcAssemblyInputs hist n0 codeOf codes)
+    (noAdmin : GapNoAdminSends hist n0)
     {P : UsdcWindow → Prop} (provide : SeededWindow hist n0 codeOf P) :
     UsdcImplTrack hist n0 codeOf ∧ ∀ w ∈ usdcWindows, P w := by
   have hn0 : n0 ≤ proxyFrom := W.covers.1
@@ -449,10 +587,9 @@ theorem usdcImplTrack_of_seeded_windows (hist : History) (hcov : hist.ForksSatis
   have k3 := W.implCode.2 win3 win3_mem
   have k3l := k3.2 rfl
   -- B0: from S* to the block before the first window
-  have B0 := stretch_of (members := mem1) (impls := [usdcImplV1]) (admins := [usdcAdmin])
-    (a := proxyFrom + 1) (b := 10743405) W I hcov (by omega) (by decide) (by decide)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (upgraderHeld_none _ _ _ _) (noUpgraderRoots_none _ _ _) (fun r hr => by
+  have B0 := gap_stretch (members := mem1) (impl := usdcImplV1)
+    (a := proxyFrom + 1) (b := 10743405) W I hcov noAdmin (by omega) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun r hr => by
       have hr' : hist.runs[proxyFrom - n0]? = some r := by
         rw [show proxyFrom - n0 = proxyFrom + 1 - 1 - n0 by omega]; exact hr
       refine ⟨fun b hb => ?_, ⟨usdcImplV1, List.mem_singleton_self _, slot_at W.start.2 r hr'⟩,
@@ -474,10 +611,9 @@ theorem usdcImplTrack_of_seeded_windows (hist : History) (hcov : hist.ForksSatis
       · exact .inr (code_at k1.1 r hr))
   have W1 := window1.2
   -- B1
-  have B1 := stretch_of (members := mem2) (impls := [usdcImplV2]) (admins := [usdcAdmin])
-    (a := 10743415) (b := 12317805) W I hcov (by decide) (by decide) (by decide)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (upgraderHeld_none _ _ _ _) (noUpgraderRoots_none _ _ _) (fun r hr => by
+  have B1 := gap_stretch (members := mem2) (impl := usdcImplV2)
+    (a := 10743415) (b := 12317805) W I hcov noAdmin (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun r hr => by
       have hr' := sh _ 10743414 (by omega) r hr
       exact gap_seed (W1 10743414 (by decide) le_rfl r hr') (slot_at e1.2.2.2 r hr')
         (slot_at e1.2.2.1 r hr'))
@@ -493,10 +629,9 @@ theorem usdcImplTrack_of_seeded_windows (hist : History) (hcov : hist.ForksSatis
       · exact .inr (code_at k2.1 r hr))
   have W2 := window2.2
   -- B2
-  have B2 := stretch_of (members := mem3) (impls := [usdcImplV21]) (admins := [usdcAdmin])
-    (a := 12317815) (b := 18963709) W I hcov (by decide) (by decide) (by decide)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (upgraderHeld_none _ _ _ _) (noUpgraderRoots_none _ _ _) (fun r hr => by
+  have B2 := gap_stretch (members := mem3) (impl := usdcImplV21)
+    (a := 12317815) (b := 18963709) W I hcov noAdmin (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun r hr => by
       have hr' := sh _ 12317814 (by omega) r hr
       exact gap_seed (W2 12317814 (by decide) le_rfl r hr') (slot_at e2.2.2.2 r hr')
         (slot_at e2.2.2.1 r hr'))
@@ -514,10 +649,9 @@ theorem usdcImplTrack_of_seeded_windows (hist : History) (hcov : hist.ForksSatis
       · exact .inr (code_at k3l r hr))
   have W3 := window3.2
   -- B3: after the last window, up to F
-  have B3 := stretch_of (members := usdcRunsAs) (impls := [usdcImpl]) (admins := [usdcAdmin])
-    (a := 18963717) (b := proxyTo) W I hcov (by decide) (by decide) le_rfl
-    (fun _ h => h) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (upgraderHeld_none _ _ _ _) (noUpgraderRoots_none _ _ _) (fun r hr => by
+  have B3 := gap_stretch (members := usdcRunsAs) (impl := usdcImpl)
+    (a := 18963717) (b := proxyTo) W I hcov noAdmin (by decide) le_rfl
+    (by decide +kernel) (fun _ h => h) (by decide +kernel) (by decide +kernel) (fun r hr => by
       have hr' := sh _ 18963716 (by omega) r hr
       exact gap_seed (W3 18963716 (by decide) le_rfl r hr') (slot_at e3.2.2.2 r hr')
         (slot_at e3.2.2.1 r hr'))
@@ -592,6 +726,20 @@ theorem usdcImplTrack_of_seeded_windows (hist : History) (hcov : hist.ForksSatis
     by_cases a6 : n ≤ 18963716
     · exact (W3 n (by change 18963710 ≤ n; omega) a6 r hr).2.2 root hrt u hu hs hrec
     · exact (B3 n (by omega) h2 r hr).2.2 root hrt u hu hs hrec
+
+/-- The seeded window interface when the global admin-send fact is already available. -/
+theorem usdcImplTrack_of_seeded_windows (hist : History) (hcov : hist.ForksSatisfy HistoryFork) (n0 : Nat)
+    (codeOf : Address → ByteArray) (upgraderCode : UsdcWindow → ByteArray) (codes : UsdcCodes)
+    (W : UsdcWindowPremises hist n0 codeOf upgraderCode) (I : UsdcAssemblyInputs hist n0 codeOf codes)
+    {P : UsdcWindow → Prop} (provide : SeededWindow hist n0 codeOf P) :
+    UsdcImplTrack hist n0 codeOf ∧ ∀ w ∈ usdcWindows, P w := by
+  refine usdcImplTrack_of_local_carries hist hcov n0 codeOf upgraderCode codes W.readings I ?_ provide
+  intro a b lo hi noOpen j r hr hlow hhigh root hrt u hu hs hrec hcal
+  have hn0 := W.covers.1
+  have send := W.adminSends (n0 + j) (by omega) (by omega)
+  rw [Nat.add_sub_cancel_left] at send
+  obtain ⟨w, hw, block, -⟩ := send r hr root hrt u hu hs hrec hcal
+  exact noOpen w hw (by omega) (by omega)
 
 /-- **The window claim, from the window premises, the assembly's inputs and the upgraders' facts.**
 `UsdcWindowsClaim` with `UsdcAssemblyInputs` (the seed, the codes as the implementation side names
