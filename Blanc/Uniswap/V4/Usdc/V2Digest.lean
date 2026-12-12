@@ -68,7 +68,7 @@ theorem digestResult {g : SFunc}
   step_spine_all
   refine LocatedReturn.callMemory hs hc hst hm hw ?_
   intro inner start y lookup run context stack memory _ loc hs hc
-  obtain ⟨signer, hst, witness⟩ := checked.result scope legacy asUsdc lookup run context stack memory
+  obtain ⟨⟨signer, hst, witness⟩, _⟩ := checked.result scope legacy asUsdc lookup run context stack memory
     (by
       rw [show (Bytes.toU256 [64]).toNat = 64 from rfl, Memory.wordAt_write_self]
       exact enough low high) (F := F) loc y rfl

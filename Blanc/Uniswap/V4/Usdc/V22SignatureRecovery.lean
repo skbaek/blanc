@@ -16,15 +16,26 @@ open Blanc.Lift.UniswapV4.PoolManager (mask160 mask160_and_toAddress_toU256)
 def Accepted (F : Frame.Run.Node) (a : Address) : Prop :=
   RecoveredTo F a ∨ Approved1271 F a
 
+/-- Returning false is safe either above the pointer word or with an
+empty word at byte zero, where a cleared pointer would send the return. -/
+def Safe (m : Memory) : Prop := 96 ≤ (m.wordAt 64).toNat ∨ m.wordAt 0 = 0
+
+theorem Safe.of_eq {m n : Memory} (h : Safe m) (same : n.ByteEq m) : Safe n := by
+  unfold Safe
+  rw [Memory.wordAt_eq_of_agreeOn (same.agreeOn 64 (64 + 32)),
+    Memory.wordAt_eq_of_agreeOn (same.agreeOn 0 (0 + 32))]
+  exact h
+
 def Answer (F : Frame.Run.Node) (a : Address) (rest : List U256) (y : Frame.Run.Node) : Prop :=
-  ∃ flag, y.start.state.stack = flag :: rest ∧ (flag ≠ 0 → Accepted F a)
+  ∃ flag, y.start.state.stack = flag :: rest ∧ Safe y.start.state.memory ∧
+    (flag ≠ 0 → Accepted F a)
 
 variable {F x y : Frame.Run.Node} {ctx : CallContext} {m : Memory}
   {z p digest raw ret value : U256} {rest : List U256}
 
 theorem finish (hs : SFunc.RunSpine cert x t_0172_c1 (some y))
     (hst : x.start.state.stack = value :: p :: digest :: raw :: ret :: rest)
-    (valid : value ≠ 0 → Accepted F raw.toAddress) :
+    (safe : Safe x.start.state.memory) (valid : value ≠ 0 → Accepted F raw.toAddress) :
     LocatedReturn F (Answer F raw.toAddress rest) x (some y) := by
   have : SpineStep (fun n e => LocatedReturn F (Answer F raw.toAddress rest) n e) :=
     inferInstanceAs (SpineStep (LocatedReturn F (Answer F raw.toAddress rest)))
@@ -34,18 +45,18 @@ theorem finish (hs : SFunc.RunSpine cert x t_0172_c1 (some y))
   unfold t_0172_c1 at hs
   step_spine_all
   refine cpsStep_ret hs hc hst hm hw ?_
-  intro r ended _ stack _ _ _ node eq
+  intro r ended _ stack memory _ _ node eq
   cases Option.some.inj (ended.symm.trans eq)
-  exact ⟨value, stack, valid⟩
+  exact ⟨value, stack, safe.of_eq memory, valid⟩
 
 theorem unpack {g : SFunc} (scope : UsdcForkScope ctx.block.fork)
     (legacy : ctx.block.rules.stateGas = none) (asUsdc : RunsAs usdc ctx = true)
     (got : cert.prog[9]? = some g) (hs : SFunc.RunSpine cert x g (some y))
     (hc : x.start.context = ctx) (hst : x.start.state.stack = p :: digest :: ret :: rest)
     (hm : x.start.state.memory.ByteEq m) (room : Room (m.wordAt 64)) :
-    LocatedReturn F (Recover.Signer F rest) x (some y) := by
-  have : SpineStep (fun n e => LocatedReturn F (Recover.Signer F rest) n e) :=
-    inferInstanceAs (SpineStep (LocatedReturn F (Recover.Signer F rest)))
+    LocatedReturn F (Recover.ReadySigner F rest) x (some y) := by
+  have : SpineStep (fun n e => LocatedReturn F (Recover.ReadySigner F rest) n e) :=
+    inferInstanceAs (SpineStep (LocatedReturn F (Recover.ReadySigner F rest)))
   have hw : x.start.state.world = x.start.state.world := rfl
   cases Option.some.inj (got.symm.trans (show cert.prog[9]? = some t_017f_c9 from rfl))
   unfold t_017f_c9 at hs
@@ -57,16 +68,18 @@ theorem unpack {g : SFunc} (scope : UsdcForkScope ctx.block.fork)
   step_spine_all
   refine LocatedReturn.callMemory hs hc hst hm hw ?_
   intro inner start b found run context stack memory _ loc hs hc
-  obtain ⟨signer, hst, witness⟩ := Recover.library.result scope legacy asUsdc found run
+  obtain ⟨⟨signer, hst, witness⟩, safe⟩ := Recover.library.result scope legacy asUsdc found run
     context stack memory room (F := F) loc b rfl
   have hm : b.start.state.memory.ByteEq b.start.state.memory := fun _ => rfl
   have hw : b.start.state.world = b.start.state.world := rfl
   unfold t_01f9_c9 at hs
   step_spine_all
   refine cpsStep_ret hs hc hst hm hw ?_
-  intro r ended _ stack _ _ _ node eq
+  intro r ended _ stack memory _ _ node eq
   cases Option.some.inj (ended.symm.trans eq)
-  exact ⟨signer, stack, witness⟩
+  refine ⟨⟨signer, stack, witness⟩, ?_⟩
+  rw [Memory.wordAt_eq_of_agreeOn (memory.agreeOn _ _)]
+  exact safe
 
 theorem recoverPath (scope : UsdcForkScope ctx.block.fork)
     (legacy : ctx.block.rules.stateGas = none) (asUsdc : RunsAs usdc ctx = true)
@@ -82,15 +95,15 @@ theorem recoverPath (scope : UsdcForkScope ctx.block.fork)
   step_spine_all
   refine LocatedReturn.callMemory hs hc hst hm hw ?_
   intro inner start b found run context stack memory _ loc hs hc
-  obtain ⟨signer, hst, witness⟩ := unpack scope legacy asUsdc found run context stack memory room
+  obtain ⟨⟨signer, hst, witness⟩, safe⟩ := unpack scope legacy asUsdc found run context stack memory room
     (F := F) loc b rfl
   have hm : b.start.state.memory.ByteEq b.start.state.memory := fun _ => rfl
   have hw : b.start.state.world = b.start.state.world := rfl
   unfold t_0146_c6 at hs
   step_spine_all
   refine cpsStep_jump (show cert.prog[1]? = some t_0172_c1 from rfl) hs hc hst hm hw ?_
-  intro n hs _ hst _ _
-  refine finish hs hst ?_
+  intro n hs _ hst mem _
+  refine finish hs hst (Safe.of_eq (.inl safe) mem) ?_
   intro yes
   have same := U256.eqCheck_ne_zero_iff.mp yes
   change mask160 &&& signer.toU256 = mask160 &&& raw at same
@@ -157,7 +170,7 @@ theorem check {g : SFunc} (scope : UsdcForkScope ctx.block.fork)
   refine LocatedReturn.callMemory hs hc hst hm hw ?_
   intro inner start z lookup run context stack memory _ loc hs hc
   cases Option.some.inj (lookup.symm.trans (show cert.prog[10]? = some t_0203_c10 from rfl))
-  obtain ⟨result, hst, valid⟩ := contract run context stack memory loc z rfl
+  obtain ⟨result, hst, safe, valid⟩ := contract run context stack memory loc z rfl
   have hm : z.start.state.memory.ByteEq z.start.state.memory := fun _ => rfl
   have hw : z.start.state.world = z.start.state.world := rfl
   unfold t_016f_c6 at hs
@@ -166,7 +179,7 @@ theorem check {g : SFunc} (scope : UsdcForkScope ctx.block.fork)
   refine cpsStep_swap hs hc hst rfl hm hw ?_
   intro a hs hc hst hm hw
   refine cpsStep_pop hs hc hst hm hw ?_
-  intro a hs _ hst _ _
-  exact finish hs hst valid
+  intro a hs _ hst mem _
+  exact finish hs hst (safe.of_eq mem) valid
 
 end Blanc.V4.Usdc.Authorization.Signature

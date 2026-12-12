@@ -39,6 +39,10 @@ def invoke (t : Tags) : SFunc := .next (.message .staticcall) (afterCall t)
 def Signer (F : Frame.Run.Node) (rest : List U256) (y : Frame.Run.Node) : Prop :=
   ∃ a : Address, y.start.state.stack = a.toU256 :: rest ∧ RecoveredTo F a
 
+/-- The caller can still allocate its return word above the pointer. -/
+def ReadySigner (F : Frame.Run.Node) (rest : List U256) (y : Frame.Run.Node) : Prop :=
+  Signer F rest y ∧ 96 ≤ (y.start.state.memory.wordAt 64).toNat
+
 variable {F x mid : Frame.Run.Node} {c : Cert} {t : Tags} {mask : List Bool}
   {p z a b u d ret last : U256} {rest : List U256}
 
@@ -47,16 +51,16 @@ private theorem beforeInput (p : U256) :
   rw [← WordBits.U256.add_assoc, show Bytes.toU256 (List.replicate 31 255 ++ [224]) + 32 = 0 from rfl,
     U256.add_comm, U256.add_zero]
 
-private theorem readSigner (checked : entriesNoRet c.prog mask = true)
+private theorem readSigner (room : Room p) (checked : entriesNoRet c.prog mask = true)
     (reject : noRet mask t.invalid = true)
     (hs : SFunc.RunSpine c x (read t) (some mid))
     (hst : x.start.state.stack = 0 :: last :: 1 :: 0 :: z :: a :: b :: u :: d :: ret :: rest)
     (base : x.start.state.memory.wordAt 64 = 32 + p)
     (reply : x.start.state.memory.wordAt p.toNat = 0 ∨
       ∃ r, x.start.state.memory.wordAt p.toNat = r.toU256 ∧ RecoveredTo F r) :
-    LocatedReturn F (Signer F rest) x (some mid) := by
-  have : SpineStep (fun n e => LocatedReturn F (Signer F rest) n e) :=
-    inferInstanceAs (SpineStep (LocatedReturn F (Signer F rest)))
+    LocatedReturn F (ReadySigner F rest) x (some mid) := by
+  have : SpineStep (fun n e => LocatedReturn F (ReadySigner F rest) n e) :=
+    inferInstanceAs (SpineStep (LocatedReturn F (ReadySigner F rest)))
   have hc : x.start.context = x.start.context := rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
@@ -73,21 +77,25 @@ private theorem readSigner (checked : entriesNoRet c.prog mask = true)
   all_goals
     step_spine_all
     refine cpsStep_ret hs hc hst hm hw ?_
-    intro r ended _ stack _ _ _ node eq
+    intro r ended _ stack memory _ _ node eq
     cases Option.some.inj (ended.symm.trans eq)
     rw [word] at stack
-    exact ⟨signer, stack, witness⟩
+    refine ⟨⟨signer, stack, witness⟩, ?_⟩
+    obtain ⟨low, high⟩ := room
+    rw [Memory.wordAt_eq_of_agreeOn (memory.agreeOn _ _), base, U256.toNat_add,
+      show (32 : U256).toNat = 32 from rfl, Nat.lowBits_eq_of_lt (by omega)]
+    omega
 
-private theorem checkStatus {flag : U256}
+private theorem checkStatus {flag : U256} (room : Room p)
     (checked : entriesNoRet c.prog mask = true) (reject : noRet mask t.invalid = true)
     (hs : SFunc.RunSpine c x (afterCall t) (some mid))
     (hst : x.start.state.stack = flag :: last :: 1 :: 0 :: z :: a :: b :: u :: d :: ret :: rest)
     (ok : flag ≠ 0 → x.start.state.memory.wordAt 64 = 32 + p ∧
       (x.start.state.memory.wordAt p.toNat = 0 ∨
         ∃ r, x.start.state.memory.wordAt p.toNat = r.toU256 ∧ RecoveredTo F r)) :
-    LocatedReturn F (Signer F rest) x (some mid) := by
-  have : SpineStep (fun n e => LocatedReturn F (Signer F rest) n e) :=
-    inferInstanceAs (SpineStep (LocatedReturn F (Signer F rest)))
+    LocatedReturn F (ReadySigner F rest) x (some mid) := by
+  have : SpineStep (fun n e => LocatedReturn F (ReadySigner F rest) n e) :=
+    inferInstanceAs (SpineStep (LocatedReturn F (ReadySigner F rest)))
   have hc : x.start.context = x.start.context := rfl
   have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
   have hw : x.start.state.world = x.start.state.world := rfl
@@ -99,7 +107,7 @@ private theorem checkStatus {flag : U256}
   have zero := U256.eqCheck_ne_zero_iff.mp nz
   obtain ⟨base, reply⟩ := ok (U256.eqCheck_eq_zero_iff.mp zero)
   rw [zero] at stack
-  refine readSigner checked reject run stack (p := p) ?_ ?_
+  refine readSigner room checked reject run stack (p := p) ?_ ?_
   · exact (Memory.wordAt_eq_of_agreeOn (same.agreeOn _ _)).trans base
   · rw [Memory.wordAt_eq_of_agreeOn (same.agreeOn p.toNat (p.toNat + 32))]
     exact reply
@@ -112,15 +120,15 @@ theorem signer {gas size : U256} (checked : entriesNoRet c.prog mask = true)
       last :: 1 :: 0 :: z :: a :: b :: u :: d :: ret :: rest)
     (room : Room p) (base : x.start.state.memory.wordAt 64 = 32 + p)
     (zero : x.start.state.memory.wordAt p.toNat = 0) :
-    LocatedReturn F (Signer F rest) x (some mid) := by
+    LocatedReturn F (ReadySigner F rest) x (some mid) := by
   intro loc y eq
   unfold invoke at hs
   cases hs with
   | next hop _ next _ sub =>
     have mem := (loc F rfl).subset (spine_self_mem x)
     rcases recoveryWord scope asUsdc mem hop next hst rfl rfl zero with fail | ⟨stack, reply⟩
-    · exact checkStatus (p := p) checked reject sub fail (fun h => (h rfl).elim) (loc.next next) y eq
-    · exact checkStatus (p := p) checked reject sub stack
+    · exact checkStatus room checked reject sub fail (fun h => (h rfl).elim) (loc.next next) y eq
+    · exact checkStatus room checked reject sub stack
         (fun _ => ⟨returnBase hop next legacy hst room base stack, reply⟩) (loc.next next) y eq
 
 theorem recover {ctx : CallContext} {m : Memory} (checked : entriesNoRet c.prog mask = true)
@@ -129,7 +137,7 @@ theorem recover {ctx : CallContext} {m : Memory} (checked : entriesNoRet c.prog 
     (hs : SFunc.RunSpine c x (prepare (invoke t)) (some mid)) (hc : x.start.context = ctx)
     (hst : x.start.state.stack = z :: a :: b :: u :: d :: ret :: rest)
     (hm : x.start.state.memory.ByteEq m) (room : Room (m.wordAt 64)) :
-    LocatedReturn F (Signer F rest) x (some mid) := by
+    LocatedReturn F (ReadySigner F rest) x (some mid) := by
   refine ready hs hc hst hm room ?_
   intro y gas size last run context stack base zero
   exact signer checked reject (by rw [context]; exact scope) (by rw [context]; exact legacy)
@@ -180,9 +188,9 @@ private theorem joined {dest flag : U256} (checked : Checked c i h mask)
     (hs : SFunc.RunSpine c x (.branch h.bad (prepare (invoke h.tags))) (some mid)) (hc : x.start.context = ctx)
     (hst : x.start.state.stack = dest :: flag :: z :: a :: b :: u :: d :: ret :: rest)
     (hm : x.start.state.memory.ByteEq m) (room : Room (m.wordAt 64)) :
-    LocatedReturn F (Signer F rest) x (some mid) := by
-  have : SpineStep (fun n e => LocatedReturn F (Signer F rest) n e) :=
-    inferInstanceAs (SpineStep (LocatedReturn F (Signer F rest)))
+    LocatedReturn F (ReadySigner F rest) x (some mid) := by
+  have : SpineStep (fun n e => LocatedReturn F (ReadySigner F rest) n e) :=
+    inferInstanceAs (SpineStep (LocatedReturn F (ReadySigner F rest)))
   have hw : x.start.state.world = x.start.state.world := rfl
   refine cpsStep_branch hs hc hst hm hw (fun _ _ run _ _ _ _ =>
     (run.noRet_some_false checked.table checked.bad).elim) ?_
@@ -195,9 +203,9 @@ theorem Checked.result {g : SFunc} (checked : Checked c i h mask)
     (hs : SFunc.RunSpine c x g (some mid)) (hc : x.start.context = ctx)
     (hst : x.start.state.stack = a :: b :: u :: d :: ret :: rest)
     (hm : x.start.state.memory.ByteEq m) (room : Room (m.wordAt 64)) :
-    LocatedReturn F (Signer F rest) x (some mid) := by
-  have : SpineStep (fun n e => LocatedReturn F (Signer F rest) n e) :=
-    inferInstanceAs (SpineStep (LocatedReturn F (Signer F rest)))
+    LocatedReturn F (ReadySigner F rest) x (some mid) := by
+  have : SpineStep (fun n e => LocatedReturn F (ReadySigner F rest) n e) :=
+    inferInstanceAs (SpineStep (LocatedReturn F (ReadySigner F rest)))
   have hw : x.start.state.world = x.start.state.world := rfl
   cases Option.some.inj (got.symm.trans checked.entry)
   unfold helper at hs
