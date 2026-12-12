@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Usdc.V1Admin
+import Blanc.Uniswap.V4.Usdc.SlotEight
 import Blanc.Uniswap.V4.Usdc.V1WriteWalk
 
 /-! # A second V1 initialization cannot reach a store
@@ -11,28 +11,11 @@ namespace Blanc.V4.Usdc
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.Usdc.ImplV1 Blanc.V4.Headline V1Walk
 
-private def InitSeen (F x : Frame.Run.Node) : Prop :=
-  (⟨some F⟩ : SpineOrigin).At x ∧ sload usdc x.start.state.world 8 / 2 ^ 160 % 2 ^ 8 ≠ 0
-
-private theorem initStep {F : Frame.Run.Node} (localOps : SpineAll (fun n =>
-    localStorageOp n.start.getOp = true) F) (x y : Frame.Run.Node) (hx : InitSeen F x)
-    (next : x.parentNext = some y) (free : ¬ IsSStoreNode x) : InitSeen F y := by
-  have op : localStorageOp x.start.getOp = true :=
-    localOps x ((hx.1 F rfl).subset (spine_self_mem x))
-  have eq : sload usdc y.start.state.world 8 = sload usdc x.start.state.world 8 :=
-    congrArg U256.toNat (storage_of_local_next op next (fun st => (free st).elim))
-  exact ⟨hx.1.next next, by rw [eq]; exact hx.2⟩
-
 private theorem initializedByte {v : U256} (flag : v.toNat / 2 ^ 160 % 2 ^ 8 ≠ 0) :
     (((U256.and 255 (v / Nat.toU256 (2 ^ 160))).eqCheck 0).eqCheck 0).eqCheck 0 = 0 := by
   apply U256.eqCheck_eq_zero_iff.mpr
   apply U256.eqCheck_ne_zero_iff.mpr
-  apply U256.eqCheck_eq_zero_iff.mpr
-  intro zero
-  have h := congrArg U256.toNat zero
-  rw [U256.toNat_and, Nat.and_comm, show (255 : U256).toNat = 2 ^ 8 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod, U256.toNat_div (by decide)] at h
-  exact flag h
+  exact initFlag_zeroTest flag
 
 private theorem initBody (x : Frame.Run.Node) (e : Option Frame.Run.Node)
     (hs : SFunc.RunPrefix cert x t_16b0_c16 e) (recipient : x.start.context.recipient = usdc)

@@ -6093,7 +6093,8 @@ every shared module with its own summary and the branches that cite it.
   `toInt_toNat_of_nonneg`), `bmod128_bounds`/`bmod256_add`, and the lowest set bit `x & (0 - x)`
   (`toNat_and_zero_sub`) and low-bit mask (`toNat_and_lowMask`).
 - [PackedAddress](../Blanc/Lift/PackedAddress.lean) gives
-  `WordBits.U256.packedAddress_high` for the 96 bits retained above a masked address update.
+  `WordBits.U256.maskedAddress_high` for the 96 bits retained above a masked address update
+  and `WordBits.U256.packedAddress_high` for bytecode with an explicit offset factor.
 - [`Blanc/Lift/FullMathWord.lean`](../Blanc/Lift/FullMathWord.lean): Solidity's 512-bit
   `FullMath.mulDiv` on words, for any contract whose bytecode inlines it. `mul512_hi` (the product's
   high word through `mulmod(a, b, maxU256)`), `sub512_rem`, `toNat_or_disjoint` (`OR` of
@@ -6355,6 +6356,7 @@ every shared module with its own summary and the branches that cite it.
   `StoresToReturn P` for checking every executed store in a region, including
   paths that halt inside a helper. Use `.next` at a store, `.quiet` across
   a checked store-free region, `.halt` at a halt and `.done` at the frame boundary.
+  Use `.storeQuietTail` for a final store followed by a checked store-free suffix.
   Use `.suffix` with `SFunc.storeSuffix` to skip straight-line instructions and
   checked store-free branch alternatives. Use `.callNext` to check an internal
   helper and the suffix after its return separately. The variants `.suffixAt`
