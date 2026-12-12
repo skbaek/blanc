@@ -265,8 +265,24 @@ def kvShape (r : Nat) : Shape → List Nat → Option (List Nat)
   | .shuffle (.swap i), kv => Jaune.List.swap kv i
   | .shuffle (.exchange _ _), _ => none
 
+/-- Upper bounds on storage values, indexed by exact keys. The soundness theorem requires
+each bound at each node of the executing frame. The empty table needs no storage premise. -/
+abbrev StorageBounds := List (Nat × Nat)
+
+/-- A storage read can use a bound only when its key is known exactly. -/
+def storageEff (bounds : StorageBounds) (fs : List Fact) (n : NextOp) (kv : List Nat)
+    (r : Nat) : List Fact :=
+  match n, kv with
+  | .plain .sload, x :: _ =>
+    match constOf fs x with
+    | some k => match bounds.lookup k with
+      | some h => [.bnd r 0 h]
+      | none => []
+    | none => []
+  | _, _ => []
+
 /-- One non-jump instruction on the abstract state; `none` rejects. -/
-def fstep (n : NextOp) (σ : FSt) : Option FSt :=
+def fstep (n : NextOp) (σ : FSt) (bounds : StorageBounds := []) : Option FSt :=
   match n with
   | .push bs _ =>
     let r := freshSym σ.kv σ.facts σ.fp
@@ -282,7 +298,8 @@ def fstep (n : NextOp) (σ : FSt) : Option FSt :=
       | _, _ => r
     let kv' ← kvShape r' sh σ.kv
     some ⟨kv', closeLive kv' fp'
-      (opFacts σ.facts n σ.kv r ++ rdsEff σ.facts n r ++ gas ++ rdsKeep n σ.facts), fp'⟩
+      (opFacts σ.facts n σ.kv r ++ rdsEff σ.facts n r ++
+        storageEff bounds σ.facts n σ.kv r ++ gas ++ rdsKeep n σ.facts), fp'⟩
 
 /-- The facts a `JUMPI` on condition symbol `c` learns on its zero / nonzero arm (three rounds
 through `isz`, `ltr`, `orr`). -/
@@ -344,24 +361,24 @@ def resume (σ : FSt) (below : List Nat) (R : FSt) : FSt :=
   ⟨kv, closeLive kv fp ((R.facts.map (Fact.rename m) ++ σ.facts).filter (! ·.isRds)), fp⟩
 
 /-- The free-pointer walk over one tree, under the current function's return summary `R`. -/
-def fpNode (es : List Entry) (ann : List Ann) (R : FSt) :
+def fpNode (bounds : StorageBounds) (es : List Entry) (ann : List Ann) (R : FSt) :
     List AVal → FSt → SFunc → Bool
   | a, σ, .next n f =>
-    match absNext n a, fstep n σ with
-    | some a', some σ' => fpNode es ann R a' σ' f
+    match absNext n a, fstep n σ bounds with
+    | some a', some σ' => fpNode bounds es ann R a' σ' f
     | _, _ => false
   | _, _, .last _ => true
-  | a, σ, .dest f => fpNode es ann R a σ f
+  | a, σ, .dest f => fpNode bounds es ann R a σ f
   | a, σ, .branch f g =>
     match a, σ.kv with
     | _ :: _ :: a', _ :: c :: kv =>
-      fpNode es ann R a' (refine σ c kv true) f && fpNode es ann R a' (refine σ c kv false) g
+      fpNode bounds es ann R a' (refine σ c kv true) f && fpNode bounds es ann R a' (refine σ c kv false) g
     | _, _ => false
   | a, σ, .branchTo f k =>
     match a, σ.kv, es[k]?, ann[k]? with
     | _ :: _ :: a', _ :: c :: kv, some e, some A =>
       gotoCompat a' e.frame &&
-        fpNode es ann R a' (refine σ c kv true) f && compat (refine σ c kv false) A.entry &&
+        fpNode bounds es ann R a' (refine σ c kv true) f && compat (refine σ c kv false) A.entry &&
         A.ret == R
     | _, _, _, _ => false
   | a, σ, .jump k =>
@@ -378,7 +395,7 @@ def fpNode (es : List Entry) (ann : List Ann) (R : FSt) :
         | some i =>
           match a'[i]? with
           | some (.const _) =>
-            fpNode es ann R (List.replicate e.rets .unk ++ a'.drop e.frame.length)
+            fpNode bounds es ann R (List.replicate e.rets .unk ++ a'.drop e.frame.length)
               (resume σ (kv.drop e.frame.length) A.ret) f
           | _ => false
         | none => true
@@ -391,9 +408,9 @@ def fpNode (es : List Entry) (ann : List Ann) (R : FSt) :
   | _, _, .undefined => true
 
 /-- The free-pointer check of a whole certificate. -/
-def fpCert (c : Cert) (ann : List Ann) : Bool :=
+def fpCert (c : Cert) (ann : List Ann) (bounds : StorageBounds := []) : Bool :=
   ann.length == c.length && (ann[0]?.map Ann.entry) == some FSt.init &&
-    (c.zip ann).all fun p => fpNode c.entries ann p.2.ret p.1.1.frame p.2.entry p.1.2
+    (c.zip ann).all fun p => fpNode bounds c.entries ann p.2.ret p.1.1.frame p.2.entry p.1.2
 
 /-- Toy store: `PUSH 0x80; PUSH 0x40; MSTORE` (value `0x80` at the free-pointer
 word), followed by `PUSH 0x40; MLOAD`. -/
@@ -412,8 +429,8 @@ def toyStoreBad : SFunc :=
         (.next (.push [0x40] (by decide))
           (.next (.plain .mload) (.last .stop)))))
 
-example : fpNode [] [] FSt.init [] FSt.init toyStore = true := by decide +kernel
+example : fpNode [] [] [] FSt.init [] FSt.init toyStore = true := by decide +kernel
 
-example : fpNode [] [] FSt.init [] FSt.init toyStoreBad = false := by decide +kernel
+example : fpNode [] [] [] FSt.init [] FSt.init toyStoreBad = false := by decide +kernel
 
 end Blanc.Lift.FreePtr

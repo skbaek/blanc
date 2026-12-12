@@ -199,9 +199,7 @@ theorem arrayBound_of_spine {F : Frame.Run.Node} {w : UsdcWindow}
     UpgraderArrayBound w F := by
   intro h z hz
   rw [recipient]
-  change (wordsOf w.upgrader z.start.state.world (5 : Nat).toU256).toNat ≤ 2 ^ 32
-  rw [(sp z hz).2.2.2 h]
-  decide +kernel
+  exact (sp z hz).2.2.2 h
 
 /-- **The upgrader's slots through one root.** `upgrader_root_carry` for `SlotsInv w`. -/
 theorem upgrader_slots_carry {w : UsdcWindow} {codeU : ByteArray} (keeps : UpgraderKeeps codeU)
