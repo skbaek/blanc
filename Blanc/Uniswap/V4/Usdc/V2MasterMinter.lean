@@ -55,7 +55,7 @@ private theorem minterFrame {v : UsdcVersion} {code : ByteArray} {wrapper body :
     (outer : wrapper.storeSuffix (List.replicate c.prog.length false) 18 =
       some (.callNext j (.dest (.last .stop))))
     (inner : body.storeSuffix (List.replicate c.prog.length false) 15 = some t_2e2c_c29) :
-    AdminResult F := by
+    AdminResult F ∧ SpineSStoreP F minterStore := by
   have ops := routes.search.localOps (sels := [0xaa20e1e4]) certified
     (frame.code.trans runtime) frame.entered localCheck
     (by simp only [List.all_cons, List.all_nil, Bool.and_true]; exact localTarget)
@@ -71,33 +71,40 @@ private theorem minterFrame {v : UsdcVersion} {code : ByteArray} {wrapper body :
     refine StoresToReturn.suffix clear 15 sub inner ?_
     exact fun _ h => minterBlock clear h
   obtain ⟨kinds, writes⟩ := minterStore_classified frame stores
-  exact ⟨kinds, ops, fun x mem st => .inl (writes x mem st)⟩
+  exact ⟨⟨kinds, ops, fun x mem st => .inl (writes x mem st)⟩, stores⟩
 
 open Blanc.Lift.Usdc.ImplV2 in
 theorem v2Minter (frame : UsdcRuns codes .v2 fork F)
     (runtime : codes.v2 = Blanc.Lift.Usdc.ImplV2.code)
     (selector : word F.start.context.calldata = 0xaa20e1e4) : AdminResult F :=
-  minterFrame (wrapper := t_0a02_c117) (j := 29) (body := t_2d3a_c29)
+  (minterFrame (wrapper := t_0a02_c117) (j := 29) (body := t_2d3a_c29)
     v2Routes frame runtime cert_check selector rfl rfl
     ((List.range cert.prog.length).map fun i => [29, 117].contains i)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl).1
 
 open Blanc.Lift.Usdc.ImplV2_1 in
 theorem v21Minter (frame : UsdcRuns codes .v21 fork F)
     (runtime : codes.v21 = Blanc.Lift.Usdc.ImplV2_1.code)
     (selector : word F.start.context.calldata = 0xaa20e1e4) : AdminResult F :=
-  minterFrame (wrapper := t_0a1f_c110) (j := 25) (body := t_2ce7_c25)
+  (minterFrame (wrapper := t_0a1f_c110) (j := 25) (body := t_2ce7_c25)
     v21Routes frame runtime cert_check selector rfl rfl
     ((List.range cert.prog.length).map fun i => [25, 110].contains i)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl).1
+
+open Blanc.Lift.Usdc.Impl in
+theorem v22MinterStores (frame : UsdcRuns codes .v22 fork F)
+    (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
+    (selector : word F.start.context.calldata = 0xaa20e1e4) :
+    AdminResult F ∧ SpineSStoreP F minterStore :=
+  minterFrame (wrapper := t_0cd4_c139) (j := 31) (body := t_3109_c31)
+    v22Routes frame runtime cert_check selector rfl rfl
+    ((List.range cert.prog.length).map fun i => [31, 139].contains i)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl
 
 open Blanc.Lift.Usdc.Impl in
 theorem v22Minter (frame : UsdcRuns codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
     (selector : word F.start.context.calldata = 0xaa20e1e4) : AdminResult F :=
-  minterFrame (wrapper := t_0cd4_c139) (j := 31) (body := t_3109_c31)
-    v22Routes frame runtime cert_check selector rfl rfl
-    ((List.range cert.prog.length).map fun i => [31, 139].contains i)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl
+  (v22MinterStores frame runtime selector).1
 
 end Blanc.V4.Usdc

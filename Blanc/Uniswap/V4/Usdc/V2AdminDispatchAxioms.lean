@@ -21,3 +21,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.v21OutsideBook [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.v22OutsideBook_of_flag [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.v22OutsideBook [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.v22MinterStores [propext, Classical.choice, Quot.sound]
