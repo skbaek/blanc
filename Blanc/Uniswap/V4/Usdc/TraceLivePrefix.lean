@@ -61,28 +61,36 @@ theorem Live.prefix (live : Live landing root freshAt readAt r)
     (recent : root.running.context.block.fork ∈ managerForks)
     {site : Frame.Run.Node} {before known : List Item}
     (reached : ReachedOutside usdc (rootNode root) before site)
-    (seen : ∀ x ∈ everywhere before, x ∈ everywhere known) :
+    (seen : ∀ x ∈ everywhere before, x ∈ everywhere known)
+    (roles : UsdcRolesSendNothing r known)
+    (available : Available r (wordsOf usdc root.running.state.world)) :
     (RulesOver usdcBook landing.world before site.start.state.world ∧
       Stored hist (observed landing root) freshAt r (wordsOf usdc site.start.state.world) ∧
       OpenSite (rootNode root) site) ∧
-    (∀ x ∈ everywhere before, UsdcRolesSendNothing r known → Keeps r x) := by
+    (∀ x ∈ everywhere before, Keeps r x) ∧
+    Available r (wordsOf usdc site.start.state.world) := by
   have coded : ((rootNode root).start.state.world.state.get usdc).code.size ≠ 0 :=
     live.current.routed.coded (spine_self_mem _)
   refine (live.prefixRules entry recent).withItems reads_proxy reached live.same coded live.stored
-    (OpenSite.root live.current) (fun x => UsdcRolesSendNothing r known → Keeps r x)
-    known seen (fun _ _ => trivial) ?_ ?_
-  · rintro node c atNode ⟨F, _, frm, mem⟩ _ _ _ _ x member _
+    (OpenSite.root live.current) (Keeps r)
+    known (Available r) available seen (fun _ => trivial) ?_ ?_
+  · rintro node c atNode ⟨F, _, frm, mem⟩ _ _ _ _ x member
     rw [← atNode] at mem
     obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem
     let d : DoneAt F i := { c with onSpine := spine }
     simp only [DoneAt.item, everywhere, List.nil_append, List.mem_singleton] at member
     subst x
     exact frm.done d
-  · rintro node c atNode ⟨F, parent, frm, mem⟩ other _ stored listed x member conduct
+  · rintro node c atNode ⟨F, parent, frm, mem⟩ other _ stored listed
     rw [← atNode] at mem other stored
     obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem
     let d : RanAt F i := { c with onSpine := spine }
     have child := live.returned recent frm parent d other stored.ready
-    exact child.keeps live.silent live.reading.apart conduct listed x member
+    refine ⟨child.keeps live.silent live.reading.apart roles listed, ?_⟩
+    intro before
+    rw [← atNode] at before
+    have start := (child_start_words ProxyCarry.code_size_ne d.stepped d.entered
+      (frm.codes.spine d.node_mem).proxy).1
+    exact available_iff.mpr (child.usableEnd live.silent live.reading.apart roles listed (before _ start))
 
 end Blanc.V4.Usdc.Trace

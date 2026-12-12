@@ -70,8 +70,10 @@ theorem Live.retained (live : Live landing root freshAt readAt r)
   · rw [withdrawal_ownCall_kept_eq_executionDid root ok]
     exact live.current.rules entry live.silent live.reading.apart recent
   · rcases child.outcome with ⟨prior, node, call, _, walk, other, eq, made, childEq, after⟩ | same
-    · obtain ⟨⟨_, stored, W, parent, route, mem⟩, _⟩ :=
-        live.prefix entry recent walk (known := prior) (fun _ mem => mem)
+    · have coded := live.current.routed.coded (spine_self_mem (rootNode root))
+      obtain ⟨_, stored, W, parent, route, mem⟩ :=
+        (live.prefixRules entry recent).rulesOver reads_proxy walk live.same coded live.stored
+          (OpenSite.root live.current)
       rw [← eq] at mem other stored
       obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem
       let d : RanAt W i := { call with onSpine := spine }

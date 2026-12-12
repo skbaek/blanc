@@ -82,6 +82,18 @@ theorem Returned.following (h : Returned hist run root c) (ok : succeeded c.made
     exact ⟨_, _, _, input, enters, call⟩
   cases eq
 
+theorem Returned.usableEnd (h : Returned hist run root c)
+    (silent : NoAdmin (rootNode root)) (apart : UsdcSlotsApart hist run r)
+    (conduct : UsdcRolesSendNothing r items)
+    (seen : ∀ x ∈ everywhere [c.item], x ∈ everywhere items)
+    (prior : UsdcUsable c.cr.state.world r) : UsdcUsable c.state.world r := by
+  by_cases ok : succeeded c.made.result = true
+  · obtain ⟨e, out, same⟩ := c.returned_kept (h.frm.coded c.node_mem) ok
+    have node := h.following ok seen
+    exact readsUsable (node.usable silent apart node.readyAt node.calls conduct prior e out)
+      (words_eq_of_storage same.storage)
+  exact readsUsable prior (h.rollback (Bool.eq_false_iff.mpr ok))
+
 theorem Returned.keeps (h : Returned hist run root c)
     (silent : NoAdmin (rootNode root)) (apart : UsdcSlotsApart hist run r)
     (conduct : UsdcRolesSendNothing r items)
@@ -91,12 +103,7 @@ theorem Returned.keeps (h : Returned hist run root c)
   rw [RanAt.item, everywhere, everywhere, List.append_nil] at member
   rcases List.mem_cons.mp member with rfl | inner
   · intro _ prior
-    by_cases ok : succeeded c.made.result = true
-    · obtain ⟨e, out, same⟩ := c.returned_kept (h.frm.coded c.node_mem) ok
-      have node := h.following ok seen
-      exact readsUsable (node.usable silent apart node.readyAt node.calls conduct prior e out)
-        (words_eq_of_storage same.storage)
-    exact readsUsable prior (h.rollback (Bool.eq_false_iff.mpr ok))
+    exact h.usableEnd silent apart conduct seen prior
   split at inner
   · rename_i ok
     exact (h.following ok seen).each silent apart conduct x inner
