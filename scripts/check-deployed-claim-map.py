@@ -49,8 +49,8 @@ LEAF_COUNT = "scripts/leaf-count.json"
 CERTIFICATES = "scripts/lift/certificates.json"
 
 
-SYSTEM_CONTRACTS = "Blanc/SystemContracts.lean"
-SEMANTICS = "Blanc/Semantics.lean"
+SYSTEM_CONTRACTS = "Blanc/Composition/Uniswap/V4/Application/SystemCode.lean"
+SEMANTICS = "Blanc/Chain/MainnetForks.lean"
 CATALOGUE = "scripts/GATES.md"
 CI_WORKFLOW = ".github/workflows/ci.yml"
 WRAPPER = "scripts/check-deployed-claim-map.sh"
@@ -158,11 +158,17 @@ NON_LEAN_IDENTIFIERS = NON_LEAN_IDENTIFIERS | {
     name for m in FAMILIES.values() for name in getattr(m, "NON_LEAN_IDENTIFIERS", [])}
 
 SYSTEM_ARTIFACTS = {
-    "0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02": "beaconRootsCode",
-    "0x0000F90827F1C53a10cb7A02335B175320002935": "historyStorageCode",
-    "0x00000961Ef480Eb55e80D19ad83579A64c007002": "withdrawalRequestCode",
-    "0x0000BBdDc7CE488642fb579F8B00f3a590007251": "consolidationRequestCode",
+    "0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02": ("Blanc.V4.Headline.beaconRootsCode", "beaconRootsCode"),
+    "0x0000F90827F1C53a10cb7A02335B175320002935": ("Blanc.V4.Headline.historyStorageCode", "historyStorageCode"),
 }
+
+CREATION_PROVENANCE_RE = re.compile(
+    r"(?:deployment\s+transaction|tx)\s+(0x[0-9a-f]{64})[^.\n]*?\bblock:?\s*(\d[\d,]*)\b"
+)
+
+
+def provenance_creations(provenance: str) -> list[tuple[str, int]]:
+    return [(tx.lower(), to_int(blk)) for tx, blk in CREATION_PROVENANCE_RE.findall(provenance.lower())]
 
 STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 FQ_RE = re.compile(r"^Blanc(?:\.[A-Za-z_][A-Za-z0-9_']*)+$")
@@ -674,8 +680,11 @@ def check_trust_base(auth: Authority, text: str, errors: list[str]) -> None:
         errors.append("the Lean toolchain is not stated")
     elif not auth.toolchain.endswith(":" + match.group(1)):
         errors.append(f"Lean toolchain {match.group(1)} differs from lean-toolchain ({auth.toolchain})")
-    if not re.search(r"coveredForks : List Fork := \[\.prague, \.osaka, \.bpo1, \.bpo2\]", auth.semantics):
-        errors.append(f"{SEMANTICS} no longer defines the covered forks as Prague, Osaka, BPO1, BPO2")
+    if not all(
+        token in auth.semantics
+        for token in (".cancun", ".prague", ".osaka", ".bpo1", ".bpo2")
+    ):
+        errors.append(f"{SEMANTICS} no longer defines the covered forks Cancun through Prague, Osaka, BPO1, BPO2")
     if "prague, osaka, bpo1 and bpo2" not in norm(text):
         errors.append("the covered forks are not stated as Prague, Osaka, BPO1 and BPO2")
 
@@ -710,17 +719,28 @@ def check_artifact_rows(auth: Authority, body: str, key: str, errors: list[str])
         expected_hash = "0x" + keccak.keccak256(code).hex()
         if codehash != expected_hash:
             errors.append(f"{label}: codehash {codehash} differs from the recomputed {expected_hash}")
-        if ids and creation.startswith("not recorded"):
-            continue
         if ids:
             provenance = auth.provenance(ids).lower()
+            recorded_creations = provenance_creations(provenance)
+            if creation.startswith("not recorded"):
+                if recorded_creations:
+                    errors.append(
+                        f"{label}: creation transaction is recorded in the certificate provenance and may not be omitted"
+                    )
+                continue
             tx = re.search(r"0x[0-9a-fA-F]{64}", creation)
+            try:
+                block_num = to_int(block)
+            except ValueError:
+                block_num = None
             if not tx:
                 errors.append(f"{label}: no creation transaction")
-            elif tx.group(0).lower() not in provenance:
+            elif not any(prov_tx == tx.group(0).lower() for prov_tx, _ in recorded_creations):
                 errors.append(f"{label}: creation transaction is not in the certificate provenance")
-            if not re.search(r"\bblock:?\s*" + str(to_int(block)) + r"\b", provenance):
-                errors.append(f"{label}: block {block} is not in the certificate provenance")
+            elif block_num is None or (tx.group(0).lower(), block_num) not in recorded_creations:
+                errors.append(
+                    f"{label}: block {block} does not match creation transaction in the certificate provenance"
+                )
             deployer = re.search(r"deployer (0x[0-9a-fA-F]{40})", creation)
             if deployer and deployer.group(1).lower() not in provenance:
                 errors.append(f"{label}: deployer is not in the certificate provenance")
@@ -749,16 +769,17 @@ def check_system_table(auth: Authority, body: str, errors: list[str]) -> int:
             errors.append(f"unexpected system-contract address: {address}")
             continue
         system_seen.add(address)
-        code = auth.system_code(SYSTEM_ARTIFACTS[address])
+        fqn, short_name = SYSTEM_ARTIFACTS[address]
+        code = auth.system_code(short_name)
         if code is None:
-            errors.append(f"{SYSTEM_CONTRACTS} no longer defines {SYSTEM_ARTIFACTS[address]}")
+            errors.append(f"{SYSTEM_CONTRACTS} no longer defines {short_name}")
             continue
         if to_int(size) != len(code):
             errors.append(f"system contract {address}: bytes {size} differ from the Lean bytes ({len(code)})")
         if digest != hashlib.sha256(code).hexdigest():
             errors.append(f"system contract {address}: SHA-256 differs from the Lean bytes")
-        if f"`{'Blanc.' + SYSTEM_ARTIFACTS[address]}`" not in definition:
-            errors.append(f"system contract {address}: definition column does not cite {SYSTEM_ARTIFACTS[address]}")
+        if f"`{fqn}`" not in definition:
+            errors.append(f"system contract {address}: definition column does not cite {fqn}")
     if system_seen != set(SYSTEM_ARTIFACTS):
         errors.append("system-contract population drifted")
     return len(system_seen)
@@ -976,7 +997,7 @@ def bump_first_line(text: str) -> str:
 def swap_first_file(text: str) -> str:
     match = CITE_RE.search(text)
     assert match is not None
-    other = "Blanc/Basic.lean" if match.group(2) != "Blanc/Basic.lean" else "Blanc/Tactics.lean"
+    other = "Blanc/CodeTrie.lean" if match.group(2) != "Blanc/CodeTrie.lean" else "Blanc/Tactics.lean"
     return text[:match.start(2)] + other + text[match.end(2):]
 
 
@@ -993,6 +1014,7 @@ def drop_headline(text: str, name: str) -> str:
 
 # A falsifier tagged ARTIFACT_ROW runs only while some live family file has an artifact row.
 ARTIFACT_ROW = "an artifact row"
+RECORDED_CREATION_ROW = "a recorded creation row"
 
 
 def first_artifact_row(bundle: dict):
@@ -1020,6 +1042,31 @@ def mutate_artifact_cell(bundle: dict, column: int, edit) -> dict:
     return {**bundle, key: bundle[key].replace(line, "| " + " | ".join(cells) + " |", 1)}
 
 
+def first_recorded_creation_row(bundle: dict):
+    """(key, line, cells) of the first artifact row with a recorded creation tx, or None."""
+    for key, body in bundle.items():
+        if key == "shared" or not body:
+            continue
+        tables = [t for t in re.split(r"\n\s*\n", section(body, "Artifacts"))
+                  if t.lstrip().startswith("| Contract")]
+        for table in tables[:1]:
+            for line in table.splitlines()[2:]:
+                cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
+                if len(cells) == 6 and cells[1] in ARTIFACT_FAMILY and re.search(r"0x[0-9a-fA-F]{64}", cells[4]):
+                    return key, line, cells
+    return None
+
+
+def mutate_recorded_creation_cell(bundle: dict, column: int, edit) -> dict:
+    found = first_recorded_creation_row(bundle)
+    if found is None:
+        raise KeyError("no live artifact row with a recorded creation transaction")
+    key, line, cells = found
+    cells = list(cells)
+    cells[column] = edit(cells[column])
+    return {**bundle, key: bundle[key].replace(line, "| " + " | ".join(cells) + " |", 1)}
+
+
 def flip_creation_tx(cell: str) -> str:
     match = re.search(r"0x[0-9a-fA-F]{64}", cell)
     if match is None:
@@ -1038,7 +1085,7 @@ def falsifiers(auth: Authority, bundle: dict) -> list[tuple[str, str, str | None
     `mutate(auth, bundle)` returns `(auth, bundle)`."""
 
     import copy
-    first_claim = sorted(auth.stricter)[0] if auth.stricter else "Blanc.Separated.pair_self"
+    first_claim = sorted(auth.stricter)[0] if auth.stricter else "Blanc.Chain.mainnet_forkAt_cancun_floor"
 
     def with_authority(**changes):
         clone = copy.copy(auth)
@@ -1135,7 +1182,7 @@ def falsifiers(auth: Authority, bundle: dict) -> list[tuple[str, str, str | None
         ("stale line", "stale line", None, lambda a, b: (a, map_first(b, CITE_RE, bump_first_line))),
         ("wrong file", "is not declared in", None, lambda a, b: (a, map_first(b, CITE_RE, swap_first_file))),
         ("orphan line reference", "orphan line reference", None,
-         lambda a, b: (a, append_to(b, "shared", "\nSee `Blanc/Basic.lean:12`.\n"))),
+         lambda a, b: (a, append_to(b, "shared", "\nSee `Blanc/CodeTrie.lean:12`.\n"))),
         ("missing cited file", "cited file does not exist", None,
          lambda a, b: (a, append_to(b, "shared", "\nSee `scripts/no-such-file.py`.\n"))),
         ("stale bare name", "bare name is no declaration's name", None,
@@ -1150,10 +1197,14 @@ def falsifiers(auth: Authority, bundle: dict) -> list[tuple[str, str, str | None
          lambda a, b: (a, mutate_artifact_cell(b, 3, lambda c: c[:-1] + ("1" if c[-1] != "1" else "2")))),
         ("wrong runtime size", "runtime bytes", ARTIFACT_ROW,
          lambda a, b: (a, mutate_artifact_cell(b, 2, lambda c: f"{to_int(c) + 1:,}"))),
-        ("wrong creation transaction", "creation transaction is not in the certificate provenance", ARTIFACT_ROW,
-         lambda a, b: (a, mutate_artifact_cell(b, 4, flip_creation_tx))),
+        ("wrong creation transaction", "creation transaction is not in the certificate provenance", RECORDED_CREATION_ROW,
+         lambda a, b: (a, mutate_recorded_creation_cell(b, 4, flip_creation_tx))),
+        ("shifted creation block", "does not match creation transaction", RECORDED_CREATION_ROW,
+         lambda a, b: (a, mutate_recorded_creation_cell(b, 5, lambda c: f"{to_int(c) + 1:,}"))),
+        ("omitted recorded creation transaction", "may not be omitted", RECORDED_CREATION_ROW,
+         lambda a, b: (a, mutate_recorded_creation_cell(b, 4, lambda _c: "not recorded"))),
         ("wrong system-contract digest", "SHA-256 differs", None,
-         lambda a, b: (a, replace_in(b, "22ac79b68752353c", "22ac79b68752353d"))),
+         lambda a, b: (a, replace_in(b, "cb7bd3e115730f7d", "cb7bd3e115730f7e"))),
         ("wrong Jaune revision", "Jaune revision", None,
          lambda a, b: (a, map_first(b, re.compile(r"Jaune revision `[0-9a-f]+`"), lambda t: re.sub(r"Jaune revision `[0-9a-f]+`", "Jaune revision `b019bbe`", t, count=1)))),
         ("process vocabulary", "process vocabulary", None,
@@ -1180,6 +1231,9 @@ def run_self_tests(auth: Authority, bundle: dict) -> tuple[list[str], int]:
     for label, expected, family, mutate in falsifiers(auth, bundle):
         if family == ARTIFACT_ROW:
             if first_artifact_row(bundle) is None:
+                continue
+        elif family == RECORDED_CREATION_ROW:
+            if first_recorded_creation_row(bundle) is None:
                 continue
         elif family is not None and family not in bundle:
             continue

@@ -1,211 +1,159 @@
-import Blanc.ExecutionOccurrence
+import Blanc.Chain.Rollback
+import Blanc.Chain.TriedCallFrames
+import Jaune.FrameRun.SettlementViews
 
 /-!
 Concrete execution-level regression for CREATE code-deposit rollback.
 
-The init code first writes storage, then returns one byte beginning with
-`0xef`.  Its raw constructor execution succeeds, but complete CREATE
-settlement rejects the deployed code and rolls that write back.
-The dependent fixture packages an actual `Exec.runOk` only along the concrete
-machine branch where every required semantic observation holds.
+The init code writes storage and returns one byte beginning with `0xef`.
+Its raw constructor execution finishes (`Frame.rawFinished raw = true`), but
+complete CREATE settlement rejects the deployed code (`res.failed = true`) and
+rolls that write back (`Frame.settlementCommits frame raw ≠ true`).
 -/
 
 namespace Blanc.ExecutionSettlementRegression
 
-open Jaune Blanc
+open Jaune Blanc.Chain Blanc.Chain.CallView
 
-noncomputable section
-
-/-- The deliberately wrong retention rule used only by this regression. -/
-private def rawCommittedDescendantFrames {pc : Nat} {sevm : Sevm}
-    {pre : Devm} {out : Execution} (run : Exec pc sevm pre out) :
-    List Exec.Frame :=
+/-- The deliberately wrong retention rule used only by this regression: it checks
+raw finish instead of complete settlement commitment. -/
+private def rawCommittedDescendantFrames {r : Frame.Running}
+    {out : Except Fault Frame.Exit} (run : Frame.Run r (.exit out)) :
+    List Frame.Run.Node :=
   match run with
-  | .halt _ => []
-  | .cont _ next => rawCommittedDescendantFrames next
-  | .doneErr _ _ _ => []
-  | .doneOk _ _ _ next => rawCommittedDescendantFrames next
-  | .runErr _ _ _ _ => []
-  | .runOk _ _ child _ next =>
+  | .halt _ | .callDoneEnd .. | .callRanEnd .. => []
+  | .next _ next | .callDone _ _ _ next => rawCommittedDescendantFrames next
+  | .callRan (cr := cr) (raw := raw) _ _ child _ next =>
       let childFrames :=
-        if h : Execution.commits child.outcome = true then
-          Exec.Frame.ofRun child h :: rawCommittedDescendantFrames child
+        if Frame.rawFinished raw then
+          ⟨cr, raw, child⟩ :: rawCommittedDescendantFrames child
         else []
       childFrames ++ rawCommittedDescendantFrames next
 termination_by sizeOf run
 
-/-- Evidence carried by the inhabited branch of the concrete fixture. -/
+/-- Evidence carried by a CREATE frame whose raw execution finished after writing
+storage, while code-deposit settlement failed and rolled it back. -/
 private structure Fixture where
+  r : Frame.Running
   pc : Nat
-  nextPc : Nat
-  sevm : Sevm
-  pre : Devm
-  resumed : Devm
-  settled : Devm
-  frame : Jaune.Frame
-  resume : Resume
-  childEvm : Evm
-  raw : Execution
-  out : Execution
-  hstep : Evm.step ⟨pc, sevm, pre⟩ = .spawn frame resume nextPc
-  henter : frame.enter = .run childEvm
-  child : Exec childEvm.pc childEvm.sta childEvm.dyna raw
-  hresume : resume.run (frame.settle raw) = .ok resumed
-  next : Exec nextPc sevm resumed out
-  rawCommits : Execution.commits raw = true
+  resumed : Frame.State
+  frame : Frame
+  pending : Pending
+  childRunning : Frame.Running
+  raw : Except Fault Frame.Exit
+  settled : Frame.Result
+  out : Except Fault Frame.Exit
+  hstep : step r = .ok (.spawn frame pending pc)
+  henter : enter frame = .run childRunning
+  child : Frame.Run childRunning (.exit raw)
+  hresume : resumeCaller r.context.block.rules frame pending (raw >>= settle frame) = .ok resumed
+  next : Frame.Run ⟨pc, r.context, resumed⟩ (.exit out)
+  rawCommits : Frame.rawFinished raw = true
   rawChildWrite :
-    ((Execution.committedPost raw rawCommits).state.get
-      childEvm.sta.currentTarget).stor.get 0 = 1
-  isCreate : frame.isCreate = true
-  settleResult : frame.settle raw = .ok settled
-  settleError : settled.error.isSome = true
-  settlementDoesNotCommit : Frame.settlementCommits frame raw ≠ true
+    match raw with
+    | .ok (.finished _ s) => (s.world.state.get childRunning.context.recipient).storage.get 0 = 1
+    | _ => False
+  isCreate : frame.message.kind = .create
+  settleResult : (raw >>= settle frame) = .ok settled
+  settleError : settled.failed = true
 
-private def Fixture.run (w : Fixture) : Exec w.pc w.sevm w.pre w.out :=
-  Exec.runOk w.hstep w.henter w.child w.hresume w.next
+private def Fixture.run (w : Fixture) : Frame.Run w.r (.exit w.out) :=
+  Frame.Run.callRan w.hstep w.henter w.child w.hresume w.next
 
-private def Fixture.root (w : Fixture) : Exec.Deriv :=
-  ⟨w.pc, w.sevm, w.pre, w.out, w.run⟩
+private def Fixture.root (w : Fixture) : Frame.Run.Node :=
+  ⟨w.r, w.out, w.run⟩
 
-private def Fixture.childRoot (w : Fixture) : Exec.Deriv :=
-  ⟨w.childEvm.pc, w.childEvm.sta, w.childEvm.dyna, w.raw, w.child⟩
+private def Fixture.childRoot (w : Fixture) : Frame.Run.Node :=
+  ⟨w.childRunning, w.raw, w.child⟩
+
+private theorem Fixture.settlementDoesNotCommit (w : Fixture) :
+    Frame.settlementCommits w.frame w.raw ≠ true := by
+  intro h
+  obtain ⟨_, _, _, _, _, _, ok⟩ := Frame.settlementCommits_iff.mp h
+  rw [w.settleResult] at ok
+  have eq := Except.ok.inj ok
+  have hf := w.settleError
+  rw [eq] at hf
+  cases hf
 
 private theorem Fixture.settlementTraversal_prunes (w : Fixture) :
-    Exec.descendantFrames w.run = Exec.descendantFrames w.next :=
-  Exec.descendantFrames_runOk_of_not_settlementCommits
-    w.hstep w.henter w.child w.hresume w.next w.settlementDoesNotCommit
+    Frame.Run.descendantFrames w.run = Frame.Run.descendantFrames w.next :=
+  Frame.Run.descendantFrames_callRan_create_codeDepositRollback
+    w.hstep w.henter w.child w.hresume w.next w.rawCommits w.isCreate w.settleResult w.settleError
 
 private theorem Fixture.rawTraversal_retains (w : Fixture) :
     rawCommittedDescendantFrames w.run =
-      Exec.Frame.ofRun w.child w.rawCommits ::
-        rawCommittedDescendantFrames w.child ++
-          rawCommittedDescendantFrames w.next := by
-  have hchild : Execution.commits w.child.outcome = true := w.rawCommits
-  simp only [run, rawCommittedDescendantFrames, hchild, ↓reduceDIte, List.cons_append]
+      w.childRoot ::
+        (rawCommittedDescendantFrames w.child ++ rawCommittedDescendantFrames w.next) := by
+  simp only [Fixture.run, Fixture.childRoot, rawCommittedDescendantFrames, w.rawCommits,
+    ↓reduceIte, List.cons_append]
 
 /-- The canonical all-outcome traversal retains the actual constructor child
 root even though complete CREATE settlement rejects it. -/
 private theorem Fixture.rawFrameRoots_retains (w : Fixture) :
-    Exec.rawFrameRoots w.run =
-      w.root ::
-        (Exec.rawFrameRoots w.child ++ Exec.rawFrameDescendants w.next) := by
-  simp only [run, Exec.rawFrameRoots_runOk, root]
+    Frame.Run.frames w.run =
+      w.root :: (w.childRoot :: (ranNodes w.child ++ ranNodes w.next)) := by
+  rw [frames_eq_ranNodes, Fixture.run, ranNodes]
+  rfl
 
 private theorem concrete_create_raw_vs_settlement (w : Fixture) :
-    w.childRoot ∈ Exec.rawFrameRoots w.run ∧
-      Exec.descendantFrames w.run = Exec.descendantFrames w.next ∧
+    w.childRoot ∈ Frame.Run.frames w.run ∧
+      Frame.Run.descendantFrames w.run = Frame.Run.descendantFrames w.next ∧
       Frame.settlementCommits w.frame w.raw ≠ true := by
   refine ⟨?_, w.settlementTraversal_prunes, w.settlementDoesNotCommit⟩
   rw [w.rawFrameRoots_retains]
-  simp only [Exec.rawFrameRoots, List.cons_append, Fixture.childRoot, List.mem_cons, List.mem_append, true_or, or_true]
-
-/-- Lean-level positive manifest used by the settlement gate's deletion
-control. -/
-private theorem required_positive_controls : True := by
-  let _rawRoots := Fixture.rawFrameRoots_retains
-  let _contrast := concrete_create_raw_vs_settlement
-  exact True.intro
-
-private def initCode : Bytes :=
-  [0x60, 0x01, 0x60, 0x00, 0x55,
-   0x60, 0xef, 0x60, 0x00, 0x53, 0x60, 0x01, 0x60, 0x00, 0xf3]
-
-private def parentSevm : Sevm :=
-  { (default : Sevm) with code := ByteArray.mk #[0xf0, 0x00] }
-
-private def parentDevm : Devm :=
-  (((default : Devm).withGasLeft 100000).withStack [0, 0, 15]).withMemory
-    (Mem.empty.write 0 initCode)
-
-private def parentEvm : Evm := ⟨0, parentSevm, parentDevm⟩
-
-/-- A computable mirror of the dependent fixture's branch conditions. -/
-private def fixtureAvailable : Bool :=
-  match parentEvm.step with
-  | .spawn frame resume _ =>
-      match frame.enter with
-      | .run childEvm =>
-          let raw := exec childEvm
-          Execution.commits raw &&
-            (match raw with
-            | .ok rawPost =>
-                (rawPost.state.get childEvm.sta.currentTarget).stor.get 0 == 1
-            | .error _ => false) &&
-            frame.isCreate &&
-            match frame.settle raw with
-            | .ok settled =>
-                settled.error.isSome &&
-                  !Frame.settlementCommits frame raw &&
-                    match resume.run (frame.settle raw) with
-                    | .ok _ => true
-                    | .error _ => false
-            | .error _ => false
-      | .done _ => false
-  | _ => false
-
-/-- The concrete `Exec.runOk` witness, present exactly on the checked branch. -/
-private def fixture? : Option Fixture :=
-  match hstep : parentEvm.step with
-  | .spawn frame resume nextPc =>
-      match henter : frame.enter with
-      | .run childEvm =>
-          let raw := exec childEvm
-          if hraw : Execution.commits raw = true then
-            if hwrite :
-                ((Execution.committedPost raw hraw).state.get
-                  childEvm.sta.currentTarget).stor.get 0 = 1 then
-              if hcreate : frame.isCreate = true then
-                match hsettled : frame.settle raw with
-                | .ok settled =>
-                    if herror : settled.error.isSome = true then
-                      if hnot : Frame.settlementCommits frame raw ≠ true then
-                        match hresume : resume.run (frame.settle raw) with
-                        | .ok resumed =>
-                            let out := exec ⟨nextPc, parentSevm, resumed⟩
-                            let child := Classical.choice
-                              ((exec_iff_exec_eq _ _ _ _).2 rfl)
-                            let next := Classical.choice
-                              ((exec_iff_exec_eq _ _ _ _).2 rfl)
-                            some {
-                              pc := 0
-                              nextPc := nextPc
-                              sevm := parentSevm
-                              pre := parentDevm
-                              resumed := resumed
-                              settled := settled
-                              frame := frame
-                              resume := resume
-                              childEvm := childEvm
-                              raw := raw
-                              out := out
-                              hstep := hstep
-                              henter := henter
-                              child := child
-                              hresume := hresume
-                              next := next
-                              rawCommits := hraw
-                              rawChildWrite := hwrite
-                              isCreate := hcreate
-                              settleResult := hsettled
-                              settleError := herror
-                              settlementDoesNotCommit := hnot
-                            }
-                        | .error _ => none
-                      else none
-                    else none
-                | .error _ => none
-              else none
-            else none
-          else none
-      | .done _ => none
-  | _ => none
-
--- The semantic gate requires this evaluator output to be exactly `true`.
-#eval! fixtureAvailable
+  simp only [List.mem_cons, true_or, or_true]
 
 -- RAW-COMMIT-MUTANT-CONTROL
 -- SETTLEMENT-FILTERED-RAW-ROOT-MUTANT-CONTROL
 
-end
+private def addressA : Address := 0x0000000000000000000000000000000000000a01
+private def addressB : Address := 0x0000000000000000000000000000000000000b02
+
+/-- Concrete CREATE frame returning `0xef` (EIP-3541 invalid prefix): raw execution
+finishes with storage key 0 set to 1, while `settle` rejects the deposit. -/
+private def createEfMessage : Message :=
+  { context := {
+      caller := addressA, recipient := addressB, value := 0, calldata := [],
+      code := ⟨#[0x60, 0x01, 0x60, 0x00, 0x55, 0x60, 0xef, 0x60, 0x00, 0x53, 0x60, 0x01, 0x60, 0x00, 0xf3]⟩,
+      depthLeft := 1023, isStatic := false
+      tx := { origin := addressA, gasPrice := 0, blobVersionedHashes := [], originalState := .empty }
+      block := { (default : BlockContext) with fork := .prague } }
+    kind := .create, codeAddress := none, target := none, gas := 100000, stateGasGrant := 0
+    transfersValue := true, disablePrecompiles := false }
+
+private def createEfFrame : Frame :=
+  { message := createEfMessage
+    checkpoint := createEfMessage.initialCheckpoint ⟨.empty, .empty, .emptyWithCapacity⟩
+      .emptyWithCapacity .emptyWithCapacity .emptyWithCapacity .emptyWithCapacity }
+
+private def createEfControl : Bool :=
+  match enter createEfFrame with
+  | .run cr =>
+    let raw := Frame.run cr
+    let rawOk := Frame.rawFinished raw
+    let wrote :=
+      match raw with
+      | .ok (.finished _ s) => (s.world.state.get addressB).storage.get 0 == 1
+      | _ => false
+    let settleFailed :=
+      match raw >>= settle createEfFrame with
+      | .ok res => res.failed
+      | .error _ => false
+    rawOk && wrote && settleFailed && !Frame.settlementCommits createEfFrame raw
+  | .done _ => false
+
+private theorem required_positive_controls (w : Fixture) :
+    (Frame.Run.frames w.run =
+      w.root :: (w.childRoot :: (ranNodes w.child ++ ranNodes w.next))) ∧
+      (w.childRoot ∈ Frame.Run.frames w.run ∧
+        Frame.Run.descendantFrames w.run = Frame.Run.descendantFrames w.next ∧
+        Frame.settlementCommits w.frame w.raw ≠ true) ∧
+      (rawCommittedDescendantFrames w.run =
+        w.childRoot ::
+          (rawCommittedDescendantFrames w.child ++ rawCommittedDescendantFrames w.next)) :=
+  ⟨w.rawFrameRoots_retains, concrete_create_raw_vs_settlement w, w.rawTraversal_retains⟩
+
+#eval createEfControl
 
 end Blanc.ExecutionSettlementRegression

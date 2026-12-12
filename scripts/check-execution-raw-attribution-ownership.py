@@ -14,56 +14,40 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "scripts" / "execution-raw-attribution-owner-manifest.json"
-EXPECTED_OWNERS = 28
-EXPECTED_COMMON_MODULES = 2
+EXPECTED_OWNERS = 21
+EXPECTED_COMMON_MODULES = 4
 SHADOW_POLICIES = {"owner-only", "forbid-contract-basename"}
-# UNADOPTED PROPOSAL (pending WSL protected adoption): one exact
-# path/FQN/kind authority exception, double-pinned so a manifest-only
-# edit cannot grow it. No module- or file-wide exemption exists.
-EXPECTED_LEGITIMATE_COLLISIONS = [
-    {
-        "module": "Blanc/ExecutionOccurrence.lean",
-        "declaration": "Blanc.Exec.Frame.successfulSstore_sourceSite",
-        "kind": "theorem",
-    },
-]
-SOURCE_SITE_DECLARATION = "Blanc.Exec.NinstOccurrence.sourceSite_of_rawFrameRoot"
-SOURCE_SITE_SIGNATURE = """theorem Exec.NinstOccurrence.sourceSite_of_rawFrameRoot
-    {globalRoot frameRoot : Exec.Deriv} {program : Prog}
-    {storageTarget codeAddress : Adr}
-    (occurrence : Exec.NinstOccurrence globalRoot)
-    (instructionEq : occurrence.instruction = .reg .sstore)
-    (_selected : frameRoot ∈ Exec.rawFrameRoots globalRoot.exc)
-    (invocation : (Blanc.Exec.Deriv.exactInvocation program storageTarget codeAddress frameRoot))
-    (sameFrame : Exec.Deriv.ParentPrefix frameRoot occurrence.node) :
-    ∃ site : Prog.SourceSite,
-      site ∈ program.sourceSites ∧
-      site.pc = occurrence.node.pc ∧
-      site.instruction = .reg .sstore := by"""
-STRICT_BEFORE_DECLARATION = (
-    "Blanc.Exec.Deriv.SourceCursor.Chronology.strictBefore"
-)
-STRICT_BEFORE_HEADER = """theorem Exec.Deriv.SourceCursor.Chronology.strictBefore
-    {root target : Exec.Deriv} {program : Prog}
-    {initialPath path : Prog.SourcePath} {initialSource source : Func}
-    {initial : Exec.Deriv.SourceCursor root program initialPath initialSource}
-    {cursor : Exec.Deriv.SourceCursor root program path source}
-    (chronology : Exec.Deriv.SourceCursor.Chronology initial cursor target)
-    (distinct : cursor.node ≠ target) :
-    Exec.Deriv.lt target cursor.node :="""
-TOWARD_DECLARATION = "Blanc.Exec.Deriv.SourceCursor.toward"
-TOWARD_MARKER = "theorem Exec.Deriv.SourceCursor.toward\n"
-TOWARD_HEADER = """theorem Exec.Deriv.SourceCursor.toward
-    {root target : Exec.Deriv} {program : Prog}
-    {path : Prog.SourcePath} {source : Func} {instruction : Ninst}
-    (cursor : Exec.Deriv.SourceCursor root program path source)
-    (compiled : some root.sevm.code.toList = program.compile)
-    (reached : Exec.Deriv.ParentPrefix cursor.node target)
-    (nonPush : NinstNonPush instruction)
-    (instructionAt : Ninst.At target.sevm.code target.pc instruction) :
-    Exec.Deriv.SourceCursor.Toward cursor target instruction cursor :="""
-TOWARD_DELEGATION = """exact Exec.Deriv.SourceCursor.toward_core cursor.node cursor cursor rfl
-    compiled chronology nonPush instructionAt"""
+EXPECTED_LEGITIMATE_COLLISIONS: list[dict[str, str]] = []
+SOURCE_SITE_DECLARATION = "Blanc.Chain.CallView.tried_call_frame"
+SOURCE_SITE_SIGNATURE = """theorem tried_call_frame {P : Frame.Run.Node → Prop}
+    (child : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat} {cr : Frame.Running}
+      {out : Except Fault Frame.Exit} (run : Frame.Run cr (.exit out)), P F →
+      w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
+      P ⟨cr, out, run⟩)
+    (F : Frame.Run.Node) (hP : P F) {made : Call} {inside : List Item} {after : World}
+    (hm : Item.call made inside after ∈ everywhere (tried F.run)) :
+    (made.ranCode = false → inside = []) ∧
+      (made.ranCode = true → ∃ G ∈ Frame.Run.frames F.run, CallFrame P made inside G) := by"""
+STRICT_BEFORE_DECLARATION = "Blanc.Chain.CallView.did_call_site"
+STRICT_BEFORE_HEADER = """theorem did_call_site {P : Frame.Run.Node → Prop}
+    (child : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat} {cr : Frame.Running}
+      {out : Except Fault Frame.Exit} (run : Frame.Run cr (.exit out)), P F →
+      w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
+      P ⟨cr, out, run⟩) :
+    ∀ F : Frame.Run.Node, P F → ∀ made inside after, Item.call made inside after ∈ everywhere (did F.run) →
+      ∃ (G w : Frame.Run.Node) (sp : Spawn), P G ∧ w ∈ Frame.Run.spine G.run ∧ nodeSpawn w = some sp ∧
+        made.caller = some w.start.context ∧ made.message = sp.child.message :="""
+TOWARD_DECLARATION = "Blanc.Chain.CallView.tried_call_site"
+TOWARD_MARKER = "theorem tried_call_site "
+TOWARD_HEADER = """theorem tried_call_site {P : Frame.Run.Node → Prop}
+    (child : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat} {cr : Frame.Running}
+      {out : Except Fault Frame.Exit} (run : Frame.Run cr (.exit out)), P F →
+      w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
+      P ⟨cr, out, run⟩) :
+    ∀ F : Frame.Run.Node, P F → ∀ made inside after, Item.call made inside after ∈ everywhere (tried F.run) →
+      ∃ (G w : Frame.Run.Node) (sp : Spawn), P G ∧ w ∈ Frame.Run.spine G.run ∧ nodeSpawn w = some sp ∧
+        made.caller = some w.start.context ∧ made.message = sp.child.message :="""
+TOWARD_DELEGATION = """tried_call_item child F frm made inside after mem"""
 
 
 @dataclass(frozen=True)
@@ -110,7 +94,7 @@ def read_manifest() -> tuple[tuple[str, ...], tuple[Owner, ...], tuple[tuple[str
             "manifest must contain exactly "
             "schema/commonModules/owners/legitimateCollisions"
         )
-    if value["schema"] != 3:
+    if value["schema"] != 4:
         raise ValueError("unsupported manifest schema")
     modules = value["commonModules"]
     rows = value["owners"]
@@ -269,7 +253,7 @@ def owner_redeclaration_errors(
 
 def source_site_signature_errors(source: str, strip_comments) -> list[str]:
     clean = strip_comments(source)
-    marker = "theorem Exec.NinstOccurrence.sourceSite_of_rawFrameRoot"
+    marker = "theorem tried_call_frame "
     if clean.count(marker) != 1:
         return [
             f"SIGNATURE-MISMATCH — {SOURCE_SITE_DECLARATION}: "
@@ -286,7 +270,7 @@ def source_site_signature_errors(source: str, strip_comments) -> list[str]:
     if normalize(actual) != normalize(SOURCE_SITE_SIGNATURE):
         return [
             f"SIGNATURE-MISMATCH — {SOURCE_SITE_DECLARATION}: "
-            "exact selected-root/ParentPrefix signature drifted"
+            "exact CallFrame/tried-call signature drifted"
         ]
     return []
 
@@ -319,21 +303,20 @@ def shared_kernel_errors(source: str, strip_comments) -> list[str]:
     """Require one traversal kernel and projection through the public route."""
     clean = strip_comments(source)
     required = (
-        "private theorem Exec.Deriv.SourceCursor.toward_core :",
-        "private theorem Exec.Deriv.SourceCursor.Toward.sourceSite",
-        "exact (cursor.toward compiled reached nonPush instructionAt).sourceSite",
+        "theorem tried_call_item ",
+        "theorem tried_call_site ",
     )
     errors = [
         f"SHARED-KERNEL — expected exactly one `{token}`"
         for token in required if clean.count(token) != 1
     ]
-    if "sourceSite_core" in clean:
-        errors.append("SHARED-KERNEL — parallel sourceSite_core traversal survives")
+    if "tried_call_site_core" in clean:
+        errors.append("SHARED-KERNEL — parallel tried_call_site_core traversal survives")
     normalize = lambda text: " ".join(text.split())
     if normalize(clean).count(normalize(TOWARD_DELEGATION)) != 1:
         errors.append(
-            "SHARED-KERNEL — public toward does not delegate exactly once "
-            "to toward_core"
+            "SHARED-KERNEL — public tried_call_site does not delegate exactly once "
+            "to tried_call_item"
         )
     return errors
 
@@ -359,7 +342,7 @@ def audit() -> list[str]:
         strict_source = sources[owner_module(STRICT_BEFORE_DECLARATION, owners)]
         errors.extend(normalized_header_errors(
             strict_source, parser.strip_comments,
-            "theorem Exec.Deriv.SourceCursor.Chronology.strictBefore\n",
+            "theorem did_call_site ",
             STRICT_BEFORE_HEADER, STRICT_BEFORE_DECLARATION,
         ))
         toward_source = sources[owner_module(TOWARD_DECLARATION, owners)]
@@ -441,8 +424,8 @@ def negative_controls() -> list[str]:
     )
     source_site_source = sources[owner_module(SOURCE_SITE_DECLARATION, owners)]
     selected_mutant = source_site_source.replace(
-        "(_selected : frameRoot ∈ Exec.rawFrameRoots globalRoot.exc)",
-        "(_selected : True)",
+        "(hm : Item.call made inside after ∈ everywhere (tried F.run))",
+        "(hm : True)",
         1,
     )
     selected_live = any(
@@ -452,8 +435,8 @@ def negative_controls() -> list[str]:
         )
     )
     prefix_mutant = source_site_source.replace(
-        "(sameFrame : Exec.Deriv.ParentPrefix frameRoot occurrence.node)",
-        "(sameFrame : True)",
+        "∃ G ∈ Frame.Run.frames F.run, CallFrame P made inside G",
+        "True",
         1,
     )
     prefix_live = any(
@@ -461,8 +444,8 @@ def negative_controls() -> list[str]:
         for error in source_site_signature_errors(prefix_mutant, parser.strip_comments)
     )
     weakened_toward_header = TOWARD_HEADER.replace(
-        "(reached : Exec.Deriv.ParentPrefix cursor.node target)",
-        "(reached : True)",
+        "Item.call made inside after ∈ everywhere (tried F.run)",
+        "True",
         1,
     )
     toward_source = sources[owner_module(TOWARD_DECLARATION, owners)]
@@ -479,21 +462,21 @@ def negative_controls() -> list[str]:
     )
     strict_source = sources[owner_module(STRICT_BEFORE_DECLARATION, owners)]
     strict_mutant = strict_source.replace(
-        "(distinct : cursor.node ≠ target)",
-        "(distinct : True)",
+        "Item.call made inside after ∈ everywhere (did F.run)",
+        "True",
         1,
     )
     strict_live = any(
         error.startswith("SIGNATURE-MISMATCH —")
         for error in normalized_header_errors(
             strict_mutant, parser.strip_comments,
-            "theorem Exec.Deriv.SourceCursor.Chronology.strictBefore\n",
+            "theorem did_call_site ",
             STRICT_BEFORE_HEADER, STRICT_BEFORE_DECLARATION,
         )
     )
     kernel_mutant = toward_source.replace(
-        "private theorem Exec.Deriv.SourceCursor.toward_core :",
-        "private theorem Exec.Deriv.SourceCursor.toward_core_removed",
+        "theorem tried_call_item ",
+        "theorem tried_call_item_removed ",
         1,
     )
     kernel_live = any(
@@ -502,7 +485,7 @@ def negative_controls() -> list[str]:
     )
     delegation_mutant = toward_source.replace(
         TOWARD_DELEGATION,
-        TOWARD_DELEGATION.replace("toward_core", "toward_core_bypassed", 1),
+        TOWARD_DELEGATION.replace("tried_call_item", "tried_call_item_bypassed", 1),
         1,
     )
     delegation_live = any(
@@ -524,18 +507,18 @@ def negative_controls() -> list[str]:
         [(owner_only.declaration, owner_only.kind, 1)],
         owners, owner_only.module,
     )
-    collision = EXPECTED_LEGITIMATE_COLLISIONS[0]
-    collision_basename = collision["declaration"].rsplit(".", 1)[-1]
+    collision_basename = shadow_owner.declaration.rsplit(".", 1)[-1]
+    collision_decl = f"Blanc.Allowed.{collision_basename}"
     collision_errors = shadow_errors(
-        [(collision["declaration"], collision["kind"], 1),
-         (f"Blanc.Other.{collision_basename}", collision["kind"], 2)],
-        owners, collision["module"],
-        exempt={(collision["declaration"], collision["kind"])},
+        [(collision_decl, "theorem", 1),
+         (f"Blanc.Other.{collision_basename}", "theorem", 2)],
+        owners, "Blanc/CollisionProbe.lean",
+        exempt={(collision_decl, "theorem")},
     )
     collision_live = (
         len(collision_errors) == 1
         and collision_errors[0].startswith(
-            f"CORPUS-SHADOW — {collision['module']}:2:"
+            "CORPUS-SHADOW — Blanc/CollisionProbe.lean:2:"
         )
     )
     owner_module_shadow_live = any(

@@ -60,7 +60,8 @@ from pathlib import Path
 
 MANIFEST = "scripts/execution-settlement-lift-manifest.json"
 RELOCATION_MANIFEST = "scripts/jaune-exec-relocation-manifest.json"
-RELOCATED_COUNT = 197
+RELOCATED_COUNT = 76
+JAUNE_MODULE_RE = re.compile(r"Jaune/(?:[A-Za-z]+/)*[A-Za-z]+\.lean")
 DECL_KINDS = {"def", "theorem", "structure", "abbrev", "opaque", "axiom", "inductive", "class"}
 RELOCATION_KINDS = DECL_KINDS | {"lemma"}
 # Lean identifiers may carry a trailing `?` or `!`; retaining that suffix is
@@ -83,12 +84,13 @@ EXPORT_COMMAND_RE = re.compile(r"\bexport\b")
 class Mapping:
     donor: str
     common: str
+    module: str
     kind: str
 
 
 @dataclass(frozen=True)
 class Config:
-    common_module: str
+    jaune_root: str
     direct_module: str
     direct_import: str
     mappings: tuple[Mapping, ...]
@@ -245,11 +247,11 @@ def read_config(root: Path) -> Config:
     except json.JSONDecodeError as exc:
         raise ValueError(f"malformed manifest {MANIFEST}: {exc.msg}") from exc
     if not isinstance(value, dict) or set(value) != {
-        "schema", "commonModule", "requiredDirectImport", "mappings"
+        "schema", "jauneRoot", "requiredDirectImport", "mappings"
     }:
-        raise ValueError("manifest must contain exactly schema/commonModule/requiredDirectImport/mappings")
-    if value["schema"] != 4 or not isinstance(value["commonModule"], str) or not value["commonModule"]:
-        raise ValueError("manifest has unsupported schema or invalid module paths")
+        raise ValueError("manifest must contain exactly schema/jauneRoot/requiredDirectImport/mappings")
+    if value["schema"] != 5 or value["jauneRoot"] != ".lake/packages/jaune":
+        raise ValueError("manifest has unsupported schema or invalid Jaune root")
     direct = value["requiredDirectImport"]
     if not isinstance(direct, dict) or set(direct) != {"module", "import"} or not all(isinstance(direct[k], str) and direct[k] for k in direct):
         raise ValueError("manifest requiredDirectImport must contain exactly nonempty module/import")
@@ -258,17 +260,19 @@ def read_config(root: Path) -> Config:
         raise ValueError("manifest must contain exactly 14 mappings")
     mappings: list[Mapping] = []
     for index, row in enumerate(rows, 1):
-        if not isinstance(row, dict) or set(row) != {"donor", "common", "kind"}:
-            raise ValueError(f"manifest mapping {index} must contain exactly donor/common/kind")
-        donor, common, kind = row["donor"], row["common"], row["kind"]
-        if not all(isinstance(x, str) and x for x in (donor, common, kind)) or kind not in DECL_KINDS:
-            raise ValueError(f"manifest mapping {index} has invalid donor/common/kind")
+        if not isinstance(row, dict) or set(row) != {"donor", "common", "module", "kind"}:
+            raise ValueError(f"manifest mapping {index} must contain exactly donor/common/module/kind")
+        donor, common, module, kind = row["donor"], row["common"], row["module"], row["kind"]
+        if (not all(isinstance(x, str) and x for x in (donor, common, module, kind))
+                or not JAUNE_MODULE_RE.fullmatch(module)
+                or kind not in DECL_KINDS):
+            raise ValueError(f"manifest mapping {index} has invalid donor/common/module/kind")
         if not donor.startswith("Blanc.Weth10.") or not common.startswith("Jaune."):
             raise ValueError(f"manifest mapping {index} has invalid ownership prefixes")
-        mappings.append(Mapping(donor, common, kind))
+        mappings.append(Mapping(donor, common, module, kind))
     if len({row.donor for row in mappings}) != len(mappings) or len({row.common for row in mappings}) != len(mappings):
         raise ValueError("manifest mappings must have unique donor and common names")
-    return Config(value["commonModule"], direct["module"], direct["import"], tuple(mappings))
+    return Config(value["jauneRoot"], direct["module"], direct["import"], tuple(mappings))
 
 
 RELOCATION_DECL_RE = re.compile(
@@ -330,7 +334,7 @@ def read_relocation(root: Path) -> tuple[str, tuple[Relocated, ...]]:
         raise ValueError(f"malformed manifest {RELOCATION_MANIFEST}: {exc.msg}") from exc
     if not isinstance(value, dict) or set(value) != {"schema", "source", "jauneRoot", "declarations"}:
         raise ValueError(f"{RELOCATION_MANIFEST} must contain exactly schema/source/jauneRoot/declarations")
-    if value["schema"] != 1 or value["jauneRoot"] != ".lake/packages/jaune":
+    if value["schema"] != 2 or value["jauneRoot"] != ".lake/packages/jaune":
         raise ValueError(f"{RELOCATION_MANIFEST} has an unsupported schema or Jaune root")
     rows = value["declarations"]
     if not isinstance(rows, list) or len(rows) != RELOCATED_COUNT:
@@ -341,7 +345,7 @@ def read_relocation(root: Path) -> tuple[str, tuple[Relocated, ...]]:
             raise ValueError(f"{RELOCATION_MANIFEST} row {index} has unexpected fields")
         jaune, blanc, module, kind = row["jaune"], row["blanc"], row["module"], row["kind"]
         if (not isinstance(jaune, str) or not jaune.startswith("Jaune.") or blanc != "Blanc." + jaune[len("Jaune."):]
-                or not isinstance(module, str) or not re.fullmatch(r"Jaune/[A-Za-z]+\.lean", module)
+                or not isinstance(module, str) or not JAUNE_MODULE_RE.fullmatch(module)
                 or kind not in RELOCATION_KINDS):
             raise ValueError(f"{RELOCATION_MANIFEST} row {index} is malformed")
         out.append(Relocated(jaune, blanc, module))
@@ -389,17 +393,22 @@ def relocation_audit(root: Path) -> list[str]:
 def audit(root: Path) -> list[str]:
     try:
         config = read_config(root)
-        common_path = root / config.common_module
-        if not common_path.is_file():
-            return [f"SETUP — extraction ownership: common module missing: {config.common_module}"]
-        actual = declarations(common_path)
         errors: list[str] = []
+        by_module: dict[str, list[Mapping]] = {}
         for row in config.mappings:
-            got = actual.get(row.common)
-            if got is None:
-                errors.append(f"COMMON-MISSING — {row.common} is not declared in {config.common_module}")
-            elif got[0] != row.kind:
-                errors.append(f"COMMON-KIND-MISMATCH — {row.common} is {got[0]}, manifest requires {row.kind}")
+            by_module.setdefault(row.module, []).append(row)
+        for module, rows in sorted(by_module.items()):
+            common_rel = f"{config.jaune_root}/{module}"
+            common_path = root / common_rel
+            if not common_path.is_file():
+                return [f"SETUP — extraction ownership: common module missing: {common_rel}"]
+            actual = declarations(common_path)
+            for row in rows:
+                got = actual.get(row.common)
+                if got is None:
+                    errors.append(f"COMMON-MISSING — {row.common} is not declared in {common_rel}")
+                elif got[0] != row.kind:
+                    errors.append(f"COMMON-KIND-MISMATCH — {row.common} is {got[0]}, manifest requires {row.kind}")
         donors = {row.donor for row in config.mappings}
         blanc_files = sorted((root / "Blanc").rglob("*.lean"))
         if (root / "Blanc.lean").is_file():
@@ -436,13 +445,13 @@ def mutate_historical_donor_survivor(root: Path) -> None:
     )
 
 
-COMMON_MODULE = ".lake/packages/jaune/Jaune/ExecSettlement.lean"
+COMMON_MODULE = ".lake/packages/jaune/Jaune/FrameRun/Basic.lean"
 
 
 def mutate_common_missing(root: Path) -> None:
     path = root / COMMON_MODULE
     text = path.read_text(encoding="utf-8")
-    old = "def Execution.commits"
+    old = "def Frame.settlementCommits"
     if text.count(old) != 1:
         raise ValueError(f"negative control could not uniquely find {old}")
     path.write_text(text.replace(old, "def executionSettlementControlMissing", 1), encoding="utf-8")
@@ -451,48 +460,45 @@ def mutate_common_missing(root: Path) -> None:
 def mutate_common_kind_mismatch(root: Path) -> None:
     path = root / COMMON_MODULE
     text = path.read_text(encoding="utf-8")
-    old = "def Execution.commits"
+    old = "def Frame.settlementCommits"
     if text.count(old) != 1:
         raise ValueError(f"negative control could not uniquely find {old}")
-    path.write_text(text.replace(old, "theorem Execution.commits", 1), encoding="utf-8")
+    path.write_text(text.replace(old, "theorem Frame.settlementCommits", 1), encoding="utf-8")
 
 
 def mutate_relocated_leftover(root: Path) -> None:
-    path = root / "Blanc/Semantics.lean"
-    text = path.read_text(encoding="utf-8")
-    old = "\nend Blanc"
-    if not text.endswith(old + "\n") and not text.endswith(old):
-        raise ValueError("negative control could not find the end of Blanc/Semantics.lean")
-    cut = text.rindex(old)
-    path.write_text(
-        text[:cut] + "\n\ntheorem Exec.halt_inv : True := trivial\n" + text[cut:],
-        encoding="utf-8",
-    )
+    path = root / "Blanc/Chain/MainnetForks.lean"
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(
+            "\nnamespace Blanc\n"
+            "def Frame.settlementCommits : Bool := false\n"
+            "end Blanc\n"
+        )
 
 
 def mutate_relocated_disconnected(root: Path) -> None:
-    path = root / "Blanc/CommonCore.lean"
+    path = root / "Blanc/CodeTrie.lean"
     with path.open("a", encoding="utf-8") as handle:
         handle.write(
             "\nnamespace Jaune\n"
-            "def Exec.Deriv.Fa : Prop := True\n"
+            "def Frame.settlementCommits : Bool := false\n"
             "end Jaune\n"
         )
 
 
 def mutate_relocated_missing(root: Path) -> None:
-    path = root / ".lake/packages/jaune/Jaune/Exec.lean"
+    path = root / ".lake/packages/jaune/Jaune/FrameRun/Adequacy.lean"
     text = path.read_text(encoding="utf-8")
-    old = "lemma exec_iff_exec_eq"
+    old = "theorem _root_.Jaune.Frame.run_iff"
     if text.count(old) != 1:
         raise ValueError(f"negative control could not uniquely find {old}")
-    path.write_text(text.replace(old, "lemma execControlRenamed", 1), encoding="utf-8")
+    path.write_text(text.replace(old, "theorem _root_.Jaune.Frame.execControlRenamed", 1), encoding="utf-8")
 
 
 def mutate_direct_import_missing(root: Path) -> None:
-    path = root / "Blanc/ExecutionSettlement.lean"
+    path = root / "Blanc/Lift/GasReach.lean"
     text = path.read_text(encoding="utf-8")
-    old = "import Jaune.ExecSettlement"
+    old = "import Jaune.FrameRun.Basic"
     if text.count(old) != 1:
         raise ValueError(f"negative control could not uniquely find {old}")
     path.write_text(text.replace(old, "-- removed by extraction-audit negative control", 1), encoding="utf-8")
@@ -613,9 +619,9 @@ def main() -> int:
                 print(control)
             print(f"REGRESSION — extraction ownership: {len(controls)} negative control(s) failed")
             return 1
-        print("OK — extraction ownership: 14/14 common declarations present with manifest kinds; no exact historical donor declaration in the all-Blanc corpus (alias/export-created names not audited); Blanc/ExecutionSettlement.lean directly imports Jaune.ExecSettlement; 197/197 relocated declarations owned by Jaune only; 8/8 negative controls live")
+        print("OK — extraction ownership: 14/14 common declarations present with manifest kinds; no exact historical donor declaration in the all-Blanc corpus (alias/export-created names not audited); Blanc/Lift/GasReach.lean directly imports Jaune.FrameRun.Basic; 76/76 relocated declarations owned by Jaune only; 8/8 negative controls live")
     else:
-        print("OK — extraction ownership: 14/14 common declarations present with manifest kinds; no exact historical donor declaration in the all-Blanc corpus (alias/export-created names not audited); Blanc/ExecutionSettlement.lean directly imports Jaune.ExecSettlement; 197/197 relocated declarations owned by Jaune only")
+        print("OK — extraction ownership: 14/14 common declarations present with manifest kinds; no exact historical donor declaration in the all-Blanc corpus (alias/export-created names not audited); Blanc/Lift/GasReach.lean directly imports Jaune.FrameRun.Basic; 76/76 relocated declarations owned by Jaune only")
     return 0
 
 

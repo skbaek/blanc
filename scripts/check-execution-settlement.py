@@ -22,8 +22,8 @@ private theorem rawCommitMutant_prunes (w : Fixture) :
 """
 RAW_ROOT_MUTANT = r"""
 private theorem settlementFilteredRawFrameRootsMutant (w : Fixture) :
-    Exec.rawFrameRoots w.run =
-      w.root :: Exec.rawFrameDescendants w.next := by
+    Frame.Run.frames w.run =
+      w.root :: ranNodes w.next := by
   rfl
 """
 REQUIRED_POSITIVE_THEOREMS = {
@@ -121,7 +121,7 @@ def main() -> int:
     evidence = mutant.stdout + mutant.stderr
     if mutant.returncode == 0:
         return fail("raw-commit mutant unexpectedly compiled", mutant)
-    if "unsolved goals" not in evidence or "Exec.Frame.ofRun" not in evidence:
+    if "unsolved goals" not in evidence or "rawCommittedDescendantFrames" not in evidence:
         return fail("raw-commit mutant failed for an unexpected reason", mutant)
 
     raw_root_evidence = raw_root_mutant.stdout + raw_root_mutant.stderr
@@ -137,8 +137,8 @@ def main() -> int:
         )
 
     print(
-        "OK — execution settlement: concrete Exec.runOk CREATE rollback fixture "
-        "is live; rawFrameRoots retains while settlement traversal prunes; "
+        "OK — execution settlement: concrete Frame.Run.callRan CREATE rollback fixture "
+        "is live; Frame.Run.frames retains while settlement traversal prunes; "
         "3 required positive proofs + deletion control; 2 mutants retain the "
         "storage-writing child"
     )
