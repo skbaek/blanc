@@ -113,9 +113,9 @@ theorem CarryHypsW.rebase {hist : History} {run : List Item} {read : World} {t :
     intro m i a member runs
     have q := h.conduct m i a member runs
     refine ⟨fun ok may => q.1 ok (wk.2.2.2 _ (h.callers m i a member runs) may), fun ok sent => ?_, ?_⟩
-    · rw [wk.1] at sent
-      exact q.2.1 ok sent
-    · rw [wk.1]
+    · exact q.2.1 ok (sent.trans wk.1)
+    · have owner : Lp.ownerAt s.state t = Lp.ownerAt read.state t := wk.1
+      rw [owner]
       exact q.2.2
   noZero := h.noZero
   callers := fun m i a member runs => (wk.slotsApart_iff _ run).mpr (h.callers m i a member runs)
@@ -359,15 +359,13 @@ namespace Blanc.V4.Headline
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof
 
-/-- **The one conduct premise gives integrity's, all of it** (`v4_conduct_gives_kept`). By
-induction on the blocks after the reading, the kept carry (`blockKeptCarry`, with W1 and W2
-proved) takes the invariant from each block's end to the next and keeps every call of the block
-relative to its own start, which is `KeptBy`; the signature part is the one premise's part 3, and
-the zero-address part is a premise. -/
-theorem v4_conduct_gives_kept_proved : v4_conduct_gives_kept := by
-  intro hist freshAt posmFreshAt readAt t readIn readState forks placed observed quiet noZero slots callers
-  let read := stateWorld readState
-  have existing : ExistsAtBlockEnd hist readAt t read := ⟨⟨readIn, rfl⟩, observed⟩
+private theorem keptAfter_of_read {hist : History} {freshAt posmFreshAt readAt : Nat} {t : U256}
+    (read : World) (forks : UnderManagerForks hist)
+    (placed : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
+    (existing : ExistsAtBlockEnd hist readAt t read) (quiet : OwnersSideQuietAfter hist readAt read t)
+    (noZero : ∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk))
+    (slots : WithdrawalSlotsApart hist read t (Lp.owner read t) [])
+    (callers : CallersSlotsApart hist readAt read t) : KeptAfter hist readAt t read.state := by
   have runs := codeStaysStatement posmDelegatesToSelf hist freshAt posmFreshAt readAt forks placed
     (posmCodeHeldStatement hist freshAt posmFreshAt readAt forks placed)
   have callsBack := managerCallbackStatement hist freshAt posmFreshAt readAt forks placed
@@ -389,6 +387,8 @@ theorem v4_conduct_gives_kept_proved : v4_conduct_gives_kept := by
     induction later, le using Nat.le_induction with
     | base =>
       intro inHist
+      obtain ⟨_, eq⟩ := existing.1
+      rw [← eq]
       exact integrityInv_read hist read t
     | succ n le ih =>
       intro inHist
@@ -398,5 +398,15 @@ theorem v4_conduct_gives_kept_proved : v4_conduct_gives_kept := by
   obtain ⟨j, inHist, le, rfl⟩ := exists_getElem_of_mem_drop member
   obtain ⟨n, rfl⟩ : ∃ n, j = n + 1 := ⟨j - 1, by omega⟩
   exact keptBy_of_kSeen (step n inHist (by omega) (all n (by omega) (Nat.lt_of_succ_lt inHist))).2
+
+/-- **The one conduct premise gives integrity's, all of it** (`v4_conduct_gives_kept`). By
+induction on the blocks after the reading, the kept carry (`blockKeptCarry`, with W1 and W2
+proved) takes the invariant from each block's end to the next and keeps every call of the block
+relative to its own start, which is `KeptBy`; the signature part is the one premise's part 3, and
+the zero-address part is a premise. -/
+theorem v4_conduct_gives_kept_proved : v4_conduct_gives_kept := by
+  intro hist freshAt posmFreshAt readAt t readIn readState forks placed observed quiet noZero slots callers
+  exact keptAfter_of_read (t := t) (stateWorld readState) forks placed
+    ⟨⟨readIn, rfl⟩, observed⟩ quiet noZero slots callers
 
 end Blanc.V4.Headline

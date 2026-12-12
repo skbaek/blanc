@@ -181,7 +181,7 @@ theorem momentsThrough_momentChain {hist : History} (forks : UnderManagerForks h
   obtain ⟨-, callChain⟩ := seededRoot_opChain preApart' rootOK
     (attempt_hashedAmong _ fun x member => List.mem_append_right _ member) entry rootCode
     (relOn_of_storageUnchanged toCheckpoint booksLanding) idListed
-  have callChain' := callChain.prependQuiet (.of_storageUnchanged toCheckpoint)
+  have callChain' := callChain.prependQuiet (w₀ := landing.world) (.of_storageUnchanged toCheckpoint)
   -- Joined.
   have joined := histChain'.append
     (MomentChain.ofOpChain (soFarChain.append callChain'))

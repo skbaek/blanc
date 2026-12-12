@@ -145,7 +145,7 @@ theorem spacing_ne_zero_at_call {hist : History} {freshAt posmFreshAt : Nat} {he
     (posmLanding_rootCode forks posmFresh landing).1 triedIn ranCode outside apart
   intro zero
   have key : (Lp.position c.made.call.start held.t).key.tickSpacing.val = 0 := by
-    change (Lp.poolKey c.made.call.start held.t).tickSpacing.val = 0
+    change (Lp.poolKeyAt c.made.call.start.state held.t).tickSpacing.val = 0
     rw [heldAs.2.2.1]
     exact zero
   have none := (relOn_zeroSpacing_words related key listed).2
