@@ -2011,6 +2011,23 @@ For native deletion and code preservation, [CodeHistorySchedule.lean](../Blanc/C
 and [CodeHistoryNoDeletion.lean](../Blanc/Chain/CodeHistoryNoDeletion.lean) track the pending set through
 steps and nested frame settlement. [CodeHistoryEffects.lean](../Blanc/Chain/CodeHistoryEffects.lean)
 and [CodeHistoryBody.lean](../Blanc/Chain/CodeHistoryBody.lean) carry it through actual top-level and body operations.
+[`PlaceCarry.stepRecorded_root_deletions`](../Blanc/Chain/RootDeletion.lean) identifies the
+operation's deletion set with `settledDeleting root` for its actual interpreter root under rules
+without state gas. This lets an exclusion proved for the operation discharge the corresponding
+root exclusion.
+
+For an account with nonempty ordinary code on a `CodePersistsFork`, use
+[`Blanc/Chain/BodyStorageCarry.lean`](../Blanc/Chain/BodyStorageCarry.lean).
+`op_account_settled_cancun` gives code preservation and storage agreement with the
+settled root, or with the starting state when the operation enters no root.
+`body_storage_carry` takes a property of `wordsOf` at the starting state and
+its preservation from checkpoint to settlement at each recorded root, given
+`RootCodeAt` and the property at that checkpoint. It gives the original code
+and the property at the final state, and both root premises at every checkpoint.
+Use `block_storage_carry` for an accepted block and
+`body_storage_carry_joined` for two consecutive schedules, such as the
+pre-execution calls and earlier transactions of a block in progress.
+
 [CodeHistoryEventOrder.lean](../Blanc/Chain/CodeHistoryEventOrder.lean) locates an indexed cut inside
 concatenated event lists. [SegmentScanSites.lean](../Blanc/Chain/SegmentScanSites.lean) locates the
 new scan entry at a spawning visit and the marker closed at its successor.
@@ -2928,6 +2945,11 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   gives `MoveOK.of_words` for a rule book that reads only the token's own storage.
   `SpineMoveRules.movesFrom` lifts the rules at each token store to the moves of a
   committed frame and relates the last move world to the frame's successful exit.
+- [`Blanc/Uniswap/V4/Proof/RulesAtRoot.lean`](../Blanc/Uniswap/V4/Proof/RulesAtRoot.lean)
+  gives `RulesOver.of_call` for one call from its inner moves, agreement of the token's words
+  on return, and the transfer and balance-query rules for the call and its children.
+  `RulesOver.of_executionDid` takes the move and call rules of a committing root's frame
+  and gives `RulesOver` for the whole root, including rollback when the root fails.
 - [`Blanc/Chain/MappingWords.lean`](../Blanc/Chain/MappingWords.lean) gives the digest of a mapping entry at offset zero (`hashSlot_zero`) and the 64-byte length of an address mapping preimage (`mapPre_length`).
 - [`Blanc/Lift/WordStore.lean`](../Blanc/Lift/WordStore.lean) reads the changed slot and all other words from one persistent store via `WordStore.of_sstore`. The lemma `mapPre_addr_eq` recovers an address from equality of mapping preimages.
 - [`Blanc/Lift/BinaryDispatch.lean`](../Blanc/Lift/BinaryDispatch.lean) checks binary Solidity selector trees, including nonpayable entry, short calldata, and cuts. `BinaryDispatch.Search.toHandler` carries the entry world, selector stack and initialized memory to the selected body. `Search.quiet` verifies the complementary selectors against a closed storage-preserving mask. `verify` checks both arms of every ordering test.
@@ -4856,6 +4878,12 @@ expansion.
 
 ### T3. The wrapper is a transaction and the fact is about an installed contract
 
+For the destination of a prepared transaction, use
+[`Blanc/Chain/RootTarget.lean`](../Blanc/Chain/RootTarget.lean).
+`Blanc.Chain.transaction_prepared_target` shows that a prepared call's
+message target is its recipient under `stateGas = none`, including when
+EIP-7702 supplies code from a delegate address.
+
 Use
 [`Blanc/ExecutionTransactionEffects.lean`](../Blanc/ExecutionTransactionEffects.lean):
 
@@ -5138,6 +5166,12 @@ Use
   arbitrary installed contract invariant through the wrapper.
 
 ### T5. The wrapper is a block body and the fact is about an installed contract
+
+`Blanc.Chain.body_recorded_target` from
+[`Blanc/Chain/RootTarget.lean`](../Blanc/Chain/RootTarget.lean)
+shows that every recorded root of call kind targets its recipient under
+`stateGas = none`. It covers transactions, system calls and request calls,
+including blocks still in progress.
 
 For proof-of-work reward credits, use
 [`Blanc/ExecutionRewardCredits.lean`](../Blanc/ExecutionRewardCredits.lean).
