@@ -2,6 +2,7 @@ import Blanc.Chain.CodelessRun
 import Blanc.Chain.CodeHistoryRoute
 import Blanc.Chain.CallEntryWarm
 import Blanc.Chain.DelegateSpine
+import Blanc.Chain.SpineMembership
 
 /-!
 # A frame whose caller runs no code is its root's own frame, or delegated from it
@@ -63,9 +64,8 @@ theorem eventsFrom_codeless_caller {a : Address} {r : Frame.Running} {out : Exce
       ((∃ x ∈ Frame.Run.spine t, x.start.getOp = some (.next (.message .delegatecall))) ∧
         r.context.caller = a ∧ r.context.recipient = v.node.start.context.recipient) := by
   have hhead : Frame.Run.Event.visit (headVisit t path kept fs enc) ∈
-      Frame.Run.eventsFrom t path kept fs enc counter := by
-    unfold headVisit
-    cases t <;> rw [Frame.Run.eventsFrom] <;> simp
+      Frame.Run.eventsFrom t path kept fs enc counter :=
+    head_visit_mem t path kept fs enc counter
   have own : r.context.recipient = a → r.context.code.size = 0 :=
     hempty _ hhead
   -- a child spawned at `r` whose caller is `a` is a delegated child
@@ -183,8 +183,7 @@ def rootVisit (root : TopLevel.Execution) : Frame.Run.Visit :=
 
 theorem rootVisit_mem (root : TopLevel.Execution) : rootVisit root ∈ root.run.visits := by
   refine List.mem_filterMap.mpr ⟨Frame.Run.Event.visit (rootVisit root), ?_, rfl⟩
-  unfold rootVisit headVisit Frame.Run.events
-  cases root.run <;> rw [Frame.Run.eventsFrom] <;> simp
+  exact head_visit_mem root.run [] true true [] 0
 
 /-- **A frame of a root whose caller is `a` is the root's own frame, or delegated from it**, if
 every frame of the root running as `a` runs empty code: the root's own frame then has caller `a`,

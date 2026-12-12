@@ -1,6 +1,7 @@
 import Blanc.Chain.PlaceHistory
 import Blanc.Chain.PlaceVisits
 import Blanc.Chain.RunFacts
+import Blanc.Chain.SpineMembership
 
 /-!
 # The place carry over a range of blocks, and the frames a root visits
@@ -35,13 +36,6 @@ theorem childNode?_spawn {n G : Frame.Run.Node} (h : childNode? n = some G) :
   | callRanEnd hs he ct hres =>
     cases h
     exact ⟨_, _, _, hs, he⟩
-
-private theorem head_mem {r : Frame.Running} {out : Except Fault Frame.Exit}
-    (t : Frame.Run r (.exit out)) (path : List Nat) (kept fs : Bool) (enc : List CallContext)
-    (counter : Nat) :
-    Frame.Run.Event.visit ⟨⟨r, out, t⟩, path, kept, fs, enc⟩ ∈
-      Frame.Run.eventsFrom t path kept fs enc counter := by
-  cases t <;> rw [Frame.Run.eventsFrom] <;> exact List.mem_cons_self
 
 /-- **A spine node's child is a frame-start visit of the run.** -/
 theorem spine_child_visit {r : Frame.Running} {out : Except Fault Frame.Exit}
@@ -79,7 +73,7 @@ theorem spine_child_visit {r : Frame.Running} {out : Except Fault Frame.Exit}
     rcases List.mem_cons.mp hn with rfl | hn
     · cases hG
       rw [Frame.Run.eventsFrom]
-      exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (head_mem ct _ _ _ _ _)), rfl, rfl⟩
+      exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (head_visit_mem ct _ _ _ _ _)), rfl, rfl⟩
     · obtain ⟨u, hu, h⟩ := spine_child_visit rest path kept false enc (counter + 1) hn hG
       refine ⟨u, ?_, h⟩
       rw [Frame.Run.eventsFrom]
@@ -89,7 +83,7 @@ theorem spine_child_visit {r : Frame.Running} {out : Except Fault Frame.Exit}
     subst hn
     cases hG
     rw [Frame.Run.eventsFrom]
-    exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (head_mem ct _ _ _ _ _)), rfl, rfl⟩
+    exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (head_visit_mem ct _ _ _ _ _)), rfl, rfl⟩
 
 /-- **A spine node's child was made by a call among the run's calls**, sited at the node. -/
 theorem spine_child_call {r : Frame.Running} {out : Except Fault Frame.Exit}

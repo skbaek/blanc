@@ -263,7 +263,7 @@ theorem run_bare {a : Address} {n : Nat} {r : Frame.Running} {e : Frame.Run.End}
           (tried run) st.world → x ∈ everywhere (tried (Frame.Run.callRan hs he run hres rest)) := by
       intro x hx
       rw [tried]
-      simp only [everywhere, List.mem_cons, List.mem_append, reduceCtorEq, false_or]
+      simp only [everywhere, List.mem_cons, List.mem_append]
       rcases hx with hx | hx | hx
       · exact .inr (.inr (.inl hx))
       · exact .inr (.inr (.inr hx))
@@ -382,7 +382,7 @@ theorem eventsFrom_bare_code {a : Address} {n : Nat} {r : Frame.Running} {out : 
             (tried run) st.world → x ∈ everywhere (tried (Frame.Run.callRan hs he run hres rest)) := by
         intro x hx
         rw [tried]
-        simp only [everywhere, List.mem_cons, List.mem_append, reduceCtorEq, false_or]
+        simp only [everywhere, List.mem_cons, List.mem_append]
         rcases hx with hx | hx | hx
         · exact .inr (.inr (.inl hx))
         · exact .inr (.inr (.inr hx))
@@ -412,8 +412,7 @@ theorem eventsFrom_bare_code {a : Address} {n : Nat} {r : Frame.Running} {out : 
         · cases here
         · have hst := run_bare (Frame.Run.callRan hs he run hres (.stop ⟨pc, r.context, st⟩)) legacy
             hpre hra h hsd (hnc.mono fun x hx => by
-              simp only [tried, everywhere, List.mem_cons, List.mem_append, List.not_mem_nil,
-                or_false, List.append_nil] at hx
+              simp only [tried, everywhere, List.mem_cons, List.append_nil] at hx
               rcases hx with hx | hx | hx
               · rw [hx, tried]
                 simp only [everywhere, List.mem_cons, true_or]
@@ -437,8 +436,7 @@ theorem eventsFrom_bare_code {a : Address} {n : Nat} {r : Frame.Running} {out : 
             x ∈ everywhere (tried (Frame.Run.callRanEnd hs he run hres)) := by
           intro x hx
           rw [tried]
-          simp only [everywhere, List.mem_cons, List.mem_append, reduceCtorEq, false_or,
-            List.append_nil]
+          simp only [everywhere, List.mem_cons, List.append_nil]
           rcases hx with hx | hx
           · exact .inr (.inr hx)
           · exact .inr (.inl hx)
