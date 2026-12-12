@@ -54,7 +54,7 @@ theorem routed_child (P : UsdcRootInputs S T root)
         (P.memberCodes.not_designator t h) sp)).trans (site t h)
     obtain ⟨a, ha, code⟩ := frm.2.1 owner
     rcases List.mem_cons.mp ha with rfl | member
-    · obtain ⟨-, same, g, rest, stack⟩ :=
+    · obtain ⟨-, same, -, g, rest, stack⟩ :=
         (proxy_frame (code.trans P.proxyOf) fresh x hx).2.2.2.2 delegate
       obtain ⟨t, ht, slot⟩ := start.1
       have entry : implW F.start.context F.start.state.world = t.toU256 := by
