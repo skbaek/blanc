@@ -526,16 +526,14 @@ theorem success_child_finished {x : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpaw
       Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩)⟩
   | _ => simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, reduceCtorEq] at hsp
 
-/-- **With (M): a proxy frame selecting an admin function finishes only for the admin.** The
-implementation word at entry is `t`, a precompile under no fork's rules, whose code at entry is no
-delegation designator; and no frame entered fresh running
-`t`'s code at the call finishes on an admin selector. Then the caller is the admin word read at
-entry. -/
-theorem proxy_caller_admin {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+/-- **With (M): a proxy frame selecting an admin function finishes only for the admin**, with the
+implementation `t` no precompile under the frame's own fork (`proxy_caller_admin` asks it under
+every rule set). -/
+theorem proxy_caller_admin_at {F : Frame.Run.Node} (hcode : F.start.context.code = code)
     (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
     (hsel : AdminSelector F.start.context) (fin : Frame.rawFinished F.exit = true) {t : Address}
     (himpl : implW F.start.context F.start.state.world = t.toU256)
-    (notPre : ∀ rules : ForkRules, ¬ rules.isPrecompile t)
+    (notPre : ¬ F.start.context.block.rules.isPrecompile t)
     (hnd : ¬ isValidDelegation (F.start.state.world.state.getCode t))
     (miss : ∀ G : Frame.Run.Node, G.start.Entered →
       G.start.context.code = F.start.state.world.state.getCode t → AdminSelector G.start.context →
@@ -558,7 +556,9 @@ theorem proxy_caller_admin {F : Frame.Run.Node} (hcode : F.start.context.code = 
   obtain ⟨G, p, pc, hG, hstep, henter, hfinG⟩ := success_child_finished hsp ⟨_, _, _, _, _, _, hres⟩
     fun p pc hs a ha _ => by
       rw [Option.some.inj (ha.symm.trans (codeAddr p pc hs))]
-      exact notPre _
+      obtain ⟨_, hm⟩ := step_spawn_message hs
+      rw [(MessageOp.step_spawn_context hm).1, hcx]
+      exact notPre
   have hentG : G.start.Entered := by
     obtain ⟨u, hu, hfs, rfl⟩ := Blanc.Chain.PlaceCarry.visitIn_child (Blanc.Chain.PlaceCarry.visitIn_self F) hx hG
     exact Frame.Run.visits_entered F.run hent hu hfs
@@ -587,5 +587,22 @@ theorem proxy_caller_admin {F : Frame.Run.Node} (hcode : F.start.context.code = 
     rw [hctxG, hcodeG t (codeAddr _ _ hstep), hwx]
   rw [miss G hentG hcodeG' hselG] at hfinG
   cases hfinG
+
+/-- **With (M): a proxy frame selecting an admin function finishes only for the admin.** The
+implementation word at entry is `t`, a precompile under no fork's rules, whose code at entry is no
+delegation designator; and no frame entered fresh running
+`t`'s code at the call finishes on an admin selector. Then the caller is the admin word read at
+entry. -/
+theorem proxy_caller_admin {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
+    (hsel : AdminSelector F.start.context) (fin : Frame.rawFinished F.exit = true) {t : Address}
+    (himpl : implW F.start.context F.start.state.world = t.toU256)
+    (notPre : ∀ rules : ForkRules, ¬ rules.isPrecompile t)
+    (hnd : ¬ isValidDelegation (F.start.state.world.state.getCode t))
+    (miss : ∀ G : Frame.Run.Node, G.start.Entered →
+      G.start.context.code = F.start.state.world.state.getCode t → AdminSelector G.start.context →
+      Frame.rawFinished G.exit = false) :
+    F.start.context.caller.toU256 = admW F.start.context F.start.state.world &&& mask160 :=
+  proxy_caller_admin_at hcode hent rules hsel fin himpl (notPre _) hnd miss
 
 end Blanc.V4.Usdc.ProxySuccess
