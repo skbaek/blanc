@@ -1,4 +1,6 @@
+import Blanc.Uniswap.V4.Usdc.UpgraderConductV2Call
 import Blanc.Uniswap.V4.Usdc.UpgraderConductV2_1Call
+import Blanc.Uniswap.V4.Usdc.UpgraderConductV2_2Call
 import AxiomAudit
 
 /-! # Trust checks for the upgrader call reports -/
@@ -10,4 +12,11 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Usdc.UpgraderConduct.upgraderV2_1_callConduct
+  [propext, Classical.choice, Quot.sound]
+
+
+#expect_axioms Blanc.V4.Usdc.UpgraderConduct.upgraderV2_callConduct
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.UpgraderConduct.upgraderV2_2_callConduct
   [propext, Classical.choice, Quot.sound]
