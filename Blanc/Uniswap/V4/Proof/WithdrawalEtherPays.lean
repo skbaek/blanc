@@ -62,7 +62,7 @@ theorem etherPaysOut_of_plain_entry {execution : TopLevel.Execution} {r : Addres
   obtain ⟨⟨ctx, hcaller, hrec, -, hk⟩, ⟨htarget, -⟩, -, -⟩ := hcall
   -- The call is listed among what the transaction's own call tried.
   have listed : ∃ inside', Item.call c.call inside' c.after ∈ everywhere (tried execution.run) := by
-    unfold callsAmong at hc'
+    rw [contractCalls_eq, callsAmong] at hc'
     obtain ⟨item, hitem, hsome⟩ := List.mem_filterMap.mp hc'
     cases item with
     | step => cases hsome

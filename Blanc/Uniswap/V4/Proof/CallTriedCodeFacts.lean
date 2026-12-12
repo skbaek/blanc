@@ -72,8 +72,9 @@ theorem attempt_within_allTried {hist : History} (landing : BlockInProgress hist
 
 /-- **A tried call's hash list is within everything the transaction tried.** -/
 theorem callHashed_within_allTried {hist : History} (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) {c : CallTried} (member : c ∈ callsTried [] [allTried execution]) :
+    (execution : TopLevel.Execution) {c : CallTried} (member : c ∈ ownCall execution :: callsTried [] (tried execution.run)) :
     CallsWithin (callHashed landing c) (didSoFar landing ++ [allTried execution]) := by
+  rw [← callsTried_allTried] at member
   unfold callHashed
   rw [List.append_assoc]
   refine (CallsWithin.refl _).append_both (CallsWithin.append ?_ ?_)

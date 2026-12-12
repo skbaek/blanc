@@ -143,7 +143,8 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
     fun c inA out =>
       have callMem : Item.call c.call c.inside c.after ∈ everywhere [attempt execution] :=
         mem_everywhere_of_ownCalls _ (mem_of_callsAmong inA)
-      ⟨kept.1.2.2 c inA out, kept.2.2.2 c inA out, apart.2.2.2 c inA out,
+      have hit : c ∈ contractCalls [attempt execution] := by rwa [contractCalls_eq]
+      ⟨kept.1.2.2 c hit out, kept.2.2.2 c hit out, apart.2.2.2 c hit out,
         fun m i a mem => noZero.2 m i a (everywhere_inside _ callMem _ mem)⟩
   exact fun c member out => (good c member out).1
 

@@ -247,7 +247,8 @@ theorem attempt_outside_noSalt {gasFigure : Lp.GasFigure} {hist : History}
     fun c inA out =>
       have callMem : Item.call c.call c.inside c.after ∈ everywhere [attempt execution] :=
         mem_everywhere_of_ownCalls _ (mem_of_callsAmong inA)
-      ⟨quiet.2.2 c inA out, apart.2.2.2 c inA out,
+      have hit : c ∈ contractCalls [attempt execution] := by rwa [contractCalls_eq]
+      ⟨quiet.2.2 c hit out, apart.2.2.2 c hit out,
         fun m i a mem => noZero.2 m i a (everywhere_inside _ callMem _ mem)⟩
   exact fun c member out => (good c member out).2
 
@@ -350,7 +351,9 @@ theorem liquidityCall_in_tx_is_removal {gasFigure : Lp.GasFigure} {hist : Histor
         · rw [ite_eq_right ok, everywhere] at inDid
           cases inDid
     have listed : (⟨op.call, op.inside, op.after⟩ : CallMade) ∈ liquidityCallsIn (executionDid execution) :=
-      List.mem_filter.mpr ⟨mem_callsAmong_of_mem own, decide_eq_true role⟩
+      by
+        rw [liquidityCallsIn, contractCalls_eq]
+        exact List.mem_filter.mpr ⟨mem_callsAmong_of_mem own, decide_eq_true role⟩
     rw [only, List.mem_singleton] at listed
     rcases op with ⟨opCall, opInside, opAfter⟩
     rcases removal with ⟨rCall, rInside, rAfter⟩

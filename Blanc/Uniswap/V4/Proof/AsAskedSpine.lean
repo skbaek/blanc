@@ -557,7 +557,7 @@ theorem liquidityCallsIn_posm {made : Call} {inside : List Item} {after : World}
   have notMine : ¬ ByPosmToManager selModifyLiquidity made := fun h =>
     CarryFrm.manager_ne_posm (h.2.1.symm.trans posm.1)
   have ours : Lp.Ours made.message.context := .inr posm
-  unfold liquidityCallsIn liqFilter
+  rw [liquidityCallsIn, contractCalls_eq, liqFilter]
   simp only [ownCalls, ours, ite_true, List.append_nil, callsAmong, List.filterMap_cons, List.filter_cons,
     notMine, decide_false, Bool.false_eq_true, ite_false]
 

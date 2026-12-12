@@ -24,6 +24,7 @@ open Classical in
 theorem MinimaMet.kept {held : Holding} {ask : Ask} {root : CallMade}
     (met : MinimaMet held ask root.attempt) : MinimaMet held ask root.kept := by
   intro c member
+  rw [liquidityCallsIn, contractCalls_eq] at member
   obtain ⟨listed, selected⟩ := List.mem_filter.mp member
   have triedCall : ∃ d ∈ callsAmong (ownCalls [root.attempt]), d.call = c.call := by
     unfold CallMade.kept at listed
@@ -43,7 +44,7 @@ theorem MinimaMet.kept {held : Holding} {ask : Ask} {root : CallMade}
       cases tail
   obtain ⟨d, seen, same⟩ := triedCall
   have chosen : d ∈ liquidityCallsIn root.attempt := by
-    unfold liquidityCallsIn
+    rw [liquidityCallsIn, contractCalls_eq]
     exact List.mem_filter.mpr ⟨seen, by rw [same]; exact selected⟩
   have result := met d chosen
   rw [same] at result
@@ -85,7 +86,7 @@ theorem withdrawalPays_of_call_trace {hist : History} {freshAt posmFreshAt readA
     (observed : IsRun landing (Lp.withdrawalTx landing held ask choice sig) execution)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)

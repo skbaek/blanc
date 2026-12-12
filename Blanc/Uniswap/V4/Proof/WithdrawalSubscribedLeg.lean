@@ -117,9 +117,10 @@ running one of the two contracts at the top level of what a call `root` of the t
 theorem Lp.leg_ownCalls_sub_of {root : CallMade} {removal : Call} {inside : List Item}
     {after : World} (mem : Item.call removal inside after ∈ root.inside)
     (ours : Lp.Ours removal.message.context) (outer : Lp.Ours root.call.message.context) :
-    ∀ c ∈ callsAmong (ownCalls [(⟨removal, inside, after⟩ : CallMade).attempt]),
-      c ∈ callsAmong (ownCalls [root.attempt]) := by
+    ∀ c ∈ contractCalls [(⟨removal, inside, after⟩ : CallMade).attempt],
+      c ∈ contractCalls [root.attempt] := by
   classical
+  simp only [contractCalls_eq]
   refine callsAmong_sub fun i hi => ?_
   change i ∈ ownCalls [Item.call root.call (keeping Lp.Ours root.inside) root.after]
   rw [ownCalls, ite_eq_left outer, ownCalls, List.append_nil]
@@ -130,8 +131,8 @@ running one of the two contracts at the top level of a frame running one of them
 theorem Lp.leg_ownCalls_sub {execution : TopLevel.Execution} {removal : Call} {inside : List Item}
     {after : World} (mem : Item.call removal inside after ∈ tried execution.run)
     (ours : Lp.Ours removal.message.context) (outer : Lp.Ours execution.frame.message.context) :
-    ∀ c ∈ callsAmong (ownCalls [(⟨removal, inside, after⟩ : CallMade).attempt]),
-      c ∈ callsAmong (ownCalls [attempt execution]) :=
+    ∀ c ∈ contractCalls [(⟨removal, inside, after⟩ : CallMade).attempt],
+      c ∈ contractCalls [attempt execution] :=
   Lp.leg_ownCalls_sub_of (root := (ownCall execution).made) mem ours outer
 
 /-- **Every instruction a leg ran is listed in what the call it is listed in tried.** -/
@@ -159,22 +160,22 @@ section
 variable {run run' : Item}
 
 theorem TokenPaysOut.of_sub {B : RuleBook} {r : Address} {gas depth : Nat}
-    (sub : ∀ c ∈ callsAmong (ownCalls [run']), c ∈ callsAmong (ownCalls [run]))
+    (sub : ∀ c ∈ contractCalls [run'], c ∈ contractCalls [run])
     (h : TokenPaysOut B r gas depth run) : TokenPaysOut B r gas depth run' :=
   fun c hc => h c (sub c hc)
 
 theorem EtherPaysOut.of_sub {r : Address} {gas depth : Nat}
-    (sub : ∀ c ∈ callsAmong (ownCalls [run']), c ∈ callsAmong (ownCalls [run]))
+    (sub : ∀ c ∈ contractCalls [run'], c ∈ contractCalls [run])
     (h : EtherPaysOut r gas depth run) : EtherPaysOut r gas depth run' :=
   fun c hc => h c (sub c hc)
 
 theorem KeepsRulesInside.of_sub {B : RuleBook}
-    (sub : ∀ c ∈ callsAmong (ownCalls [run']), c ∈ callsAmong (ownCalls [run]))
+    (sub : ∀ c ∈ contractCalls [run'], c ∈ contractCalls [run])
     (h : KeepsRulesInside B run) : KeepsRulesInside B run' :=
   fun c hc => h c (sub c hc)
 
 theorem Lp.FirstPaysOut.of_sub {c0 : Address} {B0 B : RuleBook} {r : Address} {g d : Nat}
-    (sub : ∀ c ∈ callsAmong (ownCalls [run']), c ∈ callsAmong (ownCalls [run]))
+    (sub : ∀ c ∈ contractCalls [run'], c ∈ contractCalls [run])
     (h : Lp.FirstPaysOut c0 B0 B r g d run) : Lp.FirstPaysOut c0 B0 B r g d run' := by
   unfold Lp.FirstPaysOut at h ⊢
   split
@@ -185,7 +186,7 @@ theorem Lp.FirstPaysOut.of_sub {c0 : Address} {B0 B : RuleBook} {r : Address} {g
 
 /-- The removals among a call's own calls, for a call whose own calls are among another's. -/
 theorem liquidityCallsIn_sub
-    (sub : ∀ c ∈ callsAmong (ownCalls [run']), c ∈ callsAmong (ownCalls [run])) :
+    (sub : ∀ c ∈ contractCalls [run'], c ∈ contractCalls [run]) :
     ∀ c ∈ liquidityCallsIn run', c ∈ liquidityCallsIn run := by
   intro c hc
   unfold liquidityCallsIn at hc ⊢
@@ -193,12 +194,12 @@ theorem liquidityCallsIn_sub
   exact ⟨sub c hc.1, hc.2⟩
 
 theorem BelowLimit.of_sub {B : RuleBook}
-    (sub : ∀ c ∈ callsAmong (ownCalls [run']), c ∈ callsAmong (ownCalls [run]))
+    (sub : ∀ c ∈ contractCalls [run'], c ∈ contractCalls [run])
     (h : BelowLimit B run) : BelowLimit B run' :=
   fun c hc => h c (liquidityCallsIn_sub sub c hc)
 
 theorem MinimaMet.of_sub {held : Holding} {ask : Ask}
-    (sub : ∀ c ∈ callsAmong (ownCalls [run']), c ∈ callsAmong (ownCalls [run]))
+    (sub : ∀ c ∈ contractCalls [run'], c ∈ contractCalls [run])
     (h : MinimaMet held ask run) : MinimaMet held ask run' :=
   fun c hc => h c (liquidityCallsIn_sub sub c hc)
 

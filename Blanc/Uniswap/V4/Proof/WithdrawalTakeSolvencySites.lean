@@ -134,7 +134,7 @@ theorem TokenPaysOut.at_raw_payment {root : CallMade} {made : Call} {inside : Li
     (pays : TokenPaysOut B r gas depth root.attempt) (ours : Lp.Ours root.call.message.context)
     (outside : ¬ Lp.Ours made.message.context) (found : Item.call made inside after ∈ ownCalls root.inside) :
     TransferAnswers B r gas depth ⟨made, inside, after⟩ := by
-  have recorded := pays _ (payment_mem_withdrawalAttempt ours outside found)
+  have recorded := pays _ (by rw [contractCalls_eq]; exact payment_mem_withdrawalAttempt ours outside found)
   exact recorded
 
 /-- The recipient's promised response at a raw ETH payment, with no
@@ -144,7 +144,7 @@ theorem EtherPaysOut.at_raw_payment {root : CallMade} {made : Call} {inside : Li
     (pays : EtherPaysOut r gas depth root.attempt) (ours : Lp.Ours root.call.message.context)
     (outside : ¬ Lp.Ours made.message.context) (found : Item.call made inside after ∈ ownCalls root.inside) :
     EtherPaymentAnswers r gas depth ⟨made, inside, after⟩ := by
-  have recorded := pays _ (payment_mem_withdrawalAttempt ours outside found)
+  have recorded := pays _ (by rw [contractCalls_eq]; exact payment_mem_withdrawalAttempt ours outside found)
   exact recorded
 
 end Blanc.V4.Headline

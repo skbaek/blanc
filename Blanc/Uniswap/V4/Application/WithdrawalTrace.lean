@@ -22,7 +22,7 @@ private theorem conductFromTrace {hist : History} {readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
@@ -66,7 +66,7 @@ theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
@@ -82,7 +82,7 @@ theorem withdrawalPaysConduct_of_call_trace {hist : History} {readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)

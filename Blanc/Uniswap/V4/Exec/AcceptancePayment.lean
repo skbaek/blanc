@@ -118,7 +118,7 @@ theorem payment_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
     (observed : IsRun landing tx execution)
     (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = WidenedRequest.held.owner ∨ sentBy made = manager)

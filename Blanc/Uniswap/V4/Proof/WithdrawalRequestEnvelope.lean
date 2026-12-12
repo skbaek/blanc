@@ -34,11 +34,12 @@ private theorem committedBy_of_single (selector : Nat) {items inside : List Item
 open Classical in
 private theorem selected_kept_of_posm (selector : Nat) (root : CallMade)
     (posm : Lp.RunsPosm root.call.message.context) :
-    ((callsAmong (ownCalls [root.kept])).filter fun c => decide (ByPosmToManager selector c.call)) =
+    ((contractCalls [root.kept]).filter fun c => decide (ByPosmToManager selector c.call)) =
       committedBy selector root.inside := by
   classical
   have skip : ¬ ByPosmToManager selector root.call := fun role =>
     (by decide +kernel : Posm.addr ≠ manager) (posm.1.symm.trans role.2.1)
+  rw [contractCalls_eq]
   unfold CallMade.kept committedBy
   simp only [ownCalls, show Lp.Ours root.call.message.context from .inr posm, ↓reduceIte,
     List.append_nil, callsAmong, List.filterMap_cons, List.filter_cons, skip, decide_false,
@@ -242,7 +243,7 @@ theorem withdrawalRequest_encloses_callbackWith {Qc : List Item → Prop} {root 
   have callbackPosm : Lp.RunsPosm callback.message.context := ⟨callbackTarget, callbackCode⟩
   classical
   have selection (selector : Nat) (different : (0x48c89491 : Nat) ≠ selector) :
-      ((callsAmong (ownCalls [root.kept])).filter (fun c => decide (ByPosmToManager selector c.call))) =
+      ((contractCalls [root.kept]).filter (fun c => decide (ByPosmToManager selector c.call))) =
         committedBy selector (tried run) := by
     have unlockSkip : ¬ ByPosmToManager selector unlock := by
       intro role

@@ -163,7 +163,7 @@ noncomputable def callsTried : List Item → List Item → List CallTried
 def TriedInNext {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution) (c : CallTried) : Prop :=
   AdmittedNext landing tx admitted ∧ IsRunAs landing tx admitted execution ∧
-    c ∈ callsTried [] [allTried execution]
+    c ∈ ownCall execution :: callsTried [] (tried execution.run)
 
 /-- **No frame of account `a` is in progress where the call is made**: every instruction that a
 call still running had executed when the call was made ran as another account.
@@ -179,10 +179,14 @@ def NoFrameInProgress (a : Address) (c : CallTried) : Prop :=
 /-- The transaction's own call is one of the calls tried in it. So what holds of every call tried in
 a transaction holds of the call a withdrawal sent as a transaction is made by. -/
 theorem ownCall_tried (execution : TopLevel.Execution) :
-    ownCall execution ∈ callsTried [] [allTried execution] := by
-  unfold allTried
-  rw [callsTried]
-  exact List.mem_cons_self
+    ownCall execution ∈ ownCall execution :: callsTried [] (tried execution.run) :=
+  List.mem_cons_self
+
+/-- Enumerating the full trace gives the top-level call followed by its nested attempts. -/
+theorem callsTried_allTried (execution : TopLevel.Execution) :
+    callsTried [] [allTried execution] = ownCall execution :: callsTried [] (tried execution.run) := by
+  rw [allTried, callsTried, callsTried, List.append_nil]
+  rfl
 
 /-- **What a call did**, as far as it was kept when the call returned. -/
 noncomputable def CallMade.kept (c : CallMade) : Item :=

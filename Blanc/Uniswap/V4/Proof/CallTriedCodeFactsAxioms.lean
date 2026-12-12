@@ -3,6 +3,8 @@ import AxiomAudit
 
 /-! # Exact axiom checks of the code facts over everything the next transaction tried -/
 
+#expect_axioms Blanc.V4.Headline.callsTried_allTried [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.ownCall_tried [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.callsTried_before_within [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.attempt_within [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.attempt_within_allTried [propext, Classical.choice, Quot.sound]

@@ -397,7 +397,9 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {ask 
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
     (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
-    fun c' mem => subscriberKept c' (rsub c' mem)
+    (by
+      simp only [contractCalls_eq] at rsub
+      exact fun c' mem => subscriberKept c' (rsub c' mem))
   exact (withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
     hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh warm2 hG (Lp.modifyWithin_max _ _ _ _)

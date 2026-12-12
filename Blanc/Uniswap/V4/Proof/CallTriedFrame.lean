@@ -80,12 +80,9 @@ theorem callTried_frame {hist : History} {landing : BlockInProgress hist} {tx : 
   have rootMem : rootNode execution ∈ Frame.Run.frames execution.run := by
     rw [frames_eq_ranNodes]
     exact List.mem_cons_self
-  unfold allTried at member
-  rw [callsTried] at member
   rcases List.mem_cons.mp member with rfl | member
   · refine ⟨fun ran => (nomatch ran), fun _ => ⟨rootNode execution, rootMem, root, rfl, ?_, rfl, .inl rfl⟩⟩
     exact (Frame.enterWith_run execution.entered).2.1
-  rcases List.mem_append.mp member with member | member
   · have listed : Item.call c.made.call c.made.inside c.made.after ∈ everywhere (tried (rootNode execution).run) :=
       mem_everywhere_of_callsTried _ _ member
     obtain ⟨none, some⟩ := tried_call_frame (P := TriedFrame)
@@ -93,7 +90,5 @@ theorem callTried_frame {hist : History} {landing : BlockInProgress hist} {tx : 
     refine ⟨none, fun ran => ?_⟩
     obtain ⟨G, inFrames, frame⟩ := some ran
     exact ⟨G, inFrames, frame.holds, frame.start, frame.context, frame.inside, .inr frame⟩
-  · rw [callsTried] at member
-    cases member
 
 end Blanc.V4.Proof

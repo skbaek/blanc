@@ -334,7 +334,7 @@ theorem Lp.firstLeg_rulesOver_of_behaves {hist : History} {freshAt : Nat}
     leg ours hfork coded toStart' fun c member cOurs => ?_
   obtain ⟨c', mem', hcall, hafter, hin⟩ := Lp.ownCalls_did_prefix (root := (ownCall ⟨frame, ⟨0, frame.message.context, s⟩, ent⟩).made)
     (⟨frame, ⟨0, frame.message.context, s⟩, ent⟩ : TopLevel.Execution).run rfl P ours c member
-  have rules := inside c' mem' (by rw [hcall]; exact cOurs)
+  have rules := inside c' (by rw [contractCalls_eq]; exact mem') (by rw [hcall]; exact cOurs)
   rw [hcall, hafter, hin cOurs] at rules
   exact rules
 

@@ -72,7 +72,7 @@ open Classical in
 theorem mem_liquidityCallsIn {kept : Item} {r : CallMade} (member : r ∈ liquidityCallsIn kept) :
     ByPosmToManager selModifyLiquidity r.call ∧
       Item.call r.call r.inside r.after ∈ everywhere [kept] := by
-  unfold liquidityCallsIn at member
+  rw [liquidityCallsIn, contractCalls_eq] at member
   obtain ⟨inCalls, role⟩ := List.mem_filter.mp member
   exact ⟨of_decide_eq_true role, mem_everywhere_of_ownCalls _ (mem_of_callsAmong inCalls)⟩
 

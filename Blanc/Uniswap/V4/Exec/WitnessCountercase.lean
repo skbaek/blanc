@@ -135,7 +135,7 @@ def relayRun (σ : State) (held : Holding) (ask : Ask) :
   let tx := withdrawalTx σ (script [{ target := Posm.addr, data := req }] false) relay
   let landing ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
-  let found := (callsTriedC [] [allTried r.execution]).attach.filter fun c =>
+  let found := (ownCall r.execution :: callsTriedC [] (tried r.execution.run)).attach.filter fun c =>
     decide (c.1.made.call.message.context.calldata = req)
   match found with
   | [⟨c, hc⟩] =>

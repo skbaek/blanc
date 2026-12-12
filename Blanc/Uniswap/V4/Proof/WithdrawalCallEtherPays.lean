@@ -35,7 +35,7 @@ theorem etherPaysOut_of_plain_node {made : CallMade} {G : Frame.Run.Node} {r : A
   obtain ⟨⟨ctx, hcaller, hrec, -, hk⟩, ⟨htarget, -⟩, -, -⟩ := hcall
   -- The payment is listed among what the call's frame tried.
   have listed : ∃ inside', Item.call c.call inside' c.after ∈ everywhere (tried G.run) := by
-    unfold callsAmong at hc'
+    rw [contractCalls_eq, callsAmong] at hc'
     obtain ⟨item, hitem, hsome⟩ := List.mem_filterMap.mp hc'
     cases item with
     | step => cases hsome

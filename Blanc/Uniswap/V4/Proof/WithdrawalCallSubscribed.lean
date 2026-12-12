@@ -256,7 +256,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     have alongP := Lp.firstLeg_rulesOver_of B tokOut accOut leg ctxOurs hfork coded
       (RulesOver.nil_self B s.world) fun c' member cOurs => by
         obtain ⟨c'', mem', hcall, hafter, hin⟩ := Lp.ownCalls_did_prefix grun insideG P rootOurs c' member
-        have rules := inside c'' mem' (by rw [hcall]; exact cOurs)
+        have rules := inside c'' (by rw [contractCalls_eq]; exact mem') (by rw [hcall]; exact cOurs)
         rw [hcall, hafter, hin cOurs] at rules
         exact rules
     obtain ⟨rest, head⟩ := did_prefix_head P

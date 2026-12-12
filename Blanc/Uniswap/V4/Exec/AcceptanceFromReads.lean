@@ -34,7 +34,7 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
     (beacon : hist.now.state.getCode beaconRootsAddress = beaconRootsCode)
     (history : hist.now.state.getCode historyStorageAddress = historyStorageCode)
     (earlier : NoPositionManagerCalls (txsDid landing))
-    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+    (outside : ∀ c ∈ contractCalls [attempt execution], ¬ Lp.Ours c.call.message.context →
       NoPositionManagerCalls c.inside)
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = WidenedRequest.held.owner ∨ sentBy made = manager)

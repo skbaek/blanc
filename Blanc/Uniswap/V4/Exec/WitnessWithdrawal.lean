@@ -321,7 +321,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
     let tx := withdrawalTx σc (script [{ target := Posm.addr, data := req }] false) relay
     let landing ← IO.ofExcept ((landingOf (histOf σc)).mapError IO.userError)
     let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
-    let found := (callsTriedC [] [allTried r.execution]).attach.filter fun c =>
+    let found := (ownCall r.execution :: callsTriedC [] (tried r.execution.run)).attach.filter fun c =>
       decide (c.1.made.call.message.context.calldata = req)
     check (found.length == 1) s!"one call tried in the transaction carries the request ({found.length})"
     match found with

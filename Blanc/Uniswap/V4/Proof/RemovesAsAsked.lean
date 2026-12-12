@@ -300,7 +300,7 @@ theorem liq_listed {made : Call} {inside : List Item} {after : World} {liq : Cal
     (posm : Lp.RunsPosm made.message.context) (mem : liq ∈ liquidityCallsIn (.call made inside after))
     (toManager : liq.call.message.context.recipient = manager) :
     Item.call liq.call liq.inside liq.after ∈ everywhere inside := by
-  unfold liquidityCallsIn at mem
+  rw [liquidityCallsIn, contractCalls_eq] at mem
   obtain ⟨x, hx, hxe⟩ := List.mem_filterMap.mp (List.mem_filter.mp mem).1
   cases x with
   | step _ => cases hxe

@@ -95,7 +95,7 @@ theorem unsubscribe_keeps_tokenState {seeds listed : List Bytes} {B : RuleBook}
     have finished := settle_success_rawFinished settled
     have listedCall := payment_mem_withdrawalAttempt ours outside seen
     rw [ite_eq_left success] at listedCall
-    have rules := keeps _ listedCall outside
+    have rules := keeps _ (by rw [contractCalls_eq]; exact listedCall) outside
     change RulesOver B made.start [.call made (keeping (fun _ => False) (tried run)) w] w at rules
     rw [keeping_never_tried run (fun _ eq => by cases eq; exact finished)] at rules
     have entryWorld := Except.ok.inj (unchanged.symm.trans ((enter_call_world plain).1 running entered))
