@@ -32,7 +32,7 @@ private theorem finish (checked : Guard F v .pay) (frame : UsdcFrame mainnetCode
     · unfold sload
       rw [eq]
     · intro a
-      unfold usdcWord sload
+      unfold usdcWord
       rw [eq]
   · intro n mem y next
     rw [spine_of_parentNext_none last, List.mem_singleton] at mem

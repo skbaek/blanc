@@ -70,10 +70,10 @@ def usdcRawToken : Token where
   addr_ne_zero := by decide +kernel
   reads := [usdc]
   balance := usdcWord
-  balance_lt _ _ := by unfold usdcWord sload; exact U256.toNat_lt _
+  balance_lt _ _ := U256.toNat_lt _
   balance_local w w' same := by
     funext a
-    unfold usdcWord sload
+    unfold usdcWord usdcWordAt storageWord State.getStorage
     rw [same usdc (List.mem_singleton_self _)]
 
 /-- **USDC's balances as implementation `I` reads them**: the whole word for v1 to v2.1; the low
