@@ -33,7 +33,9 @@ termination_by xs => sizeOf xs
 
 private theorem liquidity_mem {kept : Item} {liq : CallMade} (h : liq ∈ liquidityCallsC kept) :
     Item.call liq.call liq.inside liq.after ∈ everywhere [kept] := by
-  obtain ⟨item, hm, hv⟩ := List.mem_filterMap.mp (List.mem_filter.mp h).1
+  have hcall := (List.mem_filter.mp h).1
+  rw [contractCallsC_eq, contractCalls_eq, ← ownCallsC_eq] at hcall
+  obtain ⟨item, hm, hv⟩ := List.mem_filterMap.mp hcall
   cases item with
   | step => cases hv
   | call made inside after =>

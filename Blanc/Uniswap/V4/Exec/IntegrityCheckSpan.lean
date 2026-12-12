@@ -225,39 +225,24 @@ theorem attemptItemC_eq (made : Call) (inside : List Item) (after : World) :
   unfold attemptItemC CallMade.attempt
   rw [Blanc.V4.Witness.Withdrawal.keepingC_eq inside oursB Lp.Ours oursB_iff]
 
-/-- The insides `OverWithdrawalSpan` reads from one item: those of the calls the item's own frames
-made to outside code (not the two contracts), as `ownCallsC` lists them. -/
+/-- The insides `OverWithdrawalSpan` reads from one item: those of the calls to outside code
+listed by `contractCallsC`. -/
 def spanInsidesC (attempt : Item) : List (List Item) :=
-  (ownCallsC [attempt]).filterMap fun
-    | .call made inside _ => if oursB made.message.context then none else some inside
-    | .step _ => none
+  (contractCallsC [attempt]).filterMap fun c =>
+    if oursB c.call.message.context then none else some c.inside
 
-/-- **A check over the span's insides is the span's conjunct**: every call in `callsAmong` of the
-attempt's own calls that is not one of the two contracts has an inside that passes. -/
+/-- A check over the span's insides holds for each outside call in the attempt's traversal. -/
 theorem overSpan_of_check (P : List Item → Prop) (attempt : Item)
     (hP : ∀ L ∈ spanInsidesC attempt, P L) :
-    ∀ c ∈ callsAmong (ownCalls [attempt]), ¬ Lp.Ours c.call.message.context → P c.inside := by
+    ∀ c ∈ contractCalls [attempt], ¬ Lp.Ours c.call.message.context → P c.inside := by
   intro c hc hnot
-  have hc' := hc
-  rw [← ownCallsC_eq] at hc'
-  simp only [callsAmong, List.mem_filterMap] at hc'
-  obtain ⟨item, hitem, hf⟩ := hc'
-  match item, hitem, hf with
-  | .step _, _, hf => cases hf
-  | .call m i af, hitem, hf =>
-    have hcm : c = ⟨m, i, af⟩ := by
-      simp only [Option.some.injEq] at hf
-      exact hf.symm
-    subst hcm
-    apply hP
-    unfold spanInsidesC
-    rw [List.mem_filterMap]
-    refine ⟨.call m i af, hitem, ?_⟩
-    have hf' : oursB m.message.context = false := by
-      cases h : oursB m.message.context
-      · rfl
-      · exact absurd ((oursB_iff _).mp h) hnot
-    simp only [hf', Bool.false_eq_true, ↓reduceIte]
+  apply hP
+  unfold spanInsidesC
+  rw [contractCallsC_eq, List.mem_filterMap]
+  refine ⟨c, hc, ?_⟩
+  have outside : oursB c.call.message.context = false :=
+    Bool.eq_false_iff.mpr fun h => hnot ((oursB_iff _).mp h)
+  simp only [outside, Bool.false_eq_true, ↓reduceIte]
 
 /-! ### The call statement's conduct: `KeptAsReadInside` -/
 

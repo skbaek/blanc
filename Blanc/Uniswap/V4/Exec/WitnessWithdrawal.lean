@@ -74,7 +74,7 @@ transaction used is printed); `CurrenciesBehave` but `BelowLimit` (the token rul
 namespace Blanc.V4.Witness.Withdrawal
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.Headline
-open Blanc.V4.Witness.Additions (liquidityCallsC ownCallsC)
+open Blanc.V4.Witness.Additions (liquidityCallsC contractCallsC)
 
 /-! ### Accounts -/
 
@@ -166,7 +166,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
   match subscriber with
   | none => pure ()
   | some (sub, answers) =>
-    let told := (callsAmong (ownCallsC [att])).filter fun c =>
+    let told := (contractCallsC [att]).filter fun c =>
       c.call.message.context.recipient == sub &&
         calldataSelector c.call.message.context.calldata == selNotifyUnsubscribe
     check (told.length == 1 && told.all fun c => succeeded c.call.result == answers)
