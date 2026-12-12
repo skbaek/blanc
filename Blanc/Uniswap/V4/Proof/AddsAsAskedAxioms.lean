@@ -17,6 +17,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.principal_bound_mint_noFees_of_take [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.feesOwed_of_empty [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.actionEntry_of [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.AdditionCertain.sentBy_ne_zero [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.v4_adds_as_asked_of [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.v4_removes_as_asked [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintRequestIsolated [propext, Classical.choice, Quot.sound]

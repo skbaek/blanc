@@ -41,7 +41,8 @@ private theorem allocated_keyAt {M M' : Memory} {p : U256}
 theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 ret : U256}
     (safe : SendsSafe C)
-    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+    (hLiq : ∀ g x s, GuardAt F g x0 →
+      (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = x0.toNat →
@@ -84,8 +85,11 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
       hwR.trans gw.symm⟩
   clear pcR hwR locR
   have gc := hc
-  refine guardWalk hs hc hst hm gw ?_
-  intro mid v M1 same hc hst hm hw pass fm1
+  refine guardWalkZ hs hc hst hm gw ?_
+  intro mid v M1 same hc hst hm hw pass owner fm1
+  have ownerNZ : (loadedOwner F.start.context gN.start.state.world x0).toU256 ≠ 0 := by
+    rw [gw]; exact owner
+  clear owner
   have f1 := fm1 fmp
   clear fm1 fmp
   have hs := cont mid same
@@ -105,7 +109,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules safe hLiq hNotify k hs hc hst hm hw guard f1 len gw
+  clear * - rules safe hLiq hNotify k hs hc hst hm hw guard ownerNZ f1 len gw
   show SAhead F gN S C nx ek
   dsimp only [t_4ab2_c264] at hs
   step_spine_all
@@ -118,11 +122,12 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have yw := hw
   have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
+  intro mid i0 i1 M2 same hc hst hm f2 _ hI kb1 kb2 seen pkm
+  rw [← gw] at seen
   have hs := cont mid same
   have kb : KeyBelow M2 i1 := ⟨kb1, kb2⟩
   have key := keyAt_posKeyMem pkm
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard f2 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f2 len kb key hI locG preY seen ykey yw gy
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F y S C mid ek
   dsimp only [t_4ac8_c264] at hs
@@ -135,7 +140,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have hs := cont mid same
   have key := (allocated_keyAt kept kb).trans key
   have kb := allocated_keyBelow kept kb
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard f3 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f3 len kb key hI locG preY seen ykey yw gy
   obtain ⟨W3, hw⟩ : ∃ W3, mid.start.state.world = W3 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4b0d_c264] at hs
@@ -169,7 +174,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have hs := cont mid same
   have key := (allocated_keyAt kept kb).trans key
   have kb := allocated_keyBelow kept kb
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard f4 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f4 len kb key hI locG preY seen ykey yw gy
   obtain ⟨W4, hw⟩ : ∃ W4, mid.start.state.world = W4 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4b41_c264] at hs
@@ -182,7 +187,7 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   have hs := cont mid same
   have key := (allocated_keyAt kept kb).trans key
   have kb := allocated_keyBelow kept kb
-  clear * - rules safe hLiq hNotify k hs hc hst hm guard f5 len kb key hI locG preY ykey yw gy
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard ownerNZ f5 len kb key hI locG preY seen ykey yw gy
   obtain ⟨W5, hw⟩ : ∃ W5, mid.start.state.world = W5 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_45d2_c264] at hs
@@ -212,8 +217,8 @@ theorem deltasWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
   · intro x s _ pre sp sel _ salt hl hd _ _ data _ _
     obtain ⟨_, full, kq⟩ := data
     rw [kq kb, key, hI, ← yw] at full
-    exact hLiq gN x s guard locG (preY.trans pre) sp sel salt hl hd
-      ⟨_, y, ykey, preY, pre, gy, full⟩
+    exact hLiq gN x s guard ownerNZ locG (preY.trans pre) sp sel salt hl hd
+      ⟨_, y, ykey, preY, pre, gy, seen, full⟩
   intro mid v1 v2 M6 same hc hst hm f6 _
   have hs := cont mid same
   have hw : mid.start.state.world = mid.start.state.world := rfl
@@ -267,7 +272,7 @@ theorem deltasWalkL (rules : F.start.context.block.rules.stateGas = none)
       Ahead F S C mid none) :
     Ahead F S C nd ek :=
   deltasWalkAtGuard rules safe
-    (fun g x s gd loc pre sp sel salt hl hd _ => hLiq g x s gd loc pre sp sel salt hl hd)
+    (fun g x s gd _ loc pre sp sel salt hl hd _ => hLiq g x s gd loc pre sp sel salt hl hd)
     hNotify fmp len hs hc hst hm hw k
 
 /-- **`increaseLiquidityFromDeltas`** (`deltasWalkL` without the hook data). -/

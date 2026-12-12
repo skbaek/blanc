@@ -93,7 +93,7 @@ theorem spine_flat_carry {Inv : World → Prop} (F : Frame.Run.Node) (start : In
 
 /-! ## 2. Generic step facts
 
-`haltAt_storage_kept`, `ranAt_returned_kept`, `sstore_post_world` and `nextAt_word` are
+`HaltAt.storage_kept`, `RanAt.returned_kept`, `sstore_post_world` and `nextAt_word` are
 `Blanc.Chain.PlaceCarry`'s. -/
 
 /-! ## 3. The two proxy slots of `usdc` -/
@@ -239,7 +239,7 @@ theorem proxy_slots_of_children {F : Frame.Run.Node} (p : ProxyAt F)
     have inv := upTo i (Nat.le_refl i) c.node c.onSpine
     have coded := p.spine_coded c.node_mem
     by_cases kept : succeeded c.made.result = true
-    · obtain ⟨e, rawEq, acc⟩ := ranAt_returned_kept c coded kept
+    · obtain ⟨e, rawEq, acc⟩ := c.returned_kept coded kept
       obtain ⟨ha, hi⟩ := hkids i c inv kept e rawEq
       obtain ⟨ha', hi'⟩ := words_of_sload (callRan_entry_words (n := c.node) rfl coded).1
       have back : SlotsMove F.start.context F.start.state.world e.state.world :=
@@ -252,19 +252,10 @@ theorem proxy_slots_of_children {F : Frame.Run.Node} (p : ProxyAt F)
     have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
     have inv := upTo i (Nat.le_refl i) node c.onSpine
     have g := proxy_frame p.runs p.entered node member
-    exact inv.of_storage (haltAt_storage_kept c (protected_of_code (p.spine_coded member)) (.inr g.1)
+    exact inv.of_storage (c.storage_kept (protected_of_code (p.spine_coded member)) (.inr g.1)
       e out finished)
 
 /-! ## 4. The children of a proxy frame -/
-
-private theorem spine_event_exists {F w : Frame.Run.Node} (found : w ∈ Frame.Run.spine F.run) :
-    ∃ v : Frame.Run.Visit, v.node = w ∧ Frame.Run.Event.visit v ∈ Frame.Run.events F.run := by
-  obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp found
-  have inSpine : i < (Frame.Run.spine F.run).length := (List.getElem?_eq_some_iff.mp atIndex).1
-  have inOffsets : i < (spinePos F.run).length := by rwa [spinePos_length]
-  have atOffset := List.getElem?_eq_getElem inOffsets
-  have atEvent := (spine_events F.run [] true true [] 0 i w _ atIndex atOffset).1
-  exact ⟨spineVisit w [] true true [] i, rfl, List.mem_of_getElem? atEvent⟩
 
 /-- A spine node of an entered frame is within the gas bound. -/
 theorem spine_gas {F w : Frame.Run.Node} (hent : F.start.Entered) (found : w ∈ Frame.Run.spine F.run) :

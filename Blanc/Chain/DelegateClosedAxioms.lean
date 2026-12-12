@@ -5,6 +5,8 @@ import AxiomAudit
 
 #expect_axioms Blanc.Chain.spawn_runs_member_code
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.frame_visit_member_code_routed
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.frame_visit_member_code
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.root_noSelfdestruct

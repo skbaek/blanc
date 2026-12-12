@@ -71,7 +71,8 @@ its own approval check. -/
 theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
-    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+    (hLiq : ∀ g x s, GuardAt F g x0 →
+      (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 7 = (Bytes.toU256 [] - x1).toNat →
@@ -123,8 +124,11 @@ theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
       hwR.trans gw.symm⟩
   clear pcR hwR locR
   have gc := hc
-  refine guardWalk hs hc hst hm gw ?_
-  intro mid v M1 same hc hst hm hw pass fm1
+  refine guardWalkZ hs hc hst hm gw ?_
+  intro mid v M1 same hc hst hm hw pass owner fm1
+  have ownerNZ : (loadedOwner F.start.context gN.start.state.world x0).toU256 ≠ 0 := by
+    rw [gw]; exact owner
+  clear owner
   have f1 := fm1 fmp
   clear fm1 fmp
   have hs := cont mid same
@@ -144,7 +148,7 @@ theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len gw
+  clear * - rules hLiq hNotify k hs hc hst hm hw guard ownerNZ f1 len gw
   show SAhead F gN S C nx ek
   dsimp only [t_4a48_c265] at hs
   step_spine_all
@@ -157,9 +161,10 @@ theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   have yw := hw
   have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
+  intro mid i0 i1 M2 same hc hst hm f2 _ hI kb1 kb2 seen pkm
+  rw [← gw] at seen
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw gy hI kb1 kb2 pkm locG preY
+  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len seen ykey yw gy hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4a65_c265] at hs
@@ -184,8 +189,8 @@ theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
-      hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, preY, pre, gy, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+      hLiq gN x s guard ownerNZ locG (preY.trans pre) sp sel liq word hl hd
+        ⟨y, ykey, preY, pre, gy, seen, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (decreaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits mins => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -240,7 +245,7 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       DecreaseChecked F x0 x1 x2 x3 x4 x5 → Ahead F S C mid none) :
     Ahead F S C nd ek :=
-  decreaseWalkAtGuard rules (fun g x s gd loc pre sp sel liq salt hl hd data fin tail =>
+  decreaseWalkAtGuard rules (fun g x s gd _ loc pre sp sel liq salt hl hd data fin tail =>
     hLiq g x s gd loc pre sp sel liq salt hl hd data.read fin tail)
     hNotify fmp len hs hc hst hm hw k
 
@@ -377,7 +382,8 @@ its own approval check. -/
 theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
-    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+    (hLiq : ∀ g x s, GuardAt F g x0 →
+      (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 7 = x1.toNat →
@@ -429,8 +435,11 @@ theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
       hwR.trans gw.symm⟩
   clear pcR hwR locR
   have gc := hc
-  refine guardWalk hs hc hst hm gw ?_
-  intro mid v M1 same hc hst hm hw pass fm1
+  refine guardWalkZ hs hc hst hm gw ?_
+  intro mid v M1 same hc hst hm hw pass owner fm1
+  have ownerNZ : (loadedOwner F.start.context gN.start.state.world x0).toU256 ≠ 0 := by
+    rw [gw]; exact owner
+  clear owner
   have f1 := fm1 fmp
   clear fm1 fmp
   have hs := cont mid same
@@ -450,7 +459,7 @@ theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len gw
+  clear * - rules hLiq hNotify k hs hc hst hm hw guard ownerNZ f1 len gw
   show SAhead F gN S C nx ek
   dsimp only [t_4b9d_c262] at hs
   step_spine_all
@@ -463,9 +472,10 @@ theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   have yw := hw
   have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
+  intro mid i0 i1 M2 same hc hst hm f2 _ hI kb1 kb2 seen pkm
+  rw [← gw] at seen
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw gy hI kb1 kb2 pkm locG preY
+  clear * - rules hLiq hNotify k hs hc hst hm guard ownerNZ f2 len seen ykey yw gy hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4bb7_c262] at hs
@@ -482,8 +492,8 @@ theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
-      hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, preY, pre, gy, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+      hLiq gN x s guard ownerNZ locG (preY.trans pre) sp sel liq word hl hd
+        ⟨y, ykey, preY, pre, gy, seen, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (increaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits maxs => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -538,7 +548,7 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       IncreaseChecked F x0 x1 x2 x3 x4 x5 → Ahead F S C mid none) :
     Ahead F S C nd ek :=
-  increaseWalkAtGuard rules (fun g x s gd loc pre sp sel liq salt hl hd data fin tail =>
+  increaseWalkAtGuard rules (fun g x s gd _ loc pre sp sel liq salt hl hd data fin tail =>
     hLiq g x s gd loc pre sp sel liq salt hl hd data.read fin tail)
     hNotify fmp len hs hc hst hm hw k
 

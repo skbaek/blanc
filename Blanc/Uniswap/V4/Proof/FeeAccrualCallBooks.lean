@@ -1,3 +1,4 @@
+import Blanc.Chain.SpineMembership
 import Blanc.Chain.HashPremiseFacts
 import Blanc.Uniswap.V4.Proof.SegmentStretch
 import Blanc.Uniswap.V4.Proof.SolvencyNodes
@@ -1022,15 +1023,6 @@ theorem FrameEntryFacts.ofRoot {hist : History} {block : Block.Run hist.cfg}
   exact ⟨(hist.executions_run_entered root member).2, code.noStateGas,
     hist.executions_calldata_length_lt_two_pow_63 member, roots_recipientOK block root inBlock,
     code.entry, code.executes⟩
-
-private theorem spine_event_exists {F w : Frame.Run.Node} (found : w ∈ Frame.Run.spine F.run) :
-    ∃ v : Frame.Run.Visit, v.node = w ∧ Frame.Run.Event.visit v ∈ Frame.Run.events F.run := by
-  obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp found
-  have inSpine : i < (Frame.Run.spine F.run).length := (List.getElem?_eq_some_iff.mp atIndex).1
-  have inOffsets : i < (spinePos F.run).length := by rwa [spinePos_length]
-  have atOffset := List.getElem?_eq_getElem inOffsets
-  have atEvent := (spine_events F.run [] true true [] 0 i w _ atIndex atOffset).1
-  exact ⟨spineVisit w [] true true [] i, rfl, List.mem_of_getElem? atEvent⟩
 
 /-- The manager's nonempty runtime code remains in storage at each call site of the frame. -/
 theorem FrameEntryFacts.spineCode {F w : Frame.Run.Node} (facts : FrameEntryFacts F)

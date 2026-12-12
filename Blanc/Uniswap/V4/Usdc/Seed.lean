@@ -166,12 +166,12 @@ private theorem hashSlot_zero (x : Bytes) : hashSlot x 0 = keccakN x := by
   rw [Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt _)]
 
 private theorem mapPre_length (a : Address) (b : Nat) : (mapPre (addrWord a) b).length = 64 := by
-  simp [mapPre, addrWord_length, wordOf, U256.length_toBytes]
+  rw [mapPre, List.length_append, addrWord_length, wordOf, U256.length_toBytes]
 
 private theorem mapPre_wordOf {a a' : Address} {b c : Nat}
     (h : mapPre (addrWord a) b = mapPre (addrWord a') c) : wordOf b = wordOf c := by
   unfold mapPre at h
-  exact (List.append_inj h (by simp [addrWord_length])).2
+  exact (List.append_inj h (by rw [addrWord_length, addrWord_length])).2
 
 private theorem adminName_length : usdcAdminSlotName.length = 26 := by decide +kernel
 
@@ -209,7 +209,7 @@ theorem keccakN_not_seed {q : Bytes} (hq : q ∉ usdcSeedPres)
     keccakN q ∉ usdcSeedWords.map Prod.fst := by
   rw [usdcSeedWords_slots]
   intro hm
-  have hqm : q ∈ usdcSeedPres ++ [q] := by simp
+  have hqm : q ∈ usdcSeedPres ++ [q] := List.mem_append_right _ (List.mem_singleton_self _)
   rcases List.mem_append.1 hm with h | h
   · have hlo := (apart.2 q hqm).1
     simp only [usdcPlainSlots] at hlo
@@ -219,7 +219,8 @@ theorem keccakN_not_seed {q : Bytes} (hq : q ∉ usdcSeedPres)
     have hne : p ≠ q := fun e => hq (e ▸ hp)
     have hd := apart.1 p (List.mem_append_left _ hp) q hqm hne
     rw [hpq] at hd
-    simp [slotDistance] at hd
+    rw [slotDistance, Nat.sub_self, max_self] at hd
+    exact (by decide : ¬ 8 < 0) hd
 
 /-- **Under the seed, a word kept apart from the listed ones is zero.** -/
 theorem UsdcSeedAt.word_zero {hist : History} {S : Nat} (seed : UsdcSeedAt hist S)
@@ -230,7 +231,7 @@ theorem UsdcSeedAt.word_zero {hist : History} {S : Nat} (seed : UsdcSeedAt hist 
   rw [hashSlot_zero]
   by_contra hne
   have hlt : keccakN q < 2 ^ 256 := by
-    have := (apart.2 q (by simp)).2
+    have := (apart.2 q (List.mem_append_right _ (List.mem_singleton_self _))).2
     omega
   exact keccakN_not_seed hq apart (List.mem_map.2 ⟨_, listed _ hlt hne, rfl⟩)
 
@@ -267,7 +268,7 @@ theorem usdc_seed_balances_within (hist : History) (S : Nat) (seed : UsdcSeedAt 
     (apart : UsdcListedApart usdcSeedPres) (kIn : S < hist.runs.length) :
     BalancesWithin (usdcTokenOf .v1) (stateWorld hist.runs[S].post.state)
       (sload usdc (stateWorld hist.runs[S].post.state) 11) := by
-  refine ⟨∅, fun a _ => ?_, by simp⟩
+  refine ⟨∅, fun a _ => ?_, by rw [Finset.sum_empty]; exact Nat.zero_le _⟩
   exact seed.word_zero kIn (balancePre_not_seed a) (apart.1 a)
 
 /-- **At the end of block `S` USDC is well-formed for its initializers**, from the seed alone:
@@ -303,7 +304,7 @@ theorem usdc_seed_storage_read (hist : History) (S : Nat) (seed : UsdcSeedAt his
     UsdcStorageReadAt hist S usdcSeedPres ∅ := by
   obtain ⟨kIn, listed, _⟩ := seed
   refine ⟨kIn, fun slot hlt hne => ?_, allowancePre_not_seed, fun a h => absurd h (balancePre_not_seed a),
-    by simp⟩
+    by rw [Finset.sum_empty]; exact Nat.zero_le _⟩
   have hm : slot ∈ usdcSeedWords.map Prod.fst := List.mem_map.2 ⟨_, listed slot hlt hne, rfl⟩
   rw [usdcSeedWords_slots] at hm
   rcases List.mem_append.1 hm with h | h

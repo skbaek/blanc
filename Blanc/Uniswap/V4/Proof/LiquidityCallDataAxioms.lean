@@ -28,6 +28,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.request_increaseCall [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.request_mintCall [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.parentNext_static_storage [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.storage_of_static_stretch_of_spared [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.storage_of_static_stretch [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.request_liqCallS [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.word_at_call [propext, Classical.choice, Quot.sound]

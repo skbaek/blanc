@@ -7,6 +7,10 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerLockSites.burn_tload_site
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurn.burnFrontAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnNotify.burnWalkAt
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurn.burnFront
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.guard_lockerPasses
