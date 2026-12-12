@@ -15,7 +15,7 @@ def afterDelegate : SFunc :=
   (.next (.plain .iszero) (.next (.plain (.dup 0)) (.next (.plain .iszero)
     (.next (tag (0x48,0xc0)) (.branch t_48b7_c9 t_48c0_c9)))))
 
-private theorem table : entriesNoRet cert.prog (List.replicate cert.prog.length false) = true :=
+theorem noReturnTable : entriesNoRet cert.prog (List.replicate cert.prog.length false) = true :=
   by decide +kernel
 
 private theorem tests (hs : SFunc.RunSpine cert x afterDelegate (some y))
@@ -33,7 +33,7 @@ private theorem tests (hs : SFunc.RunSpine cert x afterDelegate (some y))
   step_spine_all
   refine cpsPre_branch hs hc hst hm hw ?_ ?_
   · intro nx _ run _ _ _ _
-    exact (run.toSpine.noRet_some_false table rfl).elim
+    exact (run.toSpine.noRet_some_false noReturnTable rfl).elim
   intro nx success hs hc hst hm hw
   unfold t_48c0_c9 at hs
   step_spine_all
@@ -42,13 +42,13 @@ private theorem tests (hs : SFunc.RunSpine cert x afterDelegate (some y))
   step_spine_all
   refine cpsPre_branch hs hc hst hm hw ?_ ?_
   · intro nx _ run _ _ _ _
-    exact (run.toSpine.noRet_some_false table rfl).elim
+    exact (run.toSpine.noRet_some_false noReturnTable rfl).elim
   intro nx fits hs hc hst hm hw
   unfold t_48d6_c9 at hs
   step_spine_all
   refine cpsPre_branch hs hc hst hm hw ?_ ?_
   · intro nx _ run _ _ _ _
-    exact (run.toSpine.noRet_some_false table rfl).elim
+    exact (run.toSpine.noRet_some_false noReturnTable rfl).elim
   intro nx yes _ _ _ _ _ _ _ _
   refine valid (U256.eqCheck_eq_zero_iff.mp (U256.eqCheck_ne_zero_iff.mp success)) ?_ yes
   have ge := U256.ltCheck_eq_zero_iff.mp (U256.eqCheck_ne_zero_iff.mp fits)

@@ -10,10 +10,10 @@ open Blanc.Lift.Usdc.Lib
 variable {F x : Frame.Run.Node} {e : Option Frame.Run.Node}
   {len src a b c digest raw ret : U256} {rest : List U256}
 
-private def advance (len : U256) := 128 + (32 + (((31 + len) / 32) * 32))
+def advance (len : U256) := 128 + (32 + (((31 + len) / 32) * 32))
 
 private theorem room (bound : len.toNat ≤ 2 ^ 32) :
-    128 ≤ (advance len).toNat ∧ (advance len).toNat ≤ 2 ^ 65 := by
+    160 ≤ (advance len).toNat ∧ (advance len).toNat ≤ 2 ^ 65 := by
   unfold advance
   rw [U256.toNat_add, U256.toNat_add, U256.toNat_mul, U256.toNat_div (by decide),
     U256.toNat_add, show (31 : U256).toNat = 31 from rfl,
@@ -24,7 +24,7 @@ private theorem room (bound : len.toNat ≤ 2 ^ 32) :
     Nat.lowBits_eq_of_lt (by omega)]
   omega
 
-private def decoded (len : U256) (bs : Bytes) :=
+def decoded (len : U256) (bs : Bytes) :=
   ((((initial.write 64 (advance len).toBytes).write 128 len.toBytes).write 160 bs).write
     (160 + len).toNat (0 : U256).toBytes)
 
@@ -47,19 +47,51 @@ private theorem ready (bs : Bytes) (bound : len.toNat ≤ 2 ^ 32) :
   · iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (.inr (by omega))]
     rw [Memory.wordAt_write_self]
 
-theorem decode (scope : UsdcForkScope F.start.context.block.fork)
-    (legacy : F.start.context.block.rules.stateGas = none) (asUsdc : RunsAs usdc F.start.context = true)
-    (positive : Positive F) (hs : SFunc.RunPrefix cert x t_00c1_c13 e)
+/-- Both the signature library and the dynamic permit allocate the
+first payload at 128 and use the same rounded free pointer. -/
+theorem allocation (bs : Bytes) (bound : len.toNat ≤ 2 ^ 32) :
+    ∃ top : U256, 160 ≤ top.toNat ∧ top.toNat ≤ 2 ^ 65 ∧
+      Buffer top (decoded len bs) ∧ (decoded len bs).wordAt 128 = len :=
+  ⟨advance len, (room bound).1, (room bound).2, ready bs bound⟩
+
+open SolcPush
+
+/-- The library and the permit handler use the same signature copy routine. -/
+def decoder (target : UInt8 × UInt8) (i : Nat) (f : SFunc) : SFunc :=
+  (.dest (.next (.plain (.swap 1)) (.next (.plain (.swap 0)) (.next (.plain (.dup 0))
+    (.next (.plain (.dup 0)) (.next (byte 31) (.next (.plain .add) (.next (byte 32)
+    (.next (.plain (.dup 0)) (.next (.plain (.swap 1)) (.next (.plain .div)
+    (.next (.plain .mul) (.next (byte 32) (.next (.plain .add) (.next (byte 64)
+    (.next (.plain .mload) (.next (.plain (.swap 0)) (.next (.plain (.dup 1))
+    (.next (.plain .add) (.next (byte 64) (.next (.plain .mstore) (.next (.plain (.dup 0))
+    (.next (.plain (.swap 3)) (.next (.plain (.swap 2)) (.next (.plain (.swap 1))
+    (.next (.plain (.swap 0)) (.next (.plain (.dup 1)) (.next (.plain (.dup 1))
+    (.next (.plain .mstore) (.next (byte 32) (.next (.plain .add) (.next (.plain (.dup 3))
+    (.next (.plain (.dup 3)) (.next (.plain (.dup 0)) (.next (.plain (.dup 2))
+    (.next (.plain (.dup 4)) (.next (.plain .calldatacopy) (.next (byte 0)
+    (.next (.plain (.swap 2)) (.next (.plain .add) (.next (.plain (.swap 1))
+    (.next (.plain (.swap 0)) (.next (.plain (.swap 1)) (.next (.plain .mstore)
+    (.next (.plain .pop) (.next (.plain (.swap 2)) (.next (.plain (.swap 5))
+    (.next (.plain .pop) (.next (tag target) (.next (.plain (.swap 4)) (.next (.plain .pop)
+    (.next (.plain .pop) (.next (.plain .pop) (.next (.plain .pop) (.next (.plain .pop) (.callNext i f))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+theorem decodeAt {codeCert : Cert} {target : UInt8 × UInt8} {i : Nat} {f : SFunc} {Q : Prop}
+    (hs : SFunc.RunPrefix codeCert x (decoder target i f) e)
     (hc : x.start.context = F.start.context)
-    (hst : x.start.state.stack = a :: len :: src :: b :: c :: digest :: raw :: ret :: rest)
-    (hm : x.start.state.memory.ByteEq initial) (bound : len.toNat ≤ 2 ^ 32) :
-    LocatedClaim F (Accepted F raw.toAddress) x e := by
-  have : SpineStep (fun n e => LocatedClaim F (Accepted F raw.toAddress) n e) :=
-    inferInstanceAs (SpineStep (LocatedClaim F (Accepted F raw.toAddress)))
-  have : SpineCut (fun n e => LocatedClaim F (Accepted F raw.toAddress) n e) :=
-    inferInstanceAs (SpineCut (LocatedClaim F (Accepted F raw.toAddress)))
+    (hst : x.start.state.stack = a :: len :: src :: b :: c :: digest :: raw :: rest)
+    (hm : x.start.state.memory.ByteEq initial) (bound : len.toNat ≤ 2 ^ 32)
+    (k : ∀ y d top m, SFunc.RunPrefix codeCert y (.callNext i f) e →
+      y.start.context = F.start.context →
+      y.start.state.stack = d :: 128 :: digest :: raw :: rest →
+      y.start.state.memory.ByteEq m → Buffer top m → 160 ≤ top.toNat → top.toNat ≤ 2 ^ 65 →
+      (m.wordAt 128).toNat ≤ 2 ^ 64 → LocatedClaim F Q y e) :
+    LocatedClaim F Q x e := by
+  have : SpineStep (fun n e => LocatedClaim F Q n e) :=
+    inferInstanceAs (SpineStep (LocatedClaim F Q))
+  have : SpineCut (fun n e => LocatedClaim F Q n e) :=
+    inferInstanceAs (SpineCut (LocatedClaim F Q))
   have hw : x.start.state.world = x.start.state.world := rfl
-  unfold t_00c1_c13 at hs
+  unfold decoder at hs
   step_spine_all
   refine cpsPre_calldatacopy hs hc hst hm hw ?_
   intro z hs hc hst hm hw
@@ -70,12 +102,24 @@ theorem decode (scope : UsdcForkScope F.start.context.block.fork)
     rfl
   change _ = _ :: initial.wordAt 64 :: _ at hst
   rw [ptr] at hst
-  obtain ⟨base, size⟩ := ready (F.start.context.calldata.sliceD src.toNat len.toNat 0) bound
-  refine invoke scope legacy asUsdc positive hs hc hst ?_ base (room bound).1 (room bound).2 ?_
+  obtain ⟨top, low, high, base, size⟩ :=
+    allocation (F.start.context.calldata.sliceD src.toNat len.toNat 0) bound
+  refine k _ _ top _ hs hc hst ?_ base low high ?_
   · rw [show (Bytes.toU256 [64]).toNat = 64 from rfl, ptr,
       show Bytes.toU256 [32] + 128 = 160 from rfl] at hm
     exact hm
   rw [size]
   omega
+
+theorem decode (scope : UsdcForkScope F.start.context.block.fork)
+    (legacy : F.start.context.block.rules.stateGas = none) (asUsdc : RunsAs usdc F.start.context = true)
+    (positive : Positive F) (hs : SFunc.RunPrefix cert x t_00c1_c13 e)
+    (hc : x.start.context = F.start.context)
+    (hst : x.start.state.stack = a :: len :: src :: b :: c :: digest :: raw :: ret :: rest)
+    (hm : x.start.state.memory.ByteEq initial) (bound : len.toNat ≤ 2 ^ 32) :
+    LocatedClaim F (Accepted F raw.toAddress) x e := by
+  refine decodeAt (target := (1, 0x16)) (i := 6) (f := t_0102_c13) hs hc hst hm bound ?_
+  intro y d top m run context stack memory base low high size
+  exact invoke scope legacy asUsdc positive run context stack memory base (by omega) high size
 
 end Blanc.V4.Usdc.Authorization.Signature
