@@ -5,3 +5,4 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Usdc.Books.through_block [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Books.keeps_noAllowance [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.Books.through_block_writes [propext, Classical.choice, Quot.sound]

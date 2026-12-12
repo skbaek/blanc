@@ -65,7 +65,7 @@ def Guard (ctx : CallContext) (w : World) (x : Frame.Run.Node) : Prop :=
     ∃ g rest, x.start.state.stack = g :: ctx.recipient.toU256 :: rest) ∧
   (opOf x = some (.next (.message .delegatecall)) →
     ctx.caller.toU256 ≠ admW ctx w &&& mask160 ∧
-    ∃ g rest, x.start.state.stack = g :: implW ctx w :: rest)
+    x.start.state.world = w ∧ ∃ g rest, x.start.state.stack = g :: implW ctx w :: rest)
 
 /-- The operations the guard constrains. -/
 def guarded : Option Op → Bool
@@ -490,9 +490,10 @@ theorem willFallback_walk {ctx : CallContext} {W w : World} {nd : Frame.Run.Node
 theorem guard_delegate {ctx : CallContext} {W : World} {x : Frame.Run.Node} {f : SFunc}
     {e : Option Frame.Run.Node} (hs : SFunc.RunPrefix cert x (.next (.message .delegatecall) f) e)
     (hne : ctx.caller.toU256 ≠ admW ctx W &&& mask160) {g : U256} {rest : List U256}
+    (hw : x.start.state.world = W)
     (hst : x.start.state.stack = g :: implW ctx W :: rest) : Guard ctx W x := by
   have hop : opOf x = some (.next (.message .delegatecall)) := hs.headOp_eq
-  refine ⟨fun h => ?_, fun m h => ?_, fun h => ?_, fun h => ?_, fun _ => ⟨hne, g, rest, hst⟩⟩
+  refine ⟨fun h => ?_, fun m h => ?_, fun h => ?_, fun h => ?_, fun _ => ⟨hne, hw, g, rest, hst⟩⟩
   · rw [hop] at h; cases h
   · rw [hop] at h; cases h; exact .inr rfl
   · rw [hop] at h; cases h
@@ -502,18 +503,13 @@ theorem guard_delegate {ctx : CallContext} {W : World} {x : Frame.Run.Node} {f :
 theorem delegate_walk {ctx : CallContext} {W : World} {nd : Frame.Run.Node}
     {endN : Option Frame.Run.Node} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_0682_c23 endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = implW ctx W :: rest)
+    (hw : nd.start.state.world = W) (hst : nd.start.state.stack = implW ctx W :: rest)
     (hne : ctx.caller.toU256 ≠ admW ctx W &&& mask160) :
     SpineAll (Guard ctx W) nd := by
   dsimp only [t_0682_c23] at hs
-  pdn
-  iterate 5 pn
-  pn
-  pn
-  pn
-  pn
-  pn
-  exact SpineAll.next hs (guard_delegate hs hne hst) fun nx _ _ _ _ hs' => leafAll hs' rfl
+  pd
+  iterate 10 pw
+  exact SpineAll.next hs (guard_delegate hs hne hw hst) fun nx _ _ _ _ hs' => leafAll hs' rfl
 
 /-- The fallback path (`Proxy._fallback`), parametric in the entry of its `_delegate` copy. -/
 def fbTree (j : Nat) : SFunc :=
@@ -555,7 +551,7 @@ theorem fallback_walk {ctx : CallContext} {W : World} {nd : Frame.Run.Node}
   pw
   refine SpineAll.jump hs (quiet hs rfl) fun nx g d hg hpn pb hc' hs' => ?_
   cases Option.some.inj (hg.symm.trans hj)
-  exact delegate_walk hs' (hc'.trans hc) (pop1 hst pb) hne
+  exact delegate_walk hs' (hc'.trans hc) (pb.world_eq.trans hw) (pop1 hst pb) hne
 
 /-! ### Calls whose return the certificate's frame annotation describes -/
 
@@ -1128,7 +1124,7 @@ theorem proxy_operandSafe {A : List Address} {F : Frame.Run.Node}
   refine ⟨hsd, fun h => ?_, fun h => ?_⟩
   · rcases hmsg _ h with h' | h' <;> cases h'
   · obtain ⟨t, ht, hteq⟩ := himpl
-    obtain ⟨-, g, rest, hst⟩ := hdel h
+    obtain ⟨-, -, g, rest, hst⟩ := hdel h
     exact ⟨t, ht, g, rest, hteq ▸ hst⟩
 
 /-- **The frame's two cases cannot mix**: a frame running the proxy code either stores nothing or

@@ -75,4 +75,62 @@ theorem RanAt.recorded {F : Frame.Run.Node} {i : Nat} (c : RanAt F i)
   obtain ⟨d, found, eq⟩ := List.mem_map.mp (along F.run [] true true [] 0 c.node_mem inner)
   exact ⟨d, found, (Prod.mk.inj eq).1, Prod.mk.inj (Prod.mk.inj eq).2⟩
 
+private theorem within {r out} (t : Frame.Run r (.exit out))
+    (p k s e i) {v : Frame.Run.Visit}
+    (mem : Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t p k s e i) :
+    (Frame.Run.calls v.node.run).map record ⊆ (Frame.Run.callsFrom t p k s e i).map record := by
+  by_cases head : v.node = (⟨r, out, t⟩ : Frame.Run.Node)
+  · rw [head, same t p k s e i [] true true [] 0]
+    exact fun _ h => h
+  cases t with
+  | halt | callDoneEnd =>
+    rw [Frame.Run.eventsFrom, List.mem_singleton] at mem
+    cases mem
+    exact (head rfl).elim
+  | next _ rest =>
+    rw [Frame.Run.eventsFrom, List.mem_cons] at mem
+    rw [Frame.Run.callsFrom]
+    rcases mem with h | later
+    · cases h; exact (head rfl).elim
+    exact within rest _ _ _ _ _ later
+  | callDone _ _ _ rest =>
+    rw [Frame.Run.eventsFrom, List.mem_cons] at mem
+    rw [Frame.Run.callsFrom, List.map_cons]
+    rcases mem with h | later
+    · cases h; exact (head rfl).elim
+    exact fun _ h => List.Mem.tail _ (within rest _ _ _ _ _ later h)
+  | callRan _ _ child _ rest =>
+    rw [Frame.Run.eventsFrom, List.mem_cons, List.mem_append, List.mem_cons] at mem
+    rw [Frame.Run.callsFrom, List.map_cons, List.map_append]
+    rcases mem with h | inside | impossible | later
+    · cases h; exact (head rfl).elim
+    · exact fun _ h => List.Mem.tail _ (List.mem_append_left _ (within child _ _ _ _ _ inside h))
+    · cases impossible
+    exact fun _ h => List.Mem.tail _ (List.mem_append_right _ (within rest _ _ _ _ _ later h))
+  | callRanEnd _ _ child _ =>
+    rw [Frame.Run.eventsFrom, List.mem_cons, List.mem_append, List.mem_singleton] at mem
+    rw [Frame.Run.callsFrom, List.singleton_append, List.map_cons]
+    rcases mem with h | inside | impossible
+    · cases h; exact (head rfl).elim
+    · exact fun _ h => List.Mem.tail _ (within child _ _ _ _ _ inside h)
+    cases impossible
+termination_by sizeOf t
+
+/-- A call seen below any visit has the same site node, child and result
+in the whole run, even if a parent reverted. -/
+theorem visit_call_record {r out} {t : Frame.Run r (.exit out)}
+    {v : Frame.Run.Visit} (visit : v ∈ Frame.Run.visits t)
+    {call : Frame.Run.Call} (mem : call ∈ Frame.Run.calls v.node.run) :
+    ∃ d ∈ Frame.Run.calls t,
+      d.site.node = call.site.node ∧ d.child = call.child ∧ d.result = call.result := by
+  obtain ⟨ev, hev, hit⟩ := List.mem_filterMap.mp visit
+  cases ev with
+  | exit => cases hit
+  | visit u =>
+    simp only [Frame.Run.Event.visit?, Option.some.injEq] at hit
+    subst v
+    have inner : record call ∈ (Frame.Run.calls u.node.run).map record := List.mem_map_of_mem mem
+    obtain ⟨d, found, eq⟩ := List.mem_map.mp (within t [] true true [] 0 hev inner)
+    exact ⟨d, found, (Prod.mk.inj eq).1, Prod.mk.inj (Prod.mk.inj eq).2⟩
+
 end Blanc.Chain.CallView
