@@ -6421,6 +6421,16 @@ every shared module with its own summary and the branches that cite it.
   and identifies masked storage words when the argument and recipient are known. For the statement-level selector/dispatcher bridge, use
   `calldataSelectorWord_shr` in [`Blanc/Lift/CalldataSelectorWord.lean`](../Blanc/Lift/CalldataSelectorWord.lean).
 
+- For a checked status guard that establishes a successful call before a terminal instruction,
+  use [`CallDataTrackOrder.lean`](../Blanc/Lift/CallDataTrackOrder.lean)'s `order_sound`.
+  The guard transfer and original-spine indices are in
+  [`CallDataTrackPrior.lean`](../Blanc/Lift/CallDataTrackPrior.lean). `Prior.recorded` recovers
+  the same call's record, including its result. The terminal checked here is SELFDESTRUCT,
+  including a prefix ending at that instruction. The caller supplies the semantics of the
+  selected packet.
+- To rewrite the low 160 bits of a word as an address cast, use
+  `mask160_eq_toAddress_toU256` in [`AddressMask.lean`](../Blanc/Lift/AddressMask.lean).
+
 #### C9.3. I need the free-pointer or write-site checker's soundness
 
 - For the free-pointer checker's memory effect, use
