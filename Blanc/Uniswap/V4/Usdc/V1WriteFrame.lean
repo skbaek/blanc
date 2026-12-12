@@ -1,8 +1,6 @@
 import Blanc.Uniswap.V4.Usdc.V1Dispatch
 import Blanc.Uniswap.V4.Usdc.V1WriteWalk
-import Blanc.Lift.SpineFinish
-import Blanc.Chain.SegmentBridgeEnd
-import Blanc.Chain.SpawnFinished
+import Blanc.Lift.LocatedFinish
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 
 /-! # V1 boolean return wrappers and committed effects -/
@@ -52,24 +50,9 @@ private theorem transfer_terminal {F nd : Frame.Run.Node} {post : World}
   step_spine_all
   intro _
   refine ⟨?_, StoresToReturn.halt hs⟩
-  apply FinishAhead.last hs
-  intro fin w out
-  have hop : nx.start.getOp = some (.halt .return_) := by
-    cases hs with
-    | last hop _ _ _ => exact hop
-    | cut hop _ => exact hop
-  obtain ⟨bytes, st, finished⟩ := isFinishNode_exit fin
-  rcases nx with ⟨r, outcome, t⟩
-  have stepEq : step r = (HaltOp.step r.context r.state .return_).map Step.exit := by
-    unfold step
-    rw [show r.getOp = some (.halt .return_) from hop]
-  have stepOut := (prefix_of_halt t stepEq).2
-  change exitWorld? outcome = some w at out
-  rw [show outcome = .ok (.finished bytes st) from finished] at stepOut out
-  change some st.world = some w at out
-  have world := (Blanc.Lift.UniswapV4.PoolManager.HaltOp.run_return_finished hst stepOut.symm).2
-  have eq : post = w := (world.trans hw).symm.trans (Option.some.inj out)
-  exact eq ▸ effect
+  exact FinishAhead.returnWorld (Q := Q) hs
+    (fun _ _ run => (Blanc.Lift.UniswapV4.PoolManager.HaltOp.run_return_finished hst run).2)
+    (hw.symm ▸ effect)
 
 /-- A handler with a checked stack frame, followed by its external return wrapper. -/
 theorem callStack {F nd : Frame.Run.Node} {before : World}
@@ -218,10 +201,6 @@ theorem initialAt (F : Frame.Run.Node) : (⟨some F⟩ : SpineOrigin).At F := by
 theorem Finishes.effect {F : Frame.Run.Node} {w : World} {Q : World → Prop}
     {codes : UsdcCodes} {fork : Fork} (route : Finishes F Q F none)
     (frame : UsdcFrame codes .v1 fork F) (exit : exitWorld? F.exit = some w) : Q w := by
-  have finish := (route (initialAt F)).1
-  obtain ⟨last, listed, finished⟩ := spine_last_finish F.run frame.committed
-  have member := List.mem_of_getLast? listed
-  have lastExit := Blanc.Chain.CallView.spine_exit_eq (F := F) member
-  exact (finish last member).1 finished w (lastExit ▸ exit)
+  exact FinishAhead.committed (Q := Q) (route (initialAt F)).1 frame.committed exit
 
 end Blanc.V4.Usdc.V1Walk
