@@ -524,7 +524,7 @@ theorem success_child_finished {x : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpaw
     subst hsp
     exact ⟨_, _, _, rfl, hs, he,
       Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩)⟩
-  | _ => simp [nodeSpawn, spawnOf, bare, Frame.Run.Node.head] at hsp
+  | _ => simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, reduceCtorEq] at hsp
 
 /-- **With (M): a proxy frame selecting an admin function finishes only for the admin**, with the
 implementation `t` no precompile under the frame's own fork (`proxy_caller_admin` asks it under
