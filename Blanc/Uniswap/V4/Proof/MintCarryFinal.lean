@@ -1,13 +1,15 @@
 import Blanc.Uniswap.V4.Proof.MintCarryAssembly
 import Blanc.Uniswap.V4.Proof.MintCarryCallRecord
+import Blanc.Uniswap.V4.Proof.MintCarryBurnOrder
 
 /-!
 # The mint carry with WSL's walks plugged in
 
 Goal `blanc-uniswap-line-v1`, brief `v4-mac-burnorder-20261212`. `MintCarryWalks` with its
 `filingOrder` and `callRecord` fields discharged by WSL's proofs (`filingOrder`,
-`MintCarryFilingOrder`; `callRecord`, `MintCarryCallRecord`). The burn store order
-(`BurnStoreOrder`, the field `burnStoreOrder`) is the one input left.
+`MintCarryFilingOrder`; `callRecord`, `MintCarryCallRecord`) and its `burnStoreOrder` field by
+`burnStoreOrder_of` (`MintCarryBurnOrder`, brief `v4-mac-burnwalk-20261212`): `mintCarryWalks`
+and `unmintedEmptyFrom` take no hypothesis.
 -/
 
 namespace Blanc.V4.Proof
@@ -37,5 +39,13 @@ theorem unmintedEmptyFrom_of_burnStoreOrder
       ¬ F.start.context.block.rules.isPrecompile manager → ∀ t : U256, BurnStoreOrder F t) :
     UnmintedEmptyFrom :=
   unmintedEmptyFrom_of_walks (mintCarryWalks_of_burnStoreOrder order)
+
+/-- **The named walks**, all proved. -/
+theorem mintCarryWalks : MintCarryWalks :=
+  mintCarryWalks_of_burnStoreOrder burnStoreOrder_of
+
+/-- **`UnmintedEmptyFrom`**, from the proved walks. -/
+theorem unmintedEmptyFrom : UnmintedEmptyFrom :=
+  unmintedEmptyFrom_of_walks mintCarryWalks
 
 end Blanc.V4.Proof
