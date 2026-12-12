@@ -23,6 +23,22 @@ def AcceptedAt (base : U256) (F : Frame.Run.Node) (ok : SVal → Bool) (x : Fram
 
 abbrev Accepted := AcceptedAt 0
 
+/-- A key checked against its earlier hashes is accepted in any enclosing
+frame whose spine contains the checked region. -/
+theorem acceptedIn {F x : Frame.Run.Node} {ok okT : SVal → Bool} {base : U256}
+    (keys : StoreKeysOk base [] ok okT x)
+    (loc : (⟨some F⟩ : SpineOrigin).At x) : SpineSStoreP x (AcceptedAt base F ok) := by
+  intro y mem st
+  obtain ⟨P, L, split, atY⟩ := keys.keyOk_of_mem mem
+  refine (atY.mono ?_).1 st.1
+  intro p hp
+  rw [List.nil_append, List.mem_flatMap] at hp
+  obtain ⟨z, member, hashed⟩ := hp
+  apply List.mem_flatMap.mpr
+  refine ⟨z, (loc F rfl).subset ?_, hashed⟩
+  rw [split]
+  exact List.mem_append_left _ member
+
 variable {c : Cert} {F : Frame.Run.Node} {code : ByteArray}
 
 /-- Apply the checked store-key analysis only to the selected handlers and their
@@ -45,15 +61,7 @@ theorem Search.keysWith (d : Search c) {transfer : KeyStep} {base : U256} {ann :
   have keys := SFunc.RunPrefix.keys_of_treeWith checked run (by rw [ctx]; exact sound)
     valid (start.of_le le)
     (fun _ eq => by cases eq)
-  obtain ⟨P, L, split, atY⟩ := keys.keyOk_of_mem mem
-  refine (atY.mono ?_).1 st.1
-  intro p hp
-  rw [List.nil_append, List.mem_flatMap] at hp
-  obtain ⟨z, member, hashed⟩ := hp
-  apply List.mem_flatMap.mpr
-  refine ⟨z, (loc F rfl).subset ?_, hashed⟩
-  rw [split]
-  exact List.mem_append_left _ member
+  exact acceptedIn keys loc y mem st
 
 /-- Standard storage analysis without a distinguished caller. -/
 theorem Search.keys (d : Search c) {ann : List (Option KState)} {ok : SVal → Bool}
