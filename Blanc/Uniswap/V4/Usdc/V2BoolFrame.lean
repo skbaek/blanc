@@ -57,12 +57,15 @@ def TwoEffect (c : Cert) (i : Nat) (F : Frame.Run.Node) (Q : World → Prop) : P
     x.start.state.world = F.start.state.world → (⟨some F⟩ : SpineOrigin).At x →
     (∃ result, y.start.state.stack = result :: rest) ∧ Q y.start.state.world
 
-theorem two (routes : Routes v c) (t : Tags) {mask : List Bool}
+theorem decode (routes : Routes v c) (t : Tags) {size : UInt8} {tail : SFunc}
     (frame : UsdcFrame codes v fork F) (runtime : codes.code v = code)
     (certified : Cert.check code c = true) (selector : word F.start.context.calldata = sel)
-    (lookup : c.prog[routes.search.index sel]? = some (wrapper t 64 (twoArgs t)))
-    (checked : entriesNoFinish false c.prog mask = true) (marked : mask.getD t.index false = true)
-    (body : TwoEffect c t.index F Q) (exit : exitWorld? F.exit = some w) : Q w := by
+    (lookup : c.prog[routes.search.index sel]? = some (wrapper t size tail))
+    (exit : exitWorld? F.exit = some w)
+    (k : ∀ (x : Frame.Run.Node) (len d : U256), SFunc.RunPrefix c x tail none →
+      x.start.context = F.start.context → x.start.state.stack = len :: 4 :: d :: [sel] →
+      x.start.state.memory.ByteEq initial → x.start.state.world = F.start.state.world →
+      LocatedFinish F Q x none) : Q w := by
   suffices route : LocatedFinish F Q F none from
     FinishAhead.committed (route (V1Walk.initialAt F)) frame.committed exit
   refine routes.enter frame.toUsdcRuns runtime certified selector lookup
@@ -76,11 +79,58 @@ theorem two (routes : Routes v c) (t : Tags) {mask : List Bool}
     step_spine_all
     exact LocatedFinish.revert hs
   intro nx _ hs hc hst hm hw
+  exact k nx _ _ hs hc hst hm hw
+
+theorem two (routes : Routes v c) (t : Tags) {mask : List Bool}
+    (frame : UsdcFrame codes v fork F) (runtime : codes.code v = code)
+    (certified : Cert.check code c = true) (selector : word F.start.context.calldata = sel)
+    (lookup : c.prog[routes.search.index sel]? = some (wrapper t 64 (twoArgs t)))
+    (checked : entriesNoFinish false c.prog mask = true) (marked : mask.getD t.index false = true)
+    (body : TwoEffect c t.index F Q) (exit : exitWorld? F.exit = some w) : Q w := by
+  refine decode routes t frame runtime certified selector lookup exit ?_
+  intro x len d hs hc hst hm hw
   unfold twoArgs at hs
   repeat step_spine_input
   change _ = _ :: _ :: (Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0) &&& mask160) ::
     _ :: [sel] at hst
   rw [mask160_and_toAddress_toU256] at hst
+  refine LocatedFinish.call checked marked hs hc hst hw ?_
+  intro g inner y got run ctx stack world loc cont _
+  obtain ⟨⟨_, stack⟩, effect⟩ := body got run ctx stack world loc
+  exact finish cont stack effect
+
+def threeArgs (t : Tags) : SFunc :=
+  .dest (.next (.plain .pop) (.next addressMask (.next (.plain (.dup 1))
+    (.next (.plain .calldataload) (.next (.plain (.dup 1)) (.next (.plain .and)
+    (.next (.plain (.swap 1)) (.next (byte 32) (.next (.plain (.dup 1)) (.next (.plain .add)
+    (.next (.plain .calldataload) (.next (.plain (.swap 0)) (.next (.plain (.swap 1))
+    (.next (.plain .and) (.next (.plain (.swap 0)) (.next (byte 64) (.next (.plain .add)
+    (.next (.plain .calldataload) (.next (tag t.entry) (.callNext t.index t_0407_c116))))))))))))))))))))
+
+def ThreeEffect (c : Cert) (i : Nat) (F : Frame.Run.Node) (Q : World → Prop) : Prop :=
+  ∀ {x y : Frame.Run.Node} {f : SFunc} {a b : Address} {amount d : U256} {rest : List U256},
+    c.prog[i]? = some f → SFunc.RunSpine c x f (some y) →
+    x.start.context = F.start.context →
+    x.start.state.stack = amount :: b.toU256 :: a.toU256 :: d :: rest →
+    x.start.state.world = F.start.state.world → (⟨some F⟩ : SpineOrigin).At x →
+    (∃ result, y.start.state.stack = result :: rest) ∧ Q y.start.state.world
+
+theorem three (routes : Routes v c) (t : Tags) {mask : List Bool}
+    (frame : UsdcFrame codes v fork F) (runtime : codes.code v = code)
+    (certified : Cert.check code c = true) (selector : word F.start.context.calldata = sel)
+    (lookup : c.prog[routes.search.index sel]? = some (wrapper t 96 (threeArgs t)))
+    (checked : entriesNoFinish false c.prog mask = true) (marked : mask.getD t.index false = true)
+    (body : ThreeEffect c t.index F Q) (exit : exitWorld? F.exit = some w) : Q w := by
+  refine decode routes t frame runtime certified selector lookup exit ?_
+  intro x len d hs hc hst hm hw
+  unfold threeArgs at hs
+  repeat step_spine_input
+  let cd := F.start.context.calldata
+  change _ = _ :: _ :: (mask160 &&& Bytes.toU256 (cd.sliceD 36 32 0)) ::
+    (mask160 &&& Bytes.toU256 (cd.sliceD 4 32 0)) :: d :: [sel] at hst
+  have masked (a : U256) : mask160 &&& a = a.toAddress.toU256 :=
+    (WordBits.U256.and_comm mask160 a).trans (mask160_and_toAddress_toU256 a)
+  rw [masked, masked] at hst
   refine LocatedFinish.call checked marked hs hc hst hw ?_
   intro g inner y got run ctx stack world loc cont _
   obtain ⟨⟨_, stack⟩, effect⟩ := body got run ctx stack world loc
