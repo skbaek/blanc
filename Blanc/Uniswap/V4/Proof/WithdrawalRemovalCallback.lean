@@ -37,6 +37,58 @@ def Lp.FirstAt (c0 : Address) (B0 : RuleBook) (S : List Bytes) (U0 : Int) (K0 : 
   else (∀ b ∈ B0.token.reads ++ B0.allowanceReads, manager ≠ b ∧ w.state.Protected b) ∧
     TokenState S B0.token U0 w K0 ∧ ∀ s, B0.allowance w manager s = 0
 
+/-- How the owner responds to the manager's two-word reply at the reached removal.
+For each answer passing the signed lane checks and the minima, use the remaining
+gas for the two credit queries and the takes. -/
+def Lp.TakesAfterRemoval (site : Frame.Running) (v : Vals) (child : Frame)
+    (T0 g0 g1 d0 d1 : Nat) : Prop :=
+  ∀ (delta fees : U256) (after : World) (charge : Nat),
+    let ctx := site.context
+    let upper := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+    let lower := U256.signextend 0xf delta - U256.signextend 0xf fees
+    let packed := U256.or (upper <<< (128 : Nat)) (U256.and 0xffffffffffffffffffffffffffffffff lower)
+    NegativeModifyCallbackReceipt site child delta fees after charge →
+    U256.signextend 0xf upper = upper → U256.signextend 0xf lower = lower →
+    U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
+    U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    LanesMeet packed v.m0 v.m1 →
+    841 + 650 + takePairBodyGasOf (cw ctx 0x224) (cw ctx 0x244) T0 36600 g0 g1 + charge ≤
+      child.checkpoint.gasLeft + child.message.gas →
+    child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 →
+    OwnerTakes .leaf site [ChildCall ctx child] after 0x280 g0 g1 d0 d1 T0 36600
+
+/-- The position manager continues after any such reply, once the subscriber
+flag is clear. The callback's walk from the reply to the next action costs 841. -/
+theorem Lp.posm_takesAfterRemoval {site : Frame.Running} {v : Vals} {before : World}
+    {access T0 g0 g1 d0 d1 : Nat}
+    (req : Req site.context v) (flag : U256.and 0xff v.info = 0)
+    (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
+    (depth : 2 + max d0 d1 ≤ site.context.depthLeft) :
+    Lp.TakesAfterRemoval site v
+      (modifyChild site.context before site.state v site.state.machine.gasLeft access) T0 g0 g1 d0 d1 := by
+  unfold Lp.TakesAfterRemoval
+  intro delta fees after charge ctx upper lower packed receipt
+    upperFits lowerFits upperOK lowerOK minima reserve width
+  let child := modifyChild site.context before site.state v site.state.machine.gasLeft access
+  obtain ⟨spawn, _, _, _, running, state, gas, meter, sub, trail, entered, ⟨run⟩,
+    settled, lowerGas, upperGas, _⟩ := receipt
+  obtain ⟨length, upperRead, lowerRead, packedRead⟩ :=
+    modifyReply_twoWordChecks delta fees packed upperFits lowerFits rfl
+  let output := delta.toBytes ++ fees.toBytes
+  let m := (site.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+  let G := child.checkpoint.gasLeft + (gas - charge)
+  have budget : 841 + 650 + takePairBodyGasOf (cw ctx 0x224) (cw ctx 0x244) T0 36600 g0 g1 ≤ G := by
+    dsimp only [G, child]
+    omega
+  obtain ⟨q, prefixPath, calls, pc, same, size, free, ready⟩ :=
+    callback_unnotifiedToTakePairKeeps req paid length flag upperRead lowerRead packedRead upperOK lowerOK
+      minima spawn entered run settled (show 841 ≤ G by omega)
+  have reached : ReachKeeps site (CallView.CallsAre · [ChildCall ctx child]) fun q =>
+      q.pc = 0x379e ∧ q.context = ctx ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
+    ⟨q, prefixPath, calls, pc, same, ready⟩
+  exact Req.ownerTakes req reached notStatic depth size free (.inl rfl) budget
+    (by dsimp only [G, child]; omega)
+
 /-- After the bundled unsubscribe, the removal has no subscriber to notify. Its actual
 two-word result drives the next action. The removal's checkpoint supplies token coverage
 and zero allowances, and its posted credits determine the two payments in the call list.
@@ -48,8 +100,7 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
     (packet : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
     (token : (Lp.poolKey W t).currency1 = B.token.addr)
-    (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
-    (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
+    (fork : WalkRules site.context.block.fork) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
     (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
     (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
@@ -67,7 +118,7 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
     let upper := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
     let lower := U256.signextend 0xf delta - U256.signextend 0xf fees
     let packed := U256.or (upper <<< (128 : Nat)) (U256.and 0xffffffffffffffffffffffffffffffff lower)
-    Req ctx v → U256.and 0xff v.info = 0 →
+    Lp.TakesAfterRemoval site v child T0 g0 g1 d0 d1 →
     NegativeModifyCallbackReceipt site child delta fees after charge → ChildKeeps child (CallView.CallsAre · []) →
     U256.signextend 0xf upper = upper → U256.signextend 0xf lower = lower →
     U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
@@ -89,13 +140,14 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
         site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
-  intro ctx v child first other selected upper lower packed req flag receipt quiet
+  intro ctx v child first other selected upper lower packed continueWith receipt quiet
     upperFits lowerFits upperOK lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites keeps tariffs
   obtain ⟨atPayout, zeroAtPayout⟩ := negativeRemoval_keeps_tokenState apart tracked receipt quiet layout covered zero
   have covered0 : (Lp.poolKey W t).currency0 ≠ 0 → TokenState (seeds ++ listed) B0.token U0 after K0 := by
     intro token0
     simp only [Lp.FirstAt, token0, ↓reduceIte] at firstAt
     exact (negativeRemoval_keeps_tokenState apart tracked receipt quiet firstAt.1 firstAt.2.1 firstAt.2.2).1
+  have answer := receipt
   obtain ⟨spawn, credit0, credit1, count, running, state, gas, meter, sub, trail, entered, ⟨run⟩,
     settled, lowerGas, upperGas, _⟩ := receipt
   have fitsAfter : (Lp.poolKey W t).currency0 = 0 → totalEther after.state < 2 ^ 256 := by
@@ -112,18 +164,6 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
     rw [packet]
     exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x244 18 _ (by decide +kernel) rfl
-  obtain ⟨length, upperRead, lowerRead, packedRead⟩ :=
-    modifyReply_twoWordChecks delta fees packed upperFits lowerFits rfl
-  let output := delta.toBytes ++ fees.toBytes
-  let m := (site.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
-  let G := child.checkpoint.gasLeft + (gas - charge)
-  have budget : 841 + 650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1 ≤ G := by dsimp only [G]; omega
-  obtain ⟨q, prefixPath, calls, pc, same, size, free, ready⟩ :=
-    callback_unnotifiedToTakePairKeeps req paid length flag upperRead lowerRead packedRead upperOK lowerOK
-      minima spawn entered run settled (show 841 ≤ G by omega)
-  have reached : ReachKeeps site (CallView.CallsAre · [ChildCall ctx child]) fun q =>
-      q.pc = 0x379e ∧ q.context = ctx ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
-    ⟨q, prefixPath, calls, pc, same, ready⟩
   have firstAddr : first.toAddress = (Lp.poolKey W t).currency0 := by
     rw [nativeWord, toAddress_toU256]
   have otherAddr : other.toAddress = B.token.addr := by
@@ -131,9 +171,12 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
   have need : takePairBodyGasOf first other T0 36600 g0 g1 = Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1 := by
     rw [takePairBodyGasOf_eq_toAddress, firstAddr, otherAddr, decide_eq_false B.token.addr_ne_zero]
     rfl
+  have script := continueWith delta fees after charge answer upperFits lowerFits upperOK lowerOK
+    minima (by change 841 + 650 + takePairBodyGasOf first other T0 36600 g0 g1 + charge ≤ _
+               rw [need]; exact reserve) width
   obtain ⟨out, middle, tail, middleState, openCount, countZero, kept⟩ := Lp.pair_finishTakePairKeptAt .leaf
-    (C := child.message.context) (p := 0x280) (T0 := T0) req reached notStatic depth size free (.inl rfl)
-    (by rw [need]; exact budget) (by dsimp only [G]; omega) siteGas rfl fitsAfter apart member0
+    (C := child.message.context) (p := 0x280) (T0 := T0) fork script
+    siteGas rfl fitsAfter apart member0
     tokenMember covered0 pending0 atPayout pending zeroAtPayout ours admitted tokenOutside firstPays tokenPays
     rules posted (by change first.toAddress = _; rw [nativeWord, toAddress_toU256])
     (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) B.token.addr_ne_zero
@@ -200,8 +243,9 @@ theorem Lp.pair_finishRemoval {root : CallMade} {site : Frame.Running} {W : Worl
     upperFits lowerFits upperOK lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites
     tariffs
   obtain ⟨out, run, countZero⟩ := Lp.pair_finishRemovalKept (carry := fun _ => True) packet
-    token paid notStatic depth siteGas apart member0 tokenMember pending pending0 ours admitted tokenOutside
-    firstPays tokenPays rules (fun _ _ _ => trivial) req flag receipt quiet upperFits lowerFits upperOK
+    token req.fork siteGas apart member0 tokenMember pending pending0 ours admitted tokenOutside
+    firstPays tokenPays rules (fun _ _ _ => trivial)
+    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) receipt quiet upperFits lowerFits upperOK
     lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites
     (Lp.EtherTokenKeepSites.trivial site 0x280 after) tariffs
   exact ⟨out, run.mono fun _ kept => kept.funded, countZero⟩

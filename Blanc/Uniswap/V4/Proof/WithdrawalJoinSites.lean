@@ -164,9 +164,9 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
   have width : child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 := by
     rw [sum]
     omega
-  exact Lp.pair_finishRemovalKept packet token paid notStatic depth siteGas apart
-    member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted req flag
-    receipt' quietCalls upperFits lowerFits upperOK lowerOK meet reserve width tracked
+  exact Lp.pair_finishRemovalKept packet token req.fork siteGas apart
+    member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted
+    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) receipt' quietCalls upperFits lowerFits upperOK lowerOK meet reserve width tracked
     (by rw [childWorld]; exact layout) (by rw [childWorld]; exact covered)
     (by rw [childWorld]; exact zero) (by rw [childWorld]; exact code) (by rw [childWorld]; exact firstAt)
     stage0 stage1 sites keeps tariffs

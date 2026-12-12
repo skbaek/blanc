@@ -252,9 +252,9 @@ theorem Lp.takePair_within_figure (query : QueryObservation) {root : CallMade}
       (carry before → carry out.world) := by
   intro ctx first other selected key0 key1 firstWord addr nonzeroToken code
     highRead lowRead count stage0 stage1 sites keeps tariffs
-  refine Lp.pair_finishTakePairKeptAt (T0 := Lp.etherTariffIn landing held ask) query req reached
-    notStatic depth size free pointer
-    (le_trans (Nat.add_le_add_left ?_ (cost + 650)) budget) width siteGas managerCtx fits apart member0
+  refine Lp.pair_finishTakePairKeptAt (T0 := Lp.etherTariffIn landing held ask) query req.fork
+    (Req.ownerTakes req reached notStatic depth size free pointer
+      (le_trans (Nat.add_le_add_left ?_ (cost + 650)) budget) width) siteGas managerCtx fits apart member0
     tokenMember covered0 pending0 covered pending zero ours admitted tokenOutside firstPays tokenPays rules
     posted firstWord addr nonzeroToken code highRead lowRead count stage0 stage1 sites keeps tariffs
   rw [takePairBodyGasOf_eq_toAddress]

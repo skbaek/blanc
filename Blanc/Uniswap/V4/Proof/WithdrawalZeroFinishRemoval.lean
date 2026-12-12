@@ -84,12 +84,12 @@ theorem Lp.pair_finishZeroRemovalKept {root : CallMade} {site : Frame.Running} {
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
     tracked layout covered zero code firstAt stage0 stage1 sites keeps tariffs
   obtain ⟨receipt, quiet, same, bounded⟩ :=
-    Lp.callback_zeroModify_settleQuiet (access := access) hmgr hook notStatic packet req
-      childCaller childRec childPacket childWorld spawn enough owed
+    Lp.callback_zeroModify_settleQuiet (access := access) hmgr hook notStatic packet req.fork
+      (hook.caller_ne childCaller) childRec childPacket childWorld spawn enough owed
   obtain ⟨upperFits, lowerFits, upperOK, lowerOK⟩ := zeroModifyReply_checks same
-  exact Lp.pair_finishRemovalKept packet token paid notStatic depth siteGas
-    apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted req flag receipt
-    quiet upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _)
+  exact Lp.pair_finishRemovalKept packet token req.fork siteGas
+    apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted
+    (Lp.posm_takesAfterRemoval req flag paid notStatic depth) receipt quiet upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _)
     ((Nat.add_le_add_left bounded _).trans reserve) width tracked layout
     covered zero code firstAt stage0 stage1 sites keeps tariffs
 
