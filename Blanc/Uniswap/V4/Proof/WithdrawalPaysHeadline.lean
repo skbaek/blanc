@@ -43,7 +43,7 @@ are in order (`Lp.joinPremises_of_headline'`), so apart. A subscriber's notifica
 every address (`spawnedChildReturns`). -/
 theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
   intro hist freshAt posmFreshAt readAt held ask landing choice sig forks reading
-  dsimp only
+  dsimp only [ReadForPayment.state]
   intro sendsWith
   obtain ⟨readEnds, subscriberSet⟩ := reading
   obtain ⟨inHist, _⟩ := readEnds.2.1
@@ -76,8 +76,10 @@ theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
   have distinct : held.pool.currency0 ≠ held.pool.currency1 := fun eq => by
     rw [eq] at ordered
     exact Nat.lt_irrefl _ ordered
-  refine ⟨withdrawn, paidFromReading_of_undisturbed forks readEnds atRead certain
-    admits run same distinct withdrawn.2 is ?_⟩
+  refine ⟨withdrawn, ?_⟩
+  refine paidFromReading_of_undisturbed (ask := ask) (books := books)
+    (read := stateWorld hist.runs[readAt].post.state) (W0 := execution.running.state.world) forks readEnds atRead
+    certain admits run same distinct withdrawn.2 is ?_
   intro count removal _ first only
   exact undisturbed_before_removal forks readEnds atRead sends run quiet certain.1 apart only first
 

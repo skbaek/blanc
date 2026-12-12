@@ -42,6 +42,7 @@ theorem figure_of_landing_reads {w : World} {fork : Fork} (reads : LandingReads 
       intro empty
       exact (show (368 : UInt64) ≠ 0 by decide) (nonce.symm.trans empty.2.1)
     unfold Lp.etherTariffIn
+    dsimp only
     rw [show pricedAsk.recipient = WidenedRequest.held.owner from rfl, plain,
       decide_eq_false live, decide_eq_true rfl]
     rfl
