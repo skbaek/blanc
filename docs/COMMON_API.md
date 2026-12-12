@@ -6469,6 +6469,14 @@ every shared module with its own summary and the branches that cite it.
 - [LocalWord](../Blanc/Lift/LocalWord.lean) proves `local_word` for a predicate
   carried by writes to a single slot, and `local_word_after_store` when
   the first store establishes that predicate.
+- [SpineCallRecord](../Blanc/Chain/SpineCallRecord.lean) gives
+  `spine_call_record` to recover the exact site, child and result in
+  `Frame.Run.calls` from a spine member and its `nodeSpawn`.
+- [StaticCallRoute](../Blanc/Lift/StaticCallRoute.lean) proves
+  `staticcall_direct` and `staticcall_precompile` when code delegation
+  and state gas are off. [EcrecoverResult](../Blanc/Chain/EcrecoverResult.lean)
+  classifies successful ECRECOVER output at dispatch and after settlement
+  as empty bytes or a zero-padded address.
 - [StaticCallStorage](../Blanc/Lift/StaticCallStorage.lean) gives
   `storage_of_staticcall_next` for any account and key across a STATICCALL
   without state gas. The caller need not be protected. `staticcall_resume`
