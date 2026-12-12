@@ -27,6 +27,7 @@ reused from `lockann.py` (`labels`, `sym_map`) rather than reimplemented.
 import json
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
@@ -690,11 +691,14 @@ def lean_fact(f: Tuple) -> str:
     return "(." + name + "".join(f" {x}" for x in f[1:]) + ")"
 
 
+def sorted_facts(st: FSt) -> List[Tuple]:
+    return sorted(st.facts, key=lambda f: (FACT_ORDER[f[0]], f[1:]))
+
+
 def lean_fst(st: FSt) -> str:
-    facts = sorted(st.facts, key=lambda f: (FACT_ORDER[f[0]], f[1:]))
     fp = f"some {st.fp}" if st.fp is not None else "none"
     return (f"⟨[{', '.join(str(s) for s in st.kv)}], "
-            f"[{', '.join(lean_fact(f) for f in facts)}], {fp}⟩")
+            f"[{', '.join(lean_fact(f) for f in sorted_facts(st))}], {fp}⟩")
 
 
 def emit_ann(checker: Checker, namespace: str, errors: List[str]) -> str:
@@ -774,6 +778,200 @@ def range_groups(costs: List[int], a: int, b: int, budget: int) -> List[Tuple[in
     return groups
 
 
+# Size only the individual reduction, not a gate, from the facts actually passed
+# to Lean. Splits do not alter the certificate or the original annotation.
+CHECK_BLOCK_COST = 600
+
+
+@dataclass
+class Cursor:
+    """A producer-side cut state, preserving the checker list order and duplicates."""
+
+    tree: dict
+    frame: List[Tuple]
+    kv: Tuple[int, ...]
+    facts: List[Tuple]
+    fp: Optional[int]
+
+    def keep(self, tree, frame, kv, facts, fp):
+        kept = close_live(kv, fp, facts)
+        return Cursor(tree, frame, kv, [f for f in facts if f in kept], fp)
+
+
+def step_cursor(checker: Checker, q: Cursor) -> Cursor:
+    """Present the unchanged step result in the checker's exact list order."""
+    tree = q.tree
+    pc, op, data = tree['pc'], int(tree['op'], 16), bytes.fromhex(tree['data'])
+    a = checker.astep(pc, op, data, q.frame)
+    old = FSt(q.kv, q.facts, q.fp)
+    new = fstep(op, data, old, checker.effects, checker.lean_reg, pc, checker.bounds)
+    r = fresh(q.kv, old.facts, q.fp)
+    if 0x5f <= op <= 0x7f:
+        c = int.from_bytes(data, 'big')
+        return Cursor(tree['sub'], a, new.kv, [('bnd', r, c, c)] + q.facts, new.fp)
+    kind = ninst_kind(op, checker.lean_reg)
+    learned = op_facts(old.facts, kind, q.kv, r)
+    if kind == ('reg', 'add') and learned:
+        # ADD emits both lower-bound relations, even for two copies of one symbol.
+        facts = [f for f in learned if f[0] == 'bnd']
+        facts += [('le', x, r) for x in q.kv[:2]]
+    elif kind in (('reg', 'lt'), ('reg', 'gt'), ('reg', 'iszero')):
+        facts = sorted(learned, key=lambda f: f[0] == 'bnd')
+    else:
+        facts = sorted(learned, key=lambda f: FACT_ORDER[f[0]])
+    facts += list(rds_eff(old.facts, kind, r))
+    if kind == ('reg', 'sload') and q.kv:
+        h = checker.bounds.get(const_of(old.facts, q.kv[0]))
+        if h is not None:
+            facts.append(('bnd', r, 0, h))
+    _, gas = mem_eff(old.facts, q.fp, kind, q.kv, pc)
+    if gas:
+        a_sym = q.kv[0]
+        hi = next(iter(gas))[3]
+        below = (f[1] for f in q.facts if f[0] == 'le' and f[2] == a_sym)
+        facts.extend(('bnd', x, 0, hi) for x in [a_sym, *below])
+    if kind in (('exec', 'call'), ('exec', 'staticcall')):
+        facts.append(('rds', MEMCAP - 1))
+    facts.extend(f for f in q.facts if kind[0] != 'exec' or f[0] != 'rds')
+    out = q.keep(tree['sub'], a, new.kv, facts, new.fp)
+    if frozenset(out.facts) != new.facts:
+        raise Reject(f"ordered free-pointer step differs at {pc:#x}")
+    return out
+
+
+def learn_ordered(fs, z, nz):
+    """Keep the order and multiplicity of the three branch-learning clauses."""
+    out = []
+    for f in fs:
+        if f[0] == 'isz':
+            if f[1] in z:
+                out.append(('bnd', f[2], 1, MAXW))
+            elif f[1] in nz:
+                out.append(('bnd', f[2], 0, 0))
+        elif f[0] == 'ltr':
+            r, x, y = f[1:]
+            if r in z:
+                out.extend([('le', y, x), ('bnd', y, 0, bnd2(fs, x)[1]),
+                            ('bnd', x, bnd2(fs, y)[0], MAXW)])
+            elif r in nz:
+                out.extend([('lt', x, y), ('bnd', x, 0, max(bnd2(fs, y)[1] - 1, 0)),
+                            ('bnd', y, bnd2(fs, x)[0] + 1, MAXW)])
+        elif f[0] == 'orr' and f[1] in z:
+            out.extend([('bnd', f[2], 0, 0), ('bnd', f[3], 0, 0)])
+    return out
+
+
+def refine_cursor(q: Cursor, tree, zero: bool) -> Cursor:
+    _, c, *kv = q.kv
+    facts = ([('bnd', c, 0, 0)] if zero else [('bnd', c, 1, MAXW)]) + q.facts
+    z, nz = ({c}, set()) if zero else (set(), {c})
+    for _ in range(3):
+        learned = learn_ordered(facts, z, nz)
+        facts = learned + facts
+        z, nz = zeros(learned), nonzeros(learned)
+    return q.keep(tree, q.frame[2:], tuple(kv), facts, q.fp)
+
+
+def resume_cursor(checker: Checker, q: Cursor) -> Optional[Cursor]:
+    k = q.tree['target_entry']
+    _, frame, rets = checker.entries[k]
+    if ('ret',) not in frame:
+        return None
+    A = checker.get_ret(checker.comp[k])
+    base = fresh(q.kv, q.facts, q.fp)
+    m = lambda s: base + s  # noqa: E731
+    kv = tuple(m(s) for s in A.kv) + q.kv[1 + len(frame):]
+    fp = None if A.fp is None else m(A.fp)
+    facts = [rename(f, m) for f in sorted_facts(A)] + q.facts
+    a = [('unk',)] * rets + q.frame[1 + len(frame):]
+    return q.keep(q.tree['continuation'], a, kv, [f for f in facts if f[0] != 'rds'], fp)
+
+
+def cut_block(checker: Checker, q: Cursor) -> Tuple[int, List[Cursor]]:
+    """Return the checker fuel and exactly the cursors computed at that cut."""
+    fuel, cost = 0, 0
+    while True:
+        kind = q.tree['kind']
+        if kind == 'join':
+            q = Cursor(checker.trees[q.tree['target_entry']], q.frame, q.kv, q.facts, q.fp)
+            continue
+        layer_cost = 1 + len(q.facts)
+        if fuel and cost + layer_cost > CHECK_BLOCK_COST:
+            return fuel, [q]
+        fuel += 1
+        cost += layer_cost
+        if kind == 'branch':
+            return fuel, [refine_cursor(q, q.tree['fall'], True),
+                          refine_cursor(q, q.tree['taken'], False)]
+        if kind == 'branchTo':
+            q = refine_cursor(q, q.tree['fall'], True)
+        elif kind == 'next':
+            q = step_cursor(checker, q)
+        elif kind == 'dest':
+            q = Cursor(q.tree['sub'], q.frame, q.kv, q.facts, q.fp)
+        elif kind == 'callNext':
+            q = resume_cursor(checker, q)
+            if q is None:
+                return fuel, []
+        else:
+            return fuel, []
+
+
+def lean_frame(frame: List[Tuple]) -> str:
+    vals = [f"(.const (Nat.toU256 0x{v[1]:x}))" if v[0] == 'const' else f".{v[0]}"
+            for v in frame]
+    return f"[{', '.join(vals)}]"
+
+
+def lean_cursor(q: Cursor, suffix: str) -> List[str]:
+    syms = ", ".join(map(str, q.kv))
+    fp = f"some {q.fp}" if q.fp is not None else "none"
+    facts = ",\n     ".join(", ".join(lean_fact(f) for f in q.facts[i:i + 12])
+                             for i in range(0, len(q.facts), 12))
+    return [f"  ⟨{lean_frame(q.frame)}, ⟨[{syms}],",
+            f"    [{facts}], {fp}⟩, {suffix}⟩", ""]
+
+
+def emit_entry_blocks(checker: Checker, cert_ref: str, bounds: str, k: int) -> List[str]:
+    """Emit separate kernel equalities and link them to the original singleton range."""
+    start = f"checkStart {cert_ref} implFpAnn {k}"
+    ret = f"({start}).1"
+    args = f"{bounds.strip() or '[]'} {cert_ref}.entries implFpAnn {ret}"
+    first = f"entry_{k}_0"
+    lines = [f"private def {first} : CheckCursor := ({start}).2", ""]
+    A = checker.ann[k]
+    q = Cursor(checker.trees[k], list(checker.entries[k][1]), A.kv, sorted_facts(A), A.fp)
+    count = 1
+
+    def emit(name: str, cursor: Cursor) -> str:
+        nonlocal count
+        fuel, rest = cut_block(checker, cursor)
+        children = []
+        for i, child in enumerate(rest):
+            child_name = f"entry_{k}_{count}"
+            count += 1
+            suffix = f"checkDrop {fuel} {name}.tree"
+            if i == 1:
+                suffix = f"checkChild true (checkDrop {fuel - 1} {name}.tree)"
+            lines.append(f"private def {child_name} : CheckCursor :=")
+            lines.extend(lean_cursor(child, suffix))
+            children.append((child_name, child))
+        tail = ", ".join(name for name, _ in children)
+        proves = [emit(child, q) for child, q in children]
+        thm = f"{name}_ok"
+        tails = ", ".join(["List.all_cons", "List.all_nil", *proves, "Bool.and_self"])
+        proof = f"(by simp only [{tails}])" if proves else "(by rfl)"
+        lines.extend([f"private theorem {thm} : {name}.check {args} = true :=",
+                      f"  CheckCursor.of_block (n := {fuel}) (rest := [{tail}]) (by kernel_rfl)",
+                      f"    {proof}", ""])
+        return thm
+
+    root = emit(first, q)
+    lines.extend([f"theorem fp_range_{k} : fpRange {cert_ref} implFpAnn {k} 1{bounds} = true :=",
+                  f"  fpRange_one_of_cursor {root}", ""])
+    return lines
+
+
 def emit_checks(checker: Checker, parts: int, namespace: str, cert_ref: str,
                 cert_module: str, ann_module: str,
                 budget: int = CHECK_RANGE_BUDGET) -> Dict[str, str]:
@@ -795,16 +993,19 @@ def emit_checks(checker: Checker, parts: int, namespace: str, cert_ref: str,
             "",
             f"/-! {CHECK_HEADER}",
             f"Entries {a}..{b - 1} of `fpCert {cert_ref} implFpAnn`, decided by the kernel in ranges",
-            "(`FreePtrChain.fpRange`); `Check.lean` chains them.",
+            "(`FreePtrChain.fpRange`), with large entries split at certified cursors.",
             f"Producer cost proxy for this part: {sum(costs[a:b])}. -/",
             "",
             f"namespace {namespace}",
             "",
-            "open Blanc.Lift.FreePtr",
+            "open Jaune Blanc.Lift.FreePtr",
             "",
         ]
         for k, e in range_groups(costs, a, b, budget):
             groups.append((k, e))
+            if e == k + 1 and costs[k] > budget:
+                lines.extend(emit_entry_blocks(checker, cert_ref, bounds, k))
+                continue
             lines += [
                 f"theorem fp_range_{k} : fpRange {cert_ref} implFpAnn {k} {e - k}{bounds} = true := by",
                 "  decide +kernel",
