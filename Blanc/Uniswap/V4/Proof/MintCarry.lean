@@ -6,15 +6,14 @@ import Blanc.Uniswap.V4.Proof.RoundCallWalk
 # The mint base carry: from the single-token invariant at a request's start to `UnmintedEmptyFrom`
 
 Goal `blanc-uniswap-line-v1`, brief `v4-mac-mintcarry-20261212`. The mint's base case
-(`UnmintedEmptyFrom`, `Proof/MintBase.lean`) on the wrap-free route, with the **single-token**
+(`UnmintedEmptyFrom`, `Proof/AddsAsAsked.lean`) on the wrap-free route, with the **single-token**
 invariant: for the watched token `T` and a position `P = ⟨key, Posm.addr, lo, hi, T⟩` of the position
 manager at salt `T`, if the manager records liquidity for `P` then `T` has an owner and its record
 names `P` (`MintInv`).
 
 The reduction from that invariant, read where a kept request of the position manager starts
-(`MintInvCarried`), to `UnmintedEmptyFrom` was proved here for the invariant before route (B); it is
-being restated for route (B) (master decision 2026-12-12), where it also needs the request that
-mints `T` to keep a key filed for good under `P`'s id prefix. Its plan:
+(`MintInvCarried`), to `UnmintedEmptyFrom` is proved in `MintCarryReduction`. It uses the fact
+that the request minting `T` keeps any key filed for good under `P`'s id prefix:
 
 * at the mint request's start `T` has no owner (the request's owner facts, `mintRequest_frame_owner`,
   against the mint's `ALREADY_MINTED` check, `MintAtCallRequest.mintAtCallBase`), so the invariant
@@ -25,8 +24,8 @@ mints `T` to keep a key filed for good under `P`'s id prefix. Its plan:
   (`managerRemovalMoves`, first conjunct).
 
 `MintInvCarried` itself is the history carry of `MintInv` from the end of block `posmFreshAt`
-(`ManagerEmptyForPosmAt`) over every block and kept call, jumping the burn's manager call. It is not
-proved here; see the worker report of 2026-12-12 (`v4-mac-mintcarry`) for its plan and cost.
+(`ManagerEmptyForPosmAt`) over every block and kept call, jumping the burn's manager call.
+`MintCarryAssembly` proves it from the checked walks assembled in `MintCarryFinal`.
 -/
 
 namespace Blanc.V4.Proof
