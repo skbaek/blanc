@@ -6235,7 +6235,9 @@ every shared module with its own summary and the branches that cite it.
   check a per-entry annotation by `decide +kernel`. `SFunc.RunPrefix.keys_of_tree` gives every
   store on the spine an accepted key, including a final store at a cut.
   `SFunc.RunSpine.keys_of_tree` specializes this to stopping runs. An untrusted producer
-  writes the annotation.
+  writes the annotation. For a transfer that depends on the frame context, use
+  `checkKWith`, `entriesKWith` and `SFunc.RunPrefix.keys_of_treeWith` with a proof of
+  `StepSound` for that context. The original entry points use `kNext`.
   Its lock-flag companion `checkL`/`entriesL` (`LState`: the same abstraction with two bits about
   the recipient's transient word at a constant slot, zero and unchanged since the function's
   entry) gives, by `SFunc.RunSpine.lock_of_tree`, the word zero at every finishing node
@@ -6349,7 +6351,10 @@ every shared module with its own summary and the branches that cite it.
   `entry_spine_scan_ret`/`frame_spine_scan_ret`.
 - [`Blanc/Lift/DispatchKeys.lean`](../Blanc/Lift/DispatchKeys.lean) connects
   `BinaryDispatch.Search.keys` to symbolic store keys and the hashes on the original
-  frame spine. Use `Search.localOps` to exclude messages and self-destruction,
+  frame spine. `Search.keysWith` accepts a proved instruction transfer. To recognize
+  the caller in a hashed key use `callerStep` with `callerStep_sound`, which maps
+  CALLER to the distinguished word at offset zero.
+  Use `Search.localOps` to exclude messages and self-destruction,
   or `Search.noStores` for a handler that may call other frames but cannot
   write its own storage.
 - [`Blanc/Lift/StorePrefix.lean`](../Blanc/Lift/StorePrefix.lean) provides

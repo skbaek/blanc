@@ -10,20 +10,19 @@ namespace Blanc.V4.Usdc
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.V4.Headline
 
-/-- The owner and spender paths of an allowance write, with its actual store. -/
-structure AllowanceStore (F : Frame.Run.Node) (owner spender : Address) (value : Nat)
-    (before after : World) : Prop where
+/-- Both preimages needed to identify an allowance, independently of the
+value and of whether the instruction has a successor. -/
+structure AllowancePath (F : Frame.Run.Node) (owner spender : Address) : Prop where
   ownerSeen : (mapPre (addrWord owner) 10, 0) ∈ usdcFrameRefs F
   slotSeen : (usdcAllowancePre owner spender, 0) ∈ usdcFrameRefs F
-  written : WordStore usdc (hashSlot (usdcAllowancePre owner spender) 0) value before after
 
-namespace AllowanceStore
+namespace AllowancePath
 
-variable {F : Frame.Run.Node} {owner spender a b : Address} {value : Nat} {before after : World}
+variable {F : Frame.Run.Node} {owner spender a b : Address}
 
 /-- The outer preimage identifies the spender and the inner hash. The inner preimage
 then identifies the owner. -/
-theorem identifies (store : AllowanceStore F owner spender value before after)
+theorem identifies (store : AllowancePath F owner spender)
     (apart : UsdcFrameApart F [(mapPre (addrWord a) 10, 0), (usdcAllowancePre a b, 0)])
     (same : hashSlot (usdcAllowancePre a b) 0 = hashSlot (usdcAllowancePre owner spender) 0) :
     a = owner ∧ b = spender := by
@@ -37,6 +36,43 @@ theorem identifies (store : AllowanceStore F owner spender value before after)
     congrArg Prod.fst (apart.1 _ (List.mem_append_right _ List.mem_cons_self)
       _ (List.mem_append_left _ store.ownerSeen) base)
   exact ⟨mapPre_addr_eq inner, mapPre_addr_eq outer⟩
+
+/-- The nested base is a listed hash, so it cannot equal the balance mapping's plain base. -/
+theorem balance_ne (store : AllowancePath F owner spender)
+    (apart : UsdcFrameApart F [(mapPre (addrWord a) 9, 0)]) :
+    hashSlot (mapPre (addrWord a) 9) 0 ≠ hashSlot (usdcAllowancePre owner spender) 0 := by
+  intro same
+  have outer : mapPre (addrWord a) 9 = usdcAllowancePre owner spender :=
+    congrArg Prod.fst (apart.1 _ (List.mem_append_right _ (List.mem_singleton_self _))
+      _ (List.mem_append_left _ store.slotSeen) same)
+  have base : 9 = hashSlot (mapPre (addrWord owner) 10) 0 :=
+    Blanc.V4.Proof.mapPre_base_eq (addrWord_length a) (addrWord_length spender)
+      (by decide) (Nat.mod_lt _ (by decide)) outer
+  exact apart.2 _ (List.mem_append_left _ store.ownerSeen) 9 (by decide) base.symm
+
+end AllowancePath
+
+/-- The owner and spender paths of an allowance write, with its actual store. -/
+structure AllowanceStore (F : Frame.Run.Node) (owner spender : Address) (value : Nat)
+    (before after : World) : Prop where
+  ownerSeen : (mapPre (addrWord owner) 10, 0) ∈ usdcFrameRefs F
+  slotSeen : (usdcAllowancePre owner spender, 0) ∈ usdcFrameRefs F
+  written : WordStore usdc (hashSlot (usdcAllowancePre owner spender) 0) value before after
+
+namespace AllowanceStore
+
+variable {F : Frame.Run.Node} {owner spender a b : Address} {value : Nat} {before after : World}
+
+theorem path (store : AllowanceStore F owner spender value before after) :
+    AllowancePath F owner spender := ⟨store.ownerSeen, store.slotSeen⟩
+
+/-- The outer preimage identifies the spender and the inner hash. The inner preimage
+then identifies the owner. -/
+theorem identifies (store : AllowanceStore F owner spender value before after)
+    (apart : UsdcFrameApart F [(mapPre (addrWord a) 10, 0), (usdcAllowancePre a b, 0)])
+    (same : hashSlot (usdcAllowancePre a b) 0 = hashSlot (usdcAllowancePre owner spender) 0) :
+    a = owner ∧ b = spender :=
+  store.path.identifies apart same
 
 /-- A change at a watched pair is necessarily this store's value, at the very same pair. -/
 theorem changed (store : AllowanceStore F owner spender value before after)
@@ -59,16 +95,8 @@ theorem keeps_zero (store : AllowanceStore F owner spender value before after)
 
 /-- The nested base is a listed hash, so it cannot equal the balance mapping's plain base. -/
 theorem balance (store : AllowanceStore F owner spender value before after)
-    (apart : UsdcFrameApart F [(mapPre (addrWord a) 9, 0)]) : usdcWord after a = usdcWord before a := by
-  apply store.written.other _ (Nat.mod_lt _ (by decide))
-  intro same
-  have outer : mapPre (addrWord a) 9 = usdcAllowancePre owner spender :=
-    congrArg Prod.fst (apart.1 _ (List.mem_append_right _ (List.mem_singleton_self _))
-      _ (List.mem_append_left _ store.slotSeen) same)
-  have base : 9 = hashSlot (mapPre (addrWord owner) 10) 0 :=
-    Blanc.V4.Proof.mapPre_base_eq (addrWord_length a) (addrWord_length spender)
-      (by decide) (Nat.mod_lt _ (by decide)) outer
-  exact apart.2 _ (List.mem_append_left _ store.ownerSeen) 9 (by decide) base.symm
+    (apart : UsdcFrameApart F [(mapPre (addrWord a) 9, 0)]) : usdcWord after a = usdcWord before a :=
+  store.written.other _ (Nat.mod_lt _ (by decide)) (store.path.balance_ne apart)
 
 /-- An allowance update preserves coverage under each implementation's balance reader. -/
 theorem ledger {I : UsdcVersion} (store : AllowanceStore F owner spender value before after)
