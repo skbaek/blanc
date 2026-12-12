@@ -91,7 +91,7 @@ theorem Lp.RemovalCallIs.paid_fees {hist : History} {freshAt posmFreshAt readAt 
   have atPlace := momentsOnPool_blockEndPlace hist held.pool freshAt readAt le inHist
   have startAt : (momentsThrough hist held.pool freshAt landing execution)[
       blockEndPlace hist held.pool freshAt readAt]? =
-        some (.blockEnd (stateWorld hist.runs[readAt].post.state)) := by
+        some (.blockEnd hist.runs[readAt].post.state) := by
     unfold momentsThrough
     rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp atPlace).1]
     exact atPlace
@@ -107,7 +107,11 @@ theorem Lp.RemovalCallIs.paid_fees {hist : History} {freshAt posmFreshAt readAt 
   obtain ⟨liquidityLater, credited, creditedIs, growthIs⟩ :=
     accrue_undisturbed_of_clauses liquidityIs step startAt holdsRead count (.op removal) atRemoval
       undisturbed
-  simp only [Moment.world, reads] at liquidityLater growthIs
+  simp only [Moment.state, reads] at liquidityLater growthIs
+  let reading := stateWorld hist.runs[readAt].post.state
+  let x := Lp.position reading held.t
+  change positionLiquidity removal.call.start x = positionLiquidity reading x at liquidityLater
+  change accruedGrowth removal.call.start x side = accruedGrowth reading x side + credited at growthIs
   refine ⟨credited, creditedIs, ?_⟩
   rw [Lp.owed_eq_principal_add, Lp.feesOwed_eq_feesOwed side (by rw [keyStart]; exact distinct)]
   unfold Lp.principal feesOwed

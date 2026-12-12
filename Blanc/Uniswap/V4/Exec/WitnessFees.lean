@@ -41,7 +41,7 @@ def kind : Moment → String
   IO.println s!"positions on the pool: {(positionsOn moments).card}"
   -- clause 1: the position's liquidity is what its own liquidity calls asked for
   for (m, i) in moments.zipIdx do
-    if (positionLiquidity m.world posW : Int) != replayedLiquidity moments posW i then
+    if (positionLiquidityAt m.state posW : Int) != replayedLiquidity moments posW i then
       throw (IO.userError s!"clause 1 fails at moment {i} ({kind m})")
   IO.println "clause 1 holds at every moment"
   -- the positions' view against the stored books, at every operation (a check of the view's
@@ -63,26 +63,26 @@ def kind : Moment → String
   for side in [Side.token0, Side.token1] do
     IO.println s!"--- side {repr side}"
     for (m, i) in moments.zipIdx do
-      let w := m.world
+      let s := m.state
       let report := match m with
         | .op op => if decide (op.IsLiquidityCallOn posW) then s!", fees reported {op.feesReported side}" else ""
         | .blockEnd _ => ""
-      IO.println s!"  {i} {kind m}: liquidity {positionLiquidity w posW}, accrued growth {(accruedGrowth w posW side).toNat}, fees owed {feesOwed w posW side}{report}"
+      IO.println s!"  {i} {kind m}: liquidity {positionLiquidityAt s posW}, accrued growth {(accruedGrowthInState s posW side).toNat}, fees owed {feesOwedInState s posW side}{report}"
     -- clause 2: each liquidity call on the position reports the fees owed when it read the pool
     for m in moments do
       match m with
       | .op op =>
         if decide (op.IsLiquidityCallOn posW) then
-          if op.feesReported side != some (feesOwed op.reads posW side : Int) then
+          if op.feesReported side != some (feesOwedInState op.reads.state posW side : Int) then
             throw (IO.userError "clause 2 fails: fees reported differ from fees owed")
       | .blockEnd _ => pure ()
     -- clause 3: from each moment to the next, while the position holds liquidity
     let mut checked := 0
     for ((m, next), i) in (moments.zip moments.tail).zipIdx do
-      if 0 < positionLiquidity next.world posW then
-        match accruedGrowthAfter moments i posW side m (accruedGrowth m.world posW side) with
+      if 0 < positionLiquidityAt next.state posW then
+        match accruedGrowthAfter moments i posW side m (accruedGrowthInState m.state posW side) with
         | .ok a =>
-          if a != accruedGrowth next.world posW side then
+          if a != accruedGrowthInState next.state posW side then
             throw (IO.userError s!"clause 3 fails after moment {i} ({kind m})")
           checked := checked + 1
         | _ => throw (IO.userError s!"clause 3: the credits at moment {i} are not ok")

@@ -194,6 +194,10 @@ def liquidity (w : World) (k : PoolKey) : Nat := bits (sload manager w ((poolBas
 /-- Preimage of the tick record of tick `t`. -/
 def tickPre (k : PoolKey) (t : Int) : Bytes := mapPre (intWord t) ((poolBase k + 4) % 2 ^ 256)
 
+/-- A tick's gross liquidity, the low 128 bits of its first storage word. -/
+def tickLiquidityGrossAt (s : State) (k : PoolKey) (t : Int) : Nat :=
+  bits (storageWord manager s (hashSlot (tickPre k t) 0)) 0 128
+
 /-- A tick record, `ticks[t]`: gross liquidity (low 128 bits), net liquidity (high 128 bits,
 int128), and the two outside growths. -/
 def tickInfo (w : World) (k : PoolKey) (t : Int) : Blanc.CL.TickInfo :=
@@ -239,6 +243,15 @@ def poolView (w : World) (k : PoolKey) : Blanc.CL.PoolView where
   tickSpacing := k.tickSpacing
   bitmap := bitmapWord w k
   ticks := tickInfo w k
+
+/-- The fee growth inside `[lo, hi)` on side `i`, read from persistent state. -/
+def feeGrowthInsideInState (s : State) (k : PoolKey) (i : Fin 2) (lo hi : Int) : Nat :=
+  let read := storageWord manager s
+  let currentTick := Blanc.CL.wrapI 24 (bits (read (poolBase k)) 160 24)
+  let globalGrowth := read ((poolBase k + 1 + i.val) % 2 ^ 256)
+  let outsideGrowth (t : Int) :=
+    if i = 0 then read (hashSlot (tickPre k t) 1) else read (hashSlot (tickPre k t) 2)
+  Blanc.CL.getFeeGrowthInside currentTick lo hi globalGrowth (outsideGrowth lo) (outsideGrowth hi)
 
 /-- The fee growth inside `[lo, hi)` on side `i`, as `Pool.getFeeGrowthInside` computes it from the
 stored tick, the global growth and the two ticks' outside growths, wrapping at 256 bits (the raw

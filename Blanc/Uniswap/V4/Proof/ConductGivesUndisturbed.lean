@@ -181,16 +181,16 @@ theorem op_mem_opsIn_of_blockEndPlace_le (hist : History) (key : PoolKey) (fresh
     cases at_
   have freshIn : freshAt < hist.runs.length := by omega
   let g : Block.Run hist.cfg → List Moment := fun block =>
-    (opsIn block key).map .op ++ [.blockEnd (stateWorld block.post.state)]
+    (opsIn block key).map .op ++ [.blockEnd block.post.state]
   let D := hist.runs.drop (freshAt + 1)
   have split : momentsOnPool hist key freshAt =
-      ([Moment.blockEnd (stateWorld hist.runs[freshAt].post.state)] ++
+      ([Moment.blockEnd hist.runs[freshAt].post.state] ++
         (D.take (m - freshAt)).flatMap g) ++ (D.drop (m - freshAt)).flatMap g := by
     unfold momentsOnPool
     rw [List.getElem?_eq_getElem freshIn, List.append_assoc, ← List.flatMap_append,
       List.take_append_drop]
     rfl
-  have len : ([Moment.blockEnd (stateWorld hist.runs[freshAt].post.state)] ++
+  have len : ([Moment.blockEnd hist.runs[freshAt].post.state] ++
       (D.take (m - freshAt)).flatMap g).length = blockEndPlace hist key freshAt m + 1 := by
     unfold blockEndPlace
     rw [List.length_append, List.length_singleton, List.length_flatMap, Nat.add_comm]
