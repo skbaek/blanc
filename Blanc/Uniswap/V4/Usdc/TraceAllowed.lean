@@ -1,7 +1,7 @@
 import Blanc.Chain.PlaceCarry
 import Blanc.Uniswap.V4.Usdc.TraceConduct
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridgeSlices
-import Blanc.Lift.UniswapV4.PositionManager.DelegateSite
+import Blanc.Lift.SelectorMemory
 
 /-! # From the role holders' calldata to the implementation restrictions
 
@@ -13,7 +13,6 @@ namespace Blanc.V4.Usdc.Trace.Usable
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.BinaryDispatch
 open Blanc.V4.Headline Blanc.Lift.UniswapV4
-open PositionManager.DelegateSite (calldataSelector_of_word)
 
 theorem Allowed.of_call {F : Frame.Run.Node} {r : Address} {items inside : List Item}
     {made : Call} {after : World}
