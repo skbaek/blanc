@@ -170,7 +170,7 @@ reading by account proofs of the two contracts' storage against the block's stat
 def AtBlockEnd (hist : History) (n : Nat) (w : World) : Prop :=
   ∃ inHist : n < hist.runs.length, w = stateWorld hist.runs[n].post.state
 
-/-- **Position `t` is the same in two worlds.**
+/-- **Position `t` is the same in two states.**
 
 1. The same owner.
 2. The same pool and range.
@@ -181,14 +181,18 @@ def AtBlockEnd (hist : History) (n : Nat) (w : World) : Prop :=
 7. The same record word, above its flag byte: the position manager files `t` under the same pool.
    (Added on 2026-12-11. Without it a call could burn `t` and mint it again under another pool key
    of the same pool and range, which leaves 1 to 6 as they were.) -/
+def SamePositionState (t : U256) (before after : State) : Prop :=
+  Lp.ownerAt after t = Lp.ownerAt before t ∧ Lp.positionAt after t = Lp.positionAt before t ∧
+    Lp.liquidityAt after t = Lp.liquidityAt before t ∧
+    (∀ side : Side, positionLastAt after (Lp.positionAt after t) side.idx =
+      positionLastAt before (Lp.positionAt before t) side.idx) ∧
+    Lp.hasSubscriberAt after t = Lp.hasSubscriberAt before t ∧
+    Lp.subscriberAt after t = Lp.subscriberAt before t ∧
+    Posm.infoAt after t / 2 ^ 8 = Posm.infoAt before t / 2 ^ 8
+
+/-- Position `t` is the same in the states of two execution worlds. -/
 def SamePosition (t : U256) (before after : World) : Prop :=
-  Lp.owner after t = Lp.owner before t ∧ Lp.position after t = Lp.position before t ∧
-    Lp.liquidity after t = Lp.liquidity before t ∧
-    (∀ side : Side, positionLast after (Lp.position after t) side.idx =
-      positionLast before (Lp.position before t) side.idx) ∧
-    Lp.hasSubscriber after t = Lp.hasSubscriber before t ∧
-    Lp.subscriber after t = Lp.subscriber before t ∧
-    Posm.info after t / 2 ^ 8 = Posm.info before t / 2 ^ 8
+  SamePositionState t before.state after.state
 
 /-! ## 2. What is read -/
 
@@ -252,16 +256,20 @@ account that sends the position manager nothing makes this true of itself.
 
 It is phrased by what the calls do. `OwnersSideSendsNothing` (`Headline/Conduct.lean`) is the
 premise about what the accounts send, and is stated to give this one. -/
-def KeptBy (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
+def KeptByState (hist : History) (read : State) (t : U256) (run items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
-    Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
-    SamePosition t made.start after ∧
-      (∀ account, PosmSlotsApart hist read t account run →
-        Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t) ∧
+    Lp.RunsPosm made.message.context → Lp.ApprovedOrOwnerAt read (sentBy made) t →
+    SamePositionState t made.start.state after.state ∧
+      (∀ account, PosmSlotsApartState hist read t account run →
+        Lp.ApprovedOrOwnerAt after.state account t → Lp.ApprovedOrOwnerAt made.start.state account t) ∧
       ∀ nested nestedInside nestedAfter,
         Item.call nested nestedInside nestedAfter ∈ everywhere inside →
-        ∀ account, PosmSlotsApart hist read t account run →
-          Lp.ApprovedOrOwner nested.start account t → Lp.ApprovedOrOwner made.start account t
+        ∀ account, PosmSlotsApartState hist read t account run →
+          Lp.ApprovedOrOwnerAt nested.start.state account t → Lp.ApprovedOrOwnerAt made.start.state account t
+
+/-- The owner's side keeps the position, with its authority read in an execution world. -/
+def KeptBy (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
+  KeptByState hist read.state t run items
 
 /-- **After block `readAt`, position `t` is kept by the accounts that may act on it at the
 reading.**
@@ -277,9 +285,9 @@ reading.**
    virtually certain.)
 3. In every block after `readAt`, no call reaches the position manager from the zero address.
    Virtually certain. -/
-def KeptAfter (hist : History) (readAt : Nat) (t : U256) (read : World) : Prop :=
-  (∀ blk ∈ hist.runs.drop (readAt + 1), KeptBy hist read t [] (blockDid blk)) ∧
-    (∀ blk ∈ hist.runs.drop (readAt + 1), NoPermitAccepted (Lp.owner read t) t (blockDid blk)) ∧
+def KeptAfter (hist : History) (readAt : Nat) (t : U256) (read : State) : Prop :=
+  (∀ blk ∈ hist.runs.drop (readAt + 1), KeptByState hist read t [] (blockDid blk)) ∧
+    (∀ blk ∈ hist.runs.drop (readAt + 1), NoPermitAccepted (Lp.ownerAt read t) t (blockDid blk)) ∧
     ∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)
 
 /-- **The hash premise of a position**: for the manager and for the position manager, what it
@@ -290,31 +298,43 @@ premise with no transaction. -/
 def PositionSlotsApart (hist : History) (w : World) (t : U256) (a : Address) : Prop :=
   WithdrawalSlotsApart hist w t a []
 
+/-- **The hash premise for whoever calls the position manager**, in what code did: for each
+account that sends it a call, the position manager's storage slots are kept apart with that
+account's operator word for the owner among the watched words. -/
+def CallersSlotsApartInState (hist : History) (read : State) (t : U256) (run items : List Item) : Prop :=
+  ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    Lp.RunsPosm made.message.context → PosmSlotsApartState hist read t (sentBy made) run
+
+/-- The callers' hash premise, with the position read in an execution world. -/
+def CallersSlotsApartIn (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
+  CallersSlotsApartInState hist read.state t run items
+
 /-- **The hash premise for whoever calls the position manager after block `readAt`**: for each
-account that sends it a call in a later block, the position manager's storage slots are kept apart
-with that account's operator word for the owner among the watched words (`PosmSlotsApart`). So no
-write lands on the word that would make the caller an operator. Virtually certain, for the
-accounts that do call: it fails only if a hash lands within 8 slots of another. -/
+account that sends it a call in a later block, its operator word for the owner is among the
+watched words. Virtually certain, for the accounts that do call: it fails only if a hash lands
+within 8 slots of another. -/
+def CallersSlotsApartState (hist : History) (readAt : Nat) (read : State) (t : U256) : Prop :=
+  ∀ blk ∈ hist.runs.drop (readAt + 1), CallersSlotsApartInState hist read t [] (blockDid blk)
+
+/-- The later callers' hash premise, with the position read in an execution world. -/
 def CallersSlotsApart (hist : History) (readAt : Nat) (read : World) (t : U256) : Prop :=
-  ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ made inside after,
-    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
-    PosmSlotsApart hist read t (sentBy made) []
+  CallersSlotsApartState hist readAt read.state t
 
-/-! ## 4. Where the second conclusion is read -/
+/-! ## 4. Who may act where a call starts -/
 
-/-- **A world seen after block `readAt`**: the end of block `readAt` or of a later block; or the
-world in which a call made in a later block starts, wherever the call is nested and whether or not
-it succeeded. The second is where the withdrawal statement's conduct premise asks who may act
-on a position. -/
-inductive SeenAfter (hist : History) (readAt : Nat) : World → Prop
-  /-- The end of block `later`, which is `readAt` or after it. -/
-  | blockEnd (later : Nat) (notBefore : readAt ≤ later) (inHist : later < hist.runs.length) :
-      SeenAfter hist readAt (stateWorld hist.runs[later].post.state)
-  /-- Where a call starts, among what block `later`, which is after `readAt`, did. -/
-  | callStart (later : Nat) (isLater : readAt < later) (inHist : later < hist.runs.length)
-      (made : Call) (inside : List Item) (after : World)
-      (inBlock : Item.call made inside after ∈ everywhere (blockDid hist.runs[later])) :
-      SeenAfter hist readAt made.start
+/-- **Nobody new may act on position `t`, wherever a call starts**, in what code did: in the state
+any call among `items` starts in, however deep the call, an account whose operator word is kept
+apart (`PosmSlotsApartState`, with what the position manager hashed in `run`) may act on `t` only
+if it could in state `read`. -/
+def NobodyNewInState (hist : History) (read : State) (t : U256) (run items : List Item) : Prop :=
+  ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    ∀ account, PosmSlotsApartState hist read t account run →
+      Lp.ApprovedOrOwnerAt made.start.state account t → Lp.ApprovedOrOwnerAt read account t
+
+/-- Nobody new may act where a call starts, with the authority at the reading taken from an
+execution world. -/
+def NobodyNewIn (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
+  NobodyNewInState hist read.state t run items
 
 /-! ## 5. A position stays as it is, and closed -/
 
@@ -329,8 +349,8 @@ The statement, part by part, with how a reader standing at the end of a block se
 1. `UnderManagerForks`. Read, for the blocks so far; for those to come it bounds how far ahead the
    statement speaks.
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read.
-3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists, and its pool key's tick
-   spacing is not zero. Read.
+3. The indexed block-end state has an owner for the position and a nonzero tick spacing for
+   its pool key. Read.
 4. `KeptAfter`: afterwards the accounts that may act on it at the reading leave it alone and let
    nobody in, at the ends of their calls and inside them; no permit for the position and no
    permit-for-all for its owner is accepted; and no call comes from the zero address. Conduct, and
@@ -338,9 +358,9 @@ The statement, part by part, with how a reader standing at the end of a block se
 5. `PositionSlotsApart`: the hash premise of the position. Virtually certain.
 6. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards.
    Virtually certain.
-7. Then at the end of every later block the position is the same (`SamePosition`), and
-8. in every world seen afterwards (`SeenAfter`), an account whose operator word is kept apart may
-   act on the position only if it could at the reading.
+7. At the end of the reading block and of every later block, the position is the same and an
+   account whose operator word is kept apart may act on it only if it could at the reading.
+8. At every call start in a later block, the same restriction on who may act holds (`NobodyNewInState`).
 
 So a position changes, or lets somebody new in, only if an account that could act on it at the
 reading does that; the owner signed a permit for it, or a permit-for-all; two hashes land within
@@ -356,19 +376,20 @@ def v4_position_kept_headline : Prop :=
     -- Three blocks of it: the two at whose ends the manager and the position manager are read
     -- fresh, and the one at whose end the owner reads the position.
     (freshAt posmFreshAt readAt : Nat)
-    -- The position, and the world it is read in.
-    (t : U256) (read : World),
+    (t : U256) (inHist : readAt < hist.runs.length),
+    let read := hist.runs[readAt].post.state
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
-    ExistsAtBlockEnd hist readAt t read →
+    (Lp.ownerAt read t ≠ 0 ∧ (Lp.poolKeyAt read t).tickSpacing.val ≠ 0) →
     KeptAfter hist readAt t read →
-    PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
-    -- A later block, and the world at its end.
-    (∀ (later : Nat) (atEnd : World), readAt ≤ later → AtBlockEnd hist later atEnd →
-        SamePosition t read atEnd) ∧
-      -- A world seen afterwards, and an account.
-      ∀ (seen : World) (account : Address), SeenAfter hist readAt seen →
-        PosmSlotsApart hist read t account [] →
-        Lp.ApprovedOrOwner seen account t → Lp.ApprovedOrOwner read account t
+    WithdrawalSlotsApartState hist read t (Lp.ownerAt read t) [] →
+    CallersSlotsApartState hist readAt read t →
+    (∀ later, readAt ≤ later → ∀ laterInHist : later < hist.runs.length,
+        SamePositionState t read hist.runs[later].post.state) ∧
+      (∀ later, readAt ≤ later → ∀ laterInHist : later < hist.runs.length,
+        ∀ account, PosmSlotsApartState hist read t account [] →
+          Lp.ApprovedOrOwnerAt hist.runs[later].post.state account t → Lp.ApprovedOrOwnerAt read account t) ∧
+      ∀ later, readAt < later → ∀ laterInHist : later < hist.runs.length,
+        NobodyNewInState hist read t [] (blockDid hist.runs[later])
 
 /-! ## 6. The same, up to a withdrawal and inside it
 
@@ -405,20 +426,16 @@ theorem leftAloneThroughout_iff_overWithdrawalSpan (hist : History) (readAt : Na
    an operator for the owner (`NoPermitAccepted`).
 
 The owner's own withdrawal is not in the span, so sending it does not break part 1. -/
+def KeptThroughoutAt (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (read : State) (t : U256) : Prop :=
+  OverWithdrawalSpan hist readAt landing execution
+      (KeptByState hist read t (didSoFar landing ++ [attempt execution])) ∧
+    OverWithdrawalSpan hist readAt landing execution (NoPermitAccepted (Lp.ownerAt read t) t)
+
+/-- The integrity conduct premise over the span, with the reading taken from an execution world. -/
 def KeptThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (read : World) (t : U256) : Prop :=
-  OverWithdrawalSpan hist readAt landing execution
-      (KeptBy hist read t (didSoFar landing ++ [attempt execution])) ∧
-    OverWithdrawalSpan hist readAt landing execution (NoPermitAccepted (Lp.owner read t) t)
-
-/-- **The hash premise for whoever calls the position manager**, in what code did: for each
-account that sends it a call, the position manager's storage slots are kept apart with that
-account's operator word for the owner among the watched words (`PosmSlotsApart`).
-`CallersSlotsApart` is this for each block after the reading, with nothing hashed beyond the
-history. -/
-def CallersSlotsApartIn (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
-  ∀ made inside after, Item.call made inside after ∈ everywhere items →
-    Lp.RunsPosm made.message.context → PosmSlotsApart hist read t (sentBy made) run
+  KeptThroughoutAt hist readAt landing execution read.state t
 
 /-- **The hash premises over the withdrawal's span.** How it is settled: virtually certain.
 
@@ -426,23 +443,16 @@ def CallersSlotsApartIn (hist : History) (read : World) (t : U256) (run items : 
 2. For whoever calls the position manager in the span: its operator word is kept apart too, from
    what the position manager hashed in the history, in the block so far and in what the
    transaction tried. -/
-def SpanSlotsApart (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) (held : Holding) (read : World) : Prop :=
+def SpanSlotsApartAt (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (held : Holding) (read : State) : Prop :=
   SlotsApartAsRead hist readAt landing held (attempt execution) ∧
     OverWithdrawalSpan hist readAt landing execution
-      (CallersSlotsApartIn hist read held.t (didSoFar landing ++ [attempt execution]))
+      (CallersSlotsApartInState hist read held.t (didSoFar landing ++ [attempt execution]))
 
-/-- **Nobody new may act on position `t`, wherever a call starts**, in what code did: in the world
-any call among `items` starts in, however deep the call, an account whose operator word is kept
-apart (`PosmSlotsApart`, with what the position manager hashed in `run`) may act on `t` only if it
-could in world `read`.
-
-It is the second conclusion of `v4_position_kept_headline`, read where the calls of `items`
-start. -/
-def NobodyNewIn (hist : History) (read : World) (t : U256) (run items : List Item) : Prop :=
-  ∀ made inside after, Item.call made inside after ∈ everywhere items →
-    ∀ account, PosmSlotsApart hist read t account run →
-      Lp.ApprovedOrOwner made.start account t → Lp.ApprovedOrOwner read account t
+/-- The hash premises over the span, with the callers' premise read in an execution world. -/
+def SpanSlotsApart (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (held : Holding) (read : World) : Prop :=
+  SpanSlotsApartAt hist readAt landing execution held read.state
 
 /-- **Whoever may act on position `t` when their call starts leaves it the same**, in what code
 did: every call to the position manager sent by an account that may act on `t` where the call
@@ -458,13 +468,12 @@ whoever may act where each call starts, which is what a reader of the withdrawal
 asked. -/
 def LeftTheSame (t : U256) (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
-    Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner made.start (sentBy made) t →
-    SamePosition t made.start after
+    Lp.RunsPosm made.message.context → Lp.ApprovedOrOwnerAt made.start.state (sentBy made) t →
+    SamePositionState t made.start.state after.state
 
 /-- A position that is the same is a position left as its owner had it. -/
 theorem keeps_of_samePosition {t : U256} {before after : World}
     (same : SamePosition t before after) : Keeps t before after := by
-  unfold SamePosition at same
   unfold Keeps
   exact And.intro same.1 (And.intro (Nat.le_of_eq same.2.2.1.symm) same.2.2.2.2.1)
 
@@ -494,14 +503,19 @@ this conclusion alone.
 
 The position is not said to be as read inside the withdrawal: there the owner's own request is
 changing it. -/
+def ClosedAndSameThroughoutAt (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (read : State) (t : U256) : Prop :=
+  SamePositionState t read landing.state ∧
+    (∀ account, PosmSlotsApartState hist read t account (didSoFar landing ++ [attempt execution]) →
+      Lp.ApprovedOrOwnerAt landing.state account t → Lp.ApprovedOrOwnerAt read account t) ∧
+    OverWithdrawalSpan hist readAt landing execution
+      (NobodyNewInState hist read t (didSoFar landing ++ [attempt execution])) ∧
+    OverWithdrawalSpan hist readAt landing execution (LeftTheSame t)
+
+/-- The integrity conclusion over the span, with the reading taken from an execution world. -/
 def ClosedAndSameThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (read : World) (t : U256) : Prop :=
-  SamePosition t read landing.world ∧
-    (∀ account, PosmSlotsApart hist read t account (didSoFar landing ++ [attempt execution]) →
-      Lp.ApprovedOrOwner landing.world account t → Lp.ApprovedOrOwner read account t) ∧
-    OverWithdrawalSpan hist readAt landing execution
-      (NobodyNewIn hist read t (didSoFar landing ++ [attempt execution])) ∧
-    OverWithdrawalSpan hist readAt landing execution (LeftTheSame t)
+  ClosedAndSameThroughoutAt hist readAt landing execution read.state t
 
 /-- **Uniswap v4: a position stays as it is, and closed, up to its owner's withdrawal and inside
 it.** The companion of `v4_position_kept_headline`. The owner of a position reads it at the end of
@@ -517,7 +531,7 @@ The statement, part by part, with how a reader standing at the end of a block se
 1. `UnderManagerForks`. Read, for the blocks so far.
 2. `ReadAtBlockEnds`: the two contracts fresh, and the position at the end of block `readAt`.
    Read.
-3. `read` is the world at the end of block `readAt`. It names the world; nothing is asked.
+3. `read` names the state at the end of block `readAt`.
 4. `Sends`: the owner sends the withdrawal as the next transaction of the block in progress.
    Chosen. It fixes what the position manager's own code does inside the transaction.
 5. `IsRun`: `execution` is the run of that transaction's call.
@@ -551,16 +565,14 @@ def v4_position_kept_throughout : Prop :=
     (held : Holding) (ask : Ask)
     -- The block the withdrawal lands in, her transaction, and the run of its call.
     (landing : BlockInProgress hist) (tx : Jaune.Transaction)
-    (execution : TopLevel.Execution)
-    -- The world the position is read in.
-    (read : World),
+    (execution : TopLevel.Execution) (inHist : readAt < hist.runs.length),
+    let read := hist.runs[readAt].post.state
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    AtBlockEnd hist readAt read →
     Sends gasFigure landing tx held ask → IsRun landing tx execution →
-    KeptThroughout hist readAt landing execution read held.t →
+    KeptThroughoutAt hist readAt landing execution read held.t →
     NoCallFromZeroThroughout hist readAt landing execution →
-    SpanSlotsApart hist readAt landing execution held read →
-    ClosedAndSameThroughout hist readAt landing execution read held.t
+    SpanSlotsApartAt hist readAt landing execution held read →
+    ClosedAndSameThroughoutAt hist readAt landing execution read held.t
 
 end Blanc.V4.Headline
 

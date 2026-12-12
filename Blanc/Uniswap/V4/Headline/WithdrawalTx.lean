@@ -204,20 +204,24 @@ def Lp.SendsWith (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInP
 /-! ## 7. The conduct and hash premises over the span -/
 
 /-- **From the reading through the withdrawal, the position is kept as read** (`KeptThroughout`,
-for the world at the end of block `readAt`): every call by an account that may act on it leaves it
+for the state at the end of block `readAt`): every call by an account that may act on it leaves it
 exactly the same and lets nobody new act on it, and no permit for it is accepted. Conduct.
 (The user's decision of 2026-12-11: the withdrawal statement asked this, not the weaker
 `LeftAloneThroughout`, until it was deleted on 2026-12-12.) -/
 def KeptAsReadThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (held : Holding) : Prop :=
-  ∀ read, AtBlockEnd hist readAt read → KeptThroughout hist readAt landing execution read held.t
+  ∀ inHist : readAt < hist.runs.length,
+    let read := hist.runs[readAt].post.state
+    KeptThroughoutAt hist readAt landing execution read held.t
 
 /-- **The hash premise for whoever calls the position manager over the span**: each caller's
 operator word for the owner is kept apart from what the position manager hashed (part 2 of
 `SpanSlotsApart`). Virtually certain. -/
 def CallersApartThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (held : Holding) : Prop :=
-  ∀ read, AtBlockEnd hist readAt read → OverWithdrawalSpan hist readAt landing execution
-    (CallersSlotsApartIn hist read held.t (didSoFar landing ++ [attempt execution]))
+  ∀ inHist : readAt < hist.runs.length,
+    let read := hist.runs[readAt].post.state
+    OverWithdrawalSpan hist readAt landing execution
+      (CallersSlotsApartInState hist read held.t (didSoFar landing ++ [attempt execution]))
 
 end Blanc.V4.Headline

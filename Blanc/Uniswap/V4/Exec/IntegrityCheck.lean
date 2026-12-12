@@ -3,8 +3,8 @@ import Blanc.Uniswap.V4.Exec.AdditionsCheck
 /-!
 # Computable checks of the position-integrity statement's definitions, proved sound
 
-`v4_position_kept_headline` (`Headline/Integrity.lean`) is stated with `Prop`s over worlds and the
-items a block did. This module gives Boolean checks of the parts that can be read on one executed
+`v4_position_kept_headline` (`Headline/Integrity.lean`) reads persistent states and the items a block did.
+This module gives Boolean checks of the parts that can be read on one executed
 transaction, each proved to imply (or to be equivalent to) the part it checks:
 
 * `approvedOrOwnerB` is `Lp.ApprovedOrOwner` (`approvedOrOwnerB_iff`); `samePositionB` is
@@ -58,6 +58,7 @@ def isOperatorB (w : World) (h a : Address) : Bool :=
 theorem isOperatorB_iff (w : World) (h a : Address) : isOperatorB w h a = true ↔ Lp.IsOperator w h a := by
   unfold isOperatorB Lp.IsOperator
   simp only [bne_iff_ne, ne_eq]
+  rfl
 
 /-- `Lp.ApprovedOrOwner`, decided. -/
 def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
@@ -66,7 +67,9 @@ def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
 
 theorem approvedOrOwnerB_iff (w : World) (a : Address) (t : U256) :
     approvedOrOwnerB w a t = true ↔ Lp.ApprovedOrOwner w a t := by
-  unfold approvedOrOwnerB Lp.ApprovedOrOwner
+  unfold approvedOrOwnerB
+  change _ ↔ Lp.owner w t ≠ 0 ∧ a ≠ 0 ∧
+    (a = Lp.owner w t ∨ a = Lp.approved w t ∨ Lp.IsOperator w (Lp.owner w t) a)
   simp only [ne_eq, decide_not, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
     decide_eq_false_iff_not, Bool.or_eq_true, decide_eq_true_eq, isOperatorB_iff, or_assoc, and_assoc]
 
@@ -89,8 +92,9 @@ def samePositionB (t : U256) (before after : World) : Bool :=
 
 theorem samePositionB_iff (t : U256) (before after : World) :
     samePositionB t before after = true ↔ SamePosition t before after := by
-  unfold samePositionB SamePosition
+  unfold samePositionB SamePosition SamePositionState
   simp only [Bool.and_eq_true, decide_eq_true_eq, bothSides_iff, and_assoc]
+  rfl
 
 /-! ### Nobody new at a call's return -/
 
@@ -110,7 +114,7 @@ def opKeptB (start after : World) : Bool :=
 
 theorem isOperator_of_opKept {start after : World} (h : opKeptB start after = true) {o a : Address}
     (hop : Lp.IsOperator after o a) : Lp.IsOperator start o a := by
-  unfold Lp.IsOperator sload at *
+  unfold Lp.IsOperator Lp.IsOperatorAt storageWord State.getStorage at hop ⊢
   have hk : (hashSlot (Posm.operatorPre o a) 0).toU256 ∈ posmStorage after := by
     by_contra hn
     apply hop
@@ -136,7 +140,10 @@ theorem noNewActor_of_check {start after : World} {t : U256} (h : noNewActorB st
   unfold noNewActorB at h
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨ho, happ⟩, hop⟩ := h
-  rintro a ⟨hne, ha0, hor⟩
+  intro a canAct
+  change Lp.owner after t ≠ 0 ∧ a ≠ 0 ∧
+    (a = Lp.owner after t ∨ a = Lp.approved after t ∨ Lp.IsOperator after (Lp.owner after t) a) at canAct
+  obtain ⟨hne, ha0, hor⟩ := canAct
   rw [ho] at hne
   rcases hor with h1 | h2 | h3
   · exact ⟨hne, ha0, Or.inl (h1.trans ho)⟩
@@ -324,11 +331,12 @@ theorem not_keptBy_of_check {hist : History} {run : List Item} {read : World} {t
       | .call n ninside nafter =>
         simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hv
         obtain ⟨a, ⟨_, hs, hr⟩, rfl⟩ := hv
-        have := (hk made inside after hitem ((runsPosmB_iff _).mp hguard.1)
+        have mayAct : Lp.ApprovedOrOwner made.start a t :=
+          (hk made inside after hitem ((runsPosmB_iff _).mp hguard.1)
           ((approvedOrOwnerB_iff _ _ _).mp hguard.2)).2.2 n ninside nafter hn a apart
-          ((approvedOrOwnerB_iff _ _ _).mp hs)
-        rw [← approvedOrOwnerB_iff, hr] at this
-        cases this
+            ((approvedOrOwnerB_iff _ _ _).mp hs)
+        rw [← approvedOrOwnerB_iff, hr] at mayAct
+        cases mayAct
     · simp only [List.not_mem_nil] at hv
 
 /-- **The nested clause, a sufficient check**: inside every call to the position manager sent by

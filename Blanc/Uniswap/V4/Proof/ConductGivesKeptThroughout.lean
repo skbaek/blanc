@@ -243,9 +243,11 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Proof
 `Sends` and `IsRun` speak of one admission (`Sends.isRunAs`), and `keptThroughout_of_conduct`
 gives the conclusion. -/
 theorem v4_conduct_gives_kept_throughout_proved : v4_conduct_gives_kept_throughout := by
-  intro gasFigure hist freshAt posmFreshAt readAt held ask landing tx execution read forks readEnds atRead
-    sends' isRun' quiet noZero apart
+  intro gasFigure hist freshAt posmFreshAt readAt held ask landing tx execution inHist read
+    forks readEnds sends' isRun' quiet noZero apart
   obtain ⟨_, sends, isRun⟩ := Sends.isRunAs sends' isRun'
-  exact keptThroughout_of_conduct forks readEnds atRead sends isRun quiet noZero apart
+  have atRead : AtBlockEnd hist readAt (stateWorld read) := ⟨inHist, rfl⟩
+  exact keptThroughout_of_conduct (execution := execution) (read := stateWorld read)
+    forks readEnds atRead sends isRun quiet noZero apart
 
 end Blanc.V4.Headline
