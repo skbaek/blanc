@@ -183,6 +183,7 @@ theorem IntegrityInvIn.of_positionWords {hist : History} {run : List Item} {read
     unfold Lp.hasSubscriber
     rw [info]
   obtain ⟨⟨sOwner, sPosition, sLiquidity, sLast, sHas, sSub, sInfo⟩, ⟨record, filedKept⟩, closed⟩ := inv.1
+  change Lp.position w t = Lp.position read t at sPosition
   have atRead : Lp.position w' t = Lp.position read t := position.trans sPosition
   have liquidity : Lp.liquidity w' t = Lp.liquidity w t := by
     unfold Lp.liquidity positionLiquidity

@@ -39,10 +39,11 @@ theorem Lp.positionParts_of_same {hist : History} {freshAt posmFreshAt readAt : 
       0 < Lp.liquidity W held.t := by
   obtain ⟨-, ⟨inHist, nonzero, owner, pool, liquidity, -⟩, holds, quiet, -⟩ := read
   obtain ⟨ownerSame, positionSame, liquiditySame, -⟩ := same inHist
+  have ownerW : Lp.ownerAt W.state held.t = held.owner := ownerSame.trans owner
   have poolW : Lp.poolKey W held.t = held.pool := (congrArg Pos.key positionSame).trans pool
   have liquidityW : Lp.liquidity W held.t = held.liquidity := liquiditySame.trans liquidity
-  refine ⟨poolW, by rw [poolW]; exact quiet, ⟨by rw [ownerSame, owner]; exact nonzero, nonzero,
-    Or.inl (by rw [ownerSame, owner])⟩, liquidityW ▸ atMost, liquidityW ▸ holds⟩
+  refine ⟨poolW, by rw [poolW]; exact quiet, ⟨ownerW ▸ nonzero, nonzero,
+    Or.inl ownerW.symm⟩, liquidityW ▸ atMost, liquidityW ▸ holds⟩
 
 /-- **The position's subscriber flag at the world the transaction's call starts in is the one
 read**: it is held as read at the end of block `readAt` (`HeldAtBlockEnd`), and the position is at

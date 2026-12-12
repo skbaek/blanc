@@ -13,8 +13,9 @@ the call-view bridges. A `sorry` anywhere under a proof shows here as `sorryAx`.
 -- Where the manager took the snapshot, on the frame's spine (`FeesOwedSnapshotJoin`).
 #expect_axioms Blanc.V4.Headline.liquidityCall_only_before
   [propext, Classical.choice, Quot.sound]
+-- The concrete Item and CallMade types already depend on Classical.choice.
 #expect_axioms Blanc.V4.Headline.lastCall?_eq
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.snapshotWorld_sload_updated
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.snapshotWorld_growth_updated

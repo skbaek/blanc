@@ -67,7 +67,7 @@ theorem spacing_ne_zero_of_read {hist : History} {freshAt posmFreshAt readAt : N
   obtain ⟨placed, ⟨_, heldAs⟩, holds, -⟩ := read
   intro zero
   have key : (Lp.position (stateWorld hist.runs[readAt].post.state) held.t).key.tickSpacing.val = 0 := by
-    change (Lp.poolKey (stateWorld hist.runs[readAt].post.state) held.t).tickSpacing.val = 0
+    change (Lp.poolKeyAt hist.runs[readAt].post.state held.t).tickSpacing.val = 0
     rw [heldAs.2.2.1]
     exact zero
   have none := (noLiquidityAtZeroSpacing forks placed _ key (noSlotCollision_of_managerSlotsApart apart)

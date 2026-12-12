@@ -477,10 +477,8 @@ theorem withdrawalEndpoints_of_samePosition {held : Holding} {ask : Ask} {remova
         positionLiquidity removal.after (Lp.position removal.call.start held.t) := by
       unfold Lp.liquidity
       rw [Lp.position_eq_of_recordKept removalKeeps.1]
-    rw [payout.2.2.1, atAfter]
-    exact removed.liquidity
-  · rw [payout.2.2.2.2.1, Lp.hasSubscriber_of_recordFlagKept removalKeeps]
-    exact unsubscribed
+    exact payout.2.2.1.trans (atAfter.trans removed.liquidity)
+  · exact payout.2.2.2.2.1.trans ((Lp.hasSubscriber_of_recordFlagKept removalKeeps).trans unsubscribed)
 
 /-- **The withdrawal is made by the transaction, the first take's send charged at most `T0`, for any
 gas figure that covers the walks' floor**: as `v4_withdrawn_of_sends`, with `payments` owing the two

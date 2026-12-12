@@ -969,12 +969,13 @@ private theorem updateSegment_opStep {S₀ listed : List Bytes}
       KeepsPoolPrices (S₀ ++ listed) (nodeWorldN F) (nodeWorldN n)) :
     OpStep (S₀ ++ listed) key ⟨made, did F.run, resumed⟩ (nodeWorldN m) ∧
       (calldataSelector F.start.context.calldata = selModifyLiquidity → SpineSStoreP m (fun _ => False)) := by
-  have hreads : (⟨made, did F.run, resumed⟩ : PoolOp).reads = nodeWorldN u := by
+  let op : PoolOp := ⟨made, did F.run, resumed⟩
+  have hreads : op.reads = nodeWorldN u := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start updNode).2
   have hEqUN : ∀ k, sload manager (nodeWorldN u) k = sload manager (nodeWorldN n) k :=
     Owed.update_prefix_of_recipientOK view.frame facts.recipient updStart updNode
-  have hRelReads : RelOn (S₀ ++ listed) (⟨made, did F.run, resumed⟩ : PoolOp).reads Gstart := by
+  have hRelReads : RelOn (S₀ ++ listed) op.reads Gstart := by
     rw [hreads]; exact relOn_sload hEqUN booksStart
   have hpoolId : (frameKey F).id = key.id := by
     have hop := of_decide_eq_true isOp; rw [view.calldata] at hop; exact hop.2.2.2.2
@@ -1171,10 +1172,11 @@ private theorem opChain_fromUpdateSegment {S₀ listed : List Bytes}
     OpChain (S₀ ++ listed) key (nodeWorldN nStart) (nodeWorldN last)
       (⟨made, did F.run, resumed⟩ :: opsOf key (did nStart.run)) := by
   let S := S₀ ++ listed
-  have hreads : (⟨made, did F.run, resumed⟩ : PoolOp).reads = nodeWorldN uUpd := by
+  let op : PoolOp := ⟨made, did F.run, resumed⟩
+  have hreads : op.reads = nodeWorldN uUpd := by
     unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start hUpdNode).2
-  have hStartToReads : QuietOnPool S key (nodeWorldN nStart) (⟨made, did F.run, resumed⟩ : PoolOp).reads := by
+  have hStartToReads : QuietOnPool S key (nodeWorldN nStart) op.reads := by
     rw [hreads]
     exact .of_sload (Owed.update_prefix_of_recipientOK view.frame facts.recipient hUpdStart hUpdNode)
   have tailQuiet : ∀ {prevM nM : Frame.Run.Node}
