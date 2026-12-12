@@ -6398,6 +6398,14 @@ every shared module with its own summary and the branches that cite it.
   endpoint. [SolcStringWords](../Blanc/Lift/SolcStringWords.lean) gives
   `shortValue_low`, `longValue_eq` and `oldCount_eq`. The latter accounts for
   clearing the word at offset zero even when the old header was short.
+- [SolcStringDecode](../Blanc/Lift/SolcStringDecode.lean) supplies
+  `SolcStringDecode.oneStores` for a single string and `.twoStores` for a
+  word array followed by a string. `AtString` records the pointer and
+  length bounds, the caller's continuation and the stack depth.
+- [DispatchSuffix](../Blanc/Lift/DispatchSuffix.lean) resumes symbolic
+  storage analysis with `BinaryDispatch.callSuffix` and `.suffixKeys`.
+  The return count and frame size come from the checked internal entry.
+  `BinaryDispatch.acceptedIn` transports hash evidence to the original frame.
 - [PrefixShuffle](../Blanc/Lift/PrefixShuffle.lean) gives `cpsPre_dupInput`
   when a DUP source word becomes known only on success.
 - [LocalFrameStorage](../Blanc/Lift/LocalFrameStorage.lean) proves
