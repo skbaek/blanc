@@ -38,7 +38,10 @@ structure ReachedCall (a : Address) (P : Frame.Run.Node → Prop) (F : Frame.Run
   outcome : (∃ (prior : List Item) (site : Frame.Run.Node) (c : RanAt site 0), extra = prior ++ [.step site.start] ∧
     ReachedOutside a F prior site ∧ site.start.context.recipient ≠ a ∧ c.node = site ∧
     made.call = c.made ∧ G = c.childNode ∧ made.after = c.state.world) ∨
-    made.after = made.call.start
+    (made.after = made.call.start ∧ ∃ (prior : List Item) (site : Frame.Run.Node)
+        (f : Frame) (p : Pending) (pc : Nat), ReachedOutside a F prior site ∧
+      step site.start = .ok (.spawn f p pc) ∧
+      resumeCaller site.start.context.block.rules f p made.call.result = .error site.exit)
 
 /-- A call whose entry finished immediately, reached at the spawning instruction. Its recorded
 post-world is the resumed caller's world, or the call's entry world if the caller failed to take
@@ -97,7 +100,8 @@ private theorem reached_prepend {a : Address} {P : Frame.Run.Node → Prop} {F w
   · refine .inl ⟨G, ⟨extend frame.reached, frame.holds, frame.spawn, frame.start, frame.inside, ?_⟩⟩
     rcases frame.outcome with ⟨prior, site, c, eq, reached, facts⟩ | unchanged
     · exact .inl ⟨items ++ prior, site, c, by rw [eq, List.append_assoc], extend reached, facts⟩
-    · exact .inr unchanged
+    · obtain ⟨same, prior, site, f, p, pc, walk, rest⟩ := unchanged
+      exact .inr ⟨same, items ++ prior, site, f, p, pc, extend walk, rest⟩
   · obtain ⟨prior, beforeEq, walk⟩ := done.reached
     exact .inr ⟨site, ⟨⟨items ++ prior, by rw [beforeEq, List.append_assoc], extend walk⟩,
       done.other, done.parent, done.caller, done.ranCode, done.inside, done.spawn⟩⟩
@@ -184,7 +188,8 @@ private theorem callsTried_reached_or_done_aux {a : Address} {P : Frame.Run.Node
     rcases List.mem_cons.mp member with rfl | member
     · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨[Item.step r], rfl, .inl ⟨⟨cr, raw, childRun⟩, ?_⟩⟩
-      exact ⟨ReachedOutside.enter other rfl (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl, .inr rfl⟩
+      exact ⟨ReachedOutside.enter other rfl (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl,
+        .inr ⟨rfl, [], _, f, pending, pc, .here _, hs, hres⟩⟩
     rcases List.mem_append.mp member with member | member
     · obtain ⟨extra, before, reached⟩ :=
         callsTried_reached_or_done_aux child _ childP childRun (Blanc.Lift.spine_self_mem _) _ member outside

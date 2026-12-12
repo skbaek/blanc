@@ -64,7 +64,7 @@ theorem Current.failure_restores (h : Current hist run root)
       have first := (child_start_words ProxyCarry.code_size_ne d.stepped d.entered
         (route.codes.spine d.node_mem).proxy).1
       exact (words_eq_of_storage rollback.1).trans first.symm
-    · rw [same]
+    · rw [same.1]
   · obtain ⟨prior, _, walk⟩ := done.reached
     obtain ⟨W, _, route, mem⟩ := start.reached walk
     obtain ⟨f, _, _, _, _, _, entry, resumed | ended⟩ := done.spawn

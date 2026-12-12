@@ -1,11 +1,11 @@
 import Blanc.Uniswap.V4.Usdc.TraceBefore
+import Blanc.Lift.CallKeepWorld
 import Blanc.Uniswap.V4.Proof.WithdrawalRequestEnvelope
 
 /-! # What survives a successful call
 
-A successful child can still leave no effects if its caller fails to resume.
-The attempted trace then records the entry world. When the caller does resume,
-the recorded child trace obeys the rules, including for unrelated contracts.
+A caller has room for a successful reply on the supported forks. The recorded
+trace of a successful call obeys the rules, including for unrelated contracts.
 -/
 
 namespace Blanc.V4.Usdc.Trace
@@ -35,21 +35,42 @@ private theorem done_rules {site : Frame.Run.Node} {f : Frame}
     exact route.doneRules d other
   | halt | next | callRan | callDoneEnd | callRanEnd => cases head
 
+private theorem OpenSite.noLostSuccess {site : Frame.Run.Node} {f : Frame}
+    {p : Pending} {pc : Nat} {res : Except Fault Frame.Result}
+    (h : OpenSite (rootNode root) site) (spawn : step site.start = .ok (.spawn f p pc))
+    (lost : resumeCaller site.start.context.block.rules f p res = .error site.exit)
+    (ok : succeeded res = true) : False := by
+  obtain ⟨W, _, route, mem⟩ := h
+  obtain ⟨path, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine W site).mpr mem
+  have small : W.start.state.stack.length ≤ 1024 := by
+    change W.start.state.machine.stack.length ≤ 1024
+    rw [route.fresh.stack]
+    decide
+  have room := (reaches_of_prefix path).room small spawn
+  have legacy : site.start.context.block.rules.stateGas.isSome = false := by
+    rw [spine_context W.run site mem, route.legacy]
+    rfl
+  cases res with
+  | error => cases ok
+  | ok result =>
+    have settled := resume_of_room site.start.context.block.rules p f.checkpoint result room
+      (fun active => by rw [legacy] at active; cases active)
+      (fun active => by rw [legacy] at active; cases active)
+    rw [resumeCaller, settled] at lost
+    cases lost
+
 theorem Live.retained (live : Live landing root freshAt readAt r)
     (entry : FrameEntryFacts (rootNode root))
     (triedIn : TriedOutside usdc landing tx admitted root c)
     (ok : succeeded c.made.call.result = true) :
-    RulesOver usdcBook c.made.call.start [c.made.kept] c.made.after ∨
-      c.made.after = c.made.call.start := by
+    RulesOver usdcBook c.made.call.start [c.made.kept] c.made.after := by
   have recent := triedNextRoot_managerFork triedIn.1
   rcases triedInNext_reached (P := fun _ => True) (fun _ _ _ _ _ => trivial)
       trivial triedIn.1 triedIn.2 with rfl | ⟨G, child⟩ | ⟨site, done⟩
-  · left
-    rw [withdrawal_ownCall_kept_eq_executionDid root ok]
+  · rw [withdrawal_ownCall_kept_eq_executionDid root ok]
     exact live.current.rules entry live.silent live.reading.apart recent
   · rcases child.outcome with ⟨prior, node, call, _, walk, other, eq, made, childEq, after⟩ | same
-    · left
-      obtain ⟨⟨_, stored, W, parent, route, mem⟩, _⟩ :=
+    · obtain ⟨⟨_, stored, W, parent, route, mem⟩, _⟩ :=
         live.prefix entry recent walk (known := prior) (fun _ mem => mem)
       rw [← eq] at mem other stored
       obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem
@@ -67,16 +88,16 @@ theorem Live.retained (live : Live landing root freshAt readAt r)
       unfold RanAt.item at rules
       rw [ite_eq_left (show succeeded d.made.result = true from ok)] at rules
       exact rules
-    · exact .inr same
+    · obtain ⟨_, _, _, _, _, _, walk, spawn, lost⟩ := same
+      exact ((OpenSite.root live.current).reached walk |>.noLostSuccess spawn lost ok).elim
   · obtain ⟨_, _, walk⟩ := done.reached
-    obtain ⟨f, _, _, _, _, message, start, resumed | ended⟩ := done.spawn
-    · left
-      obtain ⟨state, head, _, after⟩ := resumed
+    obtain ⟨f, _, _, spawn, _, message, start, resumed | ended⟩ := done.spawn
+    · obtain ⟨state, head, _, after⟩ := resumed
       have callEq : c.made.call =
           ⟨some site.start.context, f.message, false, f.enteredWorld, c.made.call.result⟩ := by
         rw [← done.caller, ← message, ← done.ranCode, ← start]
       rw [CallMade.kept, done.inside, keeping, after, callEq]
       exact done_rules ((OpenSite.root live.current).reached walk) done.other head
-    · exact .inr (ended.2.2.trans start.symm)
+    · exact ((OpenSite.root live.current).reached walk |>.noLostSuccess spawn ended.2.1 ok).elim
 
 end Blanc.V4.Usdc.Trace
