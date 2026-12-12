@@ -16,4 +16,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.V2Handler.kinds [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.v2Handler [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.v21Handler [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.v22Handler_of_flag [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.v22Handler [propext, Classical.choice, Quot.sound]

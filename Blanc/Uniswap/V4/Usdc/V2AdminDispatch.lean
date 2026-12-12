@@ -78,12 +78,18 @@ theorem v21OutsideBook (frame : UsdcRuns codes .v21 fork F)
     (v21Roles frame runtime) (v21Minter frame runtime) (v21Initialized frame runtime formed)
     (v21Rescue_noStores frame runtime)
 
+theorem v22OutsideBook_of_flag (frame : UsdcRuns codes .v22 fork F)
+    (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
+    (flag : sload usdc F.start.state.world 8 / 2 ^ 160 % 2 ^ 8 ≠ 0)
+    (other : word F.start.context.calldata ∉ v2BookSelectors .v22) : OutsideBook F :=
+  outside v22Routes frame runtime Blanc.Lift.Usdc.Impl.cert_check other (by decide +kernel)
+    (v22Roles frame runtime) (v22Minter frame runtime) (v22Initialized_of_flag frame runtime flag)
+    (v22Rescue_noStores frame runtime)
+
 theorem v22OutsideBook (frame : UsdcRuns codes .v22 fork F)
     (runtime : codes.v22 = Blanc.Lift.Usdc.Impl.code)
     (formed : UsdcFrameWellFormed F.start.state.world)
     (other : word F.start.context.calldata ∉ v2BookSelectors .v22) : OutsideBook F :=
-  outside v22Routes frame runtime Blanc.Lift.Usdc.Impl.cert_check other (by decide +kernel)
-    (v22Roles frame runtime) (v22Minter frame runtime) (v22Initialized frame runtime formed)
-    (v22Rescue_noStores frame runtime)
+  v22OutsideBook_of_flag frame runtime formed.1 other
 
 end Blanc.V4.Usdc
