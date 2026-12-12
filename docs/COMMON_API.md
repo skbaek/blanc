@@ -6422,14 +6422,14 @@ every shared module with its own summary and the branches that cite it.
   `calldataSelectorWord_shr` in [`Blanc/Lift/CalldataSelectorWord.lean`](../Blanc/Lift/CalldataSelectorWord.lean).
 
 - For a checked status guard that establishes a successful call before a terminal instruction,
-  use [`CallDataTrackOrder.lean`](../Blanc/Lift/CallDataTrackOrder.lean)'s `order_sound`.
+  use [`Blanc/Lift/CallDataTrackOrder.lean`](../Blanc/Lift/CallDataTrackOrder.lean)'s `order_sound`.
   The guard transfer and original-spine indices are in
-  [`CallDataTrackPrior.lean`](../Blanc/Lift/CallDataTrackPrior.lean). `Prior.recorded` recovers
+  [`Blanc/Lift/CallDataTrackPrior.lean`](../Blanc/Lift/CallDataTrackPrior.lean). `Prior.recorded` recovers
   the same call's record, including its result. The terminal checked here is SELFDESTRUCT,
   including a prefix ending at that instruction. The caller supplies the semantics of the
   selected packet.
 - To rewrite the low 160 bits of a word as an address cast, use
-  `mask160_eq_toAddress_toU256` in [`AddressMask.lean`](../Blanc/Lift/AddressMask.lean).
+  `mask160_eq_toAddress_toU256` in [`Blanc/Lift/AddressMask.lean`](../Blanc/Lift/AddressMask.lean).
 
 #### C9.3. I need the free-pointer or write-site checker's soundness
 
@@ -6824,16 +6824,22 @@ every shared module with its own summary and the branches that cite it.
   dynamic byte encoder through the final partial word. `copy` preserves
   any memory predicate stable under writes at or above the destination.
   It bounds the end pointer between the payload end and one word beyond it.
+  [`Blanc/Lift/SolcAbiCopyAxioms.lean`](../Blanc/Lift/SolcAbiCopyAxioms.lean)
+  checks the exact axiom sets for `subWord`, `copy`, `Memory.selector_of_wordAt`,
+  `selector_high_bytes` and `Memory.zeroResult`.
 - [`Blanc/Lift/LocatedPrefix.lean`](../Blanc/Lift/LocatedPrefix.lean) gives `LocatedReturn`
   the cut instance for prefix walks.
-- [SelectorMemory](../Blanc/Lift/SelectorMemory.lean) gives the high four
-  bytes after packing a selector and `Memory.selector_of_wordAt` for a
-  call reading at least one word.
+- [`Blanc/Lift/SelectorMemory.lean`](../Blanc/Lift/SelectorMemory.lean) gives
+  `calldataSelector_lt` for the four-byte bound and `calldataSelector_of_word`
+  for recovering the selector from the dispatcher's shifted word.
+  `selector_high_bytes` gives the high four bytes after packing a selector,
+  and `Memory.selector_of_wordAt` applies to a call reading at least one word.
 - [`Blanc/Lift/ZeroResult.lean`](../Blanc/Lift/ZeroResult.lean) gives `Memory.zeroResult`
   for a caller writing zero at its free pointer and reloading the pointer.
   It suffices that the pointer is at least 96 or the word at byte zero
   is empty.
-- [ReturnDataWord](../Blanc/Lift/ReturnDataWord.lean) supplies
+- [`Blanc/Lift/ReturnDataWord.lean`](../Blanc/Lift/ReturnDataWord.lean) supplies
+  `Memory.read_write_take` for reading a prefix of a write at its start and
   `Memory.wordAt_write_sliceD` for the first word of a return-data copy.
   The copy must stay inside the source and include at least 32 bytes.
 - [`Blanc/Lift/SpineContext.lean`](../Blanc/Lift/SpineContext.lean) supplies `step_contextRead`
