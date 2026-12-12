@@ -37,7 +37,7 @@ private def verifyRun (label : String) (σ : State) (amount : Word128) (min0 min
   IO.println s!"{label}: amount={amount.val} minima=({min0.val}, {min1.val}) gas={r.gasUsed}"
   check ((data == requestFor held ask.amount ask.recipient noDeadline) == (min0 == 0 && min1 == 0))
     "requestFor encodes exactly the zero-minimum request in these runs"
-  check (heldAsB read held) "HeldAs at the reading"
+  check (heldAsB σ held) "HeldAs at the reading"
   check (Additions.paySettlesB pay) "Payment.Settles"
   check (sendsB tx r.admitted held ask == (min0 == 0 && min1 == 0))
     "the ordinary withdrawal request and sender match exactly in the zero-minimum runs"
@@ -99,7 +99,7 @@ private def verifyRun (label : String) (σ : State) (amount : Word128) (min0 min
   let σ ← verifyRun "W1 fee collection" w.state 0 0 0 (some minted)
   let σ ← verifyRun "W2 partial removal" σ (4 * 10 ^ 17) 0 0
   let σ ← verifyRun "W3 full removal" σ (6 * 10 ^ 17) 0 0
-  check (Lp.liquidity (stateWorld σ) 1 == 0) "the full removal exhausted the position"
+  check (Lp.liquidityAt σ 1 == 0) "the full removal exhausted the position"
   let σ ← verifyRun "W6 above-price removal" σ (10 ^ 18) 0 0 (t := 3)
   let _ ← verifyRun "W7 below-price removal" σ (5 * 10 ^ 17) 0 0 (t := 4)
   let _ ← verifyRun "positive minima and accrued fees" w.state (4 * 10 ^ 17) 1 2 (some minted)

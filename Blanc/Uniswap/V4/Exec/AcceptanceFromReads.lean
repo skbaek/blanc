@@ -17,7 +17,7 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
     (last : readAt + 1 = hist.runs.length)
     (forks : UnderManagerForks hist)
     (contracts : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
-    (slots : BlockEnd.HoldingSlotsAgree (stateWorld (hist.runs[readAt]'(by omega)).post.state))
+    (slots : BlockEnd.HoldingSlotsAgree (hist.runs[readAt]'(by omega)).post.state)
     (timestamp : landing.block.timestamp.toNat = 1795775627)
     (nonceRead : ((hist.runs[readAt]'(by omega)).post.state.get WidenedRequest.held.owner).nonce = 368)
     (codeRead : ((hist.runs[readAt]'(by omega)).post.state.getCode WidenedRequest.held.owner).size = 0)

@@ -324,15 +324,14 @@ theorem withdrawnInB_iff (books : RuleBooks) (held : Holding) (ask : Ask)
 /-! ### The position where a call starts -/
 
 /-- `HeldAs`, decided. -/
-def heldAsB (w : World) (held : Holding) : Bool :=
-  decide (held.owner ≠ 0) && decide (Lp.owner w held.t = held.owner) &&
-    decide (Lp.poolKey w held.t = held.pool) && decide (Lp.liquidity w held.t = held.liquidity) &&
-    decide (Lp.hasSubscriber w held.t = held.subscribed)
+def heldAsB (s : State) (held : Holding) : Bool :=
+  decide (held.owner ≠ 0) && decide (Lp.ownerAt s held.t = held.owner) &&
+    decide (Lp.poolKeyAt s held.t = held.pool) && decide (Lp.liquidityAt s held.t = held.liquidity) &&
+    decide (Lp.hasSubscriberAt s held.t = held.subscribed)
 
-theorem heldAsB_iff (w : World) (held : Holding) : heldAsB w held = true ↔ HeldAs w.state held := by
+theorem heldAsB_iff (s : State) (held : Holding) : heldAsB s held = true ↔ HeldAs s held := by
   unfold heldAsB HeldAs
   simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc]
-  rfl
 
 /-- `NoFrameInProgress`, decided: no instruction of a call still running ran as `a`. -/
 def noFrameInProgressB (a : Address) (c : CallTried) : Bool :=
@@ -356,17 +355,17 @@ theorem noFrameInProgressB_iff (a : Address) (c : CallTried) :
     | call => rfl
 
 /-- `SubscriberSetAt`, decided. -/
-def subscriberSetAtB (w : World) (held : Holding) : Bool :=
-  decide (held.subscribed = true → Lp.subscriber w held.t ≠ 0)
+def subscriberSetAtB (s : State) (held : Holding) : Bool :=
+  decide (held.subscribed = true → Lp.subscriberAt s held.t ≠ 0)
 
-theorem subscriberSetAtB_iff (w : World) (held : Holding) :
-    subscriberSetAtB w held = true ↔ SubscriberSetAt w.state held := by
+theorem subscriberSetAtB_iff (s : State) (held : Holding) :
+    subscriberSetAtB s held = true ↔ SubscriberSetAt s held := by
   unfold subscriberSetAtB SubscriberSetAt
   exact decide_eq_true_iff
 
 /-- `ReadyAt`, decided. -/
 def readyAtB (c : CallTried) (held : Holding) (caller : Address) : Bool :=
-  heldAsB c.made.call.start held && subscriberSetAtB c.made.call.start held &&
+  heldAsB c.made.call.start.state held && subscriberSetAtB c.made.call.start.state held &&
     decide (caller = held.owner) && lockedB c.made.call.start &&
     noRequestB c.made.call.start && noFrameInProgressB manager c
 
@@ -377,12 +376,13 @@ theorem readyAtB_iff (c : CallTried) (held : Holding) (caller : Address) :
     noRequestB_iff, noFrameInProgressB_iff, and_assoc]
 
 /-- `PlainAt`, decided. -/
-def plainAtB (w : World) (r : Address) : Bool :=
-  decide ((w.state.getCode r).size = 0 ∧ (w.state.get r).nonce ≠ 0 ∧
+def plainAtB (s : State) (r : Address) : Bool :=
+  decide ((s.getCode r).size = 0 ∧ s.getNonce r ≠ 0 ∧
     ∀ f ∈ managerForks, r ∉ f.ruleSet.precompiles)
 
-theorem plainAt_of_check {w : World} {r : Address} (h : plainAtB w r = true) : PlainAt w.state r := by
-  unfold PlainAt; exact of_decide_eq_true h
+theorem plainAt_of_check {s : State} {r : Address} (h : plainAtB s r = true) : PlainAt s r := by
+  unfold PlainAt
+  exact of_decide_eq_true h
 
 /-! ### The conduct -/
 
