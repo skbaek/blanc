@@ -21,7 +21,7 @@ the upgrader holds its code `codeU` where the root is entered:
   finishes (`upgrader_root_carry`).
 
 The specialisation (`upgrader_slots_carry`): slots 1, 2 and 3 (USDC, the window's next
-implementation, `usdcAdmin`). `liftedUpgraderCode` names the three lifted upgraders' runtimes by
+implementation, `usdcAdmin`) and the array length in slot 5 for V2.2. `liftedUpgraderCode` names the three lifted upgraders' runtimes by
 window, and `liftedUpgraderCode_keeps` discharges `UpgraderKeeps` for each from the lifts.
 
 The ordering argument (the upgrader's deletion comes after its hand-back) is not here.
@@ -164,20 +164,44 @@ end
 /-! ## 4. The upgrader's slots -/
 
 /-- **The upgrader's slots in window `w`**: slot 1 USDC, slot 2 the next implementation, slot 3
-`usdcAdmin`. -/
+`usdcAdmin`, and for V2.2 the array length at slot 5. -/
 def SlotsInv (w : UsdcWindow) (wd : U256 → U256) : Prop :=
   wd (1 : Nat).toU256 = usdc.toU256 ∧ wd (2 : Nat).toU256 = w.new.toU256 ∧
-    wd (3 : Nat).toU256 = usdcAdmin.toU256
+    wd (3 : Nat).toU256 = usdcAdmin.toU256 ∧
+    (w.new = usdcImpl → wd (5 : Nat).toU256 = (206 : Nat).toU256)
 
 theorem slotsInv_update {w : UsdcWindow} {wd : U256 → U256} (v : U256) (h : SlotsInv w wd) :
     SlotsInv w (Function.update wd 0 v) := by
   have h1 : (1 : Nat).toU256 ≠ (0 : U256) := by decide +kernel
   have h2 : (2 : Nat).toU256 ≠ (0 : U256) := by decide +kernel
   have h3 : (3 : Nat).toU256 ≠ (0 : U256) := by decide +kernel
-  refine ⟨?_, ?_, ?_⟩
+  have h5 : (5 : Nat).toU256 ≠ (0 : U256) := by decide +kernel
+  refine ⟨?_, ?_, ?_, ?_⟩
   · rw [Function.update_of_ne h1]; exact h.1
   · rw [Function.update_of_ne h2]; exact h.2.1
-  · rw [Function.update_of_ne h3]; exact h.2.2
+  · rw [Function.update_of_ne h3]; exact h.2.2.1
+  · rw [Function.update_of_ne h5]; exact h.2.2.2
+
+/-- Read the upgrader's initial invariant from the block immediately before the window. -/
+theorem slotsInv_before {hist : History} {n0 : Nat} {codeOf : Address → ByteArray}
+    {uc : UsdcWindow → ByteArray} (P : UsdcWindowPremises hist n0 codeOf uc)
+    {w : UsdcWindow} (hw : w ∈ usdcWindows) (i : w.opens - 1 - n0 < hist.runs.length) :
+    WordsHold (SlotsInv w) (hist.runs[w.opens - 1 - n0].post.state.get w.upgrader).storage := by
+  obtain ⟨⟨_, h1⟩, ⟨_, h2⟩, ⟨_, h3⟩⟩ := P.upgraderSlots w hw
+  refine ⟨h1, h2, h3, fun h => ?_⟩
+  obtain ⟨_, h5⟩ := P.upgraderArrayLength w hw h
+  exact h5
+
+/-- The frame's own storage is the upgrader's, so the invariant supplies its array bound. -/
+theorem arrayBound_of_spine {F : Frame.Run.Node} {w : UsdcWindow}
+    (recipient : F.start.context.recipient = w.upgrader)
+    (sp : ∀ z ∈ Frame.Run.spine F.run, SlotsInv w (wordsOf w.upgrader z.start.state.world)) :
+    UpgraderArrayBound w F := by
+  intro h z hz
+  rw [recipient]
+  change (wordsOf w.upgrader z.start.state.world (5 : Nat).toU256).toNat ≤ 2 ^ 32
+  rw [(sp z hz).2.2.2 h]
+  decide +kernel
 
 /-- **The upgrader's slots through one root.** `upgrader_root_carry` for `SlotsInv w`. -/
 theorem upgrader_slots_carry {w : UsdcWindow} {codeU : ByteArray} (keeps : UpgraderKeeps codeU)

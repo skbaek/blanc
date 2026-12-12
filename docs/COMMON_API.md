@@ -1044,6 +1044,17 @@ For a source-level `mstoreAt 0 +++ returnMemoryRange 0 32` tail, use
 - Raw nodes (`Exec.rawNodes`, Jaune's `Jaune/ExecChronology.lean`), raw frame
   roots, and instruction occurrence:
   [`Blanc/ExecutionOccurrence.lean`](../Blanc/ExecutionOccurrence.lean).
+- For a successful recorded call before a later node on the caller's spine,
+  `call_ranAt` recovers the actual child, call site, and kept settlement
+  when successful entry-only returns are excluded. `RanAt.next_onSpine`
+  locates the caller's resumed node immediately after that call. Both are in
+  [`Blanc/Chain/SpawnFinished.lean`](../Blanc/Chain/SpawnFinished.lean).
+- To carry a storage word once it reaches its only allowed store value, use
+  `onVisit_word_rules` for the frame carry or `spine_suffix_word` for two
+  ordered visits on the same spine. `root_deletion_word` uses the same
+  premises plus a local `SELFDESTRUCT` condition to derive the word where
+  the deleting root settles.
+  [`Blanc/Chain/DeletionWord.lean`](../Blanc/Chain/DeletionWord.lean).
 - `Prog.SourceSite.pcs` projects a source inventory to compiled counters;
   `Prog.SourceSite.coordinates` keeps each counter coupled to its owning
   function-table index for role-preserving finite inventory checks.
