@@ -148,7 +148,7 @@ theorem boolCallStack {F nd : Frame.Run.Node} {before : World}
   exact transfer_terminal cont outCtx outStack (fun _ => rfl) rfl effect
 
 /-- The burn handler returns no values. Its public wrapper immediately stops. -/
-theorem stopAfter {F nd : Frame.Run.Node} {Q : World → Prop}
+theorem stopAfter {cert : Cert} {F nd : Frame.Run.Node} {Q : World → Prop}
     (run : SFunc.RunPrefix cert nd t_0684_c64 none) (effect : Q nd.start.state.world) :
     Finishes F Q nd none := by
   have hs := run

@@ -78,9 +78,10 @@ theorem store {key value : U256} {index : Nat}
     exact k _ _ tail ((parentNext_context next).1.trans hc) stack (memEq ▸ hm) rfl
       (hw ▸ written) (loc.next next) z eq
 
-theorem logThree {off sz a b d : U256}
-    (hs : SFunc.RunSpine c x (.next (.plain (.log 3)) f) (some mid))
-    (hc : x.start.context = ctx) (hst : x.start.state.stack = off :: sz :: a :: b :: d :: rest)
+theorem logTopics {off sz : U256} {n : Fin 5} {topics : List U256}
+    (hs : SFunc.RunSpine c x (.next (.plain (.log n)) f) (some mid))
+    (hc : x.start.context = ctx) (hst : x.start.state.stack = off :: sz :: topics ++ rest)
+    (count : topics.length = n.val)
     (hm : x.start.state.memory.ByteEq mem) (hw : x.start.state.world = w)
     (k : ∀ y, SFunc.RunSpine c y f (some mid) → y.start.context = ctx →
       y.start.state.stack = rest → y.start.state.memory.ByteEq mem → y.start.state.world = w →
@@ -88,9 +89,18 @@ theorem logThree {off sz a b d : U256}
   intro loc z eq
   cases hs with
   | next _ run next _ tail =>
-    obtain ⟨stack, me, world⟩ := step_log (topics := [a, b, d]) (rest := rest) hst rfl run
+    obtain ⟨stack, me, world⟩ := step_log hst count run
     exact k _ tail ((parentNext_context next).1.trans hc) stack
       (fun j => (me j).trans (hm j)) (world.trans hw) (loc.next next) z eq
+
+theorem logThree {off sz a b d : U256}
+    (hs : SFunc.RunSpine c x (.next (.plain (.log 3)) f) (some mid))
+    (hc : x.start.context = ctx) (hst : x.start.state.stack = off :: sz :: a :: b :: d :: rest)
+    (hm : x.start.state.memory.ByteEq mem) (hw : x.start.state.world = w)
+    (k : ∀ y, SFunc.RunSpine c y f (some mid) → y.start.context = ctx →
+      y.start.state.stack = rest → y.start.state.memory.ByteEq mem → y.start.state.world = w →
+      LocatedReturn F Q y (some mid)) : LocatedReturn F Q x (some mid) :=
+  logTopics (topics := [a, b, d]) hs hc hst rfl hm hw k
 
 theorem hashPair {pre : Bytes}
     (hs : SFunc.RunSpine c x (.next (.plain .keccak256) f) (some mid))

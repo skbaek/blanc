@@ -118,13 +118,7 @@ def checkCaller : SFunc :=
   Guards.caller t.checkTarget t.callerBlocked
     (Guards.account 4 t.checkRecipient t.targetBlocked (checkRecipient t))
 
-def minter : SFunc :=
-  (.dest (.next (.plain .caller) (.next (byte 0x00)
-    (.next (.plain (.swap 0)) (.next (.plain (.dup 1)) (.next (.plain .mstore)
-    (.next (byte 0x0c) (.next (byte 0x20) (.next (.plain .mstore)
-    (.next (byte 0x40) (.next (.plain (.swap 0)) (.next (.plain .keccak256)
-    (.next (.plain .sload) (.next (byte 0xff) (.next (.plain .and)
-    (.next (tag t.checkCaller) (.branch t.nonMinter (checkCaller t))))))))))))))))))
+def minter : SFunc := Guards.minter t.checkCaller t.nonMinter (checkCaller t)
 
 def handler : SFunc := Guards.pause t.minter t.paused (minter t)
 
@@ -218,7 +212,7 @@ theorem run (arith : Arithmetic c t.addIndex t.subIndex) (fail : Failures t)
   refine cpsStep_branch hs hc hst hm hw
     (fun _ _ run _ _ _ _ => (run.false_of_alwaysHalts fail.paused).elim) ?_
   intro nx _ hs hc hst hm hw
-  unfold minter at hs
+  unfold minter Guards.minter at hs
   step_spine_all
   refine cpsStep_branch hs hc hst hm hw
     (fun _ _ run _ _ _ _ => (run.false_of_alwaysHalts fail.nonMinter).elim) ?_
