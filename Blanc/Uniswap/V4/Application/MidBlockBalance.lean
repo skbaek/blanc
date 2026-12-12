@@ -77,18 +77,19 @@ nothing ahead of the transaction in its block and signing no delegation there, t
 about the transaction's own fields and the block, and are taken as they are. -/
 theorem canPay_of_read {hist : History} {readAt : Nat} (landing : BlockInProgress hist)
     (last : readAt + 1 = hist.runs.length) (held : Holding) (ask : Ask) (choice : Lp.TxChoice)
+    (sig : Lp.Signature)
     (plain : PlainAtEnd hist held.owner) (sendsNone : SendsNoneIn landing held.owner)
     (noDelegation : NoDelegationBy held.owner landing.earlier)
     (fits : totalEther hist.now.state < 2 ^ 256)
     (fees : choice.maxPriorityFee ≤ choice.maxFee ∧ landing.block.baseFeePerGas ≤ choice.maxFee)
-    (room : choice.gasLimit ≤ landing.block.gasLimit - landing.txs.final.toBlockOutput.blockGasUsed)
+    (room : choice.gasLimit ≤ landing.block.gasLimit - landing.txs.final.executionGasUsed)
     (cap : ∀ c, landing.block.rules.tx.maxGas = some c → choice.gasLimit ≤ c)
     (affords : choice.gasLimit * choice.maxFee ≤
       ((hist.runs[readAt]'(by omega)).post.state.get held.owner).balance.toNat)
     (belowMax : ((hist.runs[readAt]'(by omega)).post.state.get held.owner).nonce ≠ UInt64.max)
-    (intrinsic : max (Lp.withdrawalIntrinsic landing held ask choice).1
-      (Lp.withdrawalIntrinsic landing held ask choice).2 ≤ choice.gasLimit) :
-    Lp.CanPay landing held ask choice := by
+    (intrinsic : max (Lp.withdrawalIntrinsic landing held ask choice sig).1
+      (Lp.withdrawalIntrinsic landing held ask choice sig).2 ≤ choice.gasLimit) :
+    Lp.CanPay landing held ask choice sig := by
   rw [← now_eq_blockEnd last] at belowMax
   exact ⟨fees, room, cap,
     owner_affords_of_read landing last held choice plain sendsNone noDelegation fits affords,
