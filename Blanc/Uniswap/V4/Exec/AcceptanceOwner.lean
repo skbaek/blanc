@@ -1,11 +1,12 @@
 import Blanc.Uniswap.V4.Application.MidBlockBalance
+import Blanc.Uniswap.V4.Exec.AcceptanceIntrinsic
 import Blanc.Uniswap.V4.Exec.AcceptancePayment
 
 /-! # The owner of position 484266 before transaction 115
 
 Carry the last completed block's account reading through the prefix of the
-landing block. The intrinsic gas and calldata floor are one input for the
-recorded transaction. Admission checks both, while the execution allocation
+landing block. The signed request fixes both the intrinsic gas and
+the calldata floor. Admission checks both, while the execution allocation
 subtracts only the intrinsic gas.
 -/
 
@@ -30,9 +31,7 @@ theorem owner_tx115 {hist : History} {readAt : Nat} (landing : BlockInProgress h
     (baseFee : landing.block.baseFeePerGas = blockBaseFee)
     (limit : landing.block.gasLimit = blockGasLimit)
     (used : landing.txs.final.toBlockOutput.blockGasUsed = receiptCumulativeGasUsed - receiptGasUsed)
-    (signature : signatureInputs = true)
-    (intrinsic : Transaction.intrinsicGas (Fork.ruleSet .bpo2) tx WidenedRequest.held.owner =
-      (24436, 29590)) :
+    (signature : signatureInputs = true) :
     (landing.state.get WidenedRequest.held.owner).nonce = 368 ∧
       (landing.state.get WidenedRequest.held.owner).code.size = 0 ∧
       Lp.CanPay landing WidenedRequest.held pricedAsk txChoice ∧
@@ -56,6 +55,7 @@ theorem owner_tx115 {hist : History} {readAt : Nat} (landing : BlockInProgress h
     rw [last, List.drop_length]
     intro _ member
     cases member
+  have intrinsic := intrinsic_tx115 signature
   simp only [signatureInputs, Bool.and_eq_true, decide_eq_true_eq] at signature
   have same : Lp.withdrawalTx landing WidenedRequest.held pricedAsk txChoice txSignature = tx :=
     withdrawalTx_eq_tx115 landing pricedAsk.gas chain nonce signature.1
