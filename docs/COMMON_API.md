@@ -3362,6 +3362,13 @@ recipe.
 
 ### S7. I need a token-ledger conservation invariant
 
+For a token whose balance reader depends on the world, use
+[`BalancesWithin`](../Blanc/Uniswap/V4/Proof/TokenBalanceCoverage.lean)
+to bound every finite sum of balances by a supplied total.
+`BalancesWithin.of_changed` reduces preservation to a finite set of changed
+accounts. `BalancesWithin.transfer` composes an ordered debit and credit,
+including the case where both accounts coincide.
+
 A token contract that keeps balances at address-shaped keys and a total
 supply at one reserved non-address key satisfies one invariant: the word at
 the supply slot is exactly the sum of the balances.  That invariant is
