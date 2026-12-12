@@ -28,11 +28,12 @@ def SegmentFunds (F : Frame.Run.Node) (prev : Option Frame.Run.Node) (n m : Fram
     (c : Address) (before after balA balB : Nat) : Prop :=
   if c = 0 then
     ∃ flight slack : Nat, before = flight + slack ∧ balA ≤ balB + flight ∧
-      after ≤ openedAllow 0 F.start.context (nodeSpawn m) ∧
+      after = openedAllow 0 F.start.context (nodeSpawn m) ∧
       creditStatic F prev n (nodeWorldN n) (nodeWorldN m) 0 ≤ (slack : ℚ)
   else
-    (∃ fall : Nat, after + fall ≤ before + openedAllow c F.start.context (nodeSpawn m) ∧
-      balA ≤ balB + fall) ∧
+    (∃ inner left outer : Nat, before = inner + outer ∧ left ≤ inner ∧
+      after = left + outer + openedAllow c F.start.context (nodeSpawn m) ∧
+      balA + left ≤ balB + inner) ∧
     ∀ s x, startSpawnN prev = some s → IsStaticBalanceQuery F.start.context c s →
       decodedWord? s.result = some x → x = balA
 
@@ -96,10 +97,11 @@ private theorem FullSegmentBook.funded {G H J : Ghost} {next before after balA b
       (flB := after) (slB := 0) full (by omega) (by omega) credit bal init
     rwa [Nat.cast_zero, add_zero] at done
   · rw [ite_eq_right zero] at flow
-    obtain ⟨⟨fall, allowance, bal⟩, reply⟩ := flow
+    obtain ⟨⟨inner, left, outer, initial, remaining, allowance, bal⟩, reply⟩ := flow
     have done := segment_backed_token zero full (eff.synced c)
       (uB := pending + pendingOf c F.start.context (nodeSpawn m))
-      (by omega) allowance bal reply prior.1 (prior.2 zero)
+      (tA := before) (tB := after) (balB := balB) (f := inner - left)
+      (by omega) (by omega) (by omega) reply prior.1 (prior.2 zero)
     exact ⟨done.1, fun _ => done.2⟩
 
 /-- The manager's deployed rule for any segment in a fixed history.
