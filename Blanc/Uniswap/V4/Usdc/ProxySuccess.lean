@@ -1,4 +1,5 @@
 import Blanc.Lift.DelegateCallBoundary
+import Blanc.Uniswap.V4.Usdc.BalanceQueryTail
 import Blanc.Lift.SpineEnds
 import Blanc.Uniswap.V4.Usdc.AdminMiss
 import Blanc.Chain.PlaceRange
@@ -8,14 +9,14 @@ import Blanc.Chain.DelegateOperand
 
 Goal `blanc-uniswap-line-v1`, the USDC upgraders (step 1 of the upgrader discharge). A frame
 running the deployed FiatTokenProxy whose caller is not the admin (as read where it is entered)
-and whose calldata selects `changeAdmin`, `upgradeTo` or `upgradeToAndCall` reaches the proxy's
-`_fallback`, which delegates to the implementation and returns only if that `DELEGATECALL`
-resumed with a nonzero flag (`proxy_nonadmin_finish`, a walk of the certified lift in `Ends`).
+and whose calldata selects `changeAdmin`, `upgradeTo`, `upgradeToAndCall` or `balanceOf` reaches
+the proxy's `_fallback`. It delegates to the implementation and returns only if the
+`DELEGATECALL` resumed with a nonzero flag (`proxy_nonadmin_finish_of_selector`).
 -/
 
 namespace Blanc.V4.Usdc.ProxySuccess
 
-open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.Usdc.Proxy Blanc.V4.Usdc.ProxyWalk
+open Jaune Blanc.Chain Blanc.Chain.PlaceCarry Blanc.Lift Blanc.Lift.Usdc.Proxy Blanc.V4.Usdc.ProxyWalk
 
 /-! ## 1. Walking in `Ends` through internal calls -/
 
@@ -124,7 +125,8 @@ end
 
 /-- **The implementation answered**: a node of `F`'s spine, in `F`'s context and entry world, runs
 `DELEGATECALL` to the implementation word read at entry with the calldata copied to memory at
-`0` as input, and the frame resumed after it with a nonzero flag. -/
+`0` as input, and the frame resumed after it with a nonzero flag. The certified prefix retains
+the proxy's return tail. -/
 def DelegateOK (F : Frame.Run.Node) : Prop :=
   ∃ x ∈ Frame.Run.spine F.run, x.start.context.code.getOp x.start.pc = some (.next (.message .delegatecall)) ∧
     x.start.context = F.start.context ∧ x.start.state.world = F.start.state.world ∧
@@ -132,7 +134,8 @@ def DelegateOK (F : Frame.Run.Node) : Prop :=
       (M.write 0 (F.start.context.calldata.sliceD 0 F.start.context.calldata.length.toU256.toNat 0))) ∧
     ∃ g rest, x.start.state.stack = g :: implW F.start.context F.start.state.world :: 0 ::
       F.start.context.calldata.length.toU256 :: 0 :: 0 :: rest ∧
-      ∃ nx flag, x.parentNext = some nx ∧ nx.start.state.stack = flag :: rest ∧ flag ≠ 0
+      ∃ nx flag, x.parentNext = some nx ∧ nx.start.state.stack = flag :: rest ∧ flag ≠ 0 ∧
+        ∃ e, SFunc.RunPrefix cert x (.next (.message .delegatecall) BalanceQuery.proxyTail) e
 
 set_option hygiene false in
 /-- The walk relation's instances, in the shape the `cpsPre_*` lemmas unify to. -/
@@ -213,7 +216,7 @@ theorem delegate_ends {F nd : Frame.Run.Node} {e : Option Frame.Run.Node} {rest 
     intro y _ hs _ _ _ _
     exact Ends.of_revertOnly hs rfl
   · exact Ends.of_true ⟨x, loc.subset (spine_self_mem x), hop, hc, hw, ⟨_, hm⟩, _, _, hst, nx, flag, hpn,
-      hfl, hz⟩
+      hfl, hz, _, hs⟩
 
 /-! ## 3. The internal functions on the fallback path -/
 
@@ -441,7 +444,8 @@ local macro "hit " n:num ", " t:ident ", " l:ident : tactic => `(tactic| (
 theorem dispatchE {F nd : Frame.Run.Node} {e : Option Frame.Run.Node} {M : Memory}
     (hs : SFunc.RunPrefix cert nd t_0000_c0 e) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq M)
-    (hw : nd.start.state.world = F.start.state.world) (hsel : AdminSelector F.start.context)
+    (hw : nd.start.state.world = F.start.state.world)
+    (hsel : AdminSelector F.start.context ∨ selW F.start.context = 0x70a08231)
     (hne : NotAdmin F) : Ends F (DelegateOK F) nd e := by
   ends_instances
   dsimp only [t_0000_c0] at hs
@@ -451,7 +455,7 @@ theorem dispatchE {F nd : Frame.Run.Node} {e : Option Frame.Run.Node} {M : Memor
   · dsimp only [t_000d_c0] at hs
     iterate 11 step_spine_input
     rw [selW_eq] at hst
-    rcases hsel with h | h | h <;> rw [h] at hst
+    rcases hsel with (h | h | h) | h <;> rw [h] at hst
     · miss t_0041_c0
       miss t_004c_c0
       miss t_0057_c0
@@ -459,32 +463,48 @@ theorem dispatchE {F nd : Frame.Run.Node} {e : Option Frame.Run.Node} {M : Memor
     · hit 33, t_0077_c33, upgradeToExtE
     · miss t_0041_c0
       hit 34, t_00ba_c34, upgradeToAndCallExtE
+    · miss t_0041_c0
+      miss t_004c_c0
+      miss t_0057_c0
+      miss t_0062_c0
+      rung
+      dsimp only [t_006d_c0] at hs
+      iterate 3 step_spine_input
+      exact cpsPre_jump (show cert.prog[6]? = some (fbTree 23) from rfl) hs hc hst hm hw
+        fun nx hs hc hst hm hw => fbE (show cert.prog[23]? = some t_0682_c23 from rfl) hs hc hst hm hw
   · dsimp only [t_006d_c0_1] at hs
     iterate 3 step_spine_input
     exact cpsPre_jump (show cert.prog[7]? = some (fbTree 24) from rfl) hs hc hst hm hw
       fun nx hs hc hst hm hw => fbE (show cert.prog[24]? = some t_0682_c23 from rfl) hs hc hst hm hw
 
-/-- **A proxy frame for anyone but the admin, selecting an admin function, finishes only after a
-successful delegation** to the implementation word read at entry. -/
-theorem proxy_nonadmin_finish {F : Frame.Run.Node} (hcode : F.start.context.code = code)
-    (hent : F.start.Entered) (hsel : AdminSelector F.start.context) (hne : NotAdmin F)
+/-- A non-admin frame selecting an admin function or `balanceOf` finishes only after a
+successful delegation to the implementation word read at entry. -/
+theorem proxy_nonadmin_finish_of_selector {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hent : F.start.Entered) (hsel : AdminSelector F.start.context ∨ selW F.start.context = 0x70a08231)
+    (hne : NotAdmin F)
     (fin : Frame.rawFinished F.exit = true) : DelegateOK F := by
   obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check hcode hent.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
   exact dispatchE spine rfl hent.stack (Memory.ByteEq.refl _) rfl hsel hne
     (List.suffix_refl _) fin
 
+/-- A non-admin frame selecting an admin function finishes only after a successful delegation. -/
+theorem proxy_nonadmin_finish {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hent : F.start.Entered) (hsel : AdminSelector F.start.context) (hne : NotAdmin F)
+    (fin : Frame.rawFinished F.exit = true) : DelegateOK F :=
+  proxy_nonadmin_finish_of_selector hcode hent (.inl hsel) hne fin
+
 /-! ## 6. The child of a successful call ran and finished -/
 
-open Blanc.Chain.PlaceCarry in
-/-- **A call whose result is a success, not run by a precompile, ran a child that finished.** -/
-theorem success_child_finished {x : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpawn x = some sp)
+/-- Recover the actual child and its settled result when a successful call ran bytecode. -/
+private theorem success_child_execution {x : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpawn x = some sp)
     (ok : ∃ out g m w sub tr, sp.result = .ok (.success out g m w sub tr))
     (notPre : ∀ p pc, step x.start = .ok (.spawn sp.child p pc) → ∀ a,
       sp.child.message.codeAddress = some a → sp.child.message.disablePrecompiles = false →
       ¬ sp.child.message.context.block.rules.isPrecompile a) :
     ∃ G p pc, childNode? x = some G ∧ step x.start = .ok (.spawn sp.child p pc) ∧
-      enter sp.child = .run G.start ∧ Frame.rawFinished G.exit = true := by
+      enter sp.child = .run G.start ∧ Frame.rawFinished G.exit = true ∧
+      (G.exit >>= settle sp.child) = sp.result := by
   obtain ⟨out, g, m, w, sub, tr, hres⟩ := ok
   rcases x with ⟨r, ex, t⟩
   have done_absurd : ∀ {f : Frame} {res : Except Fault Frame.Result}, enter f = .done res →
@@ -518,52 +538,90 @@ theorem success_child_finished {x : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpaw
     simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, Option.some.injEq] at hsp
     subst hsp
     exact ⟨_, _, _, rfl, hs, he,
-      Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩)⟩
+      Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩), rfl⟩
   | callRanEnd hs he ct _ =>
     simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, Option.some.injEq] at hsp
     subst hsp
     exact ⟨_, _, _, rfl, hs, he,
-      Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩)⟩
+      Frame.finished_of_settlementCommits (Frame.settlementCommits_iff.mpr ⟨_, _, _, _, _, _, hres⟩), rfl⟩
   | _ => simp only [nodeSpawn, spawnOf, bare, Frame.Run.Node.head, reduceCtorEq] at hsp
 
-/-- **With (M): a proxy frame selecting an admin function finishes only for the admin**, with the
-implementation `t` no precompile under the frame's own fork (`proxy_caller_admin` asks it under
-every rule set). -/
-theorem proxy_caller_admin_at {F : Frame.Run.Node} (hcode : F.start.context.code = code)
-    (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
-    (hsel : AdminSelector F.start.context) (fin : Frame.rawFinished F.exit = true) {t : Address}
+/-- A successful non-precompile call ran a child that finished. -/
+theorem success_child_finished {x : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpawn x = some sp)
+    (ok : ∃ out g m w sub tr, sp.result = .ok (.success out g m w sub tr))
+    (notPre : ∀ p pc, step x.start = .ok (.spawn sp.child p pc) → ∀ a,
+      sp.child.message.codeAddress = some a → sp.child.message.disablePrecompiles = false →
+      ¬ sp.child.message.context.block.rules.isPrecompile a) :
+    ∃ G p pc, childNode? x = some G ∧ step x.start = .ok (.spawn sp.child p pc) ∧
+      enter sp.child = .run G.start ∧ Frame.rawFinished G.exit = true := by
+  obtain ⟨G, p, pc, child, step, entered, finished, -⟩ := success_child_execution hsp ok notPre
+  exact ⟨G, p, pc, child, step, entered, finished⟩
+
+/-- The delegate site and the actual entered child of a finished proxy frame. -/
+structure DelegateRun (F : Frame.Run.Node) (t : Address) where
+  site : Frame.Run.Node
+  resumed : Frame.Run.Node
+  child : Frame.Run.Node
+  spawn : Spawn
+  gas : U256
+  rest : List U256
+  flag : U256
+  tailEnd : Option Frame.Run.Node
+  site_mem : site ∈ Frame.Run.spine F.run
+  rules : site.start.context.block.rules.stateGas = none
+  next : site.parentNext = some resumed
+  args : site.start.state.stack = gas :: t.toU256 :: 0 ::
+    F.start.context.calldata.length.toU256 :: 0 :: 0 :: rest
+  stack : resumed.start.state.stack = flag :: rest
+  success : flag ≠ 0
+  walk : SFunc.RunPrefix cert site (.next (.message .delegatecall) BalanceQuery.proxyTail) tailEnd
+  spawned : nodeSpawn site = some spawn
+  childAt : childNode? site = some child
+  kind : spawn.child.message.kind = .call
+  entered : child.start.Entered
+  committed : Frame.rawFinished child.exit = true
+  settled : (child.exit >>= settle spawn.child) = spawn.result
+  recipient : child.start.context.recipient = F.start.context.recipient
+  block : child.start.context.block = F.start.context.block
+  calldata : child.start.context.calldata = F.start.context.calldata
+  state : child.start.state.world.state = F.start.state.world.state
+  code : child.start.context.code = F.start.state.world.state.getCode t
+
+/-- Recover the delegated bytecode frame, including its input and exact settlement. -/
+theorem delegate_run {F : Frame.Run.Node} (delegated : DelegateOK F)
+    (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none) {t : Address}
     (himpl : implW F.start.context F.start.state.world = t.toU256)
     (notPre : ¬ F.start.context.block.rules.isPrecompile t)
-    (hnd : ¬ isValidDelegation (F.start.state.world.state.getCode t))
-    (miss : ∀ G : Frame.Run.Node, G.start.Entered →
-      G.start.context.code = F.start.state.world.state.getCode t → AdminSelector G.start.context →
-      Frame.rawFinished G.exit = false) :
-    F.start.context.caller.toU256 = admW F.start.context F.start.state.world &&& mask160 := by
-  by_contra hne
-  obtain ⟨x, hx, hop, hcx, hwx, ⟨M, hm⟩, g, rest, hst, nx, flag, hpn, hfl, hz⟩ :=
-    proxy_nonadmin_finish hcode hent hsel hne fin
+    (hnd : ¬ isValidDelegation (F.start.state.world.state.getCode t)) :
+    Nonempty (DelegateRun F t) := by
+  obtain ⟨x, hx, hop, hcx, hwx, ⟨M, hm⟩, g, rest, hst, nx, flag, hpn, hfl, hz, tail, walk⟩ :=
+    delegated
   have rx : x.start.context.block.rules.stateGas = none := by rw [hcx]; exact rules
   rw [himpl] at hst
-  obtain ⟨sp, hsp, -, -, hcd, out, gl, mt, w, sub, tr, hres⟩ :=
+  obtain ⟨sp, hsp, -, hrecipient, hcd, out, gl, mt, w, sub, tr, hres⟩ :=
     delegatecallNode_success hop hpn rx hst hfl hz
-  have codeAddr : ∀ p pc, step x.start = .ok (.spawn sp.child p pc) →
-      sp.child.message.codeAddress = some t := fun p pc hs => by
+  have spawnStep : ∀ p pc, step x.start = .ok (.spawn sp.child p pc) →
+      MessageOp.step x.start.context x.start.state .delegatecall = .spawn sp.child p := fun p pc hs => by
     obtain ⟨op, hop', ho⟩ := spawn_opcode hs
     change x.start.context.code.getOp x.start.pc = _ at hop'
     rw [hop] at hop'
     cases hop'
-    exact delegatecall_spawn_codeAddress rx hst (by rw [hwx]) hnd ho
-  obtain ⟨G, p, pc, hG, hstep, henter, hfinG⟩ := success_child_finished hsp ⟨_, _, _, _, _, _, hres⟩
-    fun p pc hs a ha _ => by
+    exact ho
+  have codeAddr : ∀ p pc, step x.start = .ok (.spawn sp.child p pc) →
+      sp.child.message.codeAddress = some t := fun p pc hs =>
+    delegatecall_spawn_codeAddress rx hst (by rw [hwx]) hnd (spawnStep p pc hs)
+  obtain ⟨G, p, pc, hG, hstep, henter, hfinG, settled⟩ :=
+    success_child_execution hsp ⟨_, _, _, _, _, _, hres⟩ fun p pc hs a ha _ => by
       rw [Option.some.inj (ha.symm.trans (codeAddr p pc hs))]
-      obtain ⟨_, hm⟩ := step_spawn_message hs
-      rw [(MessageOp.step_spawn_context hm).1, hcx]
+      rw [(MessageOp.step_spawn_context (spawnStep p pc hs)).1, hcx]
       exact notPre
   have hentG : G.start.Entered := by
     obtain ⟨u, hu, hfs, rfl⟩ := Blanc.Chain.PlaceCarry.visitIn_child (Blanc.Chain.PlaceCarry.visitIn_self F) hx hG
     exact Frame.Run.visits_entered F.run hent hu hfs
   obtain ⟨-, hcodeG⟩ := delegate_spawn_route hstep rx (.inl hop)
   have hctxG := Frame.enter_run_context henter
+  obtain ⟨kind, noTransfer, block⟩ := delegatecall_spawn_fields rx (spawnStep p pc hstep)
+  have state := (call_entry_world _ _ _ _ _ hstep kind (.inl noTransfer) henter).1
   have hlen : (Nat.toU256 F.start.context.calldata.length).toNat = F.start.context.calldata.length := by
     rw [U256.toNat_toU256]
     exact Nat.mod_eq_of_lt hent.calldata
@@ -579,13 +637,58 @@ theorem proxy_caller_admin_at {F : Frame.Run.Node} (hcode : F.start.context.code
       rw [List.drop_zero, List.takeD_eq_take 0 (Nat.le_refl _), List.take_length]
     rw [hsl]
     exact Memory.read_write_exact _ _ _
-  have hselG : AdminSelector G.start.context := by
-    unfold AdminSelector selW at hsel ⊢
-    rw [hcdG]
-    exact hsel
   have hcodeG' : G.start.context.code = F.start.state.world.state.getCode t := by
     rw [hctxG, hcodeG t (codeAddr _ _ hstep), hwx]
-  rw [miss G hentG hcodeG' hselG] at hfinG
+  exact ⟨{
+    site := x
+    resumed := nx
+    child := G
+    spawn := sp
+    gas := g
+    rest := rest
+    flag := flag
+    tailEnd := tail
+    site_mem := hx
+    rules := rx
+    next := hpn
+    args := hst
+    stack := hfl
+    success := hz
+    walk := walk
+    spawned := hsp
+    childAt := hG
+    kind := kind
+    entered := hentG
+    committed := hfinG
+    settled := settled
+    recipient := (congrArg CallContext.recipient hctxG).trans
+      (hrecipient.trans (congrArg CallContext.recipient hcx))
+    block := (congrArg CallContext.block hctxG).trans (block.trans (congrArg CallContext.block hcx))
+    calldata := hcdG
+    state := state.trans (congrArg World.state hwx)
+    code := hcodeG' }⟩
+
+/-- **With (M): a proxy frame selecting an admin function finishes only for the admin**, with the
+implementation `t` no precompile under the frame's own fork (`proxy_caller_admin` asks it under
+every rule set). -/
+theorem proxy_caller_admin_at {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
+    (hsel : AdminSelector F.start.context) (fin : Frame.rawFinished F.exit = true) {t : Address}
+    (himpl : implW F.start.context F.start.state.world = t.toU256)
+    (notPre : ¬ F.start.context.block.rules.isPrecompile t)
+    (hnd : ¬ isValidDelegation (F.start.state.world.state.getCode t))
+    (miss : ∀ G : Frame.Run.Node, G.start.Entered →
+      G.start.context.code = F.start.state.world.state.getCode t → AdminSelector G.start.context →
+      Frame.rawFinished G.exit = false) :
+    F.start.context.caller.toU256 = admW F.start.context F.start.state.world &&& mask160 := by
+  by_contra hne
+  obtain ⟨run⟩ := delegate_run (proxy_nonadmin_finish hcode hent hsel hne fin) hent rules himpl notPre hnd
+  have hselG : AdminSelector run.child.start.context := by
+    unfold AdminSelector selW at hsel ⊢
+    rw [run.calldata]
+    exact hsel
+  have hfinG := run.committed
+  rw [miss run.child run.entered run.code hselG] at hfinG
   cases hfinG
 
 /-- **With (M): a proxy frame selecting an admin function finishes only for the admin.** The
