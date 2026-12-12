@@ -654,6 +654,7 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
   have notSubscribed : Lp.hasSubscriber execution.running.state.world held.t = false :=
     subscriberAt.trans unsubscribed
   obtain ⟨layout, covered, zero, code, firstAt⟩ := atCallback held.owner
+  rw [(ownCall execution).made.forRules_of_ours (.inr ⟨hrec, hcode⟩)] at rules
   have joined := withdrawal_join_of_execution_books (g0 := ask.gas.forSide .token0) (d0 := payDepth)
     (gas := ask.gas.forSide .token1) (depth := payDepth) ask.deadline entered context rfl rfl rfl kind
     hcode (by rw [block]; exact landing.fork_mem) (hcd.trans request) (by rw [block]; exact live) hdl

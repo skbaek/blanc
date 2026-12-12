@@ -326,6 +326,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt : Nat} {held : Holding} {ask 
   -- The call `c`, from the place the bundle's frame reaches.
   subst hr
   have outerOurs : Lp.Ours c.made.call.message.context := by rw [rctx]; exact .inr posm
+  rw [c.made.forRules_of_ours outerOurs] at rules
   obtain ⟨-, ctx2, -⟩ := Frame.enterWith_run ent2
   have ours2 : Lp.Ours f2.message.context := by
     rw [← ctx2]

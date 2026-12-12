@@ -697,7 +697,7 @@ def UsdcPaymentChosen (r : Address) (payGas depth : Nat) (run : Item) : Prop :=
     (usdcTransferGasFresh ≤ payGas ∨
       (usdcTransferGasHeld ≤ payGas ∧ RecipientHoldsAtPayment r run))
 
-/-- **Owed, statement only: USDC behaves.** In every history under the manager's forks in which
+/-- **USDC behaves.** In every history under the manager's forks in which
 the manager is fresh at the end of block `freshAt`: given what is read of USDC at the ends of
 blocks `freshAt` and `readAt`, what is taken from its creation, that its admin sends nothing, and
 that its roles send nothing that stops the payment, from block `readAt` up to a call tried in the
@@ -727,8 +727,10 @@ the header says.
 7. `UsdcSlotsApart`: USDC's hash premise, over the history, the block so far and everything the
    transaction tried. Virtually certain.
 8. `UsdcPaymentChosen`, for the payments in what the call tried. Chosen.
-9. Then USDC behaves for that call (`TokenBehaves`), paying out within `payGas`. Its first part
-   (`BookReadsApart`) is expected from the proxy's code read in premise 3.
+9. Then USDC behaves for that call (`TokenBehaves`), paying out within `payGas`.
+   The caller can be unrelated to either manager. The accounting compares entry
+   with return for each outside call, so a reverted credit disappears along with
+   the effects that produced it. The payment guarantee still covers attempts.
 
 `proxyCode`, `implCode` and `checkerCode` are the code of the proxy, of the implementation and of
 its `SignatureChecker` library; all three hashes are in this file's header. They stay parameters

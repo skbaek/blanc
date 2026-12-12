@@ -183,6 +183,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     exact books.forCurrency1.token.addr_ne_zero
   simp only [nonzero, ↓reduceIte, RuleBooks.forSide] at tokenSide
   obtain ⟨-, reads1, toCall1, inside1, -, -⟩ := tokenSide
+  rw [c.made.forRules_of_ours rootOurs] at inside1
   -- The recipient's ether.
   have notHead : c.made.call.message.target ≠ some ask.recipient := by
     rw [message, target]
@@ -270,7 +271,9 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
         reached2 beforeIn rfl (legRules P leg _ reads1 toCall1 inside1) fun token0 => by
           have side := behave .token0
           simp only [currencyOf, token0, ↓reduceIte, RuleBooks.forSide] at side
-          exact legRules P leg _ side.2.1 side.2.2.1 side.2.2.2.1
+          have inside0 := side.2.2.2.1
+          rw [c.made.forRules_of_ours rootOurs] at inside0
+          exact legRules P leg _ side.2.1 side.2.2.1 inside0
     have codeAt1 : ∀ {b : Address}, (hist.now.state.getCode b).size ≠ 0 →
         ¬ isValidDelegation (hist.now.state.getCode b) →
         (st2.world.state.getCode b).size ≠ 0 ∧

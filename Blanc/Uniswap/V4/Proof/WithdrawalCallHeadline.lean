@@ -329,6 +329,7 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
   have ours : Lp.Ours c.made.call.message.context := by
     rw [message]
     exact .inr ⟨recip, codePosm⟩
+  rw [c.made.forRules_of_ours ours] at rules
   have attemptEq : c.made.attempt = .call c.made.call
       (keeping Lp.Ours (tried (Frame.Run.canonical ⟨0, f.message.context, s⟩))) c.made.after := by
     rw [CallMade.attempt, inside]

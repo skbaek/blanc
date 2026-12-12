@@ -1,15 +1,13 @@
 import Blanc.Uniswap.V4.Exec.AcceptanceAdmission
 import Blanc.Uniswap.V4.Exec.AcceptanceOwner
 import Blanc.Uniswap.V4.Application.SystemCode
-import Blanc.Uniswap.V4.Proof.CallTriedCodeFacts
-import Blanc.Uniswap.V4.Usdc.TracePayments
+import Blanc.Uniswap.V4.Usdc.Behaves
 
 /-! # Transaction 115 from block-end, prefix and payment evidence
 
 All the readings and execution premises refer to one history and landing.
-Currency zero is ether, so its rule book is unused. For currency one, the
-admitted call runs the position manager. The USDC history, conduct and
-code proofs therefore apply directly to the signed withdrawal, including
+Currency zero is ether, so its rule book is unused. Currency one applies
+the USDC theorem to the signed withdrawal. Its payment guarantee includes
 payments that the manager attempted before returning. -/
 
 namespace Blanc.V4.Witness.Acceptance
@@ -78,15 +76,10 @@ theorem payment_tx115_of_reads {hist : History} {readAt freshAt posmFreshAt : Na
     obtain ⟨admitted, next, ran⟩ := observed
     have tried : TriedOutside usdc landing tx admitted execution (ownCall execution) :=
       ⟨⟨next, ran, ownCall_tried execution⟩, fun _ h => nomatch h⟩
-    have posm := (entry_tx115 forks contracts next ran).1
-    have entry := Proof.execution_rootFacts forks contracts.1.1 next ran
-    have earlierEntries := Proof.landing_rootFacts forks contracts.1.1 landing
-    have live := Usdc.Trace.Live.of_read forks usdcRead tried conduct.1 storage
     have chosen : UsdcPaymentChosen pricedAsk.recipient usdcTransferGasFresh payDepth
         (attempt execution) := ⟨by decide, by decide, by decide, .inl le_rfl⟩
-    exact ⟨rfl, live.readsApart,
-      (live.toCall entry earlierEntries contracts.1.1 creation tried conduct.2).1,
-      live.inside entry tried (.inr posm), live.below creation tried conduct.2,
-      live.pays entry creation tried conduct.2 chosen⟩
+    exact ⟨rfl, usdc_behaves_proved hist freshAt readAt landing tx admitted execution
+      (ownCall execution) pricedAsk.recipient usdcTransferGasFresh payDepth forks
+      contracts.1.1 usdcRead creation tried conduct storage chosen⟩
 
 end Blanc.V4.Witness.Acceptance

@@ -813,6 +813,21 @@ def KeepsRulesToCall (B : RuleBook) (hist : History) (freshAt : Nat)
     RulesOver B (stateWorld hist.now.state) (didSoFar landing) landing.world ∧
     RulesOver B landing.world c.before c.made.call.start
 
+open Classical in
+/-- The call whose effects enter the token rules. A manager's attempt still
+records calls it tried, even if the manager later fails. At an outside call
+the rules compare entry with return. Only successful subcalls retained by
+that return contribute, and a failed outside call retains no inner change. -/
+noncomputable def CallMade.forRules (c : CallMade) : Item :=
+  if Lp.Ours c.call.message.context then c.attempt
+  else .call c.call (if succeeded c.call.result then keeping (fun _ => False) c.inside else []) c.after
+
+/-- The accounting and the attempted call coincide for either manager,
+including when it was called inside another contract. -/
+theorem CallMade.forRules_of_ours (c : CallMade) (ours : Lp.Ours c.call.message.context) :
+    c.forRules = c.attempt := by
+  rw [forRules, ite_eq_left ours]
+
 /-- **A token keeps rules 2 to 7 inside what a call tried**: over each call the two contracts make
 to outside code in it, from the world that call starts in to the world its caller resumes in.
 
@@ -858,7 +873,9 @@ the statement.
 
 1. Its accounts hold code and are apart from the two contracts (`BookReadsApart`). Read.
 2. It keeps the seven rules up to the call.
-3. It keeps rules 2 to 7 inside what the call tried.
+3. It keeps rules 2 to 7 over each outside call from entry to return, including
+   when the selected call itself is outside. A failed outside call restores its
+   starting balances. Payments and removal limits still use the attempt.
 4. Where the removal starts, the manager holds less than `2^127` of it.
 5. It pays out: given the gas and the depth, and the manager holding enough, each `transfer` the
    manager sends it for the recipient succeeds with a reply the manager accepts, credits the
@@ -869,7 +886,7 @@ what the two contracts do. -/
 def TokenBehaves (B : RuleBook) (hist : History) (freshAt : Nat) (landing : BlockInProgress hist)
     (c : CallTried) (r : Address) (gas depth : Nat) : Prop :=
   BookReadsApart B hist ∧ KeepsRulesToCall B hist freshAt landing c ∧
-    KeepsRulesInside B c.made.attempt ∧ BelowLimit B c.made.attempt ∧
+    KeepsRulesInside B c.made.forRules ∧ BelowLimit B c.made.attempt ∧
     TokenPaysOut B r gas depth c.made.attempt
 
 /-- **The ether in existence fits in the manager's numbers.** How it is settled: virtually

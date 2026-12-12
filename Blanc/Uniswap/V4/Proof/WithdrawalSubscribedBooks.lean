@@ -314,6 +314,7 @@ theorem Lp.firstLeg_rulesOver_of_behaves {hist : History} {freshAt : Nat}
     (leg : Lp.FirstLeg execution.frame.message.context s v st2 P) :
     RulesOver B landing.world (did P) st2.world := by
   obtain ⟨reads, ⟨-, -, toStart⟩, inside, -, -⟩ := behaves
+  rw [(ownCall execution).made.forRules_of_ours ours] at inside
   have coded : ∀ a ∈ B.readAccounts, (s.world.state.getCode a).size ≠ 0 := by
     intro a m
     obtain ⟨-, -, size, nd⟩ := reads a (List.mem_cons_of_mem _ m)
