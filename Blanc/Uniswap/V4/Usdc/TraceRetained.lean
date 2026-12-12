@@ -23,7 +23,8 @@ private theorem done_rules {site : Frame.Run.Node} {f : Frame}
     {res : Except Fault Frame.Result} (head : site.head = .callDone f res pc state) :
     RulesOver usdcBook f.enteredWorld
       [.call ⟨some site.start.context, f.message, false, f.enteredWorld, res⟩ [] state.world]
-      state.world := by
+      state.world ∧
+    Keeps r (.call ⟨some site.start.context, f.message, false, f.enteredWorld, res⟩ [] state.world) := by
   obtain ⟨W, _, route, mem⟩ := h
   rcases site with ⟨b, out, run⟩
   cases run with
@@ -32,7 +33,7 @@ private theorem done_rules {site : Frame.Run.Node} {f : Frame}
     obtain ⟨rfl, rfl, rfl, rfl⟩ := head
     obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem
     let d : DoneAt W i := ⟨b, child, pending, k, result, s, out, stepped, entered, returned, rest, spine⟩
-    exact route.doneRules d other
+    exact ⟨route.doneRules d other, route.done d⟩
   | halt | next | callRan | callDoneEnd | callRanEnd => cases head
 
 private theorem OpenSite.noLostSuccess {site : Frame.Run.Node} {f : Frame}
@@ -60,15 +61,17 @@ private theorem OpenSite.noLostSuccess {site : Frame.Run.Node} {f : Frame}
     cases lost
 
 theorem Live.retained (live : Live landing root freshAt readAt r)
-    (entry : FrameEntryFacts (rootNode root))
     (triedIn : TriedOutside usdc landing tx admitted root c)
     (ok : succeeded c.made.call.result = true) :
-    RulesOver usdcBook c.made.call.start [c.made.kept] c.made.after := by
+    (FrameEntryFacts (rootNode root) →
+      RulesOver usdcBook c.made.call.start [c.made.kept] c.made.after) ∧
+    (UsdcRolesSendNothing r [c.made.kept] → KeepsUsdcUsable r [c.made.kept]) := by
   have recent := triedNextRoot_managerFork triedIn.1
   rcases triedInNext_reached (P := fun _ => True) (fun _ _ _ _ _ => trivial)
       trivial triedIn.1 triedIn.2 with rfl | ⟨G, child⟩ | ⟨site, done⟩
   · rw [withdrawal_ownCall_kept_eq_executionDid root ok]
-    exact live.current.rules entry live.silent live.reading.apart recent
+    exact ⟨fun entry => live.current.rules entry live.silent live.reading.apart recent,
+      fun roles => live.current.keeps live.silent live.reading.apart roles (fun _ m => m)⟩
   · rcases child.outcome with ⟨prior, node, call, _, walk, other, eq, made, childEq, after⟩ | same
     · have coded := live.current.routed.coded (spine_self_mem (rootNode root))
       obtain ⟨_, stored, W, parent, route, mem⟩ :=
@@ -78,18 +81,18 @@ theorem Live.retained (live : Live landing root freshAt readAt r)
       obtain ⟨i, spine⟩ := List.mem_iff_getElem?.mp mem
       let d : RanAt W i := { call with onSpine := spine }
       have back := live.returned recent route parent d other stored.ready
-      have rules := back.rules entry live.silent live.reading.apart recent
       rw [made] at ok
-      rw [CallMade.kept, made, child.inside, childEq, after]
-      have same := keeping_if_succeeded call.f call.child
-      change succeeded (call.raw >>= settle call.f) = true at ok
-      rw [ite_eq_left ok, ite_eq_left ok] at same
-      change RulesOver usdcBook call.made.start
-        [.call call.made (keeping (fun _ => False) (tried call.child)) call.state.world] call.state.world
-      rw [same]
-      unfold RanAt.item at rules
-      rw [ite_eq_left (show succeeded d.made.result = true from ok)] at rules
-      exact rules
+      have kept : c.made.kept = d.item := by
+        rw [CallMade.kept, made, child.inside, childEq, after]
+        have same := keeping_if_succeeded call.f call.child
+        change succeeded (call.raw >>= settle call.f) = true at ok
+        rw [ite_eq_left ok, ite_eq_left ok] at same
+        change Item.call call.made (keeping (fun _ => False) (tried call.child)) call.state.world = d.item
+        rw [same, RanAt.item, ite_eq_left (show succeeded d.made.result = true from ok)]
+        rfl
+      rw [kept, made, after]
+      exact ⟨fun entry => back.rules entry live.silent live.reading.apart recent,
+        fun roles _ _ _ mem => back.keeps live.silent live.reading.apart roles (fun _ m => m) _ mem⟩
     · obtain ⟨_, _, _, _, _, _, walk, spawn, lost⟩ := same
       exact ((OpenSite.root live.current).reached walk |>.noLostSuccess spawn lost ok).elim
   · obtain ⟨_, _, walk⟩ := done.reached
@@ -99,7 +102,12 @@ theorem Live.retained (live : Live landing root freshAt readAt r)
           ⟨some site.start.context, f.message, false, f.enteredWorld, c.made.call.result⟩ := by
         rw [← done.caller, ← message, ← done.ranCode, ← start]
       rw [CallMade.kept, done.inside, keeping, after, callEq]
-      exact done_rules ((OpenSite.root live.current).reached walk) done.other head
+      have ends := done_rules (r := r) ((OpenSite.root live.current).reached walk) done.other head
+      refine ⟨fun _ => ends.1, ?_⟩
+      intro _ _ _ _ mem
+      simp only [everywhere, List.nil_append, List.mem_singleton] at mem
+      cases mem
+      exact ends.2
     · exact ((OpenSite.root live.current).reached walk |>.noLostSuccess spawn ended.2.1 ok).elim
 
 /-- Every outside call obeys the rules on what it retains. On failure its
@@ -112,7 +120,7 @@ theorem Live.effects (live : Live landing root freshAt readAt r)
         keeping (fun _ => False) c.made.inside else []) c.made.after] c.made.after := by
   split
   · rename_i ok
-    exact live.retained entry tried ok
+    exact (live.retained tried ok).1 entry
   rename_i failed
   have restored := (live.current.failure_restores tried (Bool.eq_false_iff.mpr failed)).symm
   refine RulesOver.of_call reads_proxy ?_ ⟨?_, ?_⟩ ?_
@@ -136,5 +144,23 @@ theorem Live.effects (live : Live landing root freshAt readAt r)
   · intro _ _ _ mem
     rw [everywhere] at mem
     exact nomatch mem
+
+/-- A call preserves usability at its two ends and so does each call it retained.
+On failure the inner effects disappear and the two ends agree on every word. -/
+theorem Live.keepsEffects (live : Live landing root freshAt readAt r)
+    (tried : TriedOutside usdc landing tx admitted root c) :
+    let effects := [Item.call c.made.call (if succeeded c.made.call.result then
+      keeping (fun _ => False) c.made.inside else []) c.made.after]
+    UsdcRolesSendNothing r effects → KeepsUsdcUsable r effects := by
+  dsimp only
+  split
+  · rename_i ok
+    exact (live.retained tried ok).2
+  rename_i failed
+  intro _ _ _ _ mem
+  simp only [everywhere, List.nil_append, List.mem_singleton] at mem
+  cases mem
+  intro _ prior
+  exact readsUsable prior (live.current.failure_restores tried (Bool.eq_false_iff.mpr failed))
 
 end Blanc.V4.Usdc.Trace
