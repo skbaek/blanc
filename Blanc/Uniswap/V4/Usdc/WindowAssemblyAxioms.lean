@@ -6,6 +6,12 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.WindowAssembly.setup_facts
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Usdc.WindowAssembly.window_seed_with_home
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Usdc.WindowAssembly.usdcImplTrack_of_seeded_windows
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Usdc.WindowAssembly.usdcImplTrack_of_inputs
   [propext, Classical.choice, Quot.sound]
 
