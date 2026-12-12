@@ -514,7 +514,7 @@ theorem window_phase_and_stretch_local (W : UsdcWindowReadings hist n0 codeOf uc
       have alive : AliveState w (uc w) r.post.state := by
         refine ⟨code_at (W.upgraderCodes w hw) r hr, ?_⟩
         obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp hr
-        exact slotsInv_before W.toUsdcWindowPremises hw lt
+        exact slotsInv_before W hw lt
       exact ⟨hc, hp, .inl alive, fun _ => home⟩)
   refine ⟨?_, ?_, ?_⟩
   · intro root hroot
