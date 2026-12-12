@@ -186,9 +186,9 @@ theorem Lp.ZeroModifyBooks.exact
         deltaAt _ postKey1 hk1, credit1w, owedZero]
       exact lowInt
   have liqKept : positionLiquidity final (Lp.position W t) = Lp.liquidity W t - 0 := by
-    unfold Lp.liquidity
-    rw [R.liquidity_eq final, R.liquidity_eq W, keptI 10 (Lp.frameSlot C) rfl (by decide),
-      Nat.sub_zero]
+    rw [Nat.sub_zero]
+    refine (R.liquidity_eq final).trans (Eq.trans ?_ (R.liquidity_eq W).symm)
+    rw [keptI 10 (Lp.frameSlot C) rfl (by decide)]
   refine ⟨deltaW, fees, gas, meter, final, sub, trail, res,
     ⟨Nat.zero_le _, liqKept, snap, fun _ _ => keptGrowth, credit⟩, ?_, ?_⟩
   · refine Fin.forall_fin_two.mpr ⟨?_, ?_⟩

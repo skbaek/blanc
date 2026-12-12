@@ -6,8 +6,9 @@ import Blanc.Uniswap.V4.Proof.WithdrawalExactOwed
 
 The gas walk of the withdrawal's `modifyLiquidity` call states its conditions over the frame's own
 words: the pool slot it hashes from its call data, the two sign-extended ticks, the position
-record's slot, and the storage words it reads there. The statements name the same things from the
-token's position (`Lp.position W t`, `Blanc/Uniswap/V4/Layout.lean`). This module states the
+record's slot, and the storage words it reads there. The token supplies the key, tick range and salt.
+The caller supplies the owner in the position slot. The deployed position manager is the
+default caller for the withdrawal proofs. This module states the
 dictionary between the two once, for the proofs that read the walk's world back
 (`WithdrawalExact.lean`, `WithdrawalExactZero.lean`) and those that derive the walk's conditions
 from the books (`WithdrawalBooksCore.lean`, `WithdrawalBooksZero.lean`).
@@ -33,15 +34,25 @@ open Blanc.Lift.UniswapV4.PositionManager.GasCallback
 
 /-! ### The words -/
 
+/-- The manager caller's position with the token's pool, ticks and salt. -/
+abbrev Lp.positionFor (W : World) (t : U256) (o : Address) : Pos :=
+  { Lp.position W t with owner := o }
+
+/-- Fees for this owner on a specified side, using its checkpoint and liquidity. -/
+def Lp.feesFor (W : World) (t : U256) (o : Address) (i : Fin 2) : Nat :=
+  let p := Lp.positionFor W t o
+  Blanc.CL.feesOwed (feeGrowthInsideAt W p.key i p.lo p.hi) (positionLast W p i)
+    (positionLiquidity W p)
+
 /-- **The thirteen storage words a removal reads and writes for the token's position**: the pool
 record's first four (price and tick, the two global fee growths, the active liquidity), the three
 of each tick's record, and the three of the position's record. -/
-def Lp.recordWords (W : World) (t : U256) : List U256 :=
-  let p := Lp.position W t
+def Lp.recordWords (W : World) (t : U256) (o : Address) : List U256 :=
+  let p := Lp.positionFor W t o
   let base := PoolManager.liftBase p.key
   let tl := PoolManager.tickSlot base (intW p.lo.val)
   let tu := PoolManager.tickSlot base (intW p.hi.val)
-  let slot := PoolManager.positionSlot base Posm.addr (intW p.lo.val) (intW p.hi.val) t
+  let slot := PoolManager.positionSlot base p.owner (intW p.lo.val) (intW p.hi.val) t
   [base, base + 1, base + 2, base + 3, tl, tl + 1, tl + 2, tu, tu + 1, tu + 2,
     slot, slot + 1, slot + 2]
 
@@ -52,10 +63,10 @@ def Lp.bitmapWord (W : World) (t : U256) (tick : TickIndex) : U256 :=
 
 /-- **The removal's words are apart**: the thirteen record words are distinct, and the bitmap word
 of either tick of the range is none of them. -/
-structure Lp.WordsApart (W : World) (t : U256) : Prop where
-  records : (Lp.recordWords W t).Nodup
-  lower : Lp.bitmapWord W t (Lp.position W t).lo ∉ Lp.recordWords W t
-  upper : Lp.bitmapWord W t (Lp.position W t).hi ∉ Lp.recordWords W t
+structure Lp.WordsApart (W : World) (t : U256) (o : Address := Posm.addr) : Prop where
+  records : (Lp.recordWords W t o).Nodup
+  lower : Lp.bitmapWord W t (Lp.position W t).lo ∉ Lp.recordWords W t o
+  upper : Lp.bitmapWord W t (Lp.position W t).hi ∉ Lp.recordWords W t o
 
 /-! ### The frame's words -/
 
@@ -91,10 +102,11 @@ theorem Lp.modify_poolSlot {ctx : CallContext} {W : World} {t : U256} {x : Nat}
   rfl
 
 /-- **The words of the manager's `modifyLiquidity` frame, as the token's position names them**:
-the frame runs as the manager, called by the position manager, and its call data holds the pool's
+the frame runs as the manager, called by the position owner, and its call data holds the pool's
 key, the range, the delta `−x` and the token as salt. -/
-structure Lp.ModifyWords (W : World) (t : U256) (x : Nat) (C : CallContext) : Prop where
-  caller : C.caller = Posm.addr
+structure Lp.ModifyWords (W : World) (t : U256) (x : Nat) (C : CallContext)
+    (o : Address := Posm.addr) : Prop where
+  caller : C.caller = o
   recipient : C.recipient = manager
   lo : U256.signextend 2 (cw C 0xa4) = intW (Lp.position W t).lo.val
   hi : U256.signextend 2 (cw C 0xc4) = intW (Lp.position W t).hi.val
@@ -107,9 +119,9 @@ structure Lp.ModifyWords (W : World) (t : U256) (x : Nat) (C : CallContext) : Pr
   base : poolSlot C = PoolManager.liftBase (Lp.poolKey W t)
 
 /-- The frame's words, from its caller, its account and its call data. -/
-theorem Lp.modifyWords {C : CallContext} {W : World} {t : U256} {x : Nat}
-    (caller : C.caller = Posm.addr) (recipient : C.recipient = manager)
-    (hcd : C.calldata = Lp.modifyCalldata W t x) : Lp.ModifyWords W t x C where
+theorem Lp.modifyWords {o : Address} {C : CallContext} {W : World} {t : U256} {x : Nat}
+    (caller : C.caller = o) (recipient : C.recipient = manager)
+    (hcd : C.calldata = Lp.modifyCalldata W t x) : Lp.ModifyWords W t x C o where
   caller := caller
   recipient := recipient
   lo := by rw [Lp.modify_cw W t x hcd 0xa4 5 _ (by decide +kernel) rfl, signextend_intW]
@@ -130,25 +142,25 @@ theorem sget_of_state_eq {V W : World} (h : V.state = W.state) (C : CallContext)
   rw [h]
 
 section
-variable {W : World} {t : U256} {x : Nat} {C : CallContext}
+variable {o : Address} {W : World} {t : U256} {x : Nat} {C : CallContext}
 
 /-- The frame's position slot is the slot of the token's position. -/
-theorem Lp.ModifyWords.slot (R : Lp.ModifyWords W t x C) :
-    Lp.frameSlot C = PoolManager.positionSlot (PoolManager.liftBase (Lp.poolKey W t)) Posm.addr
+theorem Lp.ModifyWords.slot (R : Lp.ModifyWords W t x C o) :
+    Lp.frameSlot C = PoolManager.positionSlot (PoolManager.liftBase (Lp.poolKey W t)) o
       (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t := by
   unfold Lp.frameSlot
   rw [R.lo, R.hi, R.salt, R.base, R.caller]
 
 /-- The frame's thirteen words are the thirteen record words of the token's position. -/
-theorem Lp.ModifyWords.words (R : Lp.ModifyWords W t x C) :
-    Lp.frameWords C = Lp.recordWords W t := by
+theorem Lp.ModifyWords.words (R : Lp.ModifyWords W t x C o) :
+    Lp.frameWords C = Lp.recordWords W t o := by
   unfold Lp.frameWords
   rw [R.slot, R.lo, R.hi, R.base]
   rfl
 
 /-- Two of the frame's thirteen words at different places differ, when the removal's words are
 apart. -/
-theorem Lp.ModifyWords.ne (R : Lp.ModifyWords W t x C) (apart : Lp.WordsApart W t) (i j : Nat)
+theorem Lp.ModifyWords.ne (R : Lp.ModifyWords W t x C o) (apart : Lp.WordsApart W t o) (i j : Nat)
     {u v : U256} (hi : (Lp.frameWords C)[i]? = some u) (hj : (Lp.frameWords C)[j]? = some v)
     (hij : i ≠ j) : u ≠ v := by
   have nodup : (Lp.frameWords C).Nodup := by
@@ -159,8 +171,8 @@ theorem Lp.ModifyWords.ne (R : Lp.ModifyWords W t x C) (apart : Lp.WordsApart W 
 /-- **The record's words through the two tick updates**: each of the frame's thirteen words but
 the two ticks' first words reads after the walk's tick updates and bitmap flips as before them,
 when the removal's words are apart. -/
-theorem Lp.ModifyWords.sget_tickFlagsWorld (R : Lp.ModifyWords W t x C)
-    (apart : Lp.WordsApart W t) (V : World) (i : Nat) {s : U256}
+theorem Lp.ModifyWords.sget_tickFlagsWorld (R : Lp.ModifyWords W t x C o)
+    (apart : Lp.WordsApart W t o) (V : World) (i : Nat) {s : U256}
     (hi : (Lp.frameWords C)[i]? = some s) (h4 : i ≠ 4) (h7 : i ≠ 7) :
     sget (tickFlagsWorld V C) C s = sget V C s := by
   have notL : keccakTwoWords (PoolManager.flipWordPos (U256.signextend 2 (cw C 0xa4))
@@ -187,7 +199,7 @@ theorem Lp.ModifyWords.sget_tickFlagsWorld (R : Lp.ModifyWords W t x C)
 /-- **The pool record's four words through the removal's storage writes**: the position's new
 liquidity, its two checkpoints and the two conditional tick clears leave each of the pool's first
 four words as where the withdrawal starts, when the removal's words are apart. -/
-theorem Lp.ModifyWords.sget_cleared (R : Lp.ModifyWords W t x C) (apart : Lp.WordsApart W t)
+theorem Lp.ModifyWords.sget_cleared (R : Lp.ModifyWords W t x C o) (apart : Lp.WordsApart W t o)
     {V : World} (hV : V.state = W.state) (v in0 in1 : U256) (p q : Prop) [Decidable p]
     [Decidable q] (i : Nat) {s : U256} (hi : (Lp.frameWords C)[i]? = some s) (h4 : i < 4) :
     let checkpoints := positionCheckpointWorld
@@ -222,49 +234,49 @@ theorem Lp.ModifyWords.sget_cleared (R : Lp.ModifyWords W t x C) (apart : Lp.Wor
 /-! ### The statements' readers, as words of the frame's account -/
 
 /-- A storage word of the manager is the word of the frame's account. -/
-theorem Lp.ModifyWords.liftWord (R : Lp.ModifyWords W t x C) (w : World) (s : U256) :
+theorem Lp.ModifyWords.liftWord (R : Lp.ModifyWords W t x C o) (w : World) (s : U256) :
     PoolManager.liftWord w s = sget w C s := by
   unfold PoolManager.liftWord sget
   rw [R.recipient]
 
 /-- The position's liquidity is the low half of the record's first word. -/
-theorem Lp.ModifyWords.liquidity_eq (R : Lp.ModifyWords W t x C) (w : World) :
-    positionLiquidity w (Lp.position W t) = (sget w C (Lp.frameSlot C)).toNat % 2 ^ 128 := by
-  have h := PoolManager.positionLiquidity_eq w (Lp.poolKey W t) Posm.addr
+theorem Lp.ModifyWords.liquidity_eq (R : Lp.ModifyWords W t x C o) (w : World) :
+    positionLiquidity w (Lp.positionFor W t o) = (sget w C (Lp.frameSlot C)).toNat % 2 ^ 128 := by
+  have h := PoolManager.positionLiquidity_eq w (Lp.poolKey W t) o
     (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t
-  have toPos : PoolManager.toPos (Lp.poolKey W t) Posm.addr (intW (Lp.position W t).lo.val)
-      (intW (Lp.position W t).hi.val) t = Lp.position W t :=
-    PoolManager.toPos_intW (Lp.position W t)
+  have toPos : PoolManager.toPos (Lp.poolKey W t) o (intW (Lp.position W t).lo.val)
+      (intW (Lp.position W t).hi.val) t = Lp.positionFor W t o :=
+    PoolManager.toPos_intW (Lp.positionFor W t o)
   rw [toPos] at h
   rw [h, PoolManager.toNat_and_lowMask _ (by decide), R.liftWord, R.slot]
   unfold PoolManager.positionWord
   rw [show Nat.toU256 (0 : Fin 3).val = (0 : U256) from rfl, U256.add_zero]
 
 /-- The position's checkpoint on a side is the record's word after the first, by side. -/
-theorem Lp.ModifyWords.last_eq (R : Lp.ModifyWords W t x C) (w : World) (i : Fin 2) :
-    positionLast w (Lp.position W t) i =
+theorem Lp.ModifyWords.last_eq (R : Lp.ModifyWords W t x C o) (w : World) (i : Fin 2) :
+    positionLast w (Lp.positionFor W t o) i =
       (sget w C (Lp.frameSlot C + Nat.toU256 (1 + i.val))).toNat := by
-  have h := PoolManager.positionLast_eq w (Lp.poolKey W t) Posm.addr
+  have h := PoolManager.positionLast_eq w (Lp.poolKey W t) o
     (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t i
-  have toPos : PoolManager.toPos (Lp.poolKey W t) Posm.addr (intW (Lp.position W t).lo.val)
-      (intW (Lp.position W t).hi.val) t = Lp.position W t :=
-    PoolManager.toPos_intW (Lp.position W t)
+  have toPos : PoolManager.toPos (Lp.poolKey W t) o (intW (Lp.position W t).lo.val)
+      (intW (Lp.position W t).hi.val) t = Lp.positionFor W t o :=
+    PoolManager.toPos_intW (Lp.positionFor W t o)
   rw [toPos] at h
   rw [h, R.liftWord, R.slot]
   rfl
 
 /-- The position's checkpoint on side 0 is the record's second word. -/
-theorem Lp.ModifyWords.last0_eq (R : Lp.ModifyWords W t x C) (w : World) :
-    positionLast w (Lp.position W t) 0 = (sget w C (Lp.frameSlot C + 1)).toNat :=
+theorem Lp.ModifyWords.last0_eq (R : Lp.ModifyWords W t x C o) (w : World) :
+    positionLast w (Lp.positionFor W t o) 0 = (sget w C (Lp.frameSlot C + 1)).toNat :=
   R.last_eq w 0
 
 /-- The position's checkpoint on side 1 is the record's third word. -/
-theorem Lp.ModifyWords.last1_eq (R : Lp.ModifyWords W t x C) (w : World) :
-    positionLast w (Lp.position W t) 1 = (sget w C (Lp.frameSlot C + 2)).toNat :=
+theorem Lp.ModifyWords.last1_eq (R : Lp.ModifyWords W t x C o) (w : World) :
+    positionLast w (Lp.positionFor W t o) 1 = (sget w C (Lp.frameSlot C + 2)).toNat :=
   R.last_eq w 1
 
 /-- The fee growth inside the token's range is the frame's growth-inside word. -/
-theorem Lp.ModifyWords.growth_eq (R : Lp.ModifyWords W t x C) (w : World) (j : Fin 2) :
+theorem Lp.ModifyWords.growth_eq (R : Lp.ModifyWords W t x C o) (w : World) (j : Fin 2) :
     (PoolManager.insideWord w C.recipient (poolSlot C) (U256.signextend 2 (cw C 0xa4))
       (U256.signextend 2 (cw C 0xc4)) (Nat.toU256 (1 + j.val))).toNat =
     feeGrowthInsideAt w (Lp.poolKey W t) j (Lp.position W t).lo (Lp.position W t).hi := by
@@ -278,7 +290,7 @@ theorem Lp.ModifyWords.growth_eq (R : Lp.ModifyWords W t x C) (w : World) (j : F
 
 /-- **The fee growth inside the token's range reads the same in two worlds** that agree on the
 pool's first three words and on the two ticks' outside growths. -/
-theorem Lp.ModifyWords.growth_congr (R : Lp.ModifyWords W t x C) {w w' : World}
+theorem Lp.ModifyWords.growth_congr (R : Lp.ModifyWords W t x C o) {w w' : World}
     (keeps : ∀ (i : Nat) (s : U256), (Lp.frameWords C)[i]? = some s →
       (i < 3 ∨ i = 5 ∨ i = 6 ∨ i = 8 ∨ i = 9) → sget w' C s = sget w C s) (i : Fin 2) :
     feeGrowthInsideAt w' (Lp.poolKey W t) i (Lp.position W t).lo (Lp.position W t).hi =
@@ -306,7 +318,7 @@ theorem Lp.ModifyWords.growth_congr (R : Lp.ModifyWords W t x C) {w w' : World}
 
 /-- **The pool's first word, read as the statements read it**: the stored tick, and the stored
 price, below `2^160`. -/
-theorem Lp.ModifyWords.price (R : Lp.ModifyWords W t x C) {slot0 : U256}
+theorem Lp.ModifyWords.price (R : Lp.ModifyWords W t x C o) {slot0 : U256}
     (h : slot0 = sget W C (poolSlot C)) :
     (U256.signextend 2 (slot0 >>> (160 : Nat))).toInt = Blanc.V4.tick W (Lp.poolKey W t) ∧
       (slot0.and PoolManager.mask160W).toNat = sqrtPrice W (Lp.poolKey W t) ∧
@@ -323,7 +335,7 @@ theorem Lp.ModifyWords.price (R : Lp.ModifyWords W t x C) {slot0 : U256}
     exact Nat.mod_lt _ (by decide)
 
 /-- The frame's two ticks read, signed, as the range's. -/
-theorem Lp.ModifyWords.ticks (R : Lp.ModifyWords W t x C) :
+theorem Lp.ModifyWords.ticks (R : Lp.ModifyWords W t x C o) :
     (U256.signextend 2 (cw C 0xa4)).toInt = (Lp.position W t).lo.val ∧
       (U256.signextend 2 (cw C 0xc4)).toInt = (Lp.position W t).hi.val := by
   rw [R.lo, R.hi, toInt_intW_tick, toInt_intW_tick]
@@ -331,7 +343,7 @@ theorem Lp.ModifyWords.ticks (R : Lp.ModifyWords W t x C) :
 
 /-- **The frame's liquidity delta is the word of `−x`**, for `x ≤ 2^127`, and reads as `−x`
 through the `int128` cast. -/
-theorem Lp.ModifyWords.removed (R : Lp.ModifyWords W t x C) (small : x ≤ 2 ^ 127) :
+theorem Lp.ModifyWords.removed (R : Lp.ModifyWords W t x C o) (small : x ≤ 2 ^ 127) :
     U256.signextend 0xf (cw C 0xe4) = intW (-(x : Int)) ∧
       (U256.signextend 0xf (cw C 0xe4)).toInt.bmod (2 ^ 128) = -(x : Int) := by
   have e : U256.signextend 0xf (cw C 0xe4) = intW (-(x : Int)) := by
@@ -356,32 +368,32 @@ theorem sqrtPriceWord_toNat {tk : Int} (h1 : -887272 ≤ tk) (h2 : tk ≤ 887272
 them**: the low half of the liquidity word `old` is the token's liquidity, the two growth-inside
 words are the fee growth inside its range, and with the two checkpoints `last0`, `last1` they give
 the fees owed, all at the world `W` the withdrawal starts in. -/
-structure Lp.FeeReads (W : World) (t : U256) (old in0 in1 last0 last1 : U256) : Prop where
-  liquidity : (old.and PoolManager.mask128W).toNat = Lp.liquidity W t
+structure Lp.FeeReads (W : World) (t : U256) (old in0 in1 last0 last1 : U256)
+    (o : Address := Posm.addr) : Prop where
+  liquidity : (old.and PoolManager.mask128W).toNat = positionLiquidity W (Lp.positionFor W t o)
   growth0 : in0.toNat =
     feeGrowthInsideAt W (Lp.poolKey W t) 0 (Lp.position W t).lo (Lp.position W t).hi
   growth1 : in1.toNat =
     feeGrowthInsideAt W (Lp.poolKey W t) 1 (Lp.position W t).lo (Lp.position W t).hi
   fee0 : Blanc.CL.feesOwed in0.toNat last0.toNat (old.and PoolManager.mask128W).toNat =
-    Lp.feesOwed W t 0
+    Lp.feesFor W t o 0
   fee1 : Blanc.CL.feesOwed in1.toNat last1.toNat (old.and PoolManager.mask128W).toNat =
-    Lp.feesOwed W t 1
+    Lp.feesFor W t o 1
 
 section
-variable {W : World} {t : U256} {x : Nat} {C : CallContext} {old in0 in1 last0 last1 : U256}
+variable {o : Address} {W : World} {t : U256} {x : Nat} {C : CallContext} {old in0 in1 last0 last1 : U256}
 
 /-- The fee words read as the statements read them, where each is the word of the world the
 withdrawal starts in. -/
-theorem Lp.ModifyWords.feeReads (R : Lp.ModifyWords W t x C)
+theorem Lp.ModifyWords.feeReads (R : Lp.ModifyWords W t x C o)
     (hold : old = sget W C (Lp.frameSlot C))
     (h0 : in0 = PoolManager.insideWord W C.recipient (poolSlot C)
       (U256.signextend 2 (cw C 0xa4)) (U256.signextend 2 (cw C 0xc4)) 1)
     (h1 : in1 = PoolManager.insideWord W C.recipient (poolSlot C)
       (U256.signextend 2 (cw C 0xa4)) (U256.signextend 2 (cw C 0xc4)) 2)
     (hl0 : last0 = sget W C (Lp.frameSlot C + 1)) (hl1 : last1 = sget W C (Lp.frameSlot C + 2)) :
-    Lp.FeeReads W t old in0 in1 last0 last1 := by
-  have liq : (old.and PoolManager.mask128W).toNat = Lp.liquidity W t := by
-    unfold Lp.liquidity
+    Lp.FeeReads W t old in0 in1 last0 last1 o := by
+  have liq : (old.and PoolManager.mask128W).toNat = positionLiquidity W (Lp.positionFor W t o) := by
     rw [R.liquidity_eq W, hold]
     exact PoolManager.toNat_and_mask128 _
   have g0 : in0.toNat =
@@ -392,10 +404,10 @@ theorem Lp.ModifyWords.feeReads (R : Lp.ModifyWords W t x C)
       feeGrowthInsideAt W (Lp.poolKey W t) 1 (Lp.position W t).lo (Lp.position W t).hi := by
     rw [h1]
     exact R.growth_eq W 1
-  have pl0 : last0.toNat = positionLast W (Lp.position W t) 0 := by
+  have pl0 : last0.toNat = positionLast W (Lp.positionFor W t o) 0 := by
     rw [hl0]
     exact (R.last0_eq W).symm
-  have pl1 : last1.toNat = positionLast W (Lp.position W t) 1 := by
+  have pl1 : last1.toNat = positionLast W (Lp.positionFor W t o) 1 := by
     rw [hl1]
     exact (R.last1_eq W).symm
   refine ⟨liq, g0, g1, ?_, ?_⟩
@@ -406,14 +418,14 @@ theorem Lp.ModifyWords.feeReads (R : Lp.ModifyWords W t x C)
 
 /-- **The fee words of a removal that writes no tick**, read at the world `V` its frame starts
 in, whose accounts are those of the world the withdrawal starts in. -/
-theorem Lp.ModifyWords.feeReads_at (R : Lp.ModifyWords W t x C) {V : World}
+theorem Lp.ModifyWords.feeReads_at (R : Lp.ModifyWords W t x C o) {V : World}
     (hV : V.state = W.state) :
     Lp.FeeReads W t (sget V C (Lp.frameSlot C))
       (PoolManager.insideWord V C.recipient (poolSlot C) (U256.signextend 2 (cw C 0xa4))
         (U256.signextend 2 (cw C 0xc4)) 1)
       (PoolManager.insideWord V C.recipient (poolSlot C) (U256.signextend 2 (cw C 0xa4))
         (U256.signextend 2 (cw C 0xc4)) 2)
-      (sget V C (Lp.frameSlot C + 1)) (sget V C (Lp.frameSlot C + 2)) :=
+      (sget V C (Lp.frameSlot C + 1)) (sget V C (Lp.frameSlot C + 2)) o :=
   have hVs := sget_of_state_eq hV C
   R.feeReads (hVs _)
     (insideWord_congr (W := W) (W' := V) (ctx := C) (hVs _) (hVs _) (hVs _) (hVs _))
@@ -423,7 +435,7 @@ theorem Lp.ModifyWords.feeReads_at (R : Lp.ModifyWords W t x C) {V : World}
 /-- **The fee words of a removal that updates both ticks**, read after the tick updates and, for
 the two checkpoints, after the position's new liquidity `v` is stored, when the removal's words
 are apart. -/
-theorem Lp.ModifyWords.feeReads_ticks (R : Lp.ModifyWords W t x C) (apart : Lp.WordsApart W t)
+theorem Lp.ModifyWords.feeReads_ticks (R : Lp.ModifyWords W t x C o) (apart : Lp.WordsApart W t o)
     {V : World} (hV : V.state = W.state) (v : U256) :
     Lp.FeeReads W t (sget (tickFlagsWorld V C) C (Lp.frameSlot C))
       (PoolManager.insideWord (tickFlagsWorld V C) C.recipient (poolSlot C)
@@ -433,7 +445,7 @@ theorem Lp.ModifyWords.feeReads_ticks (R : Lp.ModifyWords W t x C) (apart : Lp.W
       (sget (sstoreWorld (tickFlagsWorld V C) C.recipient (Lp.frameSlot C) v) C
         (Lp.frameSlot C + 1))
       (sget (sstoreWorld (tickFlagsWorld V C) C.recipient (Lp.frameSlot C) v) C
-        (Lp.frameSlot C + 2)) := by
+        (Lp.frameSlot C + 2)) o := by
   have hVs := sget_of_state_eq hV C
   have tw : ∀ (i : Nat) (s : U256), (Lp.frameWords C)[i]? = some s → i ≠ 4 → i ≠ 7 →
       sget (tickFlagsWorld V C) C s = sget W C s := fun i s hi h4 h7 =>
@@ -451,14 +463,14 @@ theorem Lp.ModifyWords.feeReads_ticks (R : Lp.ModifyWords W t x C) (apart : Lp.W
       (R.ne apart 12 10 rfl rfl (by decide)) v).trans (tw 12 _ rfl (by decide) (by decide)))
 
 /-- The token's liquidity is the low half of the liquidity word. -/
-theorem Lp.FeeReads.liquidity_mod (F : Lp.FeeReads W t old in0 in1 last0 last1) :
-    Lp.liquidity W t = old.toNat % 2 ^ 128 :=
+theorem Lp.FeeReads.liquidity_mod (F : Lp.FeeReads W t old in0 in1 last0 last1 o) :
+    positionLiquidity W (Lp.positionFor W t o) = old.toNat % 2 ^ 128 :=
   F.liquidity.symm.trans (PoolManager.toNat_and_mask128 old)
 
 /-- **The walk's two fee bounds**, where the fees owed to the token are below `2^127` on both
 sides. -/
-theorem Lp.FeeReads.fits (F : Lp.FeeReads W t old in0 in1 last0 last1)
-    (bound : ∀ i : Fin 2, Lp.feesOwed W t i < 2 ^ 127) :
+theorem Lp.FeeReads.fits (F : Lp.FeeReads W t old in0 in1 last0 last1 o)
+    (bound : ∀ i : Fin 2, Lp.feesFor W t o i < 2 ^ 127) :
     (in0 - last0).toNat * (old.and PoolManager.mask128W).toNat / 2 ^ 128 < 2 ^ 127 ∧
       (in1 - last1).toNat * (old.and PoolManager.mask128W).toNat / 2 ^ 128 < 2 ^ 127 := by
   have e : ∀ inside last : U256,
@@ -474,15 +486,15 @@ theorem Lp.FeeReads.fits (F : Lp.FeeReads W t old in0 in1 last0 last1)
     exact bound 1
 
 /-- **The packed fee word of a removal, read half by half as the fees owed** to the token. -/
-theorem Lp.FeeReads.word (F : Lp.FeeReads W t old in0 in1 last0 last1)
+theorem Lp.FeeReads.word (F : Lp.FeeReads W t old in0 in1 last0 last1 o)
     (fits0 : (in0 - last0).toNat * (old.and PoolManager.mask128W).toNat / 2 ^ 128 < 2 ^ 127)
     (fits1 : (in1 - last1).toNat * (old.and PoolManager.mask128W).toNat / 2 ^ 128 < 2 ^ 127)
     {fees : U256}
     (hf : fees = PoolManager.feesDeltaWord
       (feeMulDivWord (in0 - last0) (old.and PoolManager.mask128W))
       (feeMulDivWord (in1 - last1) (old.and PoolManager.mask128W))) :
-    (fees.arithmeticShiftRight 128).toInt = (Lp.feesOwed W t 0 : Int) ∧
-      (U256.signextend 0xf fees).toInt = (Lp.feesOwed W t 1 : Int) ∧
+    (fees.arithmeticShiftRight 128).toInt = (Lp.feesFor W t o 0 : Int) ∧
+      (U256.signextend 0xf fees).toInt = (Lp.feesFor W t o 1 : Int) ∧
       Blanc.CL.InI 128 (fees.arithmeticShiftRight 128).toInt := by
   subst hf
   obtain ⟨f0Int, f0In⟩ := removalFee_toInt fits0
@@ -496,10 +508,10 @@ theorem Lp.FeeReads.word (F : Lp.FeeReads W t old in0 in1 last0 last1)
 
 /-- **The position's checkpoints after a removal are the fee growth inside its range when the
 removal starts**, at a world whose two checkpoint words are the removal's growth-inside words. -/
-theorem Lp.FeeReads.snapshot (F : Lp.FeeReads W t old in0 in1 last0 last1)
-    (R : Lp.ModifyWords W t x C) {w : World} (c0 : sget w C (Lp.frameSlot C + 1) = in0)
+theorem Lp.FeeReads.snapshot (F : Lp.FeeReads W t old in0 in1 last0 last1 o)
+    (R : Lp.ModifyWords W t x C o) {w : World} (c0 : sget w C (Lp.frameSlot C + 1) = in0)
     (c1 : sget w C (Lp.frameSlot C + 2) = in1) (i : Fin 2) :
-    positionLast w (Lp.position W t) i =
+    positionLast w (Lp.positionFor W t o) i =
       feeGrowthInsideAt W (Lp.poolKey W t) i (Lp.position W t).lo (Lp.position W t).hi := by
   revert i
   exact Fin.forall_fin_two.mpr
