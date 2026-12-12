@@ -224,20 +224,12 @@ section
 variable {hist : History} {n0 : Nat} {codeOf : Address → ByteArray}
   {upgraderCode : UsdcWindow → ByteArray} {codes : UsdcCodes}
 
-/-- **The carry's inputs for the stretch of blocks `a` to `b`**, from the window premises and the
-assembly's inputs, given the stretch's lists and the upgraders' facts for it. -/
-theorem place_inputs (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
-    (I : UsdcAssemblyInputs hist n0 codeOf codes) {a b : Nat} {members impls admins : List Address}
-    (hra : proxyFrom < a) (hab : a ≤ b) (hrb : b ≤ proxyTo)
+/-- The USDC member and implementation facts shared by every root of a stretch. -/
+theorem setup_facts (I : UsdcAssemblyInputs hist n0 codeOf codes) {members impls admins : List Address}
     (hmem : ∀ m ∈ members, m ∈ usdcRunsAs)
     (hlib : usdcImpl ∈ members → usdcSignatureChecker ∈ members)
-    (himpls : ∀ v ∈ impls, v ∈ members) (hadmIn : usdcAdmin ∈ admins)
-    (hadmK : ∀ x ∈ admins, x = usdcAdmin ∨ ∃ w ∈ usdcWindows, x = w.upgrader ∧ w.new ∈ impls)
-    (htargets : ∀ w ∈ usdcWindows, a ≤ w.opens → w.opens ≤ b → w.upgrader ∈ admins)
-    (hheld : UpgraderHeld hist (a - n0) (b - n0) upgraderCode admins)
-    (hroots : NoUpgraderRoots hist (a - n0) (b - n0) admins) :
-    UsdcPlaceInputs hist n0 (a - n0) (b - n0) (setupOf codes codeOf upgraderCode members impls admins) := by
-  have hn0 : n0 ≤ proxyFrom := W.covers.1
+    (himpls : ∀ v ∈ impls, v ∈ members) :
+    UsdcSetupFacts (setupOf codes codeOf upgraderCode members impls admins) := by
   obtain ⟨c1, c2, c21, c22, cl⟩ := I.codesOf
   refine
     { memberCodes := ⟨fun c hc => ?_, fun c hc => ?_⟩
@@ -249,18 +241,6 @@ theorem place_inputs (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
         rw [codeMap_of (hmem m hm)]
         exact I.proxyApart m (hmem m hm)
       implsMembers := himpls
-      adminIn := hadmIn
-      adminKinds := hadmK
-      adminTargets := fun w hw h1 h2 => htargets w hw (by omega) (by omega)
-      range := ⟨by omega, by omega⟩
-      adminSends := W.adminSends
-      forks := fun root hroot => by
-        obtain ⟨j, r, hr, hk, he, hm⟩ := hroot
-        exact I.forks j r hr (by omega) (by omega) root hm
-      hashedApart := fun root hroot => I.hashedApart root (rootsIn_mono (by omega) (by omega) hroot)
-      upgraderHeld := hheld
-      upgraders := W.upgraders
-      noUpgraderRoots := hroots
       delegatesOnly := I.delegatesOnly
       libPersists := I.libPersists
       slotsUntouched := I.slotsUntouched
@@ -287,6 +267,45 @@ theorem place_inputs (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
       · rw [I.libAddr]; exact hlib hm
       · rw [I.libAddr, codeMap_of (by decide +kernel)]; exact cl
     · exact .inr cl
+
+/-- **The carry's inputs for the stretch of blocks `a` to `b`**, from the window premises and the
+assembly's inputs, given the stretch's lists and the upgraders' facts for it. -/
+theorem place_inputs (W : UsdcWindowPremises hist n0 codeOf upgraderCode)
+    (I : UsdcAssemblyInputs hist n0 codeOf codes) {a b : Nat} {members impls admins : List Address}
+    (hra : proxyFrom < a) (hab : a ≤ b) (hrb : b ≤ proxyTo)
+    (hmem : ∀ m ∈ members, m ∈ usdcRunsAs)
+    (hlib : usdcImpl ∈ members → usdcSignatureChecker ∈ members)
+    (himpls : ∀ v ∈ impls, v ∈ members) (hadmIn : usdcAdmin ∈ admins)
+    (hadmK : ∀ x ∈ admins, x = usdcAdmin ∨ ∃ w ∈ usdcWindows, x = w.upgrader ∧ w.new ∈ impls)
+    (htargets : ∀ w ∈ usdcWindows, a ≤ w.opens → w.opens ≤ b → w.upgrader ∈ admins)
+    (hheld : UpgraderHeld hist (a - n0) (b - n0) upgraderCode admins)
+    (hroots : NoUpgraderRoots hist (a - n0) (b - n0) admins) :
+    UsdcPlaceInputs hist n0 (a - n0) (b - n0) (setupOf codes codeOf upgraderCode members impls admins) := by
+  have hn0 : n0 ≤ proxyFrom := W.covers.1
+  have G := setup_facts (upgraderCode := upgraderCode) (admins := admins) I hmem hlib himpls
+  exact
+    { memberCodes := G.memberCodes
+      proxyOf := G.proxyOf
+      usdcOutside := G.usdcOutside
+      memberKinds := G.memberKinds
+      proxyApart := G.proxyApart
+      implsMembers := G.implsMembers
+      adminIn := hadmIn
+      adminKinds := hadmK
+      adminTargets := fun w hw h1 h2 => htargets w hw (by omega) (by omega)
+      range := ⟨by omega, by omega⟩
+      adminSends := W.adminSends
+      forks := fun root hroot => by
+        obtain ⟨j, r, hr, hk, he, hm⟩ := hroot
+        exact I.forks j r hr (by omega) (by omega) root hm
+      hashedApart := fun root hroot => I.hashedApart root (rootsIn_mono (by omega) (by omega) hroot)
+      upgraderHeld := hheld
+      upgraders := W.upgraders
+      noUpgraderRoots := hroots
+      delegatesOnly := G.delegatesOnly
+      libPersists := G.libPersists
+      slotsUntouched := G.slotsUntouched
+      storesKeep := G.storesKeep }
 
 /-- **One stretch**: from the seed at the end of block `a - 1`, at the end of every block from `a`
 to `b` the members hold their codes and the property holds, and every frame running as USDC in

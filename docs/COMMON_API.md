@@ -1047,7 +1047,9 @@ For a source-level `mstoreAt 0 +++ returnMemoryRange 0 32` tail, use
 - For a successful recorded call before a later node on the caller's spine,
   `call_ranAt` recovers the actual child, call site, and kept settlement
   when successful entry-only returns are excluded. `RanAt.next_onSpine`
-  locates the caller's resumed node immediately after that call. Both are in
+  locates the caller's resumed node immediately after that call.
+  `visit_mem_spine_of_noSpawn` puts every visit of a childless frame on the
+  frame's own spine. These facts are in
   [`Blanc/Chain/SpawnFinished.lean`](../Blanc/Chain/SpawnFinished.lean).
 - To carry a storage word once it reaches its only allowed store value, use
   `onVisit_word_rules` for the frame carry or `spine_suffix_word` for two

@@ -156,12 +156,12 @@ def AdminFrameAtRoot (hist : History) (n0 : Nat) : Prop :=
     ∀ u ∈ root.run.visits, u.frameStart = true → u.node.start.context.recipient = usdc →
       u.node.start.context.caller = usdcAdmin → u.node.start = root.running
 
-/-- V2.2 copies the array at slot 5. Its length bound must hold along the entire frame,
+/-- V2.2 copies the array at slot 5. The exact length must hold along the entire frame,
 including after a nested call. Earlier versions need no bound. -/
 def UpgraderArrayBound (w : UsdcWindow) (F : Frame.Run.Node) : Prop :=
   w.new = usdcImpl → ∀ z ∈ Frame.Run.spine F.run,
-    ((z.start.state.world.state.get F.start.context.recipient).storage.get
-      (5 : Nat).toU256).toNat ≤ 2 ^ 32
+    (z.start.state.world.state.get F.start.context.recipient).storage.get
+      (5 : Nat).toU256 = (206 : Nat).toU256
 
 /-- **Window `w`'s upgrader conduct** (named: the upgrader lift on branch `claude/v4-upconduct`,
 `Usdc/UpgraderConduct.lean`, discharges it). For every frame entered fresh that runs the upgrader's
