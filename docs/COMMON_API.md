@@ -6510,6 +6510,10 @@ every shared module with its own summary and the branches that cite it.
   writes or selfdestruction on its own spine can delegate the proof to
   its child calls. Use `ownFramesCarry_of_quiet` to discharge nested
   frames and `history_storage_carry_of_quiet_members` for a history.
+  For frames that also write unrelated words, use `RespectsKeys` to
+  identify the words a property reads and `SparesKeys` to exclude writes
+  to those words on the frame's own spine. Apply `frame_carry_on` for
+  a single frame or `ownFramesCarry_on` for the nested calls.
 - [DelegateRun](../Blanc/Chain/DelegateRun.lean) gives
   `CallView.delegateRun` for a successful direct DELEGATECALL to
   a regular account. It recovers the executed code and exact return data.

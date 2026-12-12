@@ -36,14 +36,35 @@ def OwnFramesQuietOrCarry (b : Address) (P : Storage → Prop) (evs : List Frame
       P (u.node.start.state.world.state.get b).storage →
       QuietFrame u.node ∨ P (x.state.world.state.get b).storage
 
-/-- A quiet frame of `b` carries `P`: from its start to a finished exit, given that `b` holds
-nonempty code where it starts and the frame condition on the frames inside it (its events with
-the head not counted as a frame start). -/
-theorem quiet_frame_carry (hresp : WordsRespect P) {code : ByteArray} (hsize : code.size ≠ 0)
+/-- Storage words on which the predicate depends. -/
+def RespectsKeys (keys : U256 → Prop) (P : Storage → Prop) : Prop :=
+  ∀ s s' : Storage, (∀ k, keys k → s'.get k = s.get k) → P s → P s'
+
+/-- A frame can update unrelated words while leaving all watched keys to its children. -/
+structure SparesKeys (keys : U256 → Prop) (F : Frame.Run.Node) : Prop where
+  spared : Blanc.Lift.SpineSStoreP F (fun m => ¬ keys (Blanc.Lift.SStoreKey m))
+  noDelete : ∀ m ∈ Frame.Run.spine F.run, m.start.getOp ≠ some (.halt .selfdestruct)
+  noStateGas : F.start.context.block.rules.stateGas = none
+
+variable {keys : U256 → Prop}
+
+theorem QuietFrame.spares {F : Frame.Run.Node} (q : QuietFrame F) : SparesKeys keys F :=
+  ⟨fun m hm st => (q.noStore m hm st).elim, q.noDelete, q.noStateGas⟩
+
+def OwnFramesOnOrCarry (keys : U256 → Prop) (b : Address) (P : Storage → Prop) (evs : List Frame.Run.Event) : Prop :=
+  ∀ u, Frame.Run.Event.visit u ∈ evs → u.frameStart = true → u.node.start.context.recipient = b →
+    ∀ x, u.node.exit = .ok x → Frame.rawFinished u.node.exit = true →
+      P (u.node.start.state.world.state.get b).storage →
+      SparesKeys keys u.node ∨ P (x.state.world.state.get b).storage
+
+/-- Storage properties that read only the spared words pass through the frame
+when its committed child calls preserve the property. -/
+theorem frame_carry_on (hresp : RespectsKeys keys P) {code : ByteArray} (hsize : code.size ≠ 0)
     {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
     (hn : r.context.block.rules.stateGas = none) (hr : r.context.recipient = b)
     (hcode : r.state.world.state.getCode b = code)
-    (quiet : ∀ m ∈ Frame.Run.spine t, ¬ Blanc.Lift.IsSStoreNode m ∧
+    (quiet : ∀ m ∈ Frame.Run.spine t,
+      (Blanc.Lift.IsSStoreNode m → ¬keys (Blanc.Lift.SStoreKey m)) ∧
       m.start.getOp ≠ some (.halt .selfdestruct))
     (path : List Nat) (kept : Bool) (enc : List CallContext) (counter : Nat)
     (hF : OwnFramesCarry b P (Frame.Run.eventsFrom t path kept false enc counter)) :
@@ -61,7 +82,7 @@ theorem quiet_frame_carry (hresp : WordsRespect P) {code : ByteArray} (hsize : c
     cases x with
     | finished data s =>
       have same := (finished_step_state here.2 hs).1
-      refine hresp _ _ (fun k => ?_) hP
+      refine hresp _ _ (fun k _ => ?_) hP
       change (s.world.state.get b).storage.get k = _
       rw [same]
     | reverted | halted => cases hfin
@@ -75,13 +96,14 @@ theorem quiet_frame_carry (hresp : WordsRespect P) {code : ByteArray} (hsize : c
     cases finished
   | @next _ pc st _ hs rest =>
     intro x hx hfin hP
-    have words (k : U256) : (st.world.state.get b).storage.get k =
+    have words (k : U256) (read : keys k) : (st.world.state.get b).storage.get k =
         (r.state.world.state.get b).storage.get k :=
-      Blanc.Lift.next_sload_eq (.inl hc) hs (fun hop _ => (here.1 ⟨hop, _, _, rfl⟩).elim)
+      Blanc.Lift.next_sload_eq (.inl hc) hs (fun hop _ bad =>
+        here.1 ⟨hop, _, _, rfl⟩ (show keys (r.state.stack.headD 0) by rw [bad]; exact read))
     have hP' : P (st.world.state.get b).storage := hresp _ _ words hP
     have hF' : OwnFramesCarry b P (Frame.Run.eventsFrom rest path kept false enc counter) :=
       fun u hu => hF u (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_of_mem _ hu)
-    exact quiet_frame_carry hresp hsize rest hn hr ((step_code hc hs : _ = _).trans hcode)
+    exact frame_carry_on hresp hsize rest hn hr ((step_code hc hs : _ = _).trans hcode)
       (fun m hm => quiet m (by rw [Frame.Run.spine]; exact List.mem_cons_of_mem _ hm))
       path kept enc counter hF' x hx hfin hP'
   | @callDone _ child pending pc result st _ hs he hres rest =>
@@ -103,7 +125,7 @@ theorem quiet_frame_carry (hresp : WordsRespect P) {code : ByteArray} (hsize : c
       | halt => exact hstorage
     have hF' : OwnFramesCarry b P (Frame.Run.eventsFrom rest path kept false enc (counter + 1)) :=
       fun u hu => hF u (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_of_mem _ hu)
-    exact quiet_frame_carry hresp hsize rest hn hr (spawn_resume_done_code hsize hcode hs he hres)
+    exact frame_carry_on hresp hsize rest hn hr (spawn_resume_done_code hsize hcode hs he hres)
       (fun m hm => quiet m (by rw [Frame.Run.spine]; exact List.mem_cons_of_mem _ hm))
       path kept enc (counter + 1) hF' x hx hfin (by rw [kmid]; exact hP)
   | @callRan _ child pending pc cr raw st _ hs he run hres rest =>
@@ -156,7 +178,7 @@ theorem quiet_frame_carry (hresp : WordsRespect P) {code : ByteArray} (hsize : c
       fun u hu => hF u (by
         rw [Frame.Run.eventsFrom]
         exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ hu)))
-    exact quiet_frame_carry hresp hsize rest hn hr (spawn_resume_ran_code hsize hcode hs hraw hres)
+    exact frame_carry_on hresp hsize rest hn hr (spawn_resume_ran_code hsize hcode hs hraw hres)
       (fun m hm => quiet m (by rw [Frame.Run.spine]; exact List.mem_cons_of_mem _ hm))
       path kept enc (counter + 1) hF' x hx hfin hPst
 termination_by sizeOf t
@@ -174,12 +196,12 @@ private theorem visits_split {r : Frame.Running} {out : Except Fault Frame.Exit}
 
 /-- The head case: a run whose inner frames satisfy the frame condition satisfies it, the head
 included, when the head is quiet or carries `P`. -/
-private theorem carry_head (hresp : WordsRespect P) {code : ByteArray} (hsize : code.size ≠ 0)
+private theorem carry_head (hresp : RespectsKeys keys P) {code : ByteArray} (hsize : code.size ≠ 0)
     {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
     (hcode : r.state.world.state.getCode b = code) (path : List Nat) (kept s : Bool)
     (enc : List CallContext) (counter : Nat)
     (hT : OwnFramesCarry b P (Frame.Run.eventsFrom t path kept false enc counter).tail)
-    (hQ : OwnFramesQuietOrCarry b P (Frame.Run.eventsFrom t path kept s enc counter)) :
+    (hQ : OwnFramesOnOrCarry keys b P (Frame.Run.eventsFrom t path kept s enc counter)) :
     OwnFramesCarry b P (Frame.Run.eventsFrom t path kept s enc counter) := by
   have hfalse : OwnFramesCarry b P (Frame.Run.eventsFrom t path kept false enc counter) := by
     intro u hu hs
@@ -191,20 +213,18 @@ private theorem carry_head (hresp : WordsRespect P) {code : ByteArray} (hsize : 
   rcases (visits_split t path kept enc counter s u).mp hu with he | hu'
   · cases he
     rcases hQ _ (head_visit_mem t _ _ _ _ _) hs hrec x hx hfin hP with q | done
-    · exact quiet_frame_carry hresp hsize t q.noStateGas hrec hcode
-        (fun m hm => ⟨fun st => q.noStore m hm st, q.noDelete m hm⟩) path kept enc counter hfalse
+    · exact frame_carry_on hresp hsize t q.noStateGas hrec hcode
+        (fun m hm => ⟨q.spared m hm, q.noDelete m hm⟩) path kept enc counter hfalse
         x hx hfin hP
     · exact done
   · exact hT u hu' hs hrec x hx hfin hP
 
-/-- The frame condition from the weaker one, over the events of a run where `b` holds
-nonempty code: every committed frame of `b` that is quiet carries `P` by `quiet_frame_carry`,
-the frames inside it first. -/
-theorem ownFramesCarry_of_quiet (hresp : WordsRespect P) {code : ByteArray} (hsize : code.size ≠ 0)
+/-- Discharge frames that spare all the keys read by the property, inside out. -/
+theorem ownFramesCarry_on (hresp : RespectsKeys keys P) {code : ByteArray} (hsize : code.size ≠ 0)
     {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
     (hcode : r.state.world.state.getCode b = code) (path : List Nat) (kept s : Bool)
     (enc : List CallContext) (counter : Nat)
-    (hQ : OwnFramesQuietOrCarry b P (Frame.Run.eventsFrom t path kept s enc counter)) :
+    (hQ : OwnFramesOnOrCarry keys b P (Frame.Run.eventsFrom t path kept s enc counter)) :
     OwnFramesCarry b P (Frame.Run.eventsFrom t path kept s enc counter) := by
   have hc : (r.state.world.state.get b).code.size ≠ 0 := by
     change (r.state.world.state.getCode b).size ≠ 0
@@ -212,7 +232,7 @@ theorem ownFramesCarry_of_quiet (hresp : WordsRespect P) {code : ByteArray} (hsi
     exact hsize
   have sub : ∀ L, (∀ u, Frame.Run.Event.visit u ∈ L →
       Frame.Run.Event.visit u ∈ (Frame.Run.eventsFrom t path kept false enc counter).tail) →
-      OwnFramesQuietOrCarry b P L := fun L hL u hu =>
+      OwnFramesOnOrCarry keys b P L := fun L hL u hu =>
     hQ u ((visits_split t path kept enc counter s u).mpr (.inr (hL u hu)))
   refine carry_head hresp hsize t hcode path kept s enc counter ?_ hQ
   cases t with
@@ -225,13 +245,13 @@ theorem ownFramesCarry_of_quiet (hresp : WordsRespect P) {code : ByteArray} (hsi
     intro u hu
     cases hu
   | next hs rest =>
-    have hrest := ownFramesCarry_of_quiet hresp hsize rest ((step_code hc hs : _ = _).trans hcode)
+    have hrest := ownFramesCarry_on hresp hsize rest ((step_code hc hs : _ = _).trans hcode)
       path kept false enc counter (sub _ fun e he => by
         rw [Frame.Run.eventsFrom, List.tail_cons]; exact he)
     rw [Frame.Run.eventsFrom, List.tail_cons]
     exact hrest
   | callDone hs he hres rest =>
-    have hrest := ownFramesCarry_of_quiet hresp hsize rest
+    have hrest := ownFramesCarry_on hresp hsize rest
       (spawn_resume_done_code hsize hcode hs he hres) path kept false enc (counter + 1)
       (sub _ fun e he => by rw [Frame.Run.eventsFrom, List.tail_cons]; exact he)
     rw [Frame.Run.eventsFrom, List.tail_cons]
@@ -240,11 +260,11 @@ theorem ownFramesCarry_of_quiet (hresp : WordsRespect P) {code : ByteArray} (hsi
     have hchild : cr.state.world.state.getCode b = code := ((enter_code hs hc).1 _ he).trans hcode
     have hraw := (frame_events_keep_code run hsize hchild (path ++ [counter])
       (kept && Frame.settlementCommits child raw) true (r.context :: enc) 0).1
-    have hc1 := ownFramesCarry_of_quiet hresp hsize run hchild (path ++ [counter])
+    have hc1 := ownFramesCarry_on hresp hsize run hchild (path ++ [counter])
       (kept && Frame.settlementCommits child raw) true (r.context :: enc) 0
       (sub _ fun e he => by
         rw [Frame.Run.eventsFrom, List.tail_cons]; exact List.mem_append_left _ he)
-    have hrest := ownFramesCarry_of_quiet hresp hsize rest
+    have hrest := ownFramesCarry_on hresp hsize rest
       (spawn_resume_ran_code hsize hcode hs hraw hres) path kept false enc (counter + 1)
       (sub _ fun e he => by
         rw [Frame.Run.eventsFrom, List.tail_cons]
@@ -258,7 +278,7 @@ theorem ownFramesCarry_of_quiet (hresp : WordsRespect P) {code : ByteArray} (hsi
       · exact hrest u hu
   | @callRanEnd _ child pending pc cr raw _ hs he run hres =>
     have hchild : cr.state.world.state.getCode b = code := ((enter_code hs hc).1 _ he).trans hcode
-    have hc1 := ownFramesCarry_of_quiet hresp hsize run hchild (path ++ [counter]) false true
+    have hc1 := ownFramesCarry_on hresp hsize run hchild (path ++ [counter]) false true
       (r.context :: enc) 0 (sub _ fun e he => by
         rw [Frame.Run.eventsFrom, List.tail_cons]; exact List.mem_append_left _ he)
     rw [Frame.Run.eventsFrom, List.tail_cons]
@@ -268,6 +288,37 @@ theorem ownFramesCarry_of_quiet (hresp : WordsRespect P) {code : ByteArray} (hsi
     · rcases List.mem_singleton.mp hu with he
       cases he
 termination_by sizeOf t
+
+/-- A quiet frame of `b` carries `P`: from its start to a finished exit, given that `b` holds
+nonempty code where it starts and the frame condition on the frames inside it (its events with
+the head not counted as a frame start). -/
+theorem quiet_frame_carry (hresp : WordsRespect P) {code : ByteArray} (hsize : code.size ≠ 0)
+    {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
+    (hn : r.context.block.rules.stateGas = none) (hr : r.context.recipient = b)
+    (hcode : r.state.world.state.getCode b = code)
+    (quiet : ∀ m ∈ Frame.Run.spine t, ¬ Blanc.Lift.IsSStoreNode m ∧
+      m.start.getOp ≠ some (.halt .selfdestruct))
+    (path : List Nat) (kept : Bool) (enc : List CallContext) (counter : Nat)
+    (hF : OwnFramesCarry b P (Frame.Run.eventsFrom t path kept false enc counter)) :
+    ∀ x, out = .ok x → Frame.rawFinished out = true →
+      P (r.state.world.state.get b).storage → P (x.state.world.state.get b).storage := by
+  exact frame_carry_on (keys := fun _ => True) (fun s s' same => hresp s s' fun k => same k trivial)
+    hsize t hn hr hcode (fun m hm => ⟨fun hs => ((quiet m hm).1 hs).elim, (quiet m hm).2⟩)
+    path kept enc counter hF
+
+/-- The frame condition from the weaker one, over the events of a run where `b` holds
+nonempty code: every committed frame of `b` that is quiet carries `P` by `quiet_frame_carry`,
+the frames inside it first. -/
+theorem ownFramesCarry_of_quiet (hresp : WordsRespect P) {code : ByteArray} (hsize : code.size ≠ 0)
+    {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
+    (hcode : r.state.world.state.getCode b = code) (path : List Nat) (kept s : Bool)
+    (enc : List CallContext) (counter : Nat)
+    (hQ : OwnFramesQuietOrCarry b P (Frame.Run.eventsFrom t path kept s enc counter)) :
+    OwnFramesCarry b P (Frame.Run.eventsFrom t path kept s enc counter) := by
+  refine ownFramesCarry_on (keys := fun _ => True) (fun s s' same => hresp s s' fun k => same k trivial)
+    hsize t hcode path kept s enc counter ?_
+  intro u hu hs hrec x hx hfin hP
+  exact (hQ u hu hs hrec x hx hfin hP).imp_left QuietFrame.spares
 
 /-! ## A history -/
 
