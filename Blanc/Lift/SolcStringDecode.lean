@@ -8,7 +8,7 @@ Both paths use the same offset, length and end checks. -/
 
 namespace Blanc.Lift.SolcStringDecode
 
-open Jaune Blanc.Chain SolcStringStore
+open Jaune Blanc.Chain SolcStringStore Blanc.Lift.SolcPush
 
 abbrev Label := UInt8 × UInt8
 

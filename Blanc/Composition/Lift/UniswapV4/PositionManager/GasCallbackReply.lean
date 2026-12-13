@@ -11,7 +11,7 @@ namespace Blanc.Lift.UniswapV4.PositionManager.GasCallback
 open Jaune Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie)
 
-@[inherit_doc Blanc.Lift.replyWordStep]
+/-- Transport the buffer through any word step with the indicated stack and gas effect. -/
 theorem replyWordStep {ctx : CallContext} {s : Frame.State} {W : World}
     {before post : List U256} {m : Memory} {G used cost spent pc nextPc : Nat}
     {output : Bytes} {P : Frame.Running → Prop}

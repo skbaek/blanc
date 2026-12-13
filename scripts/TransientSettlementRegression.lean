@@ -1,4 +1,8 @@
-import Blanc.TransientSettlement
+import Blanc.Chain.TransientRestored
+import Blanc.Chain.TransientKept
+import Blanc.Chain.StaticCallFacts
+import Blanc.Chain.CodeHistoryRoute
+import Blanc.Lift.CallBoundary
 
 /-!
 Concrete regression controls for transient cells, static propagation, direct
@@ -11,170 +15,181 @@ state and block output are the exact inputs to the second.
 namespace Blanc.TransientSettlementRegression
 
 open Jaune Blanc
-open Jaune.Ninst Ninst
 
-noncomputable section
+private def addressA : Address := 0x0000000000000000000000000000000000000a01
+private def addressB : Address := 0x0000000000000000000000000000000000000b02
+private def delegateAddress : Address := 0x0000000000000000000000000000000000000d03
+private def key : U256 := 1
+private def otherKey : U256 := 2
 
-private def addressA : Adr := 0x0000000000000000000000000000000000000a01
-private def addressB : Adr := 0x0000000000000000000000000000000000000b02
-private def delegateAddress : Adr := 0x0000000000000000000000000000000000000d03
-private def key : B256 := 1
-private def otherKey : B256 := 2
+private def emptyFrameState : Frame.State :=
+  { machine := { stack := [], memory := .empty, gasLeft := 0, returnData := [] }
+    world := ⟨.empty, .empty, .emptyWithCapacity⟩
+    substate := { logs := [], refund := 0, selfDestructs := .emptyWithCapacity,
+                  accessedAddresses := .emptyWithCapacity,
+                  accessedStorageKeys := .emptyWithCapacity }
+    trail := { createdAccounts := .emptyWithCapacity } }
 
-private def dynamicSevm : Sevm :=
-  { (default : Sevm) with currentTarget := addressA, depth := 4, isStatic := false }
+private def dynamicCtx : CallContext :=
+  { (default : CallContext) with recipient := addressA, depthLeft := 1020, isStatic := false }
 
-private def staticSevm : Sevm := { dynamicSevm with isStatic := true }
+private def staticCtx : CallContext := { dynamicCtx with isStatic := true }
 
-private def cellPre : Devm :=
-  (((default : Devm).setTransVal addressA otherKey 7)
-    |> fun d => d.setTransVal addressB key 9
-    |> fun d => d.withGasLeft 100000
-    |> fun d => d.withStack [key, 0])
+private def cellPre : Frame.State :=
+  emptyFrameState
+    |>.setTransientValue addressA key 5
+    |>.setTransientValue addressA otherKey 7
+    |>.setTransientValue addressB key 9
+    |>.withGasLeft 100000
+    |>.withStack [key, 0]
 
-private def cellClear : Execution :=
-  Rinst.run ⟨0, dynamicSevm, cellPre⟩ .tstore
+private def cellClear : Except (ExceptionalHalt × Frame.State) Frame.State :=
+  PlainOp.step ⟨0, dynamicCtx, cellPre⟩ .tstore
 
 private def cellClearControl : Bool :=
   match cellClear with
   | .ok post =>
-      post.getTransVal addressA key == 0 &&
-      post.getTransVal addressA otherKey == 7 &&
-      post.getTransVal addressB key == 9
+      post.transientValue addressA key == 0 &&
+      post.transientValue addressA otherKey == 7 &&
+      post.transientValue addressB key == 9
   | _ => false
 
-private def tloadPre : Devm :=
-  ((default : Devm).setTransVal addressA key 42)
-    |> fun d => d.withGasLeft 100000
-    |> fun d => d.withStack [key]
+private def tloadPre : Frame.State :=
+  emptyFrameState
+    |>.setTransientValue addressA key 42
+    |>.withGasLeft 100000
+    |>.withStack [key]
 
 private def tloadControl : Bool :=
-  match Rinst.run ⟨0, dynamicSevm, tloadPre⟩ .tload with
+  match PlainOp.step ⟨0, dynamicCtx, tloadPre⟩ .tload with
   | .ok post => post.stack == [42] &&
-      post.getTransVal addressA key == tloadPre.getTransVal addressA key &&
-      post.getTransVal addressB otherKey ==
-        tloadPre.getTransVal addressB otherKey
+      post.transientValue addressA key == tloadPre.transientValue addressA key &&
+      post.transientValue addressB otherKey ==
+        tloadPre.transientValue addressB otherKey
   | _ => false
 
-private def isWriteInStatic : Execution → Bool
-  | .error (.halt (.writeInStaticContext .none), _) => true
+private def writeInStaticPreservesWorld (pre : Frame.State) :
+    Except (ExceptionalHalt × Frame.State) Frame.State → Bool
+  | .error (.writeInStaticContext .none, post) =>
+      post.storageValue addressA key == pre.storageValue addressA key &&
+      post.transientValue addressA otherKey == pre.transientValue addressA otherKey
   | _ => false
 
-private def writeInStaticPreservesWorld (pre : Devm) : Execution → Bool
-  | .error (.halt (.writeInStaticContext .none), post) =>
-      post.getStorVal addressA key == pre.getStorVal addressA key &&
-      post.getTransVal addressA otherKey == pre.getTransVal addressA otherKey
+private def isStackUnderflow : Except (ExceptionalHalt × Frame.State) Frame.State → Bool
+  | .error (.stackUnderflow .none, _) => true
   | _ => false
 
-private def isStackUnderflow : Execution → Bool
-  | .error (.halt (.stackUnderflow .none), _) => true
-  | _ => false
-
-private def isOutOfGas : Execution → Bool
-  | .error (.halt (.outOfGas .none), _) => true
+private def isOutOfGas : Except (ExceptionalHalt × Frame.State) Frame.State → Bool
+  | .error (.outOfGas .none, _) => true
   | _ => false
 
 private def staticTstoreControl : Bool :=
-  let pre := (((default : Devm).setTransVal addressA otherKey 19)
-    |> fun d : Devm => d.withGasLeft 100000).withStack [key, 5]
-  writeInStaticPreservesWorld pre <| Rinst.run ⟨0, staticSevm, pre⟩ .tstore
+  let pre := (emptyFrameState.setTransientValue addressA otherKey 19)
+    |>.withGasLeft 100000
+    |>.withStack [key, 5]
+  writeInStaticPreservesWorld pre <| PlainOp.step ⟨0, staticCtx, pre⟩ .tstore
 
 private def staticSstoreControl : Bool :=
-  let pre := { (((default : Devm).setTransVal addressA otherKey 23)
-    |> fun d : Devm => d.withGasLeft 100000).withStack [key, 5] with
-      world := { (default : Devm).world with
-        state := State.setBal (Std.TreeMap.empty : State) addressA 7 } }
-  writeInStaticPreservesWorld pre <| Rinst.run ⟨0, staticSevm, pre⟩ .sstore
+  let pre := (emptyFrameState.setTransientValue addressA otherKey 23)
+    |>.withGasLeft 100000
+    |>.withStack [key, 5]
+    |>.withState (State.setBalance .empty addressA 7)
+  writeInStaticPreservesWorld pre <| PlainOp.step ⟨0, staticCtx, pre⟩ .sstore
 
 private def staticTloadControl : Bool :=
-  match Rinst.run ⟨0, staticSevm,
-      ((default : Devm).setTransVal addressA key 11
-        |> fun d => d.withGasLeft 100000
-        |> fun d => d.withStack [key])⟩ .tload with
+  match PlainOp.step ⟨0, staticCtx,
+      (emptyFrameState.setTransientValue addressA key 11
+        |>.withGasLeft 100000
+        |>.withStack [key])⟩ .tload with
   | .ok post => post.stack == [11]
   | _ => false
 
 private def staticUnderstackControl : Bool :=
-  isStackUnderflow <| Rinst.run ⟨0, staticSevm,
-    (default : Devm)⟩ .tstore
+  isStackUnderflow <| PlainOp.step ⟨0, staticCtx, emptyFrameState⟩ .tstore
 
 private def staticUndergasControl : Bool :=
-  isOutOfGas <| Rinst.run ⟨0, staticSevm,
-    ((default : Devm).withGasLeft 0).withStack [key, 5]⟩ .tstore
+  isOutOfGas <| PlainOp.step ⟨0, staticCtx,
+    (emptyFrameState.withGasLeft 0).withStack [key, 5]⟩ .tstore
 
-private def spawnedStatic : XStep → Bool
-  | .spawn frame _ => frame.inner.isStatic
+private def spawnedStatic : MessageOp.Outcome → Bool
+  | .spawn frame _ => frame.message.context.isStatic
   | _ => false
 
-private def staticCallPre : Devm :=
-  ((default : Devm).withGasLeft 100000)
-    |>.withStack [50000, addressA.toB256, 0, 0, 0, 0, 0]
+private def staticCallPre : Frame.State :=
+  emptyFrameState
+    |>.withGasLeft 100000
+    |>.withStack [50000, addressA.toU256, 0, 0, 0, 0, 0]
 
-private def staticDelcallPre : Devm :=
-  ((default : Devm).withGasLeft 100000)
-    |>.withStack [50000, addressA.toB256, 0, 0, 0, 0]
+private def staticDelcallPre : Frame.State :=
+  emptyFrameState
+    |>.withGasLeft 100000
+    |>.withStack [50000, addressA.toU256, 0, 0, 0, 0]
 
 private def staticCallFamilyControls : Bool :=
-  spawnedStatic (Xinst.step staticSevm staticCallPre .call) &&
-  spawnedStatic (Xinst.step staticSevm staticCallPre .callcode) &&
-  spawnedStatic (Xinst.step staticSevm staticDelcallPre .delegatecall) &&
-  spawnedStatic (Xinst.step dynamicSevm staticDelcallPre .staticcall)
+  spawnedStatic (MessageOp.step staticCtx staticCallPre .call) &&
+  spawnedStatic (MessageOp.step staticCtx staticCallPre .callcode) &&
+  spawnedStatic (MessageOp.step staticCtx staticDelcallPre .delegatecall) &&
+  spawnedStatic (MessageOp.step dynamicCtx staticDelcallPre .staticcall)
 
-private def isNotSpawn : XStep → Bool
-  | .spawn _ _ => false
-  | _ => true
-
-private def staticCreateControl : Bool :=
-  let createPre := ((default : Devm).withGasLeft 100000).withStack [0, 0, 0]
-  let create2Pre := ((default : Devm).withGasLeft 100000).withStack [0, 0, 0, 0]
-  isNotSpawn (Xinst.step staticSevm createPre .create) &&
-  isNotSpawn (Xinst.step staticSevm create2Pre .create2)
-
-private def directPre : Devm :=
-  (((default : Devm).setTransVal addressA key 31).withGasLeft 100000)
-    |>.withStack [50000, addressB.toB256, 0, 0, 0, 0, 0]
-
-private def directCallControl : Bool :=
-  match Xinst.step dynamicSevm directPre .call with
-  | .spawn frame _ =>
-      let child := frame.inner
-      child.currentTarget == addressB &&
-      child.codeAddress == some addressB &&
-      child.caller == addressA && child.value == 0 &&
-      child.shouldTransferValue && child.isStatic == false &&
-      (child.tenv.transientStorage.getD addressA .empty).get key ==
-        directPre.getTransVal addressA key
+private def isWriteInStaticOutcome : MessageOp.Outcome → Bool
+  | .done (.error (.writeInStaticContext .none, _)) => true
   | _ => false
 
-private def directStatcallPre : Devm :=
-  (((default : Devm).setTransVal addressA key 37).withGasLeft 100000)
-    |>.withStack [50000, addressB.toB256, 0, 0, 0, 0]
+private def staticCreateControl : Bool :=
+  let createPre := (emptyFrameState.withGasLeft 100000).withStack [0, 0, 0]
+  let create2Pre := (emptyFrameState.withGasLeft 100000).withStack [0, 0, 0, 0]
+  isWriteInStaticOutcome (MessageOp.step staticCtx createPre .create) &&
+  isWriteInStaticOutcome (MessageOp.step staticCtx create2Pre .create2)
+
+private def directPre : Frame.State :=
+  (emptyFrameState.setTransientValue addressA key 31)
+    |>.withGasLeft 100000
+    |>.withStack [50000, addressB.toU256, 0, 0, 0, 0, 0]
+
+private def directCallControl : Bool :=
+  match MessageOp.step dynamicCtx directPre .call with
+  | .spawn frame _ =>
+      let msg := frame.message
+      let child := msg.context
+      child.recipient == addressB &&
+      msg.codeAddress == some addressB &&
+      child.caller == addressA && child.value == 0 &&
+      msg.transfersValue && child.isStatic == false &&
+      frame.checkpoint.transientValue addressA key ==
+        directPre.transientValue addressA key
+  | _ => false
+
+private def directStatcallPre : Frame.State :=
+  (emptyFrameState.setTransientValue addressA key 37)
+    |>.withGasLeft 100000
+    |>.withStack [50000, addressB.toU256, 0, 0, 0, 0]
 
 private def directStatcallControl : Bool :=
-  match Xinst.step dynamicSevm directStatcallPre .staticcall with
+  match MessageOp.step dynamicCtx directStatcallPre .staticcall with
   | .spawn frame _ =>
-      let child := frame.inner
-      child.currentTarget == addressB &&
-      child.codeAddress == some addressB &&
+      let msg := frame.message
+      let child := msg.context
+      child.recipient == addressB &&
+      msg.codeAddress == some addressB &&
       child.caller == addressA && child.value == 0 &&
-      child.shouldTransferValue && child.isStatic &&
-      (child.tenv.transientStorage.getD addressA .empty).get key ==
-        directStatcallPre.getTransVal addressA key
+      msg.transfersValue && child.isStatic &&
+      frame.checkpoint.transientValue addressA key ==
+        directStatcallPre.transientValue addressA key
   | _ => false
 
 /-- Actual CALLCODE and DELEGATECALL edges can have the same target and code
 address as the current frame. Their opcode edge—not a field inequality—is what
 keeps them distinct from the direct CALL/STATICCALL projections. -/
 private def coincidentIndirectEdgesControl : Bool :=
-  match Xinst.step dynamicSevm staticCallPre .callcode,
-      Xinst.step dynamicSevm staticDelcallPre .delegatecall with
+  match MessageOp.step dynamicCtx staticCallPre .callcode,
+      MessageOp.step dynamicCtx staticDelcallPre .delegatecall with
   | .spawn callcodeFrame _, .spawn delegateFrame _ =>
-      callcodeFrame.inner.currentTarget == addressA &&
-      callcodeFrame.inner.codeAddress == some addressA &&
-      callcodeFrame.inner.shouldTransferValue &&
-      delegateFrame.inner.currentTarget == addressA &&
-      delegateFrame.inner.codeAddress == some addressA &&
-      !delegateFrame.inner.shouldTransferValue
+      callcodeFrame.message.context.recipient == addressA &&
+      callcodeFrame.message.codeAddress == some addressA &&
+      callcodeFrame.message.transfersValue &&
+      delegateFrame.message.context.recipient == addressA &&
+      delegateFrame.message.codeAddress == some addressA &&
+      !delegateFrame.message.transfersValue
   | _, _ => false
 
 private def delegationCode : ByteArray :=
@@ -183,74 +198,105 @@ private def delegationCode : ByteArray :=
 private def delegatedBody : ByteArray := ByteArray.mk #[0x00]
 
 private def delegatedState : State :=
-  State.setCode (State.setCode (Std.TreeMap.empty : State)
-    addressB delegationCode) delegateAddress delegatedBody
+  State.setCode (State.setCode .empty addressB delegationCode)
+    delegateAddress delegatedBody
 
-private def delegatedPre : Devm :=
-  { directPre with world := { directPre.world with state := delegatedState } }
+private def delegatedPre : Frame.State :=
+  directPre.withState delegatedState
 
-private def delegatedSevm : Sevm :=
-  { dynamicSevm with benvStat := { dynamicSevm.benvStat with
-      origState := delegatedState } }
+private def delegatedCtx : CallContext :=
+  { dynamicCtx with tx := { dynamicCtx.tx with originalState := delegatedState } }
 
 private def delegatedDirectCallControl : Bool :=
-  match Xinst.step delegatedSevm delegatedPre .call with
+  match MessageOp.step delegatedCtx delegatedPre .call with
   | .spawn frame _ =>
-      let child := frame.inner
-      child.currentTarget == addressB &&
+      let msg := frame.message
+      let child := msg.context
+      child.recipient == addressB &&
       -- EIP-7702: the storage owner stays the popped callee, while the code
-      -- address is the account its designator names.  Before the conformance
-      -- fix this read `some addressB`, fusing the two roles.
-      child.codeAddress == some delegateAddress &&
-      child.currentTarget != child.codeAddress.getD addressB &&
+      -- address is the account its designator names.
+      msg.codeAddress == some delegateAddress &&
+      child.recipient != msg.codeAddress.getD addressB &&
       child.code == delegatedBody && child.code != delegationCode
   | _ => false
 
-private def sharedParent : Devm :=
-  ((default : Devm).setTransVal addressA key 42)
-    |> fun d => d.setTransVal addressB key 0
-    |> fun d => d.withGasLeft 100000
+private def sharedParent : Frame.State :=
+  emptyFrameState
+    |>.setTransientValue addressA key 42
+    |>.setTransientValue addressB key 0
+    |>.withGasLeft 100000
 
-private def foreignMsg : Msg :=
-  callMsg dynamicSevm sharedParent 10000 0 addressA addressB addressB
+private def foreignMsg : Message :=
+  callMessage dynamicCtx 10000 0 addressA addressB addressB
     true false [] ByteArray.empty false
 
-private def reentryMsg : Msg :=
-  callMsg dynamicSevm sharedParent 10000 0 addressB addressA addressA
+private def reentryMsg : Message :=
+  callMessage dynamicCtx 10000 0 addressB addressA addressA
     true false [] ByteArray.empty false
+
+private def foreignFrame : Frame := ⟨foreignMsg, sharedParent⟩
+private def reentryFrame : Frame := ⟨reentryMsg, sharedParent⟩
 
 private def sameTransactionAddressIsolation : Bool :=
-  let foreign := initDevm foreignMsg
-  let reentry := initDevm reentryMsg
-  let foreignLoad := Rinst.run ⟨0, { dynamicSevm with currentTarget := addressB },
-    (foreign.withGasLeft 100000).withStack [key]⟩ .tload
-  let reentryLoad := Rinst.run ⟨0, dynamicSevm,
-    (reentry.withGasLeft 100000).withStack [key]⟩ .tload
-  foreign.getTransVal addressB key == 0 &&
-  foreign.getTransVal addressA key == 42 &&
-  match foreignLoad, reentryLoad with
-  | .ok foreignPost, .ok reentryPost =>
-      foreignPost.stack == [0] && reentryPost.stack == [42]
+  match enter foreignFrame, enter reentryFrame with
+  | .run foreign, .run reentry =>
+      let foreignLoad := PlainOp.step
+        { foreign with state := (foreign.state.withGasLeft 100000).withStack [key] } .tload
+      let reentryLoad := PlainOp.step
+        { reentry with state := (reentry.state.withGasLeft 100000).withStack [key] } .tload
+      foreign.state.transientValue addressB key == 0 &&
+      foreign.state.transientValue addressA key == 42 &&
+      match foreignLoad, reentryLoad with
+      | .ok foreignPost, .ok reentryPost =>
+          foreignPost.stack == [0] && reentryPost.stack == [42]
+      | _, _ => false
   | _, _ => false
 
 private def resumedSharingControl : Bool :=
-  let child := ((initDevm foreignMsg).setTransVal addressB otherKey 17)
-  match (Resume.call sharedParent 0 0).run (.ok child) with
-  | .ok resumed =>
-      resumed.getTransVal addressA key == 42 &&
-      resumed.getTransVal addressB otherKey == 17
+  match enter foreignFrame with
+  | .run cr =>
+      let childDone := cr.state.setTransientValue addressB otherKey 17
+      match settle foreignFrame (.finished [] childDone) with
+      | .ok settled =>
+          match resumeCaller dynamicCtx.block.rules foreignFrame
+              ⟨.call 0 0, false⟩ (.ok settled) with
+          | .ok resumed =>
+              resumed.transientValue addressA key == 42 &&
+              resumed.transientValue addressB otherKey == 17
+          | _ => false
+      | _ => false
   | _ => false
 
+private def rawLogRevertCode : ByteArray := ByteArray.mk #[
+  0x60,0xaa,0x60,0x00,0x53,
+  0x60,0x01,0x60,0x00,0xa0,
+  0x60,0x00,0x60,0x00,0xfd]
+
 private def rawRollbackKeepsLogs : Bool :=
-  let entryState := State.setBal (Std.TreeMap.empty : State) addressA 5
-  let entryTra := Tra.setStorVal (Std.TreeMap.empty : Tra) addressA key 7
-  let raw := ((default : Devm).withLogs
-    [{ address := addressA, topics := [], data := [0xaa] }])
-  let rolled := raw.rollback entryState entryTra
-  match rolled.logs with
-  | [log] => log.data == [0xaa] &&
-      rolled.state.bal addressA == entryState.bal addressA &&
-      rolled.getTransVal addressA key == 7
+  let entryState := State.setBalance .empty addressA 5
+  let entryTra := TransientStorage.setStorageValue .empty addressA key 7
+  let checkpoint := emptyFrameState
+    |>.withWorld ⟨entryState, entryTra, .emptyWithCapacity⟩
+    |>.withGasLeft 100000
+  let msg := callMessage dynamicCtx 80000 0 addressA addressA addressA
+    true false [] rawLogRevertCode false
+  let frame : Frame := ⟨msg, checkpoint⟩
+  match enter frame with
+  | .run cr =>
+      match Frame.run cr with
+      | .ok raw =>
+          match raw.state.logs, settle frame raw with
+          | [log], .ok settled =>
+              match resumeCaller dynamicCtx.block.rules frame
+                  ⟨.call 0 0, false⟩ (.ok settled) with
+              | .ok resumed =>
+                  raw.failed && log.data == [0xaa] &&
+                  settled.failed && resumed.logs.isEmpty &&
+                  resumed.balance addressA == entryState.balance addressA &&
+                  resumed.transientValue addressA key == 7
+              | _ => false
+          | _, _ => false
+      | _ => false
   | _ => false
 
 private def failedCode : ByteArray := ByteArray.mk #[
@@ -264,98 +310,136 @@ private def failedCode : ByteArray := ByteArray.mk #[
 private def cleanLogCode : ByteArray := ByteArray.mk #[
   0x60,0x00,0x60,0x00,0xa0,0x00]
 
-private def messageWithCode (code : ByteArray) : Msg :=
-  { (default : Msg) with target := some addressA, currentTarget := addressA, codeAddress := some addressA, code := code, gas := 100000, depth := 1024 }
+private def topLevelMessage (code : ByteArray) : Message :=
+  { context := { (default : CallContext) with
+      recipient := addressA, code := code, depthLeft := 1024 }
+    kind := .call
+    codeAddress := some addressA
+    target := some addressA
+    gas := 100000
+    stateGasGrant := 0
+    transfersValue := true
+    disablePrecompiles := false }
+
+private def topLevelInput (code : ByteArray)
+    (world : World := ⟨.empty, .empty, .emptyWithCapacity⟩) : TopLevel.Input :=
+  let msg := topLevelMessage code
+  ⟨msg, msg.initialCheckpoint world .emptyWithCapacity .emptyWithCapacity
+    .emptyWithCapacity .emptyWithCapacity, []⟩
+
+private def runTopLevelRaw (input : TopLevel.Input) : Except Fault Frame.Exit :=
+  let frame : Frame := ⟨input.message, input.checkpoint⟩
+  match enterWith frame frame.checkpoint with
+  | .run cr => Frame.run cr
+  | .done _ => .error (.internal (.assertion .none))
 
 private def parentLog : Log :=
   { address := addressA, topics := [], data := [0xbb] }
 
-private def settlementParent : Devm :=
-  let state := (State.setBal (Std.TreeMap.empty : State) addressA 13).setStorVal
-    addressB 5 9
-  let parent := sharedParent.setTransVal addressB 4 11
-  { (parent.withState state).withLogs [parentLog] with
-    mach := { sharedParent.mach with gasLeft := 100000 } }
+private def settlementParent : Frame.State :=
+  let state := (State.setBalance .empty addressA 13).setStorageValue addressB 5 9
+  (sharedParent.setTransientValue addressB 4 11)
+    |>.withState state
+    |>.withLogs [parentLog]
+    |>.withGasLeft 100000
 
-private def childMessage (code : ByteArray) : Msg :=
-  callMsg dynamicSevm settlementParent 80000 0 addressA addressB addressB
-    true false [] code false
+private def childFrame (code : ByteArray) : Frame :=
+  ⟨callMessage dynamicCtx 80000 0 addressA addressB addressB
+    true false [] code false, settlementParent⟩
+
+private def runChild (frame : Frame) :
+    Option (Frame.Exit × Frame.Result × Frame.State) :=
+  match enter frame with
+  | .run cr =>
+      match Frame.run cr with
+      | .ok raw =>
+          match settle frame raw with
+          | .ok settled =>
+              match resumeCaller dynamicCtx.block.rules frame
+                  ⟨.call 0 0, false⟩ (.ok settled) with
+              | .ok resumed => some (raw, settled, resumed)
+              | _ => none
+          | _ => none
+      | _ => none
+  | _ => none
 
 private def caughtChildSettlementControl : Bool :=
-  let msg := childMessage failedCode
-  match processMessage msg with
-  | .ok child =>
-      match (Resume.call settlementParent 0 0).run (.ok child) with
-      | .ok resumed =>
-          child.error.isSome && child.logs.length == 1 &&
-          (match child.logs with
-            | [log] => log.topics == [0x42, 0x37]
-            | _ => false) &&
-          child.getTransVal addressB 4 == 11 &&
-          child.getStorVal addressB 5 == 9 &&
-          child.state.bal addressA == msg.benv.state.bal addressA &&
-          child.getTransVal addressA key ==
-            (msg.tenv.transientStorage.getD addressA .empty).get key &&
-          resumed.logs.length == settlementParent.logs.length &&
-          resumed.state.bal addressA == msg.benv.state.bal addressA &&
-          resumed.getTransVal addressA key == 42
-      | _ => false
-  | _ => false
+  let frame := childFrame failedCode
+  match runChild frame with
+  | some (raw, settled, resumed) =>
+      raw.failed && raw.state.logs.length == 1 &&
+      (match raw.state.logs with
+        | [log] => log.topics == [0x42, 0x37]
+        | _ => false) &&
+      settled.failed && settled.output == [1] &&
+      resumed.transientValue addressB 4 == 11 &&
+      resumed.storageValue addressB 5 == 9 &&
+      resumed.balance addressA == frame.checkpoint.balance addressA &&
+      resumed.transientValue addressA key ==
+        frame.checkpoint.transientValue addressA key &&
+      resumed.logs.length == settlementParent.logs.length &&
+      resumed.transientValue addressA key == 42 &&
+      resumed.returnData == [1]
+  | none => false
 
 private def cleanChildSettlementControl : Bool :=
-  let msg := childMessage cleanLogCode
-  match processMessage msg with
-  | .ok child =>
-      match (Resume.call settlementParent 0 0).run (.ok child) with
-      | .ok resumed =>
-          child.error.isNone && child.logs.length == 1 &&
-          resumed.logs.length == settlementParent.logs.length + child.logs.length &&
-          resumed.state.bal addressA == child.state.bal addressA &&
-          resumed.getTransVal addressA key == child.getTransVal addressA key
-      | _ => false
-  | _ => false
+  let frame := childFrame cleanLogCode
+  match runChild frame with
+  | some (raw, settled, resumed) =>
+      !raw.failed && raw.state.logs.length == 1 &&
+      !settled.failed &&
+      resumed.logs.length == settlementParent.logs.length + raw.state.logs.length &&
+      resumed.balance addressA == raw.state.balance addressA &&
+      resumed.transientValue addressA key == raw.state.transientValue addressA key
+  | none => false
+
+private def settledWorldOf (f : Frame) : Frame.Result → World
+  | .success _ _ _ w _ _ => w
+  | _ => f.checkpoint.world
 
 private def outerRollbackControl : Bool :=
-  let outerState := (State.setBal (Std.TreeMap.empty : State) addressA 3).setStorVal
-    addressA 5 3
-  let outerTra := Tra.setStorVal (Std.TreeMap.empty : Tra) addressA 4 6
-  let msg := { (messageWithCode failedCode) with
-    benv := { (default : Benv) with state := outerState }
-    tenv := { (default : Tenv) with
-      transientStorage := outerTra } }
-  match processMessage msg with
-  | .ok out =>
-      out.error.isSome && out.logs.length == 1 &&
-      out.state.bal addressA == msg.benv.state.bal addressA &&
-      out.getTransVal addressA 4 == 6 && out.getStorVal addressA 5 == 3 &&
-      out.getStorVal addressA 5 != settlementParent.getStorVal addressB 5
-  | _ => false
+  let outerState := (State.setBalance .empty addressA 3).setStorageValue addressA 5 3
+  let outerTra := TransientStorage.setStorageValue .empty addressA 4 6
+  let input := topLevelInput failedCode ⟨outerState, outerTra, .emptyWithCapacity⟩
+  match runTopLevelRaw input, TopLevel.run input with
+  | .ok raw, .ok (.frame frame _ settled) =>
+      let w := settledWorldOf frame settled
+      let out := (TopLevel.Result.frame frame 0 settled).settlement input
+      raw.failed && raw.state.logs.length == 1 &&
+      settled.failed && out.error.isSome && out.logs.isEmpty &&
+      w.state.balance addressA == outerState.balance addressA &&
+      (w.transientStorage.getD addressA .empty).get 4 == 6 &&
+      (w.state.get addressA).storage.get 5 == 3 &&
+      (w.state.get addressA).storage.get 5 != settlementParent.storageValue addressB 5
+  | _, _ => false
 
 private def failedTopLevelControl : Bool :=
-  let msg := messageWithCode failedCode
-  match processMessage msg, processMessageCall msg with
-  | .ok raw, .ok (_, out) =>
-      raw.logs.length == 1 && raw.output == [1] && raw.error.isSome &&
+  let input := topLevelInput failedCode
+  match runTopLevelRaw input, TopLevel.run input with
+  | .ok raw, .ok res =>
+      let out := res.settlement input
+      raw.state.logs.length == 1 && raw.output == [1] && raw.failed &&
       out.logs.isEmpty && out.returnData == [1] && out.error.isSome
   | _, _ => false
 
 private def cleanTopLevelControl : Bool :=
-  match processMessageCall (messageWithCode cleanLogCode) with
-  | .ok (_, out) => out.error.isNone && out.logs.length == 1
+  let input := topLevelInput cleanLogCode
+  match TopLevel.run input with
+  | .ok res =>
+      let out := res.settlement input
+      out.error.isNone && out.logs.length == 1
   | _ => false
 
 private def fatalResumeControl : Bool :=
-  match (Resume.call (default : Devm) 0 0).run
-      (.error ⟨.crypto (.invalidSignature .none), (Std.TreeMap.empty : State),
-        .emptyWithCapacity, (Std.TreeMap.empty : Tra)⟩) with
-  | .error _ => true
+  match resumeCaller dynamicCtx.block.rules (childFrame ByteArray.empty)
+      ⟨.call 0 0, false⟩ (.error (.crypto (.invalidSignature .none))) with
+  | .error (.error (.crypto (.invalidSignature .none))) => true
   | _ => false
 
 private def internalFatalResumeControl : Bool :=
-  match (Resume.call (default : Devm) 0 0).run
-      (.error ⟨.internal (.assertion .none), (Std.TreeMap.empty : State),
-        .emptyWithCapacity, (Std.TreeMap.empty : Tra)⟩) with
-  | .error _ => true
+  match resumeCaller dynamicCtx.block.rules (childFrame ByteArray.empty)
+      ⟨.call 0 0, false⟩ (.error (.internal (.assertion .none))) with
+  | .error (.error (.internal (.assertion .none))) => true
   | _ => false
 
 /-! ## Two actual accepted transactions -/
@@ -368,13 +452,13 @@ private def signed0 : Bytes := fromHex
 private def signed1 : Bytes := fromHex
   "f860010a83030d409400000000000000000000000000000000dead0001808025a009835eead9ef60d95947adcfa59e56cacee1dbfd9e7a152a4b2882ccb3ca26b9a05fb6ef64fa01db1a6cdfe9e4a34005a3272878501ce97d3b3cf89fb6bc6ddf6d"
 
-private def decodeLegacy (bs : Bytes) : Option Tx :=
-  bs.toBLT?.bind fun blt => blt.toExTx.toOption
+private def decodeLegacy (bs : Bytes) : Option Transaction :=
+  bs.toRlpItem?.bind fun item => item.toExceptTransaction.toOption
 
-private def tx0 : Tx := (decodeLegacy signed0).get (by native_decide)
-private def tx1 : Tx := (decodeLegacy signed1).get (by native_decide)
-private def txSender : Adr := 0xcd09f75e2bf2a4d11f3ab23f1389fcc1621c0cc2
-private def txTarget : Adr := 0x00000000000000000000000000000000dead0001
+private def tx0 : Transaction := (decodeLegacy signed0).get (by native_decide)
+private def tx1 : Transaction := (decodeLegacy signed1).get (by native_decide)
+private def txSender : Address := 0xcd09f75e2bf2a4d11f3ab23f1389fcc1621c0cc2
+private def txTarget : Address := 0x00000000000000000000000000000000dead0001
 
 /-- Transaction one writes transient `42`, TLOADs it into persistent slot two,
 and sets persistent flag zero. Transaction two follows the flag branch, first
@@ -388,91 +472,52 @@ private def resetProgram : ByteArray := ByteArray.mk #[
   0x60,0x01,0x60,0x03,0x55,0x00]
 
 private def transactionState : State :=
-  State.set (State.set (Std.TreeMap.empty : State) txSender
-    { Acct.nil with bal := Nat.toB256 100000000 }) txTarget
-    { Acct.nil with nonce := 1, code := resetProgram }
+  State.set (State.set .empty txSender
+    { Account.nil with balance := Nat.toU256 100000000 }) txTarget
+    { Account.nil with nonce := 1, code := resetProgram }
 
-private def transactionBenv : Benv :=
-  { state := transactionState
-    createdAccounts := .emptyWithCapacity
-    stat := { (default : BenvStat) with chainId := 1, blockGasLimit := 1000000, origState := transactionState } }
+private def txBlock : BlockContext :=
+  { (default : BlockContext) with chainId := 1, gasLimit := 1000000 }
 
-/-- The exact message-producing prefix of `processTransaction`, retained in
-the fixture so reset and receipt controls cannot substitute a freely built
+/-- The exact admission-and-preparation prefix of `Transaction.run`, retained
+in the fixture so reset and receipt controls cannot substitute a freely built
 empty transaction environment. -/
-private def preparedMessageFor
-    (benv : Benv) (bout : BlockOutput) (tx : Tx) (index : Nat) :
-    Except TransitionError Msg := do
-  let benv := benv.beginTransaction
-  let bout ← .ok { bout with transactionsTrie :=
-    bout.transactionsTrie.insert (BLT.bytes index.toBytes).toBytes tx }
-  -- Jaune's private `recoverValidationSender`, inlined verbatim.
-  let validationSender : Adr ←
-    match benv.stat.rules.stateGas with
-    | none => .ok 0
-    | some _ => do
-      Except.mapError TransitionError.transaction (checkTransactionChainId benv tx)
-      Except.mapError (fun e => TransitionError.senderRecovery e)
-        (recoverSender benv.stat.chainId tx)
-  let ⟨intrinsicGas, _⟩ ← Except.mapError TransitionError.transaction
-    (validateTransaction benv.stat.rules tx validationSender)
-  let ⟨sender, effectiveGasPrice, blobVersionedHashes, _⟩ ←
-    checkTransaction benv bout tx
-  let blobGasFee := if tx.isTypeThree then
-    calculateDataFee benv.stat.rules.blob benv.stat.excessBlobGas tx else 0
-  let effectiveGasFee := tx.gas * effectiveGasPrice
-  let allocation := allocateEvmGas benv.stat.rules tx.gas intrinsicGas
-  let state := benv.state.incrNonce sender
-  let state ← (state.subBal sender (effectiveGasFee + blobGasFee).toB256).toExcept
-    (TransitionError.internal (.invariant (.text "balance underflow")))
-  let tenv : Tenv := {
-    transientStorage := .empty
-    stat := {
-      origin := sender
-      gasPrice := effectiveGasPrice
-      gas := allocation.executionGas
-      stateGasReservoir := allocation.stateGasReservoir
-      accessListAddresses := .ofList (benv.stat.coinbase :: tx.accessList.map Prod.fst)
-      accessListStorageKeys := .ofList
-        (tx.accessList.map (fun ⟨adr, keys⟩ => keys.map (⟨adr, ·⟩))).flatten
-      blobVersionedHashes := blobVersionedHashes
-      auths := tx.auths
-      indexInBlock := index
-      txHash := getTxHash tx } }
-  prepareMessage { benv with state := state } tenv tx
+private def preparedTransactionFor
+    (state : State) (bout : BlockOutput) (tx : Transaction) (index : Nat) :
+    Except TransitionError Transaction.Prepared := do
+  let admitted ← Transaction.admit txBlock state bout tx index
+  Transaction.prepare txBlock state admitted tx
 
-private def firstTransaction := processTransaction transactionBenv .init tx0 0
+private def firstTransaction :=
+  Transaction.run txBlock transactionState .init tx0 0
 
-private def secondTransaction := firstTransaction >>= fun (state, bout) =>
-  processTransaction (transactionBenv.withState state) bout tx1 1
+private def secondTransaction := firstTransaction >>= fun (res1, bout1) =>
+  Transaction.run txBlock res1.state bout1 tx1 1
 
 private def sequentialResetControl : Bool :=
-  match preparedMessageFor transactionBenv .init tx0 0, firstTransaction with
-  | .ok msg1, .ok (state1, bout1) =>
-    match processMessage msg1,
-        preparedMessageFor (transactionBenv.withState state1) bout1 tx1 1,
+  match preparedTransactionFor transactionState .init tx0 0, firstTransaction with
+  | .ok prep1, .ok (res1, bout1) =>
+    match runTopLevelRaw prep1.input,
+        preparedTransactionFor res1.state bout1 tx1 1,
         secondTransaction with
-    | .ok raw1, .ok msg2, .ok (state2, bout2) =>
-      match processMessage msg2 with
+    | .ok raw1, .ok prep2, .ok (res2, bout2) =>
+      match runTopLevelRaw prep2.input with
       | .ok raw2 =>
-      msg1.tenv.transientStorage.isEmpty &&
-      raw1.getTransVal txTarget key == 42 &&
-      (state1.get txTarget).stor.get 2 == 42 &&
-      (state1.get txTarget).stor.get 0 == 1 &&
-      msg2.tenv.transientStorage.isEmpty &&
-      raw2.getTransVal txTarget key == 0 &&
-      (state2.get txTarget).stor.get 2 == 0 &&
-      (state2.get txTarget).stor.get 3 == 1 &&
-      bout1.receiptKeys.length == 1 && bout2.receiptKeys.length == 2
+          prep1.input.checkpoint.world.transientStorage.isEmpty &&
+          raw1.state.transientValue txTarget key == 42 &&
+          (res1.state.get txTarget).storage.get 2 == 42 &&
+          (res1.state.get txTarget).storage.get 0 == 1 &&
+          prep2.input.checkpoint.world.transientStorage.isEmpty &&
+          raw2.state.transientValue txTarget key == 0 &&
+          (res2.state.get txTarget).storage.get 2 == 0 &&
+          (res2.state.get txTarget).storage.get 3 == 1 &&
+          bout1.receiptKeys.length == 1 && bout2.receiptKeys.length == 2
       | _ => false
     | _, _, _ => false
   | _, _ => false
 
 private def failedTransactionState : State :=
   State.setCode transactionState txTarget failedCode
-
-private def failedTransactionBenv : Benv :=
-  { transactionBenv with state := failedTransactionState, stat := { transactionBenv.stat with origState := failedTransactionState } }
 
 private def failedInitialBout : BlockOutput :=
   { BlockOutput.init with blockLogs := [parentLog] }
@@ -487,19 +532,20 @@ private def sameLogs : List Log → List Log → Bool
   | _, _ => false
 
 private def linkedFailedReceiptControl : Bool :=
-  match preparedMessageFor failedTransactionBenv failedInitialBout tx0 0,
-      processTransaction failedTransactionBenv failedInitialBout tx0 0 with
-  | .ok msg, .ok (_, bout) =>
-    match processMessage msg, processMessageCall msg with
-    | .ok raw, .ok (_, out) =>
-      raw.logs.length == 1 && raw.output == [1] && raw.error.isSome &&
-      out.logs.isEmpty && out.returnData == [1] && out.error.isSome &&
-      sameLogs bout.blockLogs failedInitialBout.blockLogs &&
-      bout.receiptKeys.length == 1 &&
-      match Std.TreeMap.get? bout.receiptsTrie bout.receiptKeys[0]! with
-      | some (_, receipt) => receipt.logs.isEmpty && !receipt.succeeded
-      | none => false
-    | _, _ => false
+  match preparedTransactionFor failedTransactionState failedInitialBout tx0 0,
+      Transaction.run txBlock failedTransactionState failedInitialBout tx0 0 with
+  | .ok prep, .ok (res, bout) =>
+    match runTopLevelRaw prep.input with
+    | .ok raw =>
+        let out := res.messageResult.settlement res.entry
+        raw.state.logs.length == 1 && raw.output == [1] && raw.failed &&
+        out.logs.isEmpty && out.returnData == [1] && out.error.isSome &&
+        sameLogs bout.blockLogs failedInitialBout.blockLogs &&
+        bout.receiptKeys.length == 1 &&
+        match Std.TreeMap.get? bout.receiptsTrie bout.receiptKeys[0]! with
+        | some (_, receipt) => receipt.logs.isEmpty && !receipt.status
+        | none => false
+    | _ => false
   | _, _ => false
 
 private def controls : List Bool := [
@@ -535,19 +581,22 @@ private theorem concrete_controls : controls = List.replicate 25 true := by
 /-- Lean-level positive manifest. Deleting any required common theorem makes
 this fixture fail elaboration before the evaluator can run. -/
 private theorem required_positive_controls : True := by
-  let _tstore := @Blanc.tstore_run_cell
-  let _tload := @Blanc.tload_run_cell
-  let _callNonzero := @Blanc.directCall_nonzero_spawn
-  let _callZero := @Blanc.directCall_zero_spawn
-  let _staticcall := @Blanc.directStatcall_spawn
-  let _caught := @Blanc.caughtCall_childSettlement
-  let _clean := @Blanc.cleanCall_childSettlement
-  let _prepared := @Blanc.preparedTransactionMessage_exists
-  let _empty := @Blanc.PreparedTransactionMessage.transientStorage_eq_empty
-  let _logs := @Blanc.processMessageCall_error_logs_eq_nil
-  let _sstore := @Blanc.of_run_sstore_not_static
-  let _staticSpawn := @Blanc.Xinst.step_spawn_isStatic
-  let _staticCall := @Blanc.Ninst.step_staticcall_run_isStatic
+  let _spineProt := @Blanc.Chain.spine_protected
+  let _restoredScoped := @Blanc.Chain.transient_restored_scoped
+  let _restored := @Blanc.Chain.transient_restored
+  let _rootRestores := @Blanc.Chain.root_restores
+  let _tstore := @Blanc.Lift.step_tstore_world
+  let _tload := @Blanc.Lift.step_tload
+  let _sstore := @Blanc.Lift.step_sstore_world
+  let _createNotStatic := @Blanc.Chain.create_spawn_not_static
+  let _staticSpawnCall := @Blanc.Chain.static_spawn_call
+  let _staticChildKeeps := @Blanc.Chain.static_child_keeps
+  let _msgNextTrans := @Blanc.Chain.step_message_next_transient
+  let _callDoneTrans := @Blanc.Chain.parentNext_callDone_transient
+  let _delcallFields := @Blanc.Chain.delegatecall_spawn_fields
+  let _directRoute := @Blanc.Chain.spawn_call_code_at_recipient
+  let _runEndKept := @Blanc.Chain.run_endKept
+  let _resumeCall := @Blanc.Lift.resume_call_result
   let _concrete := concrete_controls
   exact True.intro
 
@@ -580,7 +629,5 @@ private theorem positive_deletion_witness : True := by
 -- UNRELATED-TRANSACTIONS-MUTANT-CONTROL
 -- CROSS-TRANSACTION-INHERITANCE-MUTANT-CONTROL
 -- PER-FRAME-CLEAR-MUTANT-CONTROL
-
-end
 
 end Blanc.TransientSettlementRegression

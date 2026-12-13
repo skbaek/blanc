@@ -189,7 +189,7 @@ theorem to_owner_test {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W 
       (hm3 v) G' 4538 → Reach ⟨0x32d6, ctx, s'⟩ P) :
     Reach ⟨0, ctx, s⟩ P := by
   refine pre0 R h (by omega) fun s1 h1 => ?_
-  refine GasEntry.chain_miss (S := []) R.code (by simp only [List.length_nil]; omega) missedCB
+  refine GasDispatch.chain_miss (S := []) R.code (by simp only [List.length_nil]; omega) missedCB
     0x28 54 s1 missedCB_ok h1 (by rw [missedCB_length]; omega) fun s2 h2 => ?_
   rw [missedCB_end]
   rw [missedCB_length] at h2

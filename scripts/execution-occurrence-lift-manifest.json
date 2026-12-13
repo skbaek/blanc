@@ -2,64 +2,64 @@
   "schema": 4,
   "mappings": [
     {
-      "declaration": "ProcessMessage.ok_state_eq_committedPost",
+      "declaration": "Chain.settledWorld_of_not_commits",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEth.lean",
-      "commonModule": "Blanc/CommonProofs/Messages.lean"
+      "commonModule": "Blanc/Chain/Rollback.lean"
     },
     {
-      "declaration": "ProcessMessage.ok_state_eq_of_not_commits",
+      "declaration": "Chain.rollback_fits",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEth.lean",
-      "commonModule": "Blanc/CommonProofs/Messages.lean"
+      "commonModule": "Blanc/Chain/Rollback.lean"
     },
     {
-      "declaration": "executeCode.handle_precompile_ok_state",
+      "declaration": "Chain.spawn_opcode",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEth.lean",
-      "commonModule": "Blanc/CommonProofs/Messages.lean"
+      "commonModule": "Blanc/Chain/CodeHistoryRoute.lean"
     },
     {
-      "declaration": "processCreateMessage.chargeCodeGas_error_eq",
+      "declaration": "Chain.spawn_call_code_at_recipient",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEth.lean",
-      "commonModule": "Blanc/CommonProofs/Messages.lean"
+      "commonModule": "Blanc/Chain/CodeHistoryRoute.lean"
     },
     {
-      "declaration": "ProcessCreateMessage.rollback_of_error",
+      "declaration": "Chain.delegate_spawn_route",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEth.lean",
-      "commonModule": "Blanc/CommonProofs/Messages.lean"
+      "commonModule": "Blanc/Chain/CodeHistoryRoute.lean"
     },
     {
-      "declaration": "processMessage_settle_ok_state_cases",
+      "declaration": "Chain.delegatecall_spawn_fields",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEth.lean",
-      "commonModule": "Blanc/CommonProofs/Balance.lean"
+      "commonModule": "Blanc/Chain/CodeHistoryRoute.lean"
     },
     {
-      "declaration": "ProcessMessage.none_ok_state_cases",
+      "declaration": "Chain.delegatecall_spawn_recipient",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEth.lean",
-      "commonModule": "Blanc/CommonProofs/Balance.lean"
+      "commonModule": "Blanc/Chain/CodeHistoryRoute.lean"
     },
     {
-      "declaration": "genericCall_step_spawn_exact",
+      "declaration": "Chain.create_spawn_not_static",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowCompiled.lean",
-      "commonModule": "Blanc/LadderBase.lean"
+      "commonModule": "Blanc/Chain/StaticCallFacts.lean"
     },
     {
-      "declaration": "genericCreate_step_spawn_exact",
+      "declaration": "Chain.static_spawn_call",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowExecAccounting.lean",
-      "commonModule": "Blanc/LadderBase.lean"
+      "commonModule": "Blanc/Chain/StaticCallFacts.lean"
     },
     {
-      "declaration": "Xinst.step_spawn_codeAddress_eq_currentTarget",
+      "declaration": "Chain.spawn_code_at_recipient",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowEthExec.lean",
-      "commonModule": "Blanc/CommonProofs/Messages.lean"
+      "commonModule": "Blanc/Chain/CodeHistoryRoute.lean"
     }
   ],
   "retiredDeclarations": [
@@ -67,82 +67,103 @@
       "declaration": "Blanc.Weth10.xinst_spawn_direct",
       "kind": "theorem",
       "donorModule": "Blanc/Weth10HolderFlowExecAccounting.lean",
-      "replacement": "Blanc.Xinst.step_spawn_codeAddress_eq_currentTarget"
+      "replacement": "Blanc.Chain.spawn_code_at_recipient"
     }
   ],
   "signaturePins": [
     {
-      "declaration": "Blanc.Xinst.step_spawn_codeAddress_eq_currentTarget",
-      "header": "theorem Xinst.step_spawn_codeAddress_eq_currentTarget {sevm : Sevm} {devm : Devm} {x : Xinst} {f : Frame} {rsm : Resume} (hs : Xinst.step sevm devm x = .spawn f rsm) (hne : sevm.currentTarget ≠ f.inner.currentTarget) (hcode : devm.getCode f.inner.currentTarget ≠ .empty) (hnodel : getDelegatedCodeAddress (devm.getCode f.inner.currentTarget) = none) : f.inner.codeAddress = some f.inner.currentTarget :="
+      "declaration": "Blanc.Chain.spawn_code_at_recipient",
+      "header": "theorem spawn_code_at_recipient {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat} {a : Address} {code : ByteArray} (hs : step r = .ok (.spawn f p pc)) (hn : r.context.block.rules.stateGas = none) (ha : f.message.context.recipient = a) (hsize : code.size ≠ 0) (hc : r.state.world.state.getCode a = code) (hnd : ¬ isValidDelegation code) (hcall : r.context.recipient = a → r.getOp ≠ some (.next (.message .callcode))) (hdelegate : r.context.recipient = a → r.getOp ≠ some (.next (.message .delegatecall))) : f.message.context.code = code :="
     }
   ],
   "controlSignaturePins": [
     {
-      "declaration": "Blanc.ExecutionOccurrenceControls.call_direct_codeAddress_control",
-      "header": "theorem call_direct_codeAddress_control : Xinst.step dynamicSevm directCallPre .call = .spawn callFrame callResume ∧ dynamicSevm.currentTarget ≠ callFrame.inner.currentTarget ∧ directCallPre.getCode callFrame.inner.currentTarget ≠ .empty ∧ callFrame.inner.codeAddress = some callFrame.inner.currentTarget :="
+      "declaration": "Blanc.ExecutionOccurrenceControls.call_direct_code_control",
+      "header": "theorem call_direct_code_control : step directCallRun = .ok (.spawn callFrame callPending callPc) ∧ directCallRun.context.recipient ≠ callFrame.message.context.recipient ∧ (directCallRun.state.world.state.getCode callFrame.message.context.recipient).size ≠ 0 ∧ callFrame.message.context.code = directCallRun.state.world.state.getCode callFrame.message.context.recipient :="
     },
     {
       "declaration": "Blanc.ExecutionOccurrenceControls.callcode_same_target_control",
-      "header": "theorem callcode_same_target_control : Xinst.step dynamicSevm callcodePre .callcode = .spawn callcodeFrame callcodeResume ∧ callcodeFrame.inner.currentTarget = dynamicSevm.currentTarget ∧ callcodePre.getCode callcodeFrame.inner.currentTarget ≠ .empty ∧ callcodeFrame.inner.codeAddress = some addressB ∧ callcodeFrame.inner.codeAddress ≠ some callcodeFrame.inner.currentTarget :="
+      "header": "theorem callcode_same_target_control : step callcodeRun = .ok (.spawn callcodeFrame callcodePending callcodePc) ∧ callcodeFrame.message.context.recipient = callcodeRun.context.recipient ∧ (callcodeRun.state.world.state.getCode callcodeFrame.message.context.recipient).size ≠ 0 ∧ callcodeFrame.message.codeAddress = some addressB ∧ callcodeFrame.message.codeAddress ≠ some callcodeFrame.message.context.recipient :="
     },
     {
       "declaration": "Blanc.ExecutionOccurrenceControls.create2_empty_target_control",
-      "header": "theorem create2_empty_target_control {sevm : Sevm} {devm : Devm} {frame : Frame} {resume : Resume} (hs : Xinst.step sevm devm .create2 = .spawn frame resume) : devm.getCode frame.inner.currentTarget = .empty ∧ frame.inner.codeAddress = none :="
+      "header": "theorem create2_empty_target_control {r : Frame.Running} {frame : Frame} {pending : Pending} {pc : Nat} (hs : step r = .ok (.spawn frame pending pc)) (hop : r.getOp = some (.next (.message .create2))) : frame.message.kind = .create ∧ frame.message.codeAddress = none :="
     },
     {
       "declaration": "Blanc.ExecutionOccurrenceControls.create_empty_target_control",
-      "header": "theorem create_empty_target_control {sevm : Sevm} {devm : Devm} {frame : Frame} {resume : Resume} (hs : Xinst.step sevm devm .create = .spawn frame resume) : devm.getCode frame.inner.currentTarget = .empty ∧ frame.inner.codeAddress = none :="
+      "header": "theorem create_empty_target_control {r : Frame.Running} {frame : Frame} {pending : Pending} {pc : Nat} (hs : step r = .ok (.spawn frame pending pc)) (hop : r.getOp = some (.next (.message .create))) : frame.message.kind = .create ∧ frame.message.codeAddress = none :="
     },
     {
       "declaration": "Blanc.ExecutionOccurrenceControls.delegatecall_same_target_control",
-      "header": "theorem delegatecall_same_target_control : Xinst.step dynamicSevm delegatecallPre .delegatecall = .spawn delegatecallFrame delegatecallResume ∧ delegatecallFrame.inner.currentTarget = dynamicSevm.currentTarget ∧ delegatecallPre.getCode delegatecallFrame.inner.currentTarget ≠ .empty ∧ delegatecallFrame.inner.codeAddress = some addressB ∧ delegatecallFrame.inner.codeAddress ≠ some delegatecallFrame.inner.currentTarget :="
+      "header": "theorem delegatecall_same_target_control : step delegatecallRun = .ok (.spawn delegatecallFrame delegatecallPending delegatecallPc) ∧ delegatecallFrame.message.context.recipient = delegatecallRun.context.recipient ∧ (delegatecallRun.state.world.state.getCode delegatecallFrame.message.context.recipient).size ≠ 0 ∧ delegatecallFrame.message.codeAddress = some addressB ∧ delegatecallFrame.message.codeAddress ≠ some delegatecallFrame.message.context.recipient :="
     },
     {
       "declaration": "Blanc.ExecutionOccurrenceControls.required_positive_controls",
-      "header": "theorem required_positive_controls : (Xinst.step dynamicSevm directCallPre .call = .spawn callFrame callResume ∧ dynamicSevm.currentTarget ≠ callFrame.inner.currentTarget ∧ directCallPre.getCode callFrame.inner.currentTarget ≠ .empty ∧ callFrame.inner.codeAddress = some callFrame.inner.currentTarget) ∧ (Xinst.step dynamicSevm directStatcallPre .staticcall = .spawn staticcallFrame staticcallResume ∧ dynamicSevm.currentTarget ≠ staticcallFrame.inner.currentTarget ∧ directStatcallPre.getCode staticcallFrame.inner.currentTarget ≠ .empty ∧ staticcallFrame.inner.codeAddress = some staticcallFrame.inner.currentTarget) ∧ (∀ {sevm : Sevm} {devm : Devm} {frame : Frame} {resume : Resume}, Xinst.step sevm devm .create = .spawn frame resume → devm.getCode frame.inner.currentTarget = .empty ∧ frame.inner.codeAddress = none) ∧ (∀ {sevm : Sevm} {devm : Devm} {frame : Frame} {resume : Resume}, Xinst.step sevm devm .create2 = .spawn frame resume → devm.getCode frame.inner.currentTarget = .empty ∧ frame.inner.codeAddress = none) ∧ (Xinst.step dynamicSevm callcodePre .callcode = .spawn callcodeFrame callcodeResume ∧ callcodeFrame.inner.currentTarget = dynamicSevm.currentTarget ∧ callcodePre.getCode callcodeFrame.inner.currentTarget ≠ .empty ∧ callcodeFrame.inner.codeAddress = some addressB ∧ callcodeFrame.inner.codeAddress ≠ some callcodeFrame.inner.currentTarget) ∧ (Xinst.step dynamicSevm delegatecallPre .delegatecall = .spawn delegatecallFrame delegatecallResume ∧ delegatecallFrame.inner.currentTarget = dynamicSevm.currentTarget ∧ delegatecallPre.getCode delegatecallFrame.inner.currentTarget ≠ .empty ∧ delegatecallFrame.inner.codeAddress = some addressB ∧ delegatecallFrame.inner.codeAddress ≠ some delegatecallFrame.inner.currentTarget) :="
+      "header": "theorem required_positive_controls : (step directCallRun = .ok (.spawn callFrame callPending callPc) ∧ directCallRun.context.recipient ≠ callFrame.message.context.recipient ∧ (directCallRun.state.world.state.getCode callFrame.message.context.recipient).size ≠ 0 ∧ callFrame.message.context.code = directCallRun.state.world.state.getCode callFrame.message.context.recipient) ∧ (step directStatcallRun = .ok (.spawn staticcallFrame staticcallPending staticcallPc) ∧ directStatcallRun.context.recipient ≠ staticcallFrame.message.context.recipient ∧ (directStatcallRun.state.world.state.getCode staticcallFrame.message.context.recipient).size ≠ 0 ∧ staticcallFrame.message.context.code = directStatcallRun.state.world.state.getCode staticcallFrame.message.context.recipient) ∧ (∀ {r : Frame.Running} {frame : Frame} {pending : Pending} {pc : Nat}, step r = .ok (.spawn frame pending pc) → r.getOp = some (.next (.message .create)) → frame.message.kind = .create ∧ frame.message.codeAddress = none) ∧ (∀ {r : Frame.Running} {frame : Frame} {pending : Pending} {pc : Nat}, step r = .ok (.spawn frame pending pc) → r.getOp = some (.next (.message .create2)) → frame.message.kind = .create ∧ frame.message.codeAddress = none) ∧ (step callcodeRun = .ok (.spawn callcodeFrame callcodePending callcodePc) ∧ callcodeFrame.message.context.recipient = callcodeRun.context.recipient ∧ (callcodeRun.state.world.state.getCode callcodeFrame.message.context.recipient).size ≠ 0 ∧ callcodeFrame.message.codeAddress = some addressB ∧ callcodeFrame.message.codeAddress ≠ some callcodeFrame.message.context.recipient) ∧ (step delegatecallRun = .ok (.spawn delegatecallFrame delegatecallPending delegatecallPc) ∧ delegatecallFrame.message.context.recipient = delegatecallRun.context.recipient ∧ (delegatecallRun.state.world.state.getCode delegatecallFrame.message.context.recipient).size ≠ 0 ∧ delegatecallFrame.message.codeAddress = some addressB ∧ delegatecallFrame.message.codeAddress ≠ some delegatecallFrame.message.context.recipient) :="
     },
     {
-      "declaration": "Blanc.ExecutionOccurrenceControls.staticcall_direct_codeAddress_control",
-      "header": "theorem staticcall_direct_codeAddress_control : Xinst.step dynamicSevm directStatcallPre .staticcall = .spawn staticcallFrame staticcallResume ∧ dynamicSevm.currentTarget ≠ staticcallFrame.inner.currentTarget ∧ directStatcallPre.getCode staticcallFrame.inner.currentTarget ≠ .empty ∧ staticcallFrame.inner.codeAddress = some staticcallFrame.inner.currentTarget :="
+      "declaration": "Blanc.ExecutionOccurrenceControls.staticcall_direct_code_control",
+      "header": "theorem staticcall_direct_code_control : step directStatcallRun = .ok (.spawn staticcallFrame staticcallPending staticcallPc) ∧ directStatcallRun.context.recipient ≠ staticcallFrame.message.context.recipient ∧ (directStatcallRun.state.world.state.getCode staticcallFrame.message.context.recipient).size ≠ 0 ∧ staticcallFrame.message.context.code = directStatcallRun.state.world.state.getCode staticcallFrame.message.context.recipient :="
     }
   ],
-  "requiredConsumers": [],
-  "legitimateCollisions": [
+  "requiredConsumers": [
     {
-      "module": "Blanc/CommonProofs/Messages.lean",
-      "declaration": "Blanc.ProcessMessage.rollback_of_error",
-      "kind": "theorem"
+      "module": "Blanc/Chain/CodeHistoryVisits.lean",
+      "references": 1
     },
     {
-      "module": "Blanc/DelegatecallEnvelope.lean",
-      "declaration": "Blanc.DelegatedChildCertificate.rollback_of_error",
-      "kind": "theorem"
+      "module": "Blanc/Chain/DelegateRouted.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Composition/Uniswap/V4/Usdc/BookDispatch.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Composition/Uniswap/V4/Usdc/PaymentSite.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Composition/Uniswap/V4/Usdc/ProxyCarry.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Composition/Uniswap/V4/Usdc/TraceAtProxy.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Composition/Uniswap/V4/Usdc/TraceOpenSite.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Composition/Uniswap/V4/Usdc/TraceRoute.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Composition/Uniswap/V4/Usdc/UpgraderDeath.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Uniswap/V4/Proof/FeeAccrualCallBooks.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Uniswap/V4/Proof/HistoricalBurnStatic.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Uniswap/V4/Proof/IntegrityCodeHeldCalls.lean",
+      "references": 2
+    },
+    {
+      "module": "Blanc/Uniswap/V4/Proof/ManagerRejectsValidation.lean",
+      "references": 1
+    },
+    {
+      "module": "Blanc/Uniswap/V4/Proof/SelfTransferQuiet.lean",
+      "references": 1
     }
   ],
-  "legitimateExportCommands": [
-    {
-      "module": "Blanc/ExecutionCellProvenance.lean",
-      "command": "export Jaune.Exec (Deriv)"
-    },
-    {
-      "module": "Blanc/ExecutionCellProvenance.lean",
-      "command": "export Jaune.Exec.Deriv (ParentStep ParentPrefix)"
-    },
-    {
-      "module": "Blanc/ExecutionOccurrence.lean",
-      "command": "export Jaune.Exec (Deriv)"
-    },
-    {
-      "module": "Blanc/ExecutionOccurrence.lean",
-      "command": "export Jaune.Exec.Deriv (ParentStep ParentPrefix)"
-    },
-    {
-      "module": "Blanc/ExecutionSettlement.lean",
-      "command": "export Jaune.Frame (settlementCommits raw_commits_of_settlementCommits)"
-    },
-    {
-      "module": "Blanc/ExecutionSettlement.lean",
-      "command": "export Jaune.Exec (committedFrames descendantFrames)"
-    }
-  ]
+  "legitimateCollisions": [],
+  "legitimateExportCommands": []
 }

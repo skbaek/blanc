@@ -34,49 +34,49 @@ IMPORT_RE = re.compile(r"(?m)^import\s+([A-Za-z0-9_.]+)\s*$")
 
 MUTANTS = {
     "-- ADDRESS-COORDINATE-MUTANT-CONTROL":
-        "private theorem addressCoordinateMutant : (match cellClear with | .ok post => post.getTransVal addressB key == 0 | _ => false) = true := by native_decide\n",
+        "private theorem addressCoordinateMutant : (match cellClear with | .ok post => post.transientValue addressB key == 0 | _ => false) = true := by native_decide\n",
     "-- KEY-COORDINATE-MUTANT-CONTROL":
-        "private theorem keyCoordinateMutant : (match cellClear with | .ok post => post.getTransVal addressA otherKey == 0 | _ => false) = true := by native_decide\n",
+        "private theorem keyCoordinateMutant : (match cellClear with | .ok post => post.transientValue addressA otherKey == 0 | _ => false) = true := by native_decide\n",
     "-- OPERAND-ORDER-MUTANT-CONTROL":
-        "private theorem operandOrderMutant : (match cellClear with | .ok post => post.getTransVal addressA 0 == key | _ => false) = true := by native_decide\n",
+        "private theorem operandOrderMutant : (match cellClear with | .ok post => post.transientValue addressA 0 == key | _ => false) = true := by native_decide\n",
     "-- WHOLE-MAP-CLEAR-MUTANT-CONTROL":
-        "private theorem wholeMapClearMutant : (match cellClear with | .ok post => post.getTransVal addressA otherKey == 0 | _ => false) = true := by native_decide\n",
+        "private theorem wholeMapClearMutant : (match cellClear with | .ok post => post.transientValue addressA otherKey == 0 | _ => false) = true := by native_decide\n",
     "-- STATIC-GUARD-MUTANT-CONTROL":
         "private theorem staticGuardMutant : staticTstoreControl = false := by native_decide\n",
     "-- STATIC-PRECEDENCE-MUTANT-CONTROL":
         "private theorem staticPrecedenceMutant : staticUnderstackControl = false := by native_decide\n",
     "-- FIELD-ONLY-DIRECT-CALL-MUTANT-CONTROL":
-        "private theorem fieldOnlyMutant : (match Xinst.step dynamicSevm staticCallPre .callcode with | .spawn frame _ => frame.inner.currentTarget != frame.inner.codeAddress.getD 0 | _ => false) = true := by native_decide\n",
+        "private theorem fieldOnlyMutant : (match MessageOp.step dynamicCtx staticCallPre .callcode with | .spawn frame _ => frame.message.context.recipient != frame.message.codeAddress.getD 0 | _ => false) = true := by native_decide\n",
     "-- CALLCODE-DIRECT-MUTANT-CONTROL":
-        "private theorem callcodeDirectMutant : (match Xinst.step dynamicSevm staticCallPre .callcode with | .spawn frame _ => frame.inner.currentTarget == addressB | _ => false) = true := by native_decide\n",
+        "private theorem callcodeDirectMutant : (match MessageOp.step dynamicCtx staticCallPre .callcode with | .spawn frame _ => frame.message.context.recipient == addressB | _ => false) = true := by native_decide\n",
     "-- DELEGATECALL-DIRECT-MUTANT-CONTROL":
-        "private theorem delegatecallDirectMutant : (match Xinst.step dynamicSevm staticDelcallPre .delegatecall with | .spawn frame _ => frame.inner.shouldTransferValue | _ => false) = true := by native_decide\n",
+        "private theorem delegatecallDirectMutant : (match MessageOp.step dynamicCtx staticDelcallPre .delegatecall with | .spawn frame _ => frame.message.transfersValue | _ => false) = true := by native_decide\n",
     "-- STATIC-PARENT-MUTANT-CONTROL":
         "private theorem staticParentMutant : staticCallFamilyControls = false := by native_decide\n",
     "-- STATIC-CREATE-MUTANT-CONTROL":
         "private theorem staticCreateMutant : staticCreateControl = false := by native_decide\n",
     "-- DELEGATED-CODE-IDENTITY-MUTANT-CONTROL":
-        "private theorem delegatedCodeMutant : (match Xinst.step delegatedSevm delegatedPre .call with | .spawn frame _ => frame.inner.code == delegationCode | _ => false) = true := by native_decide\n",
+        "private theorem delegatedCodeMutant : (match MessageOp.step delegatedCtx delegatedPre .call with | .spawn frame _ => frame.message.context.code == delegationCode | _ => false) = true := by native_decide\n",
     "-- CHILD-OUTER-ROLLBACK-MUTANT-CONTROL":
-        "private theorem rollbackBoundaryMutant : (let msg := childMessage failedCode; match processMessage msg with | .ok child => child.getStorVal addressB 5 == 3 | _ => false) = true := by native_decide\n",
+        "private theorem rollbackBoundaryMutant : (match runChild (childFrame failedCode) with | some (_, _, resumed) => resumed.storageValue addressB 5 == 3 | none => false) = true := by native_decide\n",
     "-- RAW-LOG-CLEAR-MUTANT-CONTROL":
         "private theorem rawLogClearMutant : rawRollbackKeepsLogs = false := by native_decide\n",
     "-- CHILD-LOG-APPEND-MUTANT-CONTROL":
-        "private theorem childLogAppendMutant : (let msg := childMessage failedCode; match processMessage msg with | .ok child => (match (Resume.call settlementParent 0 0).run (.ok child) with | .ok resumed => resumed.logs.length == settlementParent.logs.length + child.logs.length | _ => false) | _ => false) = true := by native_decide\n",
+        "private theorem childLogAppendMutant : (match runChild (childFrame failedCode) with | some (raw, _, resumed) => resumed.logs.length == settlementParent.logs.length + raw.state.logs.length | none => false) = true := by native_decide\n",
     "-- FATAL-CAUGHT-MUTANT-CONTROL":
         "private theorem fatalCaughtMutant : fatalResumeControl = false := by native_decide\n",
     "-- TOP-LEVEL-LOG-LEAK-MUTANT-CONTROL":
-        "private theorem topLevelLeakMutant : (match processMessageCall (messageWithCode failedCode) with | .ok (_, out) => out.logs.length == 1 | _ => false) = true := by native_decide\n",
+        "private theorem topLevelLeakMutant : (let input := topLevelInput failedCode; match TopLevel.run input with | .ok res => (res.settlement input).logs.length == 1 | _ => false) = true := by native_decide\n",
     "-- REVERT-DATA-ERASURE-MUTANT-CONTROL":
-        "private theorem revertDataMutant : (match processMessageCall (messageWithCode failedCode) with | .ok (_, out) => out.returnData == [] | _ => false) = true := by native_decide\n",
+        "private theorem revertDataMutant : (let input := topLevelInput failedCode; match TopLevel.run input with | .ok res => (res.settlement input).returnData == [] | _ => false) = true := by native_decide\n",
     "-- UNLINKED-RECEIPT-MUTANT-CONTROL":
-        "private theorem receiptLinkMutant : (match processTransaction failedTransactionBenv failedInitialBout tx0 0 with | .ok (_, bout) => bout.blockLogs.isEmpty | _ => false) = true := by native_decide\n",
+        "private theorem receiptLinkMutant : (match Transaction.run txBlock failedTransactionState failedInitialBout tx0 0 with | .ok (_, bout) => bout.blockLogs.isEmpty | _ => false) = true := by native_decide\n",
     "-- UNRELATED-TRANSACTIONS-MUTANT-CONTROL":
-        "private theorem unrelatedTransactionsMutant : (match processTransaction transactionBenv .init tx1 0 with | .ok _ => true | _ => false) = true := by native_decide\n",
+        "private theorem unrelatedTransactionsMutant : (match Transaction.run txBlock transactionState .init tx1 0 with | .ok _ => true | _ => false) = true := by native_decide\n",
     "-- CROSS-TRANSACTION-INHERITANCE-MUTANT-CONTROL":
-        "private theorem inheritedTransientMutant : (match firstTransaction with | .ok (state1, bout1) => match preparedMessageFor (transactionBenv.withState state1) bout1 tx1 1 with | .ok msg2 => match processMessage msg2 with | .ok raw2 => raw2.getTransVal txTarget key == 42 | _ => false | _ => false | _ => false) = true := by native_decide\n",
+        "private theorem inheritedTransientMutant : (match firstTransaction with | .ok (res1, bout1) => match preparedTransactionFor res1.state bout1 tx1 1 with | .ok prep2 => match runTopLevelRaw prep2.input with | .ok raw2 => raw2.state.transientValue txTarget key == 42 | _ => false | _ => false | _ => false) = true := by native_decide\n",
     "-- PER-FRAME-CLEAR-MUTANT-CONTROL":
-        "private theorem perFrameClearMutant : (initDevm foreignMsg).getTransVal addressA key = 0 := by native_decide\n",
+        "private theorem perFrameClearMutant : (match enter foreignFrame with | .run r => r.state.transientValue addressA key == 0 | _ => false) = true := by native_decide\n",
 }
 
 # The refutation phrase, not the bare tactic name: any other `native_decide`
@@ -389,6 +389,13 @@ def load_manifest() -> dict:
     return data
 
 
+def owner_namespace(relative_path: str) -> str:
+    parts = pathlib.PurePosixPath(relative_path).parts
+    if len(parts) < 2:
+        fail(f"cannot determine owner namespace for {relative_path}")
+    return ".".join(parts[:-1])
+
+
 def audit_source(data: dict, common_text: str | None = None) -> None:
     common_path = ROOT / data["commonModule"]
     text = read(common_path) if common_text is None else common_text
@@ -403,8 +410,9 @@ def audit_source(data: dict, common_text: str | None = None) -> None:
     if root_imports.count(data["requiredRootImport"]) != 1:
         fail("root import is absent or duplicated")
     actual = legacy_declarations(text)
+    owner_ns = owner_namespace(data["commonModule"])
     full_owned = {name: kind for name, (kind, _) in declarations(text).items()}
-    if full_owned != {f"Blanc.{name}": kind for name, kind in data["owners"]}:
+    if full_owned != {f"{owner_ns}.{name}": kind for name, kind in data["owners"]}:
         fail("public owner set mismatch: namespace-qualified identities drifted")
     expected = {name: kind for name, kind in data["owners"]}
     actual_owned = {name: kind for name, (kind, _) in actual.items()}
@@ -603,7 +611,8 @@ def audit_moves(data: dict) -> None:
     for owner_file, name, kind in data["movedDonors"]:
         owner_text = read(ROOT / owner_file)
         owner_decls = legacy_declarations(owner_text)
-        if declarations(owner_text).get(f"Blanc.{name}", (None,))[0] != kind:
+        donor_ns = owner_namespace(owner_file)
+        if declarations(owner_text).get(f"{donor_ns}.{name}", (None,))[0] != kind:
             fail(f"moved donor {name} absent from {owner_file} at its qualified owner")
         if name not in owner_decls or owner_decls[name][0] != kind:
             fail(f"moved donor {name} absent from {owner_file}")

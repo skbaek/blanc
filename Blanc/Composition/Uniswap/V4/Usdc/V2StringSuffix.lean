@@ -15,7 +15,7 @@ The key checker starts again at the exact return to the caller. -/
 namespace Blanc.V4.Usdc.Upgrade
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.BinaryDispatch Blanc.Lift.Keys
-open Blanc.Lift.SolcStringStore Blanc.Lift.SolcStringDecode Blanc.V4.Headline
+open Blanc.Lift.SolcStringStore Blanc.Lift.SolcStringDecode Blanc.Lift.SolcPush Blanc.V4.Headline
 
 variable {F x : Frame.Run.Node} {c : Cert} {e : Option Frame.Run.Node}
     {t : Tags} {j n : Nat} {f : SFunc}

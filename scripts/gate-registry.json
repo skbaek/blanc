@@ -450,7 +450,7 @@
           "scripts/check-extraction-ownership.py",
           "scripts/execution-settlement-lift-manifest.json",
           "scripts/jaune-exec-relocation-manifest.json",
-          "Blanc/ExecutionSettlement.lean",
+          "Blanc/Lift/GasReach.lean",
           "Blanc.lean"
         ],
         "populations": [
@@ -649,10 +649,13 @@
           "scripts/check-execution-raw-attribution-ownership.py",
           "scripts/execution-raw-attribution-owner-manifest.json",
           "scripts/lean_mutant_batch.py",
-          "Blanc/ExecutionSettlement.lean",
-          "Blanc/ExecutionFrames.lean",
-          "Blanc/ExecutionOccurrence.lean",
-          "Blanc/TransientSettlement.lean",
+          "Blanc/Chain/TransientRestored.lean",
+          "Blanc/Lift/StepFacts.lean",
+          "Blanc/Chain/StaticCallFacts.lean",
+          "Blanc/Chain/MessageTransient.lean",
+          "Blanc/Chain/CodeHistoryRoute.lean",
+          "Blanc/Chain/TransientKept.lean",
+          "Blanc/Lift/CallBoundary.lean",
           "Blanc.lean",
           "lakefile.lean",
           "lake-manifest.json",
@@ -1038,8 +1041,7 @@
       "inputs": {
         "files": [
           "scripts/check-lift-certificates.sh",
-          "Blanc/Lift/Transfer.lean",
-          "Blanc/AbstractStackTransfer.lean"
+          "Blanc/Lift/Transfer.lean"
         ],
         "populations": [
           {
@@ -1263,7 +1265,7 @@
         ],
         "untracked_reads": [
           {
-            "path": "Blanc/TransientSettlement.lean",
+            "path": "Blanc/Chain/TransientRestored.lean",
             "reason": "shared-owner subject for deletion controls; the static prerequisite checks its committed declarations"
           },
           {
@@ -1271,28 +1273,28 @@
             "reason": "root-import subject for the clean baseline; the static prerequisite checks it"
           },
           {
-            "path": "Blanc/ExecutionFrames.lean",
-            "reason": "committed Lean subject of the owner audit, manifest pin or deletion control; the static prerequisite verifies it"
+            "path": "Blanc/Lift/StepFacts.lean",
+            "reason": "committed Lean subject of the moved-donor owner audit or deletion control; the static prerequisite verifies it"
           },
           {
-            "path": "Blanc/ExecutionOccurrence.lean",
-            "reason": "committed Lean subject of the owner audit, manifest pin or deletion control; the static prerequisite verifies it"
+            "path": "Blanc/Chain/StaticCallFacts.lean",
+            "reason": "committed Lean subject of the moved-donor owner audit or deletion control; the static prerequisite verifies it"
           },
           {
-            "path": "Blanc/ExecutionSettlement.lean",
-            "reason": "committed Lean subject of the owner audit, manifest pin or deletion control; the static prerequisite verifies it"
+            "path": "Blanc/Chain/MessageTransient.lean",
+            "reason": "committed Lean subject of the moved-donor owner audit or deletion control; the static prerequisite verifies it"
           },
           {
-            "path": "Blanc/CommonProofs/Walk.lean",
-            "reason": "committed Lean subject of the owner audit, manifest pin or deletion control; the static prerequisite verifies it"
+            "path": "Blanc/Chain/CodeHistoryRoute.lean",
+            "reason": "committed Lean subject of the moved-donor owner audit or deletion control; the static prerequisite verifies it"
           },
           {
-            "path": "Blanc/Ladder.lean",
-            "reason": "committed Lean subject of the owner audit, manifest pin or deletion control; the static prerequisite verifies it"
+            "path": "Blanc/Chain/TransientKept.lean",
+            "reason": "committed Lean subject of the moved-donor owner audit or deletion control; the static prerequisite verifies it"
           },
           {
-            "path": "Blanc/LadderBase.lean",
-            "reason": "committed Lean subject of the owner audit, manifest pin or deletion control; the static prerequisite verifies it"
+            "path": "Blanc/Lift/CallBoundary.lean",
+            "reason": "committed Lean subject of the moved-donor owner audit or deletion control; the static prerequisite verifies it"
           }
         ]
       },

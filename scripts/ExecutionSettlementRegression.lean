@@ -31,6 +31,11 @@ private def rawCommittedDescendantFrames {r : Frame.Running}
       childFrames ++ rawCommittedDescendantFrames next
 termination_by sizeOf run
 
+private def rawWroteAtZero (addr : Address) (raw : Except Fault Frame.Exit) : Prop :=
+  match raw with
+  | .ok (.finished _ s) => (s.world.state.get addr).storage.get 0 = 1
+  | _ => False
+
 /-- Evidence carried by a CREATE frame whose raw execution finished after writing
 storage, while code-deposit settlement failed and rolled it back. -/
 private structure Fixture where
@@ -49,13 +54,13 @@ private structure Fixture where
   hresume : resumeCaller r.context.block.rules frame pending (raw >>= settle frame) = .ok resumed
   next : Frame.Run ⟨pc, r.context, resumed⟩ (.exit out)
   rawCommits : Frame.rawFinished raw = true
-  rawChildWrite :
-    match raw with
-    | .ok (.finished _ s) => (s.world.state.get childRunning.context.recipient).storage.get 0 = 1
-    | _ => False
+  rawChildWrite : rawWroteAtZero childRunning.context.recipient raw
   isCreate : frame.message.kind = .create
   settleResult : (raw >>= settle frame) = .ok settled
   settleError : settled.failed = true
+
+private theorem Fixture.child_wrote (w : Fixture) :
+    rawWroteAtZero w.childRunning.context.recipient w.raw := w.rawChildWrite
 
 private def Fixture.run (w : Fixture) : Frame.Run w.r (.exit w.out) :=
   Frame.Run.callRan w.hstep w.henter w.child w.hresume w.next

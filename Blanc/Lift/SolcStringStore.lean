@@ -25,7 +25,7 @@ structure Tags where
   kClr : Nat
   kClrLoop : Nat
 
-export Blanc.Lift.SolcPush (tag byte)
+open Blanc.Lift.SolcPush (tag byte)
 
 variable (t : Tags)
 

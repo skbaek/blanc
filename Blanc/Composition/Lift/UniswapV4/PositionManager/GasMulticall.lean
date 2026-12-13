@@ -36,7 +36,6 @@ namespace Blanc.Lift.UniswapV4.PositionManager.GasMulticall
 
 open Jaune Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie)
-open Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe (extends_of_inside)
 
 variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
 

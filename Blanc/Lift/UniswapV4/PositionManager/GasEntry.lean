@@ -64,7 +64,7 @@ theorem prologue {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     (by omega) (fun s9 h9 => ?_) (t := 0x22) (c' := 42) (ht := by decide) (hc' := rfl)
   exact k s9 h9
 
-export _root_.Blanc.Lift.GasDispatch (chain_miss chainEnd)
+open _root_.Blanc.Lift.GasDispatch (chain_miss chainEnd)
 
 /-- The position manager's dispatcher checks against its lifted code. -/
 abbrev chainOk := GasDispatch.chainOk code

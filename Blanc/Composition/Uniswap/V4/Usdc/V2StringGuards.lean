@@ -5,7 +5,7 @@ import Blanc.Composition.Uniswap.V4.Usdc.V2StringSuffix
 namespace Blanc.V4.Usdc.Upgrade
 
 open Jaune Blanc.Chain Blanc.Lift
-open Blanc.Lift.SolcStringStore Blanc.Lift.SolcStringDecode Blanc.V4.Headline
+open Blanc.Lift.SolcStringStore Blanc.Lift.SolcStringDecode Blanc.Lift.SolcPush Blanc.V4.Headline
 
 variable {F : Frame.Run.Node} {c : Cert} {n : Nat} {f g : SFunc} {mask : List Bool}
 

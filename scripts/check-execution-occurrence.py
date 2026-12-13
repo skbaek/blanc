@@ -26,48 +26,36 @@ RAW_ATTRIBUTION_OWNERSHIP = (
 EXPECTED = "[true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]"
 DIRECT_CODE_EXPECTED = ""
 
-CANONICAL_DIRECT_CODE = "Blanc.Xinst.step_spawn_codeAddress_eq_currentTarget"
-CANONICAL_DIRECT_CODE_LOCAL = "Xinst.step_spawn_codeAddress_eq_currentTarget"
+CANONICAL_DIRECT_CODE = "Blanc.Chain.spawn_code_at_recipient"
+CANONICAL_DIRECT_CODE_LOCAL = "spawn_code_at_recipient"
+CANONICAL_DIRECT_CODE_DECL = "Chain.spawn_code_at_recipient"
 RETIRED_DIRECT_CODE = "Blanc.Weth10.xinst_spawn_direct"
-CANONICAL_OWNER_MODULE = "Blanc/CommonProofs/Messages.lean"
+CANONICAL_OWNER_MODULE = "Blanc/Chain/CodeHistoryRoute.lean"
 
-# UNADOPTED PROPOSAL (pending WSL protected adoption): the consumer inventory
-# lists the retained direct-code consumers (scripts/release.py prunes the rows of
-# a departing family here and in the manifest), and the two collision tuples
-# plus six Jaune export commands below are new exact authority exceptions.
-# They are double-pinned here so a manifest-only edit cannot grow them.
+# Consumer inventory for the canonical direct-code theorem, plus zero
+# collision or export exceptions across the live corpus.
 EXPECTED_REQUIRED_CONSUMERS = [
+    {"module": "Blanc/Chain/CodeHistoryVisits.lean", "references": 1},
+    {"module": "Blanc/Chain/DelegateRouted.lean", "references": 1},
+    {"module": "Blanc/Composition/Uniswap/V4/Usdc/BookDispatch.lean", "references": 1},
+    {"module": "Blanc/Composition/Uniswap/V4/Usdc/PaymentSite.lean", "references": 1},
+    {"module": "Blanc/Composition/Uniswap/V4/Usdc/ProxyCarry.lean", "references": 1},
+    {"module": "Blanc/Composition/Uniswap/V4/Usdc/TraceAtProxy.lean", "references": 1},
+    {"module": "Blanc/Composition/Uniswap/V4/Usdc/TraceOpenSite.lean", "references": 1},
+    {"module": "Blanc/Composition/Uniswap/V4/Usdc/TraceRoute.lean", "references": 1},
+    {"module": "Blanc/Composition/Uniswap/V4/Usdc/UpgraderDeath.lean", "references": 1},
+    {"module": "Blanc/Uniswap/V4/Proof/FeeAccrualCallBooks.lean", "references": 1},
+    {"module": "Blanc/Uniswap/V4/Proof/HistoricalBurnStatic.lean", "references": 1},
+    {"module": "Blanc/Uniswap/V4/Proof/IntegrityCodeHeldCalls.lean", "references": 2},
+    {"module": "Blanc/Uniswap/V4/Proof/ManagerRejectsValidation.lean", "references": 1},
+    {"module": "Blanc/Uniswap/V4/Proof/SelfTransferQuiet.lean", "references": 1},
 ]
-EXPECTED_LEGITIMATE_COLLISIONS = [
-    {
-        "module": "Blanc/CommonProofs/Messages.lean",
-        "declaration": "Blanc.ProcessMessage.rollback_of_error",
-        "kind": "theorem",
-    },
-    {
-        "module": "Blanc/DelegatecallEnvelope.lean",
-        "declaration": "Blanc.DelegatedChildCertificate.rollback_of_error",
-        "kind": "theorem",
-    },
-]
-EXPECTED_LEGITIMATE_EXPORT_COMMANDS = [
-    {"module": "Blanc/ExecutionCellProvenance.lean",
-     "command": "export Jaune.Exec (Deriv)"},
-    {"module": "Blanc/ExecutionCellProvenance.lean",
-     "command": "export Jaune.Exec.Deriv (ParentStep ParentPrefix)"},
-    {"module": "Blanc/ExecutionOccurrence.lean",
-     "command": "export Jaune.Exec (Deriv)"},
-    {"module": "Blanc/ExecutionOccurrence.lean",
-     "command": "export Jaune.Exec.Deriv (ParentStep ParentPrefix)"},
-    {"module": "Blanc/ExecutionSettlement.lean",
-     "command": "export Jaune.Frame (settlementCommits raw_commits_of_settlementCommits)"},
-    {"module": "Blanc/ExecutionSettlement.lean",
-     "command": "export Jaune.Exec (committedFrames descendantFrames)"},
-]
+EXPECTED_LEGITIMATE_COLLISIONS = []
+EXPECTED_LEGITIMATE_EXPORT_COMMANDS = []
 
 DIRECT_CODE_REQUIRED_POSITIVE_THEOREMS = {
-    "Blanc.ExecutionOccurrenceControls.call_direct_codeAddress_control",
-    "Blanc.ExecutionOccurrenceControls.staticcall_direct_codeAddress_control",
+    "Blanc.ExecutionOccurrenceControls.call_direct_code_control",
+    "Blanc.ExecutionOccurrenceControls.staticcall_direct_code_control",
     "Blanc.ExecutionOccurrenceControls.create_empty_target_control",
     "Blanc.ExecutionOccurrenceControls.create2_empty_target_control",
     "Blanc.ExecutionOccurrenceControls.callcode_same_target_control",
@@ -78,26 +66,23 @@ DIRECT_CODE_REQUIRED_POSITIVE_THEOREMS = {
 DIRECT_CODE_MUTANTS = {
     "-- DIRECT-CODE-HCODE-MUTANT-CONTROL": (r"""
 private theorem directCodeHcodePremiseDeletedMutant
-    {sevm : Sevm} {devm : Devm} {frame : Frame} {resume : Resume}
-    (hs : Xinst.step sevm devm .create = .spawn frame resume)
-    (_hne : sevm.currentTarget ≠ frame.inner.currentTarget) :
-    frame.inner.codeAddress = some frame.inner.currentTarget := by
-  have boundary := create_empty_target_control hs
+    {r : Frame.Running} {frame : Frame} {pending : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn frame pending pc))
+    (hop : r.getOp = some (.next (.message .create))) :
+    frame.message.codeAddress = some frame.message.context.recipient := by
+  have boundary := create_empty_target_control hs hop
   rw [boundary.2]
   rfl
 """, ("Tactic `rfl` failed", "none = some")),
     "-- DIRECT-CODE-HFOREIGN-MUTANT-CONTROL": (r"""
-private theorem directCodeHforeignPremiseDeletedMutant
-    : Xinst.step dynamicSevm callcodePre .callcode =
-          .spawn callcodeFrame callcodeResume ∧
-        callcodePre.getCode callcodeFrame.inner.currentTarget ≠ .empty ∧
-        callcodeFrame.inner.codeAddress =
-          some callcodeFrame.inner.currentTarget := by
+private theorem directCodeHforeignPremiseDeletedMutant :
+    step callcodeRun = .ok (.spawn callcodeFrame callcodePending callcodePc) ∧
+      (callcodeRun.state.world.state.getCode callcodeFrame.message.context.recipient).size ≠ 0 ∧
+      callcodeFrame.message.codeAddress = some callcodeFrame.message.context.recipient := by
   refine ⟨callcode_spawn, callcode_same_target_control.2.2.1, ?_⟩
-  rw [callcode_same_target_control.2.2.2.1,
-    callcode_same_target_control.2.1]
+  rw [callcode_same_target_control.2.2.2.1, callcode_same_target_control.2.1]
   rfl
-""", ("Tactic `rfl` failed", "some dynamicSevm.currentTarget")),
+""", ("Tactic `rfl` failed", "some callcodeRun.context.recipient")),
 }
 
 REQUIRED_POSITIVE_THEOREMS = {
@@ -125,181 +110,114 @@ REQUIRED_POSITIVE_THEOREMS = {
 MUTANTS = {
     "-- TERMINAL-ERROR-MUTANT-CONTROL": r"""
 private theorem terminalSuccessOnlyMutant (w : TerminalFixture) :
-    w.occurrence.stepResult.isOk = true := by
+    Frame.rawFinished (.ok w.halt) = true := by
   rfl
 """,
     "-- RAW-ERROR-PRUNE-MUTANT-CONTROL": r"""
 private theorem rawErrorPruneMutant (w : TerminalFixture) :
-    (Exec.rawNodes w.run).isEmpty = true := by
+    (Frame.Run.rawNodes w.run).isEmpty = true := by
   rfl
 """,
     "-- RAW-BYTE-SCAN-MUTANT-CONTROL": r"""
-private theorem rawByteScanMutant : payloadHasSourceSstore = true := by
-  decide
+private theorem rawByteScanMutant : payloadHasSstoreOnExecutedPcs = true := by
+  native_decide
 """,
     "-- FIRST-WRITER-MUTANT-CONTROL": r"""
 private theorem firstWriterMutant (fixture : HistoryFixture) :
-    ∃ write : Exec.SuccessfulSstoreOccurrence
-        (⟨0, historySevm, historyPre, fixture.out, fixture.run⟩ : Exec.Deriv),
-      write.Retained ∧ write.storageOwner = historySevm.currentTarget ∧
-      write.key = 0 ∧ write.value = 7 ∧
-      write.occurrence.node.pc = 4 ∧ write.IsLastRetained := by
-  rcases history_lastWriter fixture with
-    ⟨write, retained, owner, key, value, pc, last⟩
-  exact ⟨write, retained, owner, key, value, pc, last⟩
+    historyFinalSlot0 = 7 := by
+  exact (history_publicLastWriter fixture).1
 """,
     "-- IDENTITY-MUTANT-CONTROL": r"""
 private theorem identityWeakenedMutant
-    {frame : Exec.Frame} {program : Prog} {storage codeAddress other : Adr}
-    (exact : Blanc.Exec.Frame.exactInvocation program storage codeAddress frame) :
-    Blanc.Exec.Frame.exactInvocation program other codeAddress frame := by
+    {code : ByteArray} {storage codeOrigin other : Address} {n : Frame.Run.Node}
+    (exact : ExactInvocation code storage codeOrigin n) :
+    ExactInvocation code other codeOrigin n := by
   exact exact
 """,
     "-- CODE-IDENTITY-MUTANT-CONTROL": r"""
 private theorem codeIdentityWeakenedMutant
-    {frame : Exec.Frame} {program : Prog} {storage codeAddress other : Adr}
-    (exact : Blanc.Exec.Frame.exactInvocation program storage codeAddress frame) :
-    Blanc.Exec.Frame.exactInvocation program storage other frame := by
+    {code : ByteArray} {storage codeOrigin other : Address} {n : Frame.Run.Node}
+    (exact : ExactInvocation code storage codeOrigin n) :
+    ExactInvocation code storage other n := by
   exact exact
 """,
     "-- COMMITMENT-FILTERED-RAW-CHILD-MUTANT-CONTROL": r"""
-private theorem commitmentFilteredRawChildMutant (w : CaughtCallFixture) :
-    Exec.rawFrameRoots w.call.run =
-      w.call.root :: Exec.rawFrameDescendants w.call.next := by
+private theorem commitmentFilteredRawChildMutant (w : RawChildAttribution.CaughtFixture) :
+    Frame.Run.frames w.call.run = w.call.root :: ranNodes w.call.next := by
   rfl
 """,
     "-- UNCONDITIONAL-MAIN-CURSOR-OOG-MUTANT-CONTROL": r"""
-private theorem unconditionalMainCursorAfterEntryOogMutant
-    (w : EntryOogFixture) :
-    (Exec.rawNodes w.run).map (fun node => node.pc) = [0, 1] := by
+private theorem unconditionalMainCursorAfterEntryOogMutant (w : EntryOogFixture) :
+    (Frame.Run.rawNodes w.run).map (fun node => node.start.pc) = [0, 1] := by
   rfl
 """,
     "-- CHILD-CONTINUATION-ORDER-MUTANT-CONTROL": r"""
 private theorem childContinuationOrderReversalMutant (w : CallFixture) :
-    Exec.rawFrameRoots w.run =
-      w.root ::
-        (Exec.rawFrameDescendants w.next ++ Exec.rawFrameRoots w.child) := by
+    Frame.Run.frames w.run =
+      w.root :: (ranNodes w.next ++ w.childRoot :: ranNodes w.child) := by
   rfl
 """,
     "-- DUPLICATE-CHILD-ROOT-MUTANT-CONTROL": r"""
 private theorem duplicateChildRootConstructionMutant (w : CallFixture) :
-    Exec.rawFrameRoots w.run =
-      w.root ::
-        (Exec.rawFrameRoots w.child ++ Exec.rawFrameRoots w.child ++
-          Exec.rawFrameDescendants w.next) := by
+    Frame.Run.frames w.run =
+      w.root :: (w.childRoot :: w.childRoot :: (ranNodes w.child ++ ranNodes w.next)) := by
   rfl
 """,
     "-- CONTINUATION-AS-FRAME-MUTANT-CONTROL": r"""
 private theorem continuationAsFrameMutant (w : CallFixture) :
-    Exec.rawFrameRoots w.run =
-      w.root :: (Exec.rawFrameRoots w.child ++ Exec.rawFrameRoots w.next) := by
+    Frame.Run.frames w.run =
+      w.root :: (w.childRoot :: ranNodes w.child ++ Frame.Run.frames w.next) := by
   rfl
 """,
     "-- COMMIT-REQUIRED-ATTRIBUTION-MUTANT-CONTROL": r"""
-private theorem commitRequiredAttributionMutant (w : TerminalSourceFixture) :
-    sourceProgram.acceptsSstoreSite ⟨0, []⟩
-        w.occurrence.node.pc = true ∧
-      Execution.commits (.error w.err) = true := by
-  exact ⟨w.exactAttribution.2.2, rfl⟩
+private theorem commitRequiredAttributionMutant (w : TerminalFixture) :
+    Frame.Run.rawNodes w.run = [w.root] ∧ Frame.rawFinished (.ok w.halt) = true := by
+  exact terminalError_occurs w
 """,
     "-- CHILD-AS-PARENT-IDENTITY-MUTANT-CONTROL": r"""
-private theorem childAsParentIdentityMutant
-    (w : RawChildAttribution.CaughtFixture) :
-    Blanc.Exec.Deriv.exactInvocation RawChildAttribution.caughtProgram
-      RawChildAttribution.callTarget RawChildAttribution.callTarget w.call.root := by
-  exact w.call.childExact RawChildAttribution.caughtProgram w.compiled
+private theorem childAsParentIdentityMutant (w : RawChildAttribution.CaughtFixture) :
+    ExactInvocation w.childCode addressB addressB w.call.root := by
+  exact w.childExact
 """,
     "-- MISSING-PARENT-PREFIX-MUTANT-CONTROL": r"""
-private theorem missingParentPrefixMutant
-    (w : RawChildAttribution.CaughtFixture) :
-    ∃ occurrence : Exec.NinstOccurrence w.call.root,
-      occurrence.instruction = .reg .sstore ∧
-      Exec.Deriv.ParentPrefix w.call.root occurrence.node := by
-  rcases w.control with
-    ⟨selected, exact, occurrence, instruction, sameFrame, pc, accepted⟩
-  exact ⟨occurrence, instruction, sameFrame⟩
+private theorem missingParentPrefixMutant (w : RawChildAttribution.CaughtFixture) :
+    ParentPrefix w.call.root w.call.childRoot := by
+  exact w.control
 """,
     "-- CHRONOLOGY-REJECTED-BRANCH-MUTANT-CONTROL": r"""
-private theorem chronologyRejectedBranchMutant :
-    ∃ w : Chronology.Fixture Chronology.branchEqProgram
-        Chronology.branchEqCode Chronology.branchEqPre,
-      ∃ mainCursor : Exec.Deriv.SourceCursor w.root
-          Chronology.branchEqProgram ⟨0, []⟩ Chronology.branchEqProgram.main,
-        ∃ rejectedCursor : Exec.Deriv.SourceCursor w.root
-            Chronology.branchEqProgram ⟨0, [.branchRight]⟩
-            (.next (.reg .eq) (.last .revert)),
-          Exec.Deriv.SourceCursor.Chronology
-            mainCursor rejectedCursor w.target := by
-  rcases Chronology.chronology_branch_eq_before_sstore_control with
-    ⟨w, mainCursor, guardCursor, route, chronology, distinct, strict⟩
-  exact ⟨w, mainCursor, guardCursor, chronology⟩
+private theorem chronologyRejectedBranchMutant (w : Chronology.StepChain3) :
+    ∃ rejected : Chronology.SourceCursor w.n0 .rejected,
+      Chronology.CursorChronology w.mainCursor rejected w.n2 := by
+  exact ⟨w.guardCursor, w.chron⟩
 """,
     "-- CHRONOLOGY-ORDER-REVERSAL-MUTANT-CONTROL": r"""
-private theorem chronologyOrderReversalMutant :
-    ∃ w : Chronology.Fixture Chronology.branchEqProgram
-        Chronology.branchEqCode Chronology.branchEqPre,
-      ∃ mainCursor : Exec.Deriv.SourceCursor w.root
-          Chronology.branchEqProgram ⟨0, []⟩ Chronology.branchEqProgram.main,
-        ∃ guardCursor : Exec.Deriv.SourceCursor w.root
-            Chronology.branchEqProgram ⟨0, [.branchLeft]⟩
-            (.next (.reg .eq) (.next (.reg .sstore) (.last .stop))),
-          Exec.Deriv.lt guardCursor.node w.target := by
-  rcases Chronology.chronology_branch_eq_before_sstore_control with
-    ⟨w, mainCursor, guardCursor, route, chronology, distinct, strict⟩
-  exact ⟨w, mainCursor, guardCursor, strict⟩
+private theorem chronologyOrderReversalMutant (w : Chronology.StepChain3) :
+    StrictBefore w.n2 w.guardCursor.node := by
+  exact (Chronology.chronology_branch_eq_before_sstore_control w).2.2
 """,
     "-- CHRONOLOGY-MISSING-INITIAL-PREFIX-MUTANT-CONTROL": r"""
-private theorem chronologyMissingInitialPrefixMutant :
-    ∃ w : Chronology.Fixture Chronology.branchEqProgram
-        Chronology.branchEqCode Chronology.branchEqPre,
-      ∃ mainCursor : Exec.Deriv.SourceCursor w.root
-          Chronology.branchEqProgram ⟨0, []⟩ Chronology.branchEqProgram.main,
-        ∃ guardCursor : Exec.Deriv.SourceCursor w.root
-            Chronology.branchEqProgram ⟨0, [.branchLeft]⟩
-            (.next (.reg .eq) (.next (.reg .sstore) (.last .stop))),
-          Exec.Deriv.SourceCursor.Chronology
-            mainCursor guardCursor w.target := by
-  rcases Chronology.chronology_branch_eq_before_sstore_control with
-    ⟨w, mainCursor, guardCursor, route, chronology, distinct, strict⟩
-  exact ⟨w, mainCursor, guardCursor,
-    ⟨.refl guardCursor.node, chronology.cursorToTarget⟩⟩
+private theorem chronologyMissingInitialPrefixMutant (w : Chronology.StepChain3) :
+    Chronology.CursorChronology w.mainCursor w.guardCursor w.n2 := by
+  exact ⟨.refl w.guardCursor.node, w.chron.cursorToTarget⟩
 """,
     "-- CHRONOLOGY-MISSING-TARGET-PREFIX-MUTANT-CONTROL": r"""
-private theorem chronologyMissingTargetPrefixMutant :
-    ∃ w : Chronology.Fixture Chronology.branchEqProgram
-        Chronology.branchEqCode Chronology.branchEqPre,
-      ∃ mainCursor : Exec.Deriv.SourceCursor w.root
-          Chronology.branchEqProgram ⟨0, []⟩ Chronology.branchEqProgram.main,
-        ∃ guardCursor : Exec.Deriv.SourceCursor w.root
-            Chronology.branchEqProgram ⟨0, [.branchLeft]⟩
-            (.next (.reg .eq) (.next (.reg .sstore) (.last .stop))),
-          Exec.Deriv.SourceCursor.Chronology
-            mainCursor guardCursor w.target := by
-  rcases Chronology.chronology_branch_eq_before_sstore_control with
-    ⟨w, mainCursor, guardCursor, route, chronology, distinct, strict⟩
-  exact ⟨w, mainCursor, guardCursor,
-    ⟨chronology.initialToCursor, .refl guardCursor.node⟩⟩
+private theorem chronologyMissingTargetPrefixMutant (w : Chronology.StepChain3) :
+    Chronology.CursorChronology w.mainCursor w.guardCursor w.n2 := by
+  exact ⟨w.chron.initialToCursor, .refl w.guardCursor.node⟩
 """,
     "-- CHRONOLOGY-SYNTAX-ONLY-MUTANT-CONTROL": r"""
 private theorem chronologySyntaxOnlyMutant
-    {root : Exec.Deriv} {program : Prog}
-    {leftPath rightPath : Prog.SourcePath} {leftSource rightSource : Func}
-    (left : Exec.Deriv.SourceCursor root program leftPath leftSource)
-    (right : Exec.Deriv.SourceCursor root program rightPath rightSource)
-    (_sourcePathOnly : leftPath.steps.isPrefixOf rightPath.steps = true)
-    (samePc : left.pc = right.pc) :
-    Exec.Deriv.ParentPrefix left.node right.node := by
+    {root : Frame.Run.Node} {t1 t2 : Chronology.BranchTag}
+    (left : Chronology.SourceCursor root t1) (right : Chronology.SourceCursor root t2)
+    (samePc : left.node.start.pc = right.node.start.pc) :
+    ParentPrefix left.node right.node := by
   cases samePc
   exact .refl left.node
 """,
     "-- CHRONOLOGY-COMMIT-REQUIRED-MUTANT-CONTROL": r"""
-private theorem chronologyCommitRequiredMutant :
-    ∃ w : Chronology.Fixture Chronology.errorChronologyProgram
-        Chronology.errorChronologyCode Chronology.errorChronologyPre,
-      Execution.commits w.out = true := by
-  rcases Chronology.chronology_error_suffix_control with
-    ⟨w, mainCursor, route, chronology, distinct, strict, notCommitted⟩
-  exact ⟨w, notCommitted⟩
+private theorem chronologyCommitRequiredMutant (w : Chronology.ErrorSuffixFixture) :
+    Frame.rawFinished w.chain.n0.exit = true := by
+  exact (Chronology.chronology_error_suffix_control w).2
 """,
 }
 
@@ -307,7 +225,7 @@ MUTANT_DIAGNOSTICS = {
     "-- TERMINAL-ERROR-MUTANT-CONTROL": ("Tactic `rfl` failed",),
     "-- RAW-ERROR-PRUNE-MUTANT-CONTROL": ("Tactic `rfl` failed",),
     "-- RAW-BYTE-SCAN-MUTANT-CONTROL":
-        ("Tactic `decide` proved that the proposition",),
+        ("Tactic `native_decide` evaluated that the proposition",),
     "-- FIRST-WRITER-MUTANT-CONTROL":
         ("Application type mismatch", "Type mismatch"),
     "-- IDENTITY-MUTANT-CONTROL":
@@ -325,7 +243,7 @@ MUTANT_DIAGNOSTICS = {
     "-- CONTINUATION-AS-FRAME-MUTANT-CONTROL":
         ("Tactic `rfl` failed",),
     "-- COMMIT-REQUIRED-ATTRIBUTION-MUTANT-CONTROL":
-        ("Application type mismatch",),
+        ("Application type mismatch", "Type mismatch"),
     "-- CHILD-AS-PARENT-IDENTITY-MUTANT-CONTROL":
         ("Application type mismatch", "Type mismatch"),
     "-- MISSING-PARENT-PREFIX-MUTANT-CONTROL":
@@ -339,7 +257,7 @@ MUTANT_DIAGNOSTICS = {
     "-- CHRONOLOGY-MISSING-TARGET-PREFIX-MUTANT-CONTROL":
         ("Application type mismatch", "Type mismatch"),
     "-- CHRONOLOGY-SYNTAX-ONLY-MUTANT-CONTROL":
-        ("Dependent elimination failed",),
+        ("Dependent elimination failed", "failed to generalize", "Type mismatch"),
     "-- CHRONOLOGY-COMMIT-REQUIRED-MUTANT-CONTROL":
         ("Application type mismatch", "Type mismatch"),
 }
@@ -735,8 +653,8 @@ def direct_code_statement_copies(
     `exempt` are skipped, never a whole file.
     """
     required = (
-        "Xinst.step", "= .spawn", "currentTarget ≠", ".getCode",
-        "≠ .empty", ".codeAddress = some", ".inner.currentTarget",
+        "step r = .ok (.spawn", "stateGas = none", "context.recipient =",
+        ".size ≠ 0", ".getCode", "isValidDelegation", "context.code =",
     )
     found: list[tuple[pathlib.Path, str, int]] = []
     for path in paths:
@@ -1050,7 +968,7 @@ def check_direct_code_fixture(ownership, *, semantic: bool,
         first_pin = pins[0]
         short = first_pin["declaration"].rsplit(".", 1)[-1]
         header_mutant = source.replace(
-            "directCallPre.getCode callFrame.inner.currentTarget ≠ .empty",
+            "(directCallRun.state.world.state.getCode callFrame.message.context.recipient).size ≠ 0",
             "True",
             1,
         )
@@ -1189,10 +1107,10 @@ def main(argv: list[str]) -> int:
     if len({row["declaration"] for row in mappings}) != len(mappings):
         return fail("occurrence move declarations must be unique")
     canonical_mapping = {
-        "declaration": CANONICAL_DIRECT_CODE_LOCAL,
+        "declaration": CANONICAL_DIRECT_CODE_DECL,
         "kind": "theorem",
         "donorModule": "Blanc/Weth10HolderFlowEthExec.lean",
-        "commonModule": "Blanc/CommonProofs/Messages.lean",
+        "commonModule": CANONICAL_OWNER_MODULE,
     }
     if mappings.count(canonical_mapping) != 1:
         return fail("canonical direct-code move row is absent or drifted")
@@ -1307,7 +1225,8 @@ def main(argv: list[str]) -> int:
         common_declarations = checked_declaration_dict(ownership, common_path)
         if common_declarations.get(fqn, (None,))[0] != row["kind"]:
             return fail(f"common owner missing or wrong-kind `{fqn}`")
-        token = f'{row["kind"]} {row["declaration"]}'
+        local_decl = row["declaration"].rsplit(".", 1)[-1]
+        token = f'{row["kind"]} {local_decl}'
         common = common_path.read_text(encoding="utf-8")
         if token not in common or token in common.replace(
             token, f'{row["kind"]} removed_owner', 1
@@ -1339,7 +1258,7 @@ def main(argv: list[str]) -> int:
         command_controls: list[tuple[pathlib.Path, str]] = []
         wrapped_alias_path = temp_root / "DonorWrappedAlias.lean"
         wrapped_alias_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             "namespace Blanc.Weth10\n"
             "set_option linter.unusedVariables false in\n"
             f"alias occurrenceWrappedLegacy := {first_fqn}\n"
@@ -1355,7 +1274,7 @@ def main(argv: list[str]) -> int:
 
         alias_path = temp_root / "DonorAlias.lean"
         alias_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             "namespace Blanc.Weth10\n"
             "@[deprecated] public alias occurrenceLegacy :=\n"
             f"  {first_fqn}\n"
@@ -1371,7 +1290,7 @@ def main(argv: list[str]) -> int:
 
         relative_alias_path = temp_root / "DonorRelativeAlias.lean"
         relative_alias_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             "namespace Blanc\n"
             "namespace Weth10\n"
             "alias occurrenceRelativeLegacy :=\n"
@@ -1392,7 +1311,7 @@ def main(argv: list[str]) -> int:
 
         root_alias_path = temp_root / "DonorRootAlias.lean"
         root_alias_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             "namespace Blanc.Weth10\n"
             "alias occurrenceRootLegacy :=\n"
             f"  _root_.{first_fqn}\n"
@@ -1408,7 +1327,7 @@ def main(argv: list[str]) -> int:
 
         export_path = temp_root / "DonorExport.lean"
         export_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             "namespace Blanc.Weth10\n"
             f"export {export_namespace} ({export_item})\n"
             "end Blanc.Weth10\n",
@@ -1423,7 +1342,7 @@ def main(argv: list[str]) -> int:
 
         relative_export_path = temp_root / "DonorRelativeExport.lean"
         relative_export_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             f"namespace {ancestor}\n"
             "namespace Weth10\n"
             f"export {relative_owner} ({export_item})\n"
@@ -1443,7 +1362,7 @@ def main(argv: list[str]) -> int:
 
         root_export_path = temp_root / "DonorRootExport.lean"
         root_export_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             "namespace Blanc\n"
             "namespace Weth10\n"
             f"export _root_.{export_namespace} ({export_item})\n"
@@ -1462,9 +1381,9 @@ def main(argv: list[str]) -> int:
 
         lido_shadow_path = temp_root / "LidoShadow.lean"
         lido_shadow_path.write_text(
-            "namespace Blanc.LidoCircuitBreaker.ProcessMessage\n"
-            "theorem ok_state_eq_committedPost : True := by trivial\n"
-            "end Blanc.LidoCircuitBreaker.ProcessMessage\n",
+            "namespace Blanc.LidoCircuitBreaker.Chain\n"
+            "theorem settledWorld_of_not_commits : True := by trivial\n"
+            "end Blanc.LidoCircuitBreaker.Chain\n",
             encoding="utf-8",
         )
         lido_shadow_errors = corpus_ownership_errors(
@@ -1475,7 +1394,7 @@ def main(argv: list[str]) -> int:
 
         lido_alias_path = temp_root / "LidoAlias.lean"
         lido_alias_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.Rollback\n"
             "namespace Blanc.LidoCircuitBreaker\n"
             f"alias occurrenceLidoLegacy := {first_fqn}\n"
             "end Blanc.LidoCircuitBreaker\n",
@@ -1496,9 +1415,9 @@ def main(argv: list[str]) -> int:
 
         canonical_shadow_path = temp_root / "CanonicalDirectCodeShadow.lean"
         canonical_shadow_path.write_text(
-            "namespace Blanc.LidoCircuitBreaker.Xinst\n"
-            "theorem step_spawn_codeAddress_eq_currentTarget : True := by trivial\n"
-            "end Blanc.LidoCircuitBreaker.Xinst\n",
+            "namespace Blanc.LidoCircuitBreaker.Chain\n"
+            "theorem spawn_code_at_recipient : True := by trivial\n"
+            "end Blanc.LidoCircuitBreaker.Chain\n",
             encoding="utf-8",
         )
         canonical_shadow_errors = corpus_ownership_errors(
@@ -1526,11 +1445,11 @@ def main(argv: list[str]) -> int:
 
         canonical_alias_path = temp_root / "CanonicalDirectCodeAlias.lean"
         canonical_alias_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
-            "namespace Blanc.Weth10.Xinst\n"
-            "alias step_spawn_codeAddress_eq_currentTarget :=\n"
+            "import Blanc.Chain.CodeHistoryRoute\n"
+            "namespace Blanc.Weth10.Chain\n"
+            "alias spawn_code_at_recipient :=\n"
             f"  {CANONICAL_DIRECT_CODE}\n"
-            "end Blanc.Weth10.Xinst\n",
+            "end Blanc.Weth10.Chain\n",
             encoding="utf-8",
         )
         canonical_alias_errors = corpus_ownership_errors(
@@ -1542,7 +1461,7 @@ def main(argv: list[str]) -> int:
 
         retired_alias_path = temp_root / "RetiredDirectCodeAlias.lean"
         retired_alias_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.CodeHistoryRoute\n"
             "namespace Blanc.Weth10\n"
             f"alias xinst_spawn_direct := {CANONICAL_DIRECT_CODE}\n"
             "end Blanc.Weth10\n",
@@ -1557,9 +1476,9 @@ def main(argv: list[str]) -> int:
 
         canonical_export_path = temp_root / "CanonicalDirectCodeExport.lean"
         canonical_export_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.CodeHistoryRoute\n"
             "namespace Blanc.Weth10\n"
-            "export Blanc.Xinst (step_spawn_codeAddress_eq_currentTarget)\n"
+            "export Blanc.Chain (spawn_code_at_recipient)\n"
             "end Blanc.Weth10\n",
             encoding="utf-8",
         )
@@ -1570,21 +1489,23 @@ def main(argv: list[str]) -> int:
             return fail("canonical direct-code export control failed")
         command_controls.append((canonical_export_path, "canonical direct-code export"))
 
+        prop_header = (
+            "    {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}\n"
+            "    {a : Address} {code : ByteArray} (hs : step r = .ok (.spawn f p pc))\n"
+            "    (hn : r.context.block.rules.stateGas = none) (ha : f.message.context.recipient = a)\n"
+            "    (hsize : code.size ≠ 0) (hc : r.state.world.state.getCode a = code)\n"
+            "    (hnd : ¬ isValidDelegation code)\n"
+            "    (hcall : r.context.recipient = a → r.getOp ≠ some (.next (.message .callcode)))\n"
+            "    (hdelegate : r.context.recipient = a → r.getOp ≠ some (.next (.message .delegatecall))) :\n"
+            "    f.message.context.code = code :=\n"
+            f"  {CANONICAL_DIRECT_CODE} hs hn ha hsize hc hnd hcall hdelegate\n"
+        )
         renamed_copy_path = temp_root / "RenamedDirectCodeCopy.lean"
         renamed_copy_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.CodeHistoryRoute\n"
             "namespace Blanc.LidoCircuitBreaker\n"
-            "open Jaune Blanc\n"
-            "@[simp] theorem unrelatedSpawnInvariant\n"
-            "    {sevm : Sevm} {devm : Devm} {x : Xinst}\n"
-            "    {f : Frame} {rsm : Resume}\n"
-            "    (hs : Xinst.step sevm devm x = .spawn f rsm)\n"
-            "    (hne : sevm.currentTarget ≠ f.inner.currentTarget)\n"
-            "    (hcode : devm.getCode f.inner.currentTarget ≠ .empty)\n"
-            "    (hnodel : getDelegatedCodeAddress\n"
-            "      (devm.getCode f.inner.currentTarget) = none) :\n"
-            "    f.inner.codeAddress = some f.inner.currentTarget :=\n"
-            f"  {CANONICAL_DIRECT_CODE} hs hne hcode hnodel\n"
+            "open Jaune Blanc.Chain\n"
+            "@[simp] theorem unrelatedSpawnInvariant\n" + prop_header +
             "end Blanc.LidoCircuitBreaker\n",
             encoding="utf-8",
         )
@@ -1596,20 +1517,10 @@ def main(argv: list[str]) -> int:
             return fail("renamed direct-code proposition-copy control failed")
         command_controls.append((renamed_copy_path, "renamed direct-code copy"))
 
-        prop_header = (
-            "    {sevm : Sevm} {devm : Devm} {x : Xinst}\n"
-            "    {f : Frame} {rsm : Resume}\n"
-            "    (hs : Xinst.step sevm devm x = .spawn f rsm)\n"
-            "    (hne : sevm.currentTarget ≠ f.inner.currentTarget)\n"
-            "    (hcode : devm.getCode f.inner.currentTarget ≠ .empty)\n"
-            "    (hnodel : getDelegatedCodeAddress\n"
-            "      (devm.getCode f.inner.currentTarget) = none) :\n"
-            "    f.inner.codeAddress = some f.inner.currentTarget :=\n"
-            f"  {CANONICAL_DIRECT_CODE} hs hne hcode hnodel\n"
-        )
         copies_forms_path = temp_root / "DirectCodeCopiesForms.lean"
         copies_forms_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.CodeHistoryRoute\n"
+            "open Jaune\n"
             "namespace Blanc.OccurrenceControl\n"
             "theorem plainCopy\n" + prop_header +
             "end Blanc.OccurrenceControl\n"
@@ -1644,13 +1555,14 @@ def main(argv: list[str]) -> int:
 
         canonical_module_path = temp_root / "CanonicalModuleCopy.lean"
         canonical_module_path.write_text(
-            "import Blanc.CommonProofs.Messages\n"
-            "namespace Blanc\n"
+            "import Blanc.Chain.CodeHistoryRoute\n"
+            "open Jaune\n"
+            "namespace Blanc.Chain\n"
             f"theorem {CANONICAL_DIRECT_CODE_LOCAL}\n" + prop_header +
-            "theorem Xinst.renamedCopyInsideCanonical\n" + prop_header +
-            "theorem Yinst.step_spawn_codeAddress_eq_currentTarget"
+            "theorem renamedCopyInsideCanonical\n" + prop_header +
+            "theorem Other.spawn_code_at_recipient"
             " : True := by trivial\n"
-            "end Blanc\n",
+            "end Blanc.Chain\n",
             encoding="utf-8",
         )
         canonical_exempt = {
@@ -1663,7 +1575,7 @@ def main(argv: list[str]) -> int:
         except ValueError as exc:
             return fail(f"canonical-module copy control refused: {exc}")
         if [name for _, name, _ in module_copies] != [
-            "Blanc.Xinst.renamedCopyInsideCanonical"
+            "Blanc.Chain.renamedCopyInsideCanonical"
         ]:
             return fail(
                 "rename-copy inside canonical module control failed"
@@ -1680,7 +1592,7 @@ def main(argv: list[str]) -> int:
         lexical_string_path = temp_root / "LexicalStringOnly.lean"
         lexical_string_path.write_text(
             'def occurrenceStringOnly : String := '
-            '"alias export Xinst.step_spawn_codeAddress_eq_currentTarget -- /-"\n'
+            '"alias export spawn_code_at_recipient -- /-"\n'
             "-- alias export\n"
             "theorem occurrenceStringOnlyTheorem : True := by trivial\n",
             encoding="utf-8",
@@ -1697,7 +1609,7 @@ def main(argv: list[str]) -> int:
         no_space_path = temp_root / "NoSpaceShadow.lean"
         no_space_path.write_text(
             "namespace Blanc.OccurrenceControl\n"
-            "theorem step_spawn_codeAddress_eq_currentTarget: True := by trivial\n"
+            "theorem spawn_code_at_recipient: True := by trivial\n"
             "end Blanc.OccurrenceControl\n", encoding="utf-8",
         )
         if not any("basename shadow" in error for error in
@@ -1706,7 +1618,7 @@ def main(argv: list[str]) -> int:
 
         unicode_shadow_path = temp_root / "UnicodeShadow.lean"
         unicode_shadow_path.write_text(
-            "theorem Ω.step_spawn_codeAddress_eq_currentTarget: True := by trivial\n",
+            "theorem Ω.spawn_code_at_recipient: True := by trivial\n",
             encoding="utf-8",
         )
         if not any("basename shadow" in error for error in
@@ -1819,9 +1731,9 @@ def main(argv: list[str]) -> int:
 
         duplicate_owner_path = temp_root / "DuplicateDirectCodeOwner.lean"
         duplicate_owner_path.write_text(
-            "namespace Blanc\n"
-            "theorem Xinst.step_spawn_codeAddress_eq_currentTarget : True := by trivial\n"
-            "end Blanc\n",
+            "namespace Blanc.Chain\n"
+            "theorem spawn_code_at_recipient : True := by trivial\n"
+            "end Blanc.Chain\n",
             encoding="utf-8",
         )
         duplicate_locations = owner_locations(
@@ -1835,11 +1747,9 @@ def main(argv: list[str]) -> int:
         missing_consumer_sources = dict(corpus_sources)
         removal_consumers = required_consumers
         if not required_consumers:
-            # No retained consumer (they left with a released family): plant one,
-            # register it, and remove its reference.
             planted_path = temp_root / "PlantedRequiredConsumer.lean"
             missing_consumer_sources[planted_path] = (
-                "import Blanc.CommonProofs.Messages\n"
+                "import Blanc.Chain.CodeHistoryRoute\n"
                 f"#check {CANONICAL_DIRECT_CODE}\n"
             )
             removal_consumers = [{"module": str(planted_path), "references": 1}]
@@ -1849,7 +1759,7 @@ def main(argv: list[str]) -> int:
         first_consumer_source = missing_consumer_sources[first_consumer]
         changed_consumer = first_consumer_source.replace(
             CANONICAL_DIRECT_CODE_LOCAL,
-            "Xinst.step_spawn_codeAddress_eq_currentTarget_removed",
+            "spawn_code_at_recipient_removed",
             1,
         )
         if changed_consumer == first_consumer_source:
@@ -1862,7 +1772,7 @@ def main(argv: list[str]) -> int:
 
         extra_consumer_path = temp_root / "UnexpectedLidoConsumer.lean"
         extra_consumer_source = (
-            "import Blanc.CommonProofs.Messages\n"
+            "import Blanc.Chain.CodeHistoryRoute\n"
             f"#check {CANONICAL_DIRECT_CODE}\n"
         )
         extra_consumer_path.write_text(extra_consumer_source, encoding="utf-8")
@@ -1885,7 +1795,8 @@ def main(argv: list[str]) -> int:
 
         common_path = ROOT / first["commonModule"]
         common_source = common_path.read_text(encoding="utf-8")
-        token = f'{first["kind"]} {first["declaration"]}'
+        first_local = first["declaration"].rsplit(".", 1)[-1]
+        token = f'{first["kind"]} {first_local}'
         missing_path = temp_root / "CommonMissing.lean"
         missing_path.write_text(
             common_source.replace(token, "theorem removed_owner", 1),
@@ -1895,7 +1806,7 @@ def main(argv: list[str]) -> int:
             return fail("ownership parser common-missing negative control failed")
         wrong_kind_path = temp_root / "CommonWrongKind.lean"
         wrong_kind_path.write_text(
-            common_source.replace(token, f'abbrev {first["declaration"]}', 1),
+            common_source.replace(token, f'abbrev {first_local}', 1),
             encoding="utf-8",
         )
         if ownership.declarations(wrong_kind_path).get(
@@ -1904,7 +1815,7 @@ def main(argv: list[str]) -> int:
             return fail("ownership parser wrong-kind negative control failed")
 
         canonical_common_source = canonical_owner.read_text(encoding="utf-8")
-        canonical_token = f'theorem {canonical_mapping["declaration"]}'
+        canonical_token = f'theorem {CANONICAL_DIRECT_CODE_LOCAL}'
         canonical_missing_path = temp_root / "CanonicalCommonMissing.lean"
         canonical_missing_path.write_text(
             canonical_common_source.replace(
@@ -1918,7 +1829,7 @@ def main(argv: list[str]) -> int:
         canonical_wrong_kind_path = temp_root / "CanonicalCommonWrongKind.lean"
         canonical_wrong_kind_path.write_text(
             canonical_common_source.replace(
-                canonical_token, f'abbrev {canonical_mapping["declaration"]}', 1
+                canonical_token, f'abbrev {CANONICAL_DIRECT_CODE_LOCAL}', 1
             ),
             encoding="utf-8",
         )
@@ -1929,8 +1840,8 @@ def main(argv: list[str]) -> int:
 
         header_mutant_path = temp_root / "CanonicalHeaderMutant.lean"
         header_mutant = canonical_common_source.replace(
-            "(hcode : devm.getCode f.inner.currentTarget ≠ .empty)",
-            "(hcode : True)",
+            "(hsize : code.size ≠ 0)",
+            "(hsize : True)",
             1,
         )
         if header_mutant == canonical_common_source:

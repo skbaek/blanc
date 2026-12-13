@@ -84,7 +84,7 @@ def missed : List (Bytes × Bytes) := GasEntry.missed.take 31
 
 theorem missed_ok : GasEntry.chainOk 0xad0b27fb 0x28 missed = true := by decide +kernel
 
-theorem missed_end : GasEntry.chainEnd 0x28 missed = 0x17c := by decide +kernel
+theorem missed_end : GasDispatch.chainEnd 0x28 missed = 0x17c := by decide +kernel
 
 theorem missed_length : missed.length = 31 := rfl
 
@@ -96,7 +96,7 @@ theorem entry_walk {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     Reach ⟨0, ctx, s⟩ P := by
   refine prologue hc h hcd (by omega) fun s1 h1 => ?_
   refine selector_read hc hf hsel h1 (by omega) fun s2 h2 => ?_
-  refine GasEntry.chain_miss (S := []) hc (by simp only [List.length_nil]; omega) missed 0x28
+  refine GasDispatch.chain_miss (S := []) hc (by simp only [List.length_nil]; omega) missed 0x28
     (42 + 12) s2 missed_ok h2 (by rw [missed_length]; omega) fun s3 h3 => ?_
   rw [missed_end]
   rw [missed_length] at h3
@@ -518,8 +518,6 @@ theorem reach_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc 
   | @ran cr he' =>
     obtain ⟨run⟩ := Frame.Run.nonempty cr
     exact ⟨e, ⟨.callRan hs he' run (by rw [hx]; exact resumed) p⟩, he⟩
-
-export _root_.Blanc.Lift (extends_of_inside)
 
 /-! ### The two writes -/
 
