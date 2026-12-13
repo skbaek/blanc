@@ -1,12 +1,16 @@
 # Uniswap v4: the statements, and where each stands
 
-This directory holds every current statement of the Uniswap v4 goal, one file per subject. It is
-the only place they are stated. The vocabulary they read is in the files beside this directory
-(`Layout.lean`, `Ledger.lean`, `Solvency.lean`, `FeeAccrual.lean`, `RuleBook.lean`,
-`Withdrawal.lean`); proofs are in `Proof/` and `Usdc/`.
+The [PoolManager statements](./) and the
+[statements combining contracts](../../../Composition/Uniswap/V4/Headline/)
+share the namespace `Blanc.V4.Headline`. For each statement below, look for its
+file under the corresponding `Uniswap/V4` directory. Its proofs are in
+`Proof/` and `Usdc/`. The [family pages](../../../../docs/DEPLOYED_BYTECODE_CLAIM_MAP.md)
+link directly to the statements and proofs.
 
-Proof work resumed on 2026-12-10, on WSL, by the user's direction. A proof starts only on a statement
-the user has approved. A proof that a statement change breaks is listed here until it is repaired.
+The table below gives current proof status. Some Lean file headers describe earlier drafts.
+In particular, the transaction headline in `Withdrawal.lean`'s introduction was superseded by
+`v4_withdrawal_pays_headline`. The USDC statements in `TokenTheorems.lean` now have proofs against
+the deployed bytes. The WETH statement remains a draft.
 
 | Statement | File | Standing | Proof |
 |---|---|---|---|
@@ -18,8 +22,9 @@ the user has approved. A proof that a statement change breaks is listed here unt
 | `v4_fees_accrue_undisturbed` | `FeesOwed.lean` | Approved 2026-12-12. From a block-end reading to a later moment, liquidity stays fixed and the intervening credits add to accrued growth while no liquidity call on the position takes effect. | [`v4_fees_accrue_undisturbed_native`](../Proof/FeesAccrueUndisturbedClosed.lean) |
 | `v4_withdraws_headline` | deleted 2026-12-12 (was `WithdrawalTx.lean`) | demoted and deleted by the user's decision of 2026-12-11: the pays form (`v4_withdrawal_pays_headline`, below) is the only transaction-level withdrawal headline. Nothing but its own axiom row and surface check used it; its proof's composition is now the pays proof's. The transaction's definitions (`Lp.withdrawalTx`, `Lp.SendsWith`, `KeptAsReadThroughout`, `CallersApartThroughout`) stay in `WithdrawalTx.lean`. | none (was `v4_withdraws`, `Proof/WithdrawalHeadline.lean`, Blanc 643f8a6af) |
 | `weth_behaves` | `TokenTheorems.lean` | first draft, restated on 2026-12-10 with the token's code as a parameter. **False as first drafted** (second review, point 6). Countercase: WETH's `withdraw` lowers its caller's balance and then pays the caller by a call; the statement does not fix the code at the manager's address, so take that address as the caller and `c` as the paying call. The debit lies in `c.before`, where no use of the token is recorded, and rule 2 fails. **Repaired on 2026-12-10**: it is for a call not made inside a use of WETH (`TriedOutside`). Rule 13 checks: below. Awaits the user's review | none; WETH's code is not in the tree |
-| `usdc_behaves` | `TokenTheorems.lean` | The draft excludes calls inside a use of USDC. It reads the proxy, implementation and SignatureChecker. The scope of attempted calls is under review. | The deployed code is in `Blanc/Lift/Usdc/`. The transaction proof uses the specific run in [AcceptanceFromReads](../Exec/AcceptanceFromReads.lean). The general statement awaits review. |
-| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | The owner requests the withdrawal with an unexpired deadline and achievable minima. The position is ready at entry, including the subscriber word if needed. No manager frame is in progress. | [`v4_withdraws_in_call`](../Proof/WithdrawalCallSubscribed.lean) at `Lp.walkFigure` |
+| `usdc_behaves` | `TokenTheorems.lean` | Approved 2026-12-13 for all callers outside an active USDC frame. At an outside call, only changes retained on return enter the balance rules. A failed call restores the starting balances. Manager calls, removal limits and payment attempts keep their original meaning. | [`usdc_behaves_proved`](../Usdc/Behaves.lean), applied to [transaction 115](../Exec/AcceptanceFromReads.lean) under its history, code, conduct and storage assumptions. |
+| `usdc_sends_keep_usable` | `TokenTheorems.lean` | The restrictions on what the USDC roles send imply usability across the intervening blocks, the transaction prefix and the attempt. | [`usdc_sends_keep_usable_proved`](../Usdc/Behaves.lean) |
+| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | The owner requests the withdrawal with an unexpired deadline and achievable minima. The position is ready at entry. For subscribed positions, the proof derives the subscriber record from history and the call prefix under the deployment order and zero-address conditions. No manager frame is in progress. | [`v4_withdraws_in_call`](../Proof/WithdrawalCallSubscribed.lean) at `Lp.walkFigure` |
 | `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, restated on 2026-12-10 for a reader at a block's end: a transaction to a Safe 1.4.1 that owns the position. The comment on its conduct premise (`SafeSideConduct`) was corrected on 2026-12-10 (second review, point 3): owners who execute no other Safe transaction settle the Safe's own part, not that of an address or operator the Safe approved earlier. The statement's text is unchanged 2026-12-11, D1 (B): widened to the interface's requests (`Ask` deadline/minima/alias; `RecipientFits`, `NotPastIn`, `MinimaMet`); the canonical request is `requestOf_canonical`. **Parked by the user on 2026-12-11**: no longer an outcome or a completion condition of this goal; the draft stays as the starting point of the parked goal `blanc-uniswap-v4-safe-holder-v1`. The holder pass of 2026-12-11 left it unchanged (it still asks `UntouchedInside`). | none; the Safe's code is a parameter |
 | `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | A controller calls `ALMProxy.doCall` for a position the proxy owns. The call uses the deployed runtime at the proxy’s own address (D1, 2026-12-12). The proof derives entry, forwards the exact request and shows that the proxy keeps the withdrawal on return, with or without a subscriber. The gas figure includes the proxy’s work and the 63/64 forwarding rule. | [`v4_withdraws_through_alm_proxy_proved`](../Proof/WithdrawalViaAlmProxy.lean) at `Lp.proxyWalkFigure` |
 | `v4_position_kept_headline` | `Integrity.lean` | The block-end reading includes nonzero tick spacing. From that reading on, the owner’s side keeps the record above its flag byte, lets nobody new act and accepts no permit for this position or for all of the owner’s positions. The zero-caller exclusion starts at the reading. | [`v4_position_kept`](../Proof/IntegrityHeadline.lean) |
@@ -28,6 +33,7 @@ the user has approved. A proof that a statement change breaks is listed here unt
 | `v4_kept_gives_left_alone` | `Conduct.lean` | 2026-12-10 (second review, point 2; the acceptance test "the chain connects"). **Restated on 2026-12-10** (follow-up, point 2 below): integrity's conclusion over the withdrawal's span (`ClosedAndSameThroughout`, the conclusion of `v4_position_kept_throughout`) gives `LeftAloneBefore` and `LeftAloneInside` exactly. It takes no other premise. As first stated it took integrity's premises over the span. **Awaits the user's review** | proved in `Conduct.lean` (`v4_kept_gives_left_alone_proved`): a step of logic, since the conclusion says of each call more than the withdrawal asks |
 | `v4_removes_as_asked_headline` | `IntegrityRemovals.lean` | A successful decrease names the requested pool, range, salt and amount. This result ends at the credit. The payment theorem below accounts for settlement. | [`v4_removes_as_asked_closed`](../Proof/AsAskedOwnersClosed.lean) |
 | `v4_withdrawal_pays_headline` | `WithdrawalPays.lean` | The sole transaction withdrawal headline. From the block-end reading and owner conduct, the signed request succeeds and pays the principal at removal plus the fees from the reading and the intervening growth. The gas figure depends on the landing state. | [`v4_withdrawal_pays`](../Proof/WithdrawalPaysHeadline.lean) at `Lp.walkFigure` |
+| `v4_withdrawal_by_key_headline` | `WithdrawalByKey.lean` | Corollary of payment. A matching key supplies an accepted signature for the fixed request. Conduct and currency premises refer to that run. The result does not establish key custody or transaction inclusion. | [`v4_withdrawal_by_key`](../Proof/WithdrawalByKey.lean) at `Lp.walkFigure` |
 | `v4_adds_as_asked_headline` | `IntegrityAdditions.lean` | A successful mint or increase changes liquidity as requested and respects the maxima including the hook share. Minting uses the empty manager reading at deployment and excludes zero callers since then. Permit2 and settlement are outside this statement. | [`v4_adds_as_asked_owners_closed`](../Proof/AsAskedOwnersClosed.lean) |
 
 The following facts concern the history behind a reading. A single state at the end of a block
@@ -347,7 +353,7 @@ imports rewritten, and has not been elaborated on this branch since. Its imports
 ## The Jaune this branch builds against
 
 The working dependency in `lakefile.lean` and `lake-manifest.json` is
-`24bc10cb51dc5e878aea7cf39bc63a32f04aa4a9`. The earlier changes below explain the port
+`befca9c839b82f72806b5fcb3729a0b42b8634a7`. The earlier changes below explain the port
 through `127729c`.
 
 - `62f4c6f`: the field `message` of `Transaction.Result` and `SystemCall.Result` is `messageResult`.
