@@ -109,7 +109,7 @@ proof files may also check exact sets for named results.
 
 The leaf search checks which theorems have no recorded use under the
 [audit rules](../scripts/GATES.md#leaf-audit). The [checked-in inventory](../scripts/leaf-count.json)
-lists 1974 leaf results (1908 public, 66 private).
+lists 882 leaf results (827 public, 55 private).
 This statistic measures dependency structure. The matrix in section 6
 describes what a holder can conclude.
 

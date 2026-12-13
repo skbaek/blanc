@@ -3,22 +3,21 @@
  "digest": "sha256",
  "verdict": "roots.tsv only; constants.tsv, boundary.tsv and these counts are diagnostic",
  "pin_key": "label (thm:/iff:/eq:/stmt:/uses:/anon); a repeated label gets #<statement digest prefix>",
- "pins": 272,
- "entries": 8468,
+ "pins": 20,
+ "entries": 5040,
  "kinds": {
-  "block": 353,
-  "boundary": 689,
-  "ctor": 618,
-  "def": 5556,
-  "inductive": 353,
-  "pin": 272,
-  "rec": 103,
-  "theorem": 796
+  "block": 181,
+  "boundary": 672,
+  "ctor": 449,
+  "def": 3109,
+  "inductive": 181,
+  "pin": 20,
+  "rec": 80,
+  "theorem": 368
  },
  "hashed_constants": {
-  "blanc": 2417,
-  "jaune": 5006,
-  "local": 3
+  "blanc": 1082,
+  "jaune": 3105
  },
  "boundary_identities": {
   "@toolchain": "leanprover/lean4:v4.35.0",
@@ -26,6 +25,6 @@
   "mathlib": "mathlib@56a005855ea17e0b0958f73ec801ae140b0a1679"
  },
  "fully_hashed_provenance": {
-  "jaune": "jaune@730aae6533a986edcc02910ca33216bf3da37f3f"
+  "jaune": "jaune@befca9c839b82f72806b5fcb3729a0b42b8634a7"
  }
 }
