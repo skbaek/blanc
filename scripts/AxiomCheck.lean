@@ -1,7 +1,6 @@
 import Blanc
 import Blanc.ProofRecipeTactic
 import Blanc.ProofRecipesGenerated
-import Blanc.Lift.WriteSiteLocality
 import AxiomAudit
 
 #union_axioms_of_modules Blanc

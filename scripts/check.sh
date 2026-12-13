@@ -30,9 +30,7 @@
 # close); an unseeded ledger is reported and is not a failure.
 #
 # `Blanc.ProofRecipeTactic` and `Blanc.ProofRecipesGenerated` (deliberately unreachable from
-# Blanc.lean) are built explicitly so the suggestion controls and the union walk can see them, and
-# so are the write-site checker tops that AxiomCheck.lean imports (the explicit `lake build` list
-# below).
+# Blanc.lean) are built explicitly so the suggestion controls and the union walk can see them.
 #
 # Usage: scripts/check.sh [--no-build | --suggestions-only]
 #
@@ -112,12 +110,6 @@ if [ "$BUILD" -eq 1 ]; then
   # suggestion controls and the union walk below need it.
   if ! (cd "$ROOT" && lake build Blanc.ProofRecipeTactic); then
     echo "REGRESSION — axiom audit: proof-recipe leaf build failed"
-    exit 1
-  fi
-  # Keep the write-site checker tops as explicit audit entry targets.
-  # scripts/AxiomCheck.lean also imports them for the union walk.
-  if ! (cd "$ROOT" && lake build Blanc.Lift.WriteSiteLocality); then
-    echo "REGRESSION — axiom audit: write-site checker tops build failed"
     exit 1
   fi
 fi

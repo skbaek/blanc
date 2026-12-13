@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Lean-checked statement pins for the paper-v2 families: Curve 3pool/3Crv,
-# USDC, Vyper V+/V-, and EIP-7002, with the shared execution definitions
-# and exact record constructors their claims use.
+# Check the v4 statement types and their concrete gas and code arguments.
 
 set -u
 
@@ -17,10 +15,8 @@ if ! (cd "$ROOT" && lake env lean scripts/ClaimCheck.lean); then
   exit 1
 fi
 
-# Fork-coverage controls (2026-09-23): the four covered forks keep positive
-# witnesses, mainnet's schedule discharges the schedule premise, Amsterdam is
-# refused, and the covered list is pinned exactly.  Kept out of the audited
-# theorem set, so neither published count moves.
+# Pin both schedules, the Cancun boundary, the frame and history premises,
+# and the Amsterdam exclusions outside the audited library.
 if ! (cd "$ROOT" && lake env lean scripts/CoveredForkControls.lean); then
   echo "REGRESSION — claim statements: the fork-coverage controls changed"
   exit 1
@@ -28,8 +24,8 @@ fi
 
 claim_count="$(grep -Ec '^[[:space:]]*example([[:space:]]|$)' \
   "$ROOT/scripts/ClaimCheck.lean")"
-if [[ "$claim_count" -ne 272 ]]; then
-  echo "REGRESSION — claim inventory: expected 272 pins, found $claim_count"
+if [[ "$claim_count" -ne 20 ]]; then
+  echo "REGRESSION — claim inventory: expected 20 pins, found $claim_count"
   exit 1
 fi
 
