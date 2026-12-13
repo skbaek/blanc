@@ -1,6 +1,7 @@
 import Blanc.Composition.Uniswap.V4.Proof.RulesPrefixMoves
 import Blanc.Chain.NoFault
 import Blanc.Composition.Uniswap.V4.Proof.IntegritySpanLock
+import Blanc.Composition.Uniswap.V4.Proof.SubscriberHistoryCall
 import Blanc.Composition.Uniswap.V4.Proof.WithdrawalCallHeadline
 
 /-!
@@ -61,16 +62,17 @@ theorem did_prefix_head {r m : Frame.Running} (P : Frame.Run.Prefix r m) (ne : r
 none**: the lock carry (`lockCarry`) from the frame the call ran, whose run tried what the call
 tried, over the call's hash list. -/
 theorem outsideCall_noRequest_inCall {hist : History} {freshAt posmFreshAt : Nat}
+    {held : Holding}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
     {execution : TopLevel.Execution} {c : CallTried}
-    (readFor : ReadForCall hist freshAt posmFreshAt)
+    (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c) {G : Frame.Run.Node}
     (facts : FrameEntryFacts G) (stored : G.start.state.world.state.getCode Posm.addr = Posm.code)
     (ours : Lp.Ours G.start.context) (rootOurs : Lp.Ours c.made.call.message.context)
     (inside : c.made.inside = tried G.run) :
     ∀ c' ∈ callsAmong (ownCalls [c.made.attempt]), ¬ Lp.Ours c'.call.message.context →
       Lp.NoRequest c'.call.start → Lp.NoRequest c'.after := by
-  obtain ⟨forks, placed⟩ := readFor
+  obtain ⟨forks, placed, -⟩ := readFor
   have runsSpan := posmCodeRunsIn_callHashed posmDelegatesToSelf forks placed triedIn
   have frm : LockFrm (callHashed landing c) G := by
     refine ⟨facts, stored, ours, fun x member => ?_⟩
@@ -100,7 +102,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     {held : Holding} {ask : Ask} {depth : Nat} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
     {c : CallTried} {books : RuleBooks}
-    (readFor : ReadForCall hist freshAt posmFreshAt)
+    (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c)
     (asks : Asks Lp.walkFigure held ask depth c.made.call)
     (ready : ReadyAt c held (sentBy c.made.call))
@@ -108,7 +110,7 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     (behave : CurrenciesBehave books hist freshAt landing c held ask depth
       (PlainAt c.made.call.start.state ask.recipient))
     (minimaMet : MinimaMet held ask c.made.attempt)
-    (certain : CertainInside hist landing held c)
+    (certain : CertainInside hist posmFreshAt landing held c)
     (subscribed : held.subscribed = true) :
     WithdrawnIn books held ask c.made.call.result c.made.kept ∧
       Lp.WithdrawalReply c.made.call.result bundleResults := by
@@ -121,12 +123,18 @@ theorem withdrawnIn_call_subscribed {hist : History} {freshAt posmFreshAt : Nat}
     exact rootOurs
   have subscriberLock := outsideCall_noRequest_inCall readFor triedIn triedG.facts heldG.stored
     (by rw [startG]; exact ctxOurs) rootOurs insideG
-  obtain ⟨forks, placed⟩ := readFor
-  obtain ⟨admits, isRun, -⟩ := triedIn
+  obtain ⟨forks, placed, order⟩ := readFor
   obtain ⟨⟨⟨target, recip⟩, -, -, hstatic, kindCall⟩, ⟨-, codePosm⟩, calldata, ⟨live, hdl⟩, gasAsk,
     depthAsk, ⟨hpartHeld, holdsHeld, recipFits, covered⟩⟩ := asks
-  obtain ⟨⟨ownerNZ, ownerEq, poolEq, liqEq, -⟩, subSet, callerOwner, hlocked, noReq, -⟩ := ready
-  obtain ⟨-, slotsApart, -⟩ := certain
+  obtain ⟨heldAs, callerOwner, hlocked, noReq, -⟩ := ready
+  obtain ⟨-, slotsApart, -, subCert⟩ := certain
+  obtain ⟨⟨zcHist, zcLanding, zcBefore⟩, noZeroBefore⟩ := subCert subscribed
+  have subSet : SubscriberSetAt c.made.call.start.state held :=
+    subscriber_set_at_call forks placed (order subscribed) triedIn reached (by rw [startG])
+      (by rw [startG, ← message]; exact codePosm) (by rw [startG, ← message]; exact hstatic)
+      (by rw [startG]; exact startW) heldAs noReq slotsApart zcHist zcLanding zcBefore noZeroBefore
+  obtain ⟨admits, isRun, -⟩ := triedIn
+  obtain ⟨ownerNZ, ownerEq, poolEq, liqEq, -⟩ := heldAs
   have fresh : FreshAtBlockEnd hist freshAt := placed.1
   -- Read everything at the frame: its context `f.message.context` and its world `s.world`.
   unfold sentBy at callerOwner

@@ -339,8 +339,9 @@ theorem tried_eq_of_runs {r : Frame.Running} {a b : Except Fault Frame.Exit}
 finish at entry. The position manager proves the route from its code, whereas a direct
 proxy request names the code address itself. -/
 theorem triedCall_frame {hist : History} {freshAt posmFreshAt : Nat}
+    {held : Holding}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
-    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
+    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c) (outside : NoFrameInProgress manager c)
     (enters : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat}
       {res : Except Fault Frame.Result}, CodeHeldFrame Posm.addr Posm.code F →
@@ -353,7 +354,7 @@ theorem triedCall_frame {hist : History} {freshAt posmFreshAt : Nat}
       c.made.inside = tried G.run ∧ s.machine.gasLeft = f.message.gas ∧
       CallFrameFacts (execution.running.state.world, landing.block) G ∧
       ReachedOutside manager (rootNode execution) c.before G := by
-  obtain ⟨forks, placed⟩ := readFor
+  obtain ⟨forks, placed, -⟩ := readFor
   obtain ⟨admits, isRun, member⟩ := triedIn
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
   have heldRoot := execution_posmHeld admits (posmLanding_rootCode forks placed.2 landing).1 isRun
@@ -407,7 +408,7 @@ tried. -/
 theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
     {freshAt posmFreshAt : Nat} {held : Holding} {ask : Ask} {depth : Nat}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
-    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
+    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c)
     (asks : Asks gasFigure held ask depth c.made.call) (ready : ReadyAt c held (sentBy c.made.call)) :
     ∃ (f : Frame) (s : Frame.State) (G : Frame.Run.Node),
@@ -419,7 +420,7 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
       ReachedOutside manager (rootNode execution) c.before G := by
   obtain ⟨⟨⟨-, recip⟩, -, value0, -, kindCall⟩, -⟩ := asks
   obtain ⟨f, s, G, start, msg, world, result, inside, gas, facts, reached⟩ :=
-    triedCall_frame readFor triedIn ready.2.2.2.2.2 fun h hw hs fork eq => by
+    triedCall_frame readFor triedIn ready.2.2.2.2 fun h hw hs fork eq => by
       rw [← eq] at recip value0
       exact Lp.enter_not_done_posm (CodeHeldFrame.posm_route h hw hs recip) recip value0 fork _
   rw [msg] at recip kindCall

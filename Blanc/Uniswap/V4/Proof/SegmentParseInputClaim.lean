@@ -49,7 +49,8 @@ theorem claim_parseZero_independent {h c : Address} (G : Ghost)
   · intro key hk
     have equal : key.idPre = outer := List.mem_singleton.mp (mem_poolKeysOf_iff.mp hk).1
     have outerLength : outer.length = 64 := by
-      simp only [outer, claimOuterPre, mapPre, wordOf, List.length_append, U256.length_toBytes]
+      simp only [outer, claimOuterPre, mapPre, wordOf, List.length_append, addrWord_length,
+        U256.length_toBytes]
     have wrong := congrArg List.length equal
     rw [(keyOfPre_holds key).1, outerLength] at wrong
     cases wrong

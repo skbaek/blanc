@@ -43,7 +43,8 @@ def MintStore (F x : Frame.Run.Node) : Prop :=
         (tok.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 9 ∧
           ∃ h pre, h ∈ Frame.Run.spine F.run ∧ x ∈ Frame.Run.spine h.run ∧
             hashedAt? (bare h) = some pre ∧ pre.length = 160 ∧
-            (SStoreVal x).toNat / 2 ^ 56 = pre.keccak.toNat / 2 ^ 56))) ∨
+            (SStoreVal x).toNat / 2 ^ 56 = pre.keccak.toNat / 2 ^ 56 ∧
+            (SStoreVal x).toNat % 2 ^ 8 = 0))) ∨
     ∃ g pid, ∃ j : Nat, FileAt F g pid ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
       FiledPrefix pid g x ∧ j < 3 ∧ SStoreKey x = keccakTwoWords pid 10 + j.toU256
 
@@ -59,7 +60,8 @@ def MintStoreOf (F : Frame.Run.Node) (own : U256) (x : Frame.Run.Node) : Prop :=
         (tok.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 9 ∧
           ∃ h pre, h ∈ Frame.Run.spine F.run ∧ x ∈ Frame.Run.spine h.run ∧
             hashedAt? (bare h) = some pre ∧ pre.length = 160 ∧
-            (SStoreVal x).toNat / 2 ^ 56 = pre.keccak.toNat / 2 ^ 56))) ∨
+            (SStoreVal x).toNat / 2 ^ 56 = pre.keccak.toNat / 2 ^ 56 ∧
+            (SStoreVal x).toNat % 2 ^ 8 = 0))) ∨
     ∃ g pid, ∃ j : Nat, FileAt F g pid ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
       FiledPrefix pid g x ∧ j < 3 ∧ SStoreKey x = keccakTwoWords pid 10 + j.toU256
 
@@ -1145,9 +1147,11 @@ theorem mintFrontAtOfStores
   refine SAhead.store hs (fun _ _ _ => hS _ (Or.inr (Or.inr (Or.inl
     ⟨gM, T, mintAt, locM, pathR, Or.inr
       ⟨seen9, rKey, gH, _, locH.subset (spine_self_mem _), preHR.mem, hashedH,
-        Memory.read_length _ _ _, ?_⟩⟩)))) ?_
+        Memory.read_length _ _ _, ?_, ?_⟩⟩)))) ?_
   · rw [rVal, bitsI.1, ← hH]
     rfl
+  · rw [rVal]
+    exact bitsI.2
   intro nx hpn run hs
   have rStore : IsSStoreNode r := by
     cases rRun with

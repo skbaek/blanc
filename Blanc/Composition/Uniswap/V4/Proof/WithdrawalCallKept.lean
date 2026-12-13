@@ -22,19 +22,19 @@ nobody new may act on it inside: the outside calls are `Good`, from the call sta
 theorem outsideCall_good_inCall {gasFigure : Lp.GasFigure} {hist : History}
     {freshAt posmFreshAt : Nat} {held : Holding} {ask : Ask} {depth : Nat}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
-    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
+    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c)
     (asks : Asks gasFigure held ask depth c.made.call) (ready : ReadyAt c held (sentBy c.made.call))
     (kept : KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt)
-    (certain : CertainInside hist landing held c) :
+    (certain : CertainInside hist posmFreshAt landing held c) :
     ∀ c' ∈ callsAmong (ownCalls [c.made.attempt]), ¬ Lp.Ours c'.call.message.context →
       Good hist (callHashed landing c) c.made.call.start held.t c' := by
   have spacingOf : c.made.call.ranCode = true → held.pool.tickSpacing.val ≠ 0 := fun ranCode =>
     spacing_ne_zero_at_call readFor triedIn ranCode ready asks.2.2.2.2.2.2.2.1 certain.2.1.1
-  obtain ⟨forks, placed⟩ := readFor
+  obtain ⟨forks, placed, -⟩ := readFor
   obtain ⟨plain, runsPosm, calldata, -, -, -, fits⟩ := asks
-  obtain ⟨heldAs, -, sender, -, -, -⟩ := ready
-  obtain ⟨noZero, ⟨mgrApart, posmApart⟩, callers⟩ := certain
+  obtain ⟨heldAs, sender, -, -, -⟩ := ready
+  obtain ⟨noZero, ⟨mgrApart, posmApart⟩, callers, -⟩ := certain
   have ownerEq : Lp.owner c.made.call.start held.t = held.owner := heldAs.2.1
   have exists_ : Lp.owner c.made.call.start held.t ≠ 0 := by
     rw [ownerEq]
@@ -110,11 +110,11 @@ theorem outsideCall_good_inCall {gasFigure : Lp.GasFigure} {hist : History}
 theorem outsideCall_samePosition_inCall {gasFigure : Lp.GasFigure} {hist : History}
     {freshAt posmFreshAt : Nat} {held : Holding} {ask : Ask} {depth : Nat}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
-    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
+    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c)
     (asks : Asks gasFigure held ask depth c.made.call) (ready : ReadyAt c held (sentBy c.made.call))
     (kept : KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt)
-    (certain : CertainInside hist landing held c) :
+    (certain : CertainInside hist posmFreshAt landing held c) :
     ∀ c' ∈ callsAmong (ownCalls [c.made.attempt]), ¬ Lp.Ours c'.call.message.context →
       SamePosition held.t c'.call.start c'.after :=
   fun c' member out =>

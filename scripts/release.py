@@ -10,6 +10,7 @@ Usage:
   python3 scripts/release.py release KEY [KEY ...] --date YYYYMMDD --catalogue LOG
           --census FILE [--commit SHA] [--tag] [--depart [--allow-outstanding]]
   python3 scripts/release.py restore TAG [--worktree DIR] [--build GOAL] [--census FILE]
+  python3 scripts/release.py transition --root OLD --candidate SHA (--inventory | --catalogue LOG --census FILE) [--verify RECORD] [--self-test]
   python3 scripts/release.py --self-test
 
 `plan` is a read-only dry run. It reports the departing modules
@@ -279,6 +280,9 @@ def load_census(root, census_path):
     import leaf_audit
     from pathlib import Path
 
+    if isinstance(census_path, dict):  # preloaded edge census for the read-only transition
+        leaf_audit.validate_census(census_path)
+        return leaf_audit, census_path
     if census_path and os.path.exists(census_path):
         with open(census_path, encoding="utf-8") as handle:
             return leaf_audit, json.load(handle)
@@ -2618,11 +2622,16 @@ USAGE = """usage:
   release.py release KEY [KEY ...] --date YYYYMMDD --catalogue LOG --census FILE
              [--commit SHA] [--tag] [--depart [--allow-outstanding]] [--root DIR]
   release.py restore TAG [--worktree DIR] [--build GOAL] [--census FILE]
+  release.py transition --root OLD --candidate SHA (--inventory | --catalogue LOG --census FILE)
+             [--verify RECORD] [--self-test]
   release.py --self-test"""
 
 
 def main(argv):
     args = list(argv[1:])
+    if args[:1] == ["transition"]:
+        import release_transition
+        return release_transition.run(sys.modules[__name__], args[1:])
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
         if args == ["--self-test"]:

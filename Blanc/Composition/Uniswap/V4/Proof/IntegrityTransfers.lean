@@ -79,7 +79,7 @@ private theorem storeBase {F w : Frame.Run.Node} (store : TransferStore F w) :
     rcases which with h | h | h | h
     · exact Or.inl h
     · exact Or.inr (Or.inr (Or.inl h))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h.1)))
     · exact Or.inr (Or.inr (Or.inr (Or.inr h.1)))
 
 /-- **A store of a transfer to the word of `t` under base `b`** (one of the four token words)
@@ -107,7 +107,7 @@ private theorem tokenWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
     rcases which with h | h | h | h
     · exact absurd h (by decide +kernel)
     · exact absurd h (by decide +kernel)
-    · exact absurd h (by decide +kernel)
+    · exact absurd h.1 (by decide +kernel)
     · exact h.2
 
 /-- Clearing the low byte keeps the rest of the word. -/

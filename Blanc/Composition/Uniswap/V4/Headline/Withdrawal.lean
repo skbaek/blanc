@@ -797,6 +797,32 @@ def NoCallFromZeroThroughout (hist : History) (readAt : Nat) (landing : BlockInP
     (execution : TopLevel.Execution) : Prop :=
   NoCallFromZeroBefore hist readAt landing ∧ NoCallFromZero [attempt execution]
 
+/-- **Address zero holds no code** whenever the position manager executes an instruction listed in
+`items`. Virtually certain: address zero has empty code hash and nonce 0 (verified at all three
+mainnet blocks 21,688,329, 21,689,089, and 26,505,969), and creating code at address zero requires
+either a 160-bit `CREATE`/`CREATE2` hash preimage or a key for address zero. -/
+def ZeroCodeless (items : List Item) : Prop :=
+  ∀ b, Item.step b ∈ everywhere items → Lp.RunsPosm b.context →
+    (b.state.world.state.get 0).code.size = 0
+
+/-- **Address zero holds no code at every position-manager step from the position manager's
+deployment through block `readAt`.** Virtually certain. -/
+def ZeroCodelessInHistory (hist : History) (posmFreshAt readAt : Nat) : Prop :=
+  ∀ blk ∈ (hist.runs.take (readAt + 1)).drop (posmFreshAt + 1), ZeroCodeless (blockDid blk)
+
+/-- **No instruction of the position manager listed in `items` has caller address zero.**
+This step-level analogue of `NoCallFromZero` covers every relevant step in `everywhere items`.
+For a nested call this includes steps in unfinished ancestor frames. Virtually certain. -/
+def NoStepFromZero (items : List Item) : Prop :=
+  ∀ b, Item.step b ∈ everywhere items → Lp.RunsPosm b.context → b.context.caller ≠ 0
+
+/-- **Address zero holds no code at every position-manager step from the position manager's
+deployment up to a call `c` tried in `landing`.** Virtually certain. -/
+def ZeroCodelessToCall (hist : History) (posmFreshAt : Nat) (landing : BlockInProgress hist)
+    (c : CallTried) : Prop :=
+  (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), ZeroCodeless (blockDid blk)) ∧
+    ZeroCodeless (didSoFar landing) ∧ ZeroCodeless c.before
+
 /-! ## 9. What is asked of the pool's currencies -/
 
 /-- **A token keeps the seven rules up to a call of the block's next transaction.**

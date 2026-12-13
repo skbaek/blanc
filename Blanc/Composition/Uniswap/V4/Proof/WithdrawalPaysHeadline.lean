@@ -5,6 +5,7 @@ import Blanc.Composition.Uniswap.V4.Proof.IntegritySpanLock
 import Blanc.Composition.Uniswap.V4.Proof.WithdrawalJoinExec
 import Blanc.Composition.Uniswap.V4.Proof.WithdrawalJoinSubscribed
 import Blanc.Composition.Uniswap.V4.Proof.WithdrawalTxAdmitted
+import Blanc.Composition.Uniswap.V4.Proof.SubscriberHistory
 import Blanc.Composition.Uniswap.V4.Proof.WithdrawalPaysUndisturbed
 
 /-!
@@ -44,14 +45,16 @@ every address (`spawnedChildReturns`). -/
 theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
   intro hist freshAt posmFreshAt readAt held ask landing choice sig read atEnd forks reading sendsWith
   obtain ⟨inHist, rfl⟩ := atEnd
-  obtain ⟨readEnds, subscriberSet⟩ := reading
+  obtain ⟨readEnds, order⟩ := reading
   have atRead : AtBlockEnd hist readAt (stateWorld hist.runs[readAt].post.state) := ⟨inHist, rfl⟩
   obtain ⟨admitted, admits, -, -⟩ :=
     Lp.withdrawalTx_admitted landing held ask choice sig sendsWith.2.2.2.1 sendsWith.2.2.2.2.1
   have sends := Lp.sendsAs_of_sendsWith sendsWith admits
   obtain ⟨execution, run⟩ := Lp.isRunAs_of_sendsAs sends
   refine ⟨execution, ⟨admitted, admits, run⟩, fun books quiet behave minimaMet virtually => ?_⟩
-  obtain ⟨certain, callersApart⟩ := virtually
+  obtain ⟨certain, callersApart, zeroCodeless⟩ := virtually
+  have subscriberSet : SubscriberSetAtBlockEnd hist readAt held := fun sub =>
+    subscriber_set_at_block_end forks readEnds (order sub) certain.2 (zeroCodeless sub) sub
   have apart : SpanSlotsApart hist readAt landing execution held (stateWorld hist.runs[readAt].post.state) :=
     ⟨certain.2, callersApart inHist⟩
   have kept := keptThroughout_of_conduct forks readEnds atRead sends run quiet certain.1 apart

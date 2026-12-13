@@ -134,7 +134,8 @@ theorem payment_tx115 {hist : History} {readAt freshAt posmFreshAt : Nat}
     minimaMet_of_removal_read removal
   obtain ⟨withdrawn, paid⟩ := withdrawalPays_of_call_trace landing execution WidenedRequest.held
     pricedAsk txChoice txSignature books forks reading sent (by rw [same]; exact observed)
-    last quiet earlier outside senders (by decide) apart tokens minima
+    last quiet earlier outside senders (by decide) apart
+    (fun sub => (show WidenedRequest.held.subscribed ≠ true by decide) sub |>.elim) tokens minima
   rw [same] at withdrawn
   exact ⟨withdrawn, paid, withdrawn.ether_of_minimum minima rfl (by decide)⟩
 

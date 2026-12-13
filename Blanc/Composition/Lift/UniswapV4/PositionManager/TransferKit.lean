@@ -211,6 +211,37 @@ theorem AtNode.sstore {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node
     rw [hop'] at hm'
     cases Option.some.inj hm'
 
+/-- **`SSTORE` with post-world**: like `AtNode.sstore`, also handing the updated storage slot. -/
+theorem AtNode.sstoreWorld {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop}
+    {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory}
+    {key val : U256} {rest : List U256}
+    (run : SFunc.RunPrefix c nd (.next (.plain .sstore) f) endN)
+    (hc : nd.start.context = ctx) (hst : nd.start.state.stack = key :: val :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (ob : nd ∈ Frame.Run.spine g.run → Frame.Run.spine nd.run <:+ Frame.Run.spine F.run →
+      IsSStoreNode nd → S nd)
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
+      (nx.start.state.world.state.get ctx.recipient).storage.get key = val →
+      AtNode F g x S C nx endN) : AtNode F g x S C nd endN := by
+  cases run with
+  | cut hop hpn =>
+    refine AtNode.stop hpn (fun inG loc => ⟨ob inG loc, fun s spawn => ?_⟩)
+    obtain ⟨m, hm'⟩ := nodeSpawn_getOp spawn
+    have hop' : nd.start.context.code.getOp nd.start.pc = some _ := hop
+    rw [hop'] at hm'
+    cases Option.some.inj hm'
+  | next hop hrun hpn _ tail =>
+    obtain ⟨stack, memory, -, written, -, -, -⟩ := step_sstore_world hst hrun
+    rw [hc] at written
+    refine AtNode.cons hpn (fun inG loc => ⟨ob inG loc, fun s spawn => ?_⟩)
+      (k _ tail ((parentNext_context hpn).1.trans hc) stack (byteEq_of_eq memory hm) written)
+    obtain ⟨m, hm'⟩ := nodeSpawn_getOp spawn
+    have hop' : nd.start.context.code.getOp nd.start.pc = some _ := hop
+    rw [hop'] at hm'
+    cases Option.some.inj hm'
+
 /-- A halting leaf neither stores nor spawns. -/
 theorem AtNode.last {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     {C : Frame.Run.Node → Spawn → Prop}
@@ -673,6 +704,20 @@ def TransferAllowed (ctx : CallContext) (W : World) (token : U256) : Prop :=
 /-- All of a word but its low byte. -/
 def highBytes : U256 := Bytes.toU256 (List.replicate 31 0xff ++ [0x00])
 
+/-- Clearing the low byte with `highBytes` makes the low byte zero. -/
+theorem and_highBytes_mod (v : U256) : (v.and highBytes).toNat % 2 ^ 8 = 0 := by
+  rw [U256.toNat_and, show highBytes.toNat = 2 ^ 256 - 2 ^ 8 from by decide +kernel]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_and, Nat.zero_testBit]
+  by_cases hi : i < 8
+  · have hb : (2 ^ 256 - 2 ^ 8 : Nat).testBit i = false := by
+      rw [show (2 ^ 256 - 2 ^ 8 : Nat) = (2 ^ 248 - 1) * 2 ^ 8 from by decide +kernel,
+        Nat.testBit_mul_two_pow]
+      simp only [show ¬ 8 ≤ i by omega, decide_false, Bool.false_and]
+    rw [hb, Bool.and_false, Bool.and_false]
+  · simp only [hi, decide_false, Bool.false_and]
+
 /-- **What a store of a transfer writes.** A store to a word of the token is to the token the
 call data names (its third argument word, at byte 68). -/
 def TransferStore (F x : Frame.Run.Node) : Prop :=
@@ -681,7 +726,9 @@ def TransferStore (F x : Frame.Run.Node) : Prop :=
       TransferAllowed F.start.context g.start.state.world token ∧
       token = Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0) ∧
       token.toBytes ++ base.toBytes ∈ hashes F ∧ SStoreKey x = keccakTwoWords token base ∧
-      (base = 2 ∨ base = 4 ∨ base = 7 ∨
+      (base = 2 ∨ base = 4 ∨
+        base = 7 ∧ ((x.start.state.world.state.get F.start.context.recipient).storage.get
+          (keccakTwoWords token 9)).toNat % 2 ^ 8 = 0 ∨
         base = 9 ∧ SStoreVal x = ((x.start.state.world.state.get F.start.context.recipient).storage.get
           (SStoreKey x)).and highBytes)
 
@@ -1158,7 +1205,10 @@ theorem tokenStore {F g y : Frame.Run.Node} {token base : U256}
     (tokArg : token = Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0))
     (allowed : TransferAllowed F.start.context g.start.state.world token)
     (seen : token.toBytes ++ base.toBytes ∈ hashes F) (key : SStoreKey y = keccakTwoWords token base)
-    (which : base = 2 ∨ base = 4 ∨ base = 7 ∨ base = 9 ∧ SStoreVal y =
+    (which : base = 2 ∨ base = 4 ∨
+      base = 7 ∧ ((y.start.state.world.state.get F.start.context.recipient).storage.get
+        (keccakTwoWords token 9)).toNat % 2 ^ 8 = 0 ∨
+      base = 9 ∧ SStoreVal y =
       ((y.start.state.world.state.get F.start.context.recipient).storage.get (SStoreKey y)).and highBytes)
     (inG : y ∈ Frame.Run.spine g.run) : TransferStore F y :=
   Or.inr ⟨g, token, base, gF, inG, allowed, tokArg, seen, key, which⟩
@@ -1249,13 +1299,23 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
     dsimp only [List.set] at hst
     xfer_hash seen9
     repeat xfer_step
-    apply AtNode.sstore hs hc hst hm (fun inG _ _ => tokenStore gF tokArg allowed seen9
+    apply AtNode.sstoreWorld hs hc hst hm (fun inG _ _ => tokenStore gF tokArg allowed seen9
       (by rw [SStoreKey, hst]; rfl)
       (Or.inr (Or.inr (Or.inr ⟨rfl, by
         rw [SStoreVal, SStoreKey, hst, hw]
         exact WordBits.U256.and_comm _ _⟩))) inG)
-    intro nx hs hc hst hm
-    obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
+    intro nx hs hc hst hm infoCleared
+    obtain ⟨W1, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
+    rw [hw] at infoCleared
+    have infoLow : ((W1.state.get F.start.context.recipient).storage.get (keccakTwoWords tok 9)).toNat % 2 ^ 8 = 0 := by
+      rw [show (Bytes.toU256 [9] : U256) = 9 from rfl] at infoCleared
+      rw [infoCleared]
+      have hcomm : ∀ v : U256, (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0]).and v =
+        v.and highBytes := fun v => WordBits.U256.and_comm _ v
+      rw [hcomm]
+      exact and_highBytes_mod _
+    change Goal F g x nx ek
     repeat xfer_step
     xfer_hash seen7'
     repeat xfer_step
@@ -1264,7 +1324,7 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
     dsimp only [t_0c56_c204] at hs
     repeat xfer_step
     apply AtNode.sstore hs hc hst hm (fun inG _ _ => tokenStore gF tokArg allowed seen7'
-      (by rw [SStoreKey, hst]; rfl) (Or.inr (Or.inr (Or.inl rfl))) inG)
+      (by rw [SStoreKey, hst]; rfl) (Or.inr (Or.inr (Or.inl ⟨rfl, by rw [hw]; exact infoLow⟩))) inG)
     intro nx hs hc hst hm
     obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
     apply cpsPre_ret hs hc hst hm hw

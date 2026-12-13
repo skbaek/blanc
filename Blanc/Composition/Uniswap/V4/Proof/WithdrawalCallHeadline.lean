@@ -126,7 +126,7 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
     {held : Holding} {ask : Ask} {depth : Nat} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
     {c : CallTried} {books : RuleBooks}
-    (readFor : ReadForCall hist freshAt posmFreshAt)
+    (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c)
     (asks : Asks Lp.walkFigure held ask depth c.made.call)
     (ready : ReadyAt c held (sentBy c.made.call))
@@ -134,19 +134,19 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
     (behave : CurrenciesBehave books hist freshAt landing c held ask depth
       (PlainAt c.made.call.start.state ask.recipient))
     (minimaMet : MinimaMet held ask c.made.attempt)
-    (certain : CertainInside hist landing held c)
+    (certain : CertainInside hist posmFreshAt landing held c)
     (unsubscribed : held.subscribed = false) :
     WithdrawnIn books held ask c.made.call.result c.made.kept ∧
       Lp.WithdrawalReply c.made.call.result [] := by
   have outsideKept := outsideCall_samePosition_inCall readFor triedIn asks ready kept certain
   obtain ⟨f, s, G, startG, message, startW, back, result, insideG, gasG,
     ⟨triedG, warm, heldG, blockG, codesG⟩, reached⟩ := withdrawalCall_frame readFor triedIn asks ready
-  obtain ⟨forks, placed⟩ := readFor
+  obtain ⟨forks, placed, -⟩ := readFor
   obtain ⟨admits, isRun, -⟩ := triedIn
   obtain ⟨⟨⟨target, recip⟩, -, -, hstatic, kindCall⟩, ⟨-, codePosm⟩, calldata, ⟨live, hdl⟩, gasAsk,
     depthAsk, ⟨hpartHeld, holdsHeld, recipFits, covered⟩⟩ := asks
-  obtain ⟨⟨ownerNZ, ownerEq, poolEq, liqEq, subEq⟩, -, callerOwner, hlocked, noReq, -⟩ := ready
-  obtain ⟨-, slotsApart, -⟩ := certain
+  obtain ⟨⟨ownerNZ, ownerEq, poolEq, liqEq, subEq⟩, callerOwner, hlocked, noReq, -⟩ := ready
+  obtain ⟨-, slotsApart, -, -⟩ := certain
   have fresh : FreshAtBlockEnd hist freshAt := placed.1
   -- Read everything at the frame: its context `f.message.context` and its world `s.world`.
   unfold sentBy at callerOwner

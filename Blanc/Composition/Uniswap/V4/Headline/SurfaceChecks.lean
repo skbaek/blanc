@@ -7,6 +7,7 @@ import Blanc.Composition.Uniswap.V4.Headline.IntegrityAdditions
 import Blanc.Composition.Uniswap.V4.Headline.Conduct
 import Blanc.Composition.Uniswap.V4.Headline.IntegrityRemovals
 import Blanc.Composition.Uniswap.V4.Headline.WithdrawalPays
+import Blanc.Composition.Uniswap.V4.Headline.WithdrawalByKey
 import Blanc.Composition.Uniswap.V4.Headline.WithdrawalTx
 
 /-!
@@ -134,6 +135,12 @@ info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Ja
 -/
 #guard_msgs in
 #frame_run_names Blanc.V4.Headline.v4_withdrawal_pays_headline
+
+/--
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Body.RecordedResult.executions Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
+-/
+#guard_msgs in
+#frame_run_names Blanc.V4.Headline.v4_withdrawal_by_key_headline
 
 /--
 info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Body.RecordedResult.executions Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller

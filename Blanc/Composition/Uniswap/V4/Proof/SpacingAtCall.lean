@@ -134,13 +134,13 @@ manager's half of its hash premise (`CertainInside`). A call whose code did not 
 about: its start world is not reached by a frame. -/
 theorem spacing_ne_zero_at_call {hist : History} {freshAt posmFreshAt : Nat} {held : Holding}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
-    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
+    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c) (ranCode : c.made.call.ranCode = true)
     (ready : ReadyAt c held (sentBy c.made.call)) (holds : 0 < held.liquidity)
     (apart : ManagerSlotsApart hist c.made.call.start held.t (callHashed landing c)) :
     held.pool.tickSpacing.val ≠ 0 := by
-  obtain ⟨forks, fresh, posmFresh⟩ := readFor
-  obtain ⟨heldAs, -, -, -, -, outside⟩ := ready
+  obtain ⟨forks, ⟨fresh, posmFresh⟩, -⟩ := readFor
+  obtain ⟨heldAs, -, -, -, outside⟩ := ready
   obtain ⟨⟨G, related⟩, listed⟩ := relOn_at_callTried forks fresh
     (posmLanding_rootCode forks posmFresh landing).1 triedIn ranCode outside apart
   intro zero

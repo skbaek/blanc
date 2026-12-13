@@ -103,11 +103,13 @@ theorem burnSpecFree {R : World → U256 → U256 → Prop} (read : BurnRead F S
       have st₁ := nodeSpawn_of_store rc.1
       exact hOwn x0 x ⟨seen, key, x₁, ⟨g, x4, guard, nz, loc, staticPrefix_mid sp sf path,
         reaches_of_path reach path st₁, sf, rc, pre⟩, path⟩ store
-    · intro g mid p1 tl o info liq tu M' guard _ pos _ hs hc hst hm f
+    · intro g mid p1 tl o info liq tu M' guard _ pos _ hs hc hst hm f clearedM
       obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
+      rw [hw] at clearedM
       refine burnLiquidity rules (fun x s loc pre sp sel word _ => hLiq x0 g x s guard loc pre sp sel word)
         pos pre f hs hc hst hm hw ?_
-      intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f'
-      exact burnNotify rules (fun x h => hSub x (BurnSubStore.of h)) hNotify guard f' hs hc hst hm k
+      intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f' bridged
+      exact burnNotify rules (fun x h => hSub x (BurnSubStore.of h)) hNotify guard f' ⟨W', clearedM, bridged⟩
+        hs hc hst hm k
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerBurnFreeSpec

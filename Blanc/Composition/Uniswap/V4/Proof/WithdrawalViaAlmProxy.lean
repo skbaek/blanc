@@ -38,7 +38,7 @@ theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
     {held : Holding} {ask : Ask} {depth : Nat} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
     {c : CallTried}
-    (readFor : ReadForCall hist freshAt posmFreshAt)
+    (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c)
     (asks : AsksAlmProxy almProxyCode Lp.proxyWalkFigure held ask depth c.made.call)
     (ready : ProxyReadyAt c held) :
@@ -52,16 +52,16 @@ theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
       (∀ a, almProxy ≠ a → NoFrameInProgress a c → NoFrameInProgress a inner) ∧
       CallsWithin (inner.before ++ [inner.made.attempt]) (c.before ++ [c.made.attempt]) ∧
       (InsideOutsideCode inner.made.attempt (OwnersSideSendsNothing inner.made.call.start held.t) →
-        CertainInside hist landing held inner →
+        CertainInside hist posmFreshAt landing held inner →
         KeptAsReadInside hist inner.made.call.start held.t (callHashed landing inner) inner.made.attempt) ∧
       (Lp.WithdrawalReply inner.made.call.result (if held.subscribed then bundleResults else []) →
         succeeded c.made.call.result = true) := by
   obtain ⟨⟨⟨_, recip⟩, _, value, live, kind⟩, addr, code, data, ⟨deadline, limit⟩, budget, deep, fits⟩ := asks
-  have outside := ready.2.2.2.2.2.2
+  have outside := ready.2.2.2.2.2
   obtain ⟨f, s, F, start, msg, world, result, trace, gas, facts, _⟩ :=
     triedCall_frame readFor triedIn outside fun _ _ _ fork eq =>
       proxy_enters kind value addr fork eq
-  obtain ⟨role, pos, sub, owner, locked, quiet, _⟩ := ready
+  obtain ⟨role, pos, owner, locked, quiet, _⟩ := ready
   unfold HasControllerRole at role
   unfold sentBy at role
   rw [msg] at recip value live kind code data deadline budget deep role
@@ -143,7 +143,7 @@ theorem almProxy_forward {hist : History} {freshAt posmFreshAt : Nat}
     rw [req.2.1]
     unfold ReadyAt
     rw [sameStart]
-    exact ⟨pos, sub, owner, locked, quiet, clear manager (by decide +kernel) outside⟩
+    exact ⟨pos, owner, locked, quiet, clear manager (by decide +kernel) outside⟩
   have triedInner := triedIn.inside req.1
   refine ⟨inner, member, req, triedInner, funded, innerReady, sameStart, clear,
     covered.trans c.withinAttempt, keptAsReadInside_of_conduct readFor triedInner funded innerReady, ?_⟩

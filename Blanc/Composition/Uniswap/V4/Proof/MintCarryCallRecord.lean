@@ -30,7 +30,7 @@ theorem burnRecordSpec {F : Frame.Run.Node} (frame : PosmFrame F)
     refine HandlerBurn.burnFrontOrdered (R := fun w t v => v.toNat = Lp.liquidity w t)
       (burnRead_exact frame.noStateGas RecordCall.safe recipient installed ordinary)
       frame.noStateGas (fun _ _ _ => trivial) RecordCall.safe hs hc hst hm rfl ?_ fmp
-    intro g mid p1 tl o info liq tu M' guard _ pos amount hs hc hst hm f
+    intro g mid p1 tl o info liq tu M' guard _ pos amount hs hc hst hm f clearedM
     refine HandlerBurnCall.burnLiquidityExact frame.noStateGas ?_ pos bound f hs hc hst hm rfl ?_
     · intro x s loc pre spawn _ _ target _ bytes _ _ _ _ made message
       have caller := posm_spawn_caller frame (loc.subset pre.mem) spawn target
@@ -44,9 +44,10 @@ theorem burnRecordSpec {F : Frame.Run.Node} (frame : PosmFrame F)
           ((congrArg (fun m : Message => m.context.caller) message).trans caller)
       rw [named]
       exact delta
-    · intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f'
+    · intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f' bridged
       exact HandlerBurnNotify.burnNotify frame.noStateGas (fun _ _ => trivial)
-        (fun _ _ _ head => RecordCall.of_head (by rw [head]; decide)) guard f' hs hc hst hm k
+        (fun _ _ _ head => RecordCall.of_head (by rw [head]; decide)) guard f' ⟨_, clearedM, bridged⟩
+        hs hc hst hm k
 
 /-- Reading the called position needs no assumption about which key occupied the id prefix. -/
 theorem mintRecordCall {F x : Frame.Run.Node} {s : Spawn} (frame : PosmFrame F)

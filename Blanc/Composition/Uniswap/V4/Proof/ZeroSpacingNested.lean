@@ -82,7 +82,7 @@ private theorem managerFrame_done_not_manager {F : Frame.Run.Node} (frame : Mana
   exact absurd small (by have := manager_big; omega)
 
 open private frame_resumeBooks poolBooks_nonManagerSpine FrameEntryFacts.sized
-  FrameEntryFacts.spineHasCode from Blanc.Uniswap.V4.Proof.FeeAccrualCallBooks
+  from Blanc.Uniswap.V4.Proof.FeeAccrualCallBooks
 
 /-- **Books at every related call of a retained frame.** For a frame of a block of a history,
 with the related books at its entry: every related call that the frame or a kept descendant made
@@ -118,7 +118,7 @@ theorem retainedFrame_callBooks {hist : History} {block : Block.Run hist.cfg} (i
     intro item seen
     rw [everywhere_did_eq_spine] at seen
     obtain ⟨v, member, atNode⟩ := List.mem_flatMap.mp seen
-    have code := FrameEntryFacts.spineHasCode facts member
+    have code := FrameEntryFacts.spineHasCode_core facts member
     rcases v with ⟨r, out, run⟩
     cases run with
     | halt | next | callDoneEnd | callRanEnd =>

@@ -99,6 +99,7 @@ theorem withdrawalPays_of_call_trace {hist : History} {freshAt posmFreshAt readA
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
     (owner : held.owner ≠ 0)
     (apart : SlotsApartAsRead hist readAt landing held (attempt execution))
+    (zeroCodeless : held.subscribed = true → ZeroCodelessInHistory hist posmFreshAt readAt)
     (tokens : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
     (minima : MinimaMet held ask (attempt execution)) :
@@ -111,7 +112,7 @@ theorem withdrawalPays_of_call_trace {hist : History} {freshAt posmFreshAt readA
     landing choice sig hist.runs[readAt].post.state ⟨inHist, rfl⟩ forks reading sent
   cases observed.unique run
   obtain ⟨conduct, certain⟩ := withdrawalPaysConduct_of_call_trace landing execution held
-    last quiet earlier outside senders owner hist.runs[readAt].post.state apart
+    last quiet earlier outside senders owner hist.runs[readAt].post.state apart zeroCodeless
   exact paid books conduct tokens minima certain
 
 end Blanc.V4.Headline

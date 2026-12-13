@@ -23,18 +23,26 @@ namespace Blanc.Lift.UniswapV4.PositionManager.HandlerBurnNotify
 open Jaune Blanc.Lift Blanc.Chain
 open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerBurnCall
 
+/-- **How the burn's record clear reaches the subscriber clear at `0x51b4`**: some world `W0`
+had `tok`'s record cleared (`BurnRecordCleared`), and `BurnLiquidityWorld` carried `W0` to `W`. -/
+def BurnSubCleared (F : Frame.Run.Node) (tok : U256) (W : World) : Prop :=
+  ∃ W0, BurnRecordCleared F tok W0 ∧ BurnLiquidityWorld F W0 W
+
 /-- **The burn's subscriber store**: after the check's node `g` for `tok` (any calls between), the
-subscriber word of `tok`, whose key the frame hashed, with its address bits cleared. -/
+subscriber word of `tok`, whose key the frame hashed, with its address bits cleared, in a world
+reached from the cleared record word. -/
 def BurnSubStore (F x : Frame.Run.Node) : Prop :=
   ∃ g tok, GuardAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
     x ∈ Frame.Run.spine g.run ∧ tok.toBytes ++ (7 : U256).toBytes ∈ hashed F ∧
-    SStoreKey x = keccakTwoWords tok 7 ∧ (SStoreVal x).toAddress = 0
+    SStoreKey x = keccakTwoWords tok 7 ∧ (SStoreVal x).toAddress = 0 ∧
+    BurnSubCleared F tok x.start.state.world
 
 /-- **The burn's subscriber store, for the token `tok`**: `BurnSubStore` with the token named. -/
 def BurnSubStoreOf (F : Frame.Run.Node) (tok : U256) (x : Frame.Run.Node) : Prop :=
   ∃ g, GuardAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
     x ∈ Frame.Run.spine g.run ∧ tok.toBytes ++ (7 : U256).toBytes ∈ hashed F ∧
-    SStoreKey x = keccakTwoWords tok 7 ∧ (SStoreVal x).toAddress = 0
+    SStoreKey x = keccakTwoWords tok 7 ∧ (SStoreVal x).toAddress = 0 ∧
+    BurnSubCleared F tok x.start.state.world
 
 /-- A subscriber store for a named token is one of the burn. -/
 theorem BurnSubStore.of {F x : Frame.Run.Node} {tok : U256} (h : BurnSubStoreOf F tok x) :
@@ -163,6 +171,7 @@ theorem burnNotify (rules : F.start.context.block.rules.stateGas = none)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {a0 a1 a2 a3 a4 a5 a6 o info liq b ret : U256} {rest : List U256}
     (guard : GuardAt F g x0) (fmp : FmpOk M)
+    (cleared : BurnSubCleared F x0 nd.start.state.world)
     (hs : SFunc.RunPrefix cert nd t_4267_c44 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: o :: info :: liq :: b :: x0 ::
       ret :: rest)
@@ -172,6 +181,7 @@ theorem burnNotify (rules : F.start.context.block.rules.stateGas = none)
       Ahead F S C mid none) :
     EAhead F g S C nd ek := by
   obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  rw [hw] at cleared
   dsimp only [t_4267_c44] at hs
   step_spine_all
   refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
@@ -182,13 +192,13 @@ theorem burnNotify (rules : F.start.context.block.rules.stateGas = none)
     intro mid same hc hst hm _
     exact EAhead.drop (k mid M same hc hst hm fmp)
   intro nx _ hs hc hst hm hw
-  clear * - rules hSub hNotify guard fmp hs hc hst hm hw k
+  clear * - rules hSub hNotify guard fmp cleared hs hc hst hm hw k
   dsimp only [t_427e_c44] at hs
   step_spine_all
   simp only [List.set] at hst
   refine EAhead.enterCall (show cert.prog[144]? = some t_51b4_c144 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  clear * - rules hSub hNotify guard fmp hs hc hst hm hw k cont
+  clear * - rules hSub hNotify guard fmp cleared hs hc hst hm hw k cont
   dsimp only [t_51b4_c144] at hs
   iterate 10 step_spine
   simp only [List.set] at hst
@@ -199,12 +209,12 @@ theorem burnNotify (rules : F.start.context.block.rules.stateGas = none)
   have f1 := fmp.scratch x0 (Bytes.toU256 [7])
   generalize (M.write 0 x0.toBytes).write 32 (Bytes.toU256 [7]).toBytes = M1 at hm f1
   rw [show Bytes.toU256 [7] = (7 : U256) from rfl] at seen7 hst
-  clear * - rules hSub hNotify guard f1 hs hc hst hm hw k cont seen7
+  clear * - rules hSub hNotify guard f1 cleared hs hc hst hm hw k cont seen7
   show EAhead F g S C nx ek'
   step_spine_all
   simp only [List.set] at hst
   generalize (W.state.get F.start.context.recipient).storage.get (keccakTwoWords x0 7) = V at hst
-  refine EAhead.store hs (fun loc mem _ => hSub _ ⟨g, guard, loc, mem, seen7, ?_, ?_⟩) ?_
+  refine EAhead.store hs (fun loc mem _ => hSub _ ⟨g, guard, loc, mem, seen7, ?_, ?_, hw ▸ cleared⟩) ?_
   · simp only [SStoreKey, hst, List.headD_cons]
   · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
     rw [subMask_eq]
@@ -357,12 +367,13 @@ theorem burnWalkAt (rules : F.start.context.block.rules.stateGas = none)
       Ahead F S C mid none) :
     Ahead F S C nd ek := by
   refine burnFrontAt rules hS safe hs hc hst hm hw ?_ fmp
-  intro g mid p1 tl o info liq tu M' guard owner pos hs hc hst hm f
+  intro g mid p1 tl o info liq tu M' guard owner pos hs hc hst hm f clearedM
   obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
+  rw [hw] at clearedM
   refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard owner loc pre sp sel word) pos len f
     hs hc hst hm hw ?_
-  intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f'
-  exact burnNotify rules hSub hNotify guard f' hs hc hst hm k
+  intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f' bridged
+  exact burnNotify rules hSub hNotify guard f' ⟨W', clearedM, bridged⟩ hs hc hst hm k
 
 
 /-- **The burn handler's walk** (`burnWalkAt`, with every store a `BurnStore` or a

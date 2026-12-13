@@ -712,7 +712,7 @@ The code is `almProxyCode`, the runtime Read at `almProxy` (2,373 bytes, Keccak-
 
 **Lines, premise by premise:**
 
-1. `ReadForCall hist freshAt posmFreshAt`. Read for `H`; for the continuation an antecedent, as in
+1. `ReadForCall hist freshAt posmFreshAt held`. Read for `H`; for the continuation an antecedent, as in
    the call statement.
 2. `TriedInNext …`. Names the controller's call; the binder of the winning line.
 3. `AsksAlmProxy almProxyCode Lp.proxyWalkFigure held ask depth c.made.call`. Chosen, by the controller's
@@ -770,14 +770,14 @@ the call tree. The proof uses the state equality only for the direct request.
 
 The statement, part by part, with how each is settled:
 
-1. `ReadForCall`: the forks of the history, and both contracts in place. Read.
+1. `ReadForCall` covers the forks of the history and both contracts in place. For a subscribed
+   position the manager must have been deployed no later than the position manager. Read.
 2. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress.
 3. `AsksAlmProxy`: the call asks `ALMProxy` to forward the request for the ask, whose deadline has
    not passed. Chosen, by the controller.
 4. `ProxyReadyAt`: where the call starts its sender has the role, and the position is as read,
-   with its subscriber's address recorded if it has one (`SubscriberSetAt`, through `ReadyAt`),
    `ALMProxy` owns it, both contracts are at rest, and no frame of the manager is in progress. The
-   caller.
+   caller. (`SubscriberSetAt` is proved from history rather than assumed here.)
 
 Parts 5 to 8 are asked of each call to the position manager that `ALMProxy` tried inside its call
 with the withdrawal request for the position and the ask as its data (`ForEachRequest`, over
@@ -816,7 +816,7 @@ def v4_withdraws_through_alm_proxy_at (code : ByteArray) (gasFigure : Lp.GasFigu
     -- The call to `ALMProxy`, with what the transaction had done before it.
     (c : CallTried),
     -- The forks of the history, and both contracts in place. Read.
-    ReadForCall hist freshAt posmFreshAt →
+    ReadForCall hist freshAt posmFreshAt held →
     -- `c` is a call tried in the next transaction of `landing`.
     TriedInNext landing tx admitted execution c →
     -- It asks `ALMProxy` to forward the request for the ask. Chosen, by the controller.
@@ -836,8 +836,8 @@ def v4_withdraws_through_alm_proxy_at (code : ByteArray) (gasFigure : Lp.GasFigu
           (PlainAt inner.made.call.start.state ask.recipient)) →
       -- where its removal starts, the principal meets the minima. Chosen.
       ForEachRequest c almProxy held ask (fun inner => MinimaMet held ask inner.made.attempt) →
-      -- no call from the zero address, and the hash premises. Virtually certain.
-      ForEachRequest c almProxy held ask (fun inner => CertainInside hist landing held inner) →
+      -- no call from the zero address, the hash premises, and address zero codeless. Virtually certain.
+      ForEachRequest c almProxy held ask (fun inner => CertainInside hist posmFreshAt landing held inner) →
       WithdrawnThrough books held ask c almProxy
 
 /-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds**, with the code that runs fixed to

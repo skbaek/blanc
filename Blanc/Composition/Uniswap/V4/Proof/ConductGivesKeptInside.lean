@@ -59,18 +59,18 @@ from the call statement's other premises: the request carry from the frame the c
 theorem keptAsReadInside_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
     {freshAt posmFreshAt : Nat} {held : Holding} {ask : Ask} {depth : Nat}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
-    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt)
+    {execution : TopLevel.Execution} {c : CallTried} (readFor : ReadForCall hist freshAt posmFreshAt held)
     (triedIn : TriedInNext landing tx admitted execution c)
     (asks : Asks gasFigure held ask depth c.made.call) (ready : ReadyAt c held (sentBy c.made.call))
     (quiet : InsideOutsideCode c.made.attempt (OwnersSideSendsNothing c.made.call.start held.t))
-    (certain : CertainInside hist landing held c) :
+    (certain : CertainInside hist posmFreshAt landing held c) :
     KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt := by
   have spacingOf : c.made.call.ranCode = true → held.pool.tickSpacing.val ≠ 0 := fun ranCode =>
     spacing_ne_zero_at_call readFor triedIn ranCode ready asks.2.2.2.2.2.2.2.1 certain.2.1.1
-  obtain ⟨forks, placed⟩ := readFor
+  obtain ⟨forks, placed, -⟩ := readFor
   obtain ⟨plain, runsPosm, calldata, -, -, -, fits⟩ := asks
-  obtain ⟨heldAs, -, sender, -, -, -⟩ := ready
-  obtain ⟨noZero, ⟨mgrApart, posmApart⟩, callers⟩ := certain
+  obtain ⟨heldAs, sender, -, -, -⟩ := ready
+  obtain ⟨noZero, ⟨mgrApart, posmApart⟩, callers, -⟩ := certain
   have ownerEq : Lp.owner c.made.call.start held.t = held.owner := heldAs.2.1
   have exists_ : Lp.owner c.made.call.start held.t ≠ 0 := by
     rw [ownerEq]

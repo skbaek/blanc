@@ -491,7 +491,7 @@ theorem tail434c {a b c x1 x2 o info liq x0 ret : U256} {rest : List U256}
       nx.start.context = ctx →
       nx.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: o :: info :: liq :: b :: x0 ::
         ret :: rest →
-      nx.start.state.memory.ByteEq M → EAhead F g S C nx ek) :
+      nx.start.state.memory.ByteEq M → nx.start.state.world = W → EAhead F g S C nx ek) :
     EAhead F g S C nd ek := by
   dsimp only [t_434c_c46] at hs
   step_spine_all
@@ -514,7 +514,7 @@ theorem tail434c {a b c x1 x2 o info liq x0 ret : U256} {rest : List U256}
   step_spine_all
   refine cpsPre_jump (show cert.prog[44]? = some t_4267_c44 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
-  exact k nx _ _ _ _ _ _ _ _ hs hc hst hm
+  exact k nx _ _ _ _ _ _ _ _ hs hc hst hm hw
 
 end
 

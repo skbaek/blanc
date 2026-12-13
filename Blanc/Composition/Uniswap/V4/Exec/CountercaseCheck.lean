@@ -54,10 +54,9 @@ theorem readyAtOldB_iff (w : World) (held : Holding) (caller : Address) :
 /-- The parts of the repaired `ReadyAt` (`readyAtB`), named, for the verdict lines. -/
 def readyAtParts (c : CallTried) (held : Holding) (caller : Address) : List (String × Bool) :=
   [("1 HeldAs", heldAsB c.made.call.start.state held),
-    ("2 SubscriberSetAt", subscriberSetAtB c.made.call.start.state held),
-    ("3 caller owns", decide (caller = held.owner)),
-    ("4 Locked", lockedB c.made.call.start), ("5 NoRequest", noRequestB c.made.call.start),
-    ("6 NoFrameInProgress", noFrameInProgressB manager c)]
+    ("2 caller owns", decide (caller = held.owner)),
+    ("3 Locked", lockedB c.made.call.start), ("4 NoRequest", noRequestB c.made.call.start),
+    ("5 NoFrameInProgress", noFrameInProgressB manager c)]
 
 theorem readyAtB_eq_parts (c : CallTried) (held : Holding) (caller : Address) :
     readyAtB c held caller = (readyAtParts c held caller).all (·.2) := by

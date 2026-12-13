@@ -382,7 +382,8 @@ accepts no permit for it and no permit-for-all for its owner (`NoPermitAccepted`
 
 The statement, part by part:
 
-1. `ReadForCall`: the forks of the history and both contracts in place. Read.
+1. `ReadForCall` covers the forks of the history and both contracts in place. For a subscribed
+   position the manager must have been deployed no later than the position manager. Read.
 2. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress.
 3. `Asks`: it carries the withdrawal request for the ask. Chosen, by the caller.
 4. `ReadyAt`: where it starts the position is as read, its sender owns it, and both contracts are
@@ -390,8 +391,9 @@ The statement, part by part:
 5. Over what outside code did inside the call (`InsideOutsideCode`), the owner's side sends nothing
    about the position (`OwnersSideSendsNothing`, read in the world where the call starts).
    Conduct.
-6. `CertainInside`: no call from the zero address, and the hash premises over the call's hash
-   list. Virtually certain.
+6. `CertainInside` covers calls from address zero and the hash premises over the call's hash
+   list. Subscribed positions also require `ZeroCodelessToCall` and `NoStepFromZero c.before`.
+   Virtually certain.
 7. Then `KeptAsReadInside`.
 
 These are the call statement's own premises, with its conduct premise replaced by the one premise,
@@ -414,12 +416,12 @@ def v4_conduct_gives_kept_inside : Prop :=
     (execution : TopLevel.Execution)
     -- The call, with what the transaction had done before it.
     (c : CallTried),
-    ReadForCall hist freshAt posmFreshAt →
+    ReadForCall hist freshAt posmFreshAt held →
     TriedInNext landing tx admitted execution c →
     Asks gasFigure held ask depth c.made.call →
     ReadyAt c held (sentBy c.made.call) →
     InsideOutsideCode c.made.attempt (OwnersSideSendsNothingAt c.made.call.start.state held.t) →
-    CertainInside hist landing held c →
+    CertainInside hist posmFreshAt landing held c →
     KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt
 
 /-- **The one conduct premise gives the summed fee statement's.** If, in every block after the

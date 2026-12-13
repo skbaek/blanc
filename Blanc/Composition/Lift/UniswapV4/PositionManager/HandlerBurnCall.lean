@@ -32,6 +32,49 @@ section
 
 variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
+/-- **How `W` relates to `W0` across the burn's liquidity call (`0x425f` to `0x4267`)**: either no
+external call ran (`liq = 0`, so `W = W0`), or one successful `CALL` to `V4.manager`'s
+`modifyLiquidity` took the world from `W0` to `W`. -/
+def BurnLiquidityWorld (F : Frame.Run.Node) (W0 W : World) : Prop :=
+  W = W0 ∨
+    ∃ c c' s, c ∈ Frame.Run.spine F.run ∧ c.parentNext = some c' ∧
+      c.start.state.world = W0 ∧ nodeSpawn c = some s ∧
+      s.child.message.context.recipient = V4.manager ∧
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity ∧
+      (∃ out gl mt sub tr, s.result = .ok (.success out gl mt c'.start.state.world sub tr)) ∧
+      W = c'.start.state.world
+
+private theorem callETrack {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+    {ctx : CallContext} {mem : Memory} {gas target value ii size oi os : U256}
+    {rest : List U256} (hn : ctx.block.rules.stateGas = none)
+    (run : SFunc.RunPrefix c nd (.next (.message .call) f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (atNode : Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g nd →
+      ∀ s, nodeSpawn nd = some s → s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 →
+        C nd s)
+    (k : ∀ nx (flag : U256) (bytes : Bytes), nd ∈ Frame.Run.spine F.run →
+      nd.start.context.code.getOp nd.start.pc = some (.next (.message .call)) →
+      nd.parentNext = some nx → SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
+      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → EAhead F g S C nx endN) :
+    SAhead F g S C nd endN := by
+  intro loc pre
+  have hop : nd.start.context.code.getOp nd.start.pc = some (.next (.message .call)) := by
+    cases run with
+    | cut hop _ => exact hop
+    | next hop _ _ _ _ => exact hop
+  refine Ahead.message run ?_ ?_
+  · intro s sp
+    obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop sp
+    have data := (message_step_spawn_eq_of_call hst (hc ▸ hn) actual).2.2.2.2.2.1
+    exact atNode loc pre s sp (data.trans (Memory.read_eq_of_agreeOn (hm.agreeOn _ _)))
+  · intro nx next step tail
+    obtain ⟨⟨flag, stack⟩, bytes, len, memory⟩ := NextOp.call_run_effects hst step
+    exact k nx flag bytes (loc.subset pre.mem) hop next tail ((parentNext_context next).1.trans hc)
+      stack len (byteEq_of_eq memory (byteEq_write (fun j => (Memory.byteAt_extends _ _ j).trans (hm j)) _ _))
+      loc (spine_mem_spine_trans pre.mem (mem_spine_of_parentNext next))
+
 /-- **The burn from `0x425f` to `0x4267`.** With liquidity, it calls the manager once (at
 `0x433d`), with the selector of `modifyLiquidity` and the token `x0` as the ninth word, from the
 check's node with only static calls between (`hCall` turns that into `C`); every other node
@@ -57,13 +100,14 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
       nx.start.context = F.start.context →
       nx.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: o :: info :: liq :: b :: x0 ::
         ret :: rest →
-      nx.start.state.memory.ByteEq M' → FmpOk M' → EAhead F g S C nx ek) :
+      nx.start.state.memory.ByteEq M' → FmpOk M' → BurnLiquidityWorld F W nx.start.state.world →
+      EAhead F g S C nx ek) :
     SAhead F g S C nd ek := by
   dsimp only [t_425f_c317] at hs
   step_spine_all
   refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
-  · intro nx _ hs hc hst hm _
-    exact (k nx _ _ _ _ _ _ _ _ _ hs hc hst hm fmp).sahead
+  · intro nx _ hs hc hst hm hw
+    exact (k nx _ _ _ _ _ _ _ _ _ hs hc hst hm fmp (Or.inl hw)).sahead
   intro nx nz hs hc hst hm hw
   clear * - rules hCall pos len fmp hs hc hst hm hw k nz
   show SAhead F g S C nx ek
@@ -175,30 +219,35 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   clear * - nz hneg rules hCall pos hs hc hst hm hw k lo hi hQ bound facts f1
   apply cpsPre_gas hs hc hst hm hw
-  intro nx _ hs hc hst hm hw
-  show SAhead F g S C nx ek
-  refine SAhead.callE (rules ▸ rfl) hs hc hst hm ?_ ?_
+  intro cNode _ hs hc hst hm hw
+  show SAhead F g S C cNode ek
+  have callMem := hm
+  have callStack := hst
+  have callCtx := hc
+  have callWorld := hw
+  refine callETrack (rules ▸ rfl) hs hc hst hm ?_ ?_
   · intro loc pre s sp data
     obtain ⟨sel, _, salt, _, _, _, _, key, full, read⟩ := facts _ data
-    have hop : nx.start.getOp = some (.next (.message .call)) := by
+    have hop : cNode.start.getOp = some (.next (.message .call)) := by
       cases hs with
       | cut op _ => exact op
       | next op _ _ _ _ => exact op
     obtain ⟨_, actual⟩ := message_spawn_of_nodeSpawn hop sp
     have target := (message_step_spawn_eq_of_call hst (hc ▸ rules) actual).2.2.2.1
-    refine hCall nx s loc pre sp sel salt (target.trans (by decide +kernel)) nz ?_
+    refine hCall cNode s loc pre sp sel salt (target.trans (by decide +kernel)) nz ?_
     subst neg
     rw [full, read ⟨pos.low, pos.high⟩, keyAt_posKeyMem pos.key, pos.record]
     rfl
-  intro nx flag bytes hs hc hst _ hm
-  have hw : nx.start.state.world = nx.start.state.world := rfl
+  intro cNext flag bytes cInF cHop cNextStep hs hc hst _ hm
+  have cRetStack := hst
+  have hw : cNext.start.state.world = cNext.start.state.world := rfl
   have f1 := f1 bytes
-  obtain ⟨M11, hm, f1⟩ : ∃ M11, nx.start.state.memory.ByteEq M11 ∧ FmpOk M11 := ⟨_, hm, f1⟩
+  obtain ⟨M11, hm, f1⟩ : ∃ M11, cNext.start.state.memory.ByteEq M11 ∧ FmpOk M11 := ⟨_, hm, f1⟩
   have q80 : 0x80 ≤ Q0.toNat := by omega
-  clear * - hs hc hst hm hw k f1 q80
-  show EAhead F g S C nx ek
+  clear * - hs hc hst hm hw k f1 q80 cInF cHop cNextStep callMem callStack callCtx callWorld cRetStack rules facts
+  show EAhead F g S C cNext ek
   step_spine_all
-  clear * - hs hc hst hm hw k f1 q80
+  clear * - hs hc hst hm hw k f1 q80 cInF cHop cNextStep callMem callStack callCtx callWorld cRetStack rules facts
   refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs hc hst hm hw
@@ -207,15 +256,29 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
     refine cpsPre_jump (show cert.prog[329]? = some t_23fe_c329 from rfl) hs hc hst hm hw ?_
     intro nx hs _ _ _ _
     exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
-  intro nx _ hs hc hst hm hw
+  intro nx flagHz hs hc hst hm hw
+  have flagNz : flag ≠ 0 := fun h => by rw [h] at flagHz; exact absurd flagHz (by decide)
+  have bridged : BurnLiquidityWorld F W cNext.start.state.world := by
+    obtain ⟨sp, hsp, -, -, hrec, -, hcd, -, gl, mt, sub, tr, hok⟩ :=
+      callNode_success cHop cNextStep (callCtx ▸ rules) callStack cRetStack flagNz
+    obtain ⟨sel, -⟩ := facts sp.child.message.context.calldata
+      (hcd.trans (Memory.read_eq_of_agreeOn (callMem.agreeOn _ _)))
+    have hmgr : sp.child.message.context.recipient = V4.manager := by
+      rw [hrec]
+      decide +kernel
+    exact Or.inr ⟨cNode, cNext, sp, cInF, cNextStep, callWorld, hsp, hmgr,
+      sel, ⟨_, gl, mt, sub, tr, hok⟩, rfl⟩
+  clear cInF cHop cNextStep callMem callStack callCtx callWorld cRetStack rules facts flagHz flagNz
   dsimp only [t_4344_c326] at hs
+  show EAhead F g S C nx ek
   step_spine_all
   refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     simp only [List.set] at hst
-    exact tail434c hs hc hst hm hw (fun nx _ _ _ _ _ _ _ _ hs hc hst hm => k nx _ _ _ _ _ _ _ _ _ hs hc hst hm f1)
+    exact tail434c hs hc hst hm hw (fun nx _ _ _ _ _ _ _ _ hs hc hst hm hw' =>
+      k nx _ _ _ _ _ _ _ _ _ hs hc hst hm f1 (hw' ▸ bridged))
   intro nx _ hs hc hst hm hw
-  clear * - hs hc hst hm hw k f1 q80
+  clear * - hs hc hst hm hw k f1 q80 bridged
   simp only [List.set] at hst
   dsimp only [t_436e_c326] at hs
   step_spine_all
@@ -225,7 +288,7 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
-    clear * - hs hc hst hm hw k f1 q80
+    clear * - hs hc hst hm hw k f1 q80 bridged
     simp only [List.set] at hst
     dsimp only [t_4389_c326] at hs
     step_spine_all
@@ -236,7 +299,7 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
     have hs := cont mid same
     obtain ⟨M12, hm, f2⟩ : ∃ M12, mid.start.state.memory.ByteEq M12 ∧ FmpOk M12 :=
       ⟨_, hm, FmpOk.set (by omega) bound⟩
-    clear * - hs hc hst hm hw k f2
+    clear * - hs hc hst hm hw k f2 bridged
     show EAhead F g S C mid ek
     dsimp only [t_4393_c326] at hs
     step_spine_all
@@ -251,9 +314,10 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
     refine cpsPre_jump (show cert.prog[46]? = some t_434c_c46 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     simp only [List.set] at hst
-    exact tail434c hs hc hst hm hw (fun nx _ _ _ _ _ _ _ _ hs hc hst hm => k nx _ _ _ _ _ _ _ _ _ hs hc hst hm f2)
+    exact tail434c hs hc hst hm hw (fun nx _ _ _ _ _ _ _ _ hs hc hst hm hw' =>
+      k nx _ _ _ _ _ _ _ _ _ hs hc hst hm f2 (hw' ▸ bridged))
   intro nx _ hs hc hst hm hw
-  clear * - hs hc hst hm hw k f1 q80
+  clear * - hs hc hst hm hw k f1 q80 bridged
   simp only [List.set] at hst
   dsimp only [t_43a7_c326] at hs
   step_spine_all
@@ -272,7 +336,7 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
   have hs := cont' mid same
   obtain ⟨M12, hm, f2⟩ : ∃ M12, mid.start.state.memory.ByteEq M12 ∧ FmpOk M12 :=
     ⟨_, hm, FmpOk.set (by omega) bound⟩
-  clear * - hs hc hst hm hw k f2 cont
+  clear * - hs hc hst hm hw k f2 cont bridged
   show EAhead F g S C mid ek'
   dsimp only [t_4393_c312] at hs
   step_spine_all
@@ -287,7 +351,8 @@ theorem burnLiquidityExact (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_jump (show cert.prog[46]? = some t_434c_c46 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   simp only [List.set] at hst
-  exact tail434c hs hc hst hm hw (fun nx _ _ _ _ _ _ _ _ hs hc hst hm => k nx _ _ _ _ _ _ _ _ _ hs hc hst hm f2)
+  exact tail434c hs hc hst hm hw (fun nx _ _ _ _ _ _ _ _ hs hc hst hm hw' =>
+    k nx _ _ _ _ _ _ _ _ _ hs hc hst hm f2 (hw' ▸ bridged))
 
 /-- The position-only walk forgets the manager's exact change. -/
 theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
@@ -309,7 +374,8 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
       nx.start.context = F.start.context →
       nx.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: o :: info :: liq :: b :: x0 ::
         ret :: rest →
-      nx.start.state.memory.ByteEq M' → FmpOk M' → EAhead F g S C nx ek) :
+      nx.start.state.memory.ByteEq M' → FmpOk M' → BurnLiquidityWorld F W nx.start.state.world →
+      EAhead F g S C nx ek) :
     SAhead F g S C nd ek :=
   burnLiquidityExact rules (fun x s loc pre sp sel salt _ _ bytes =>
     hCall x s loc pre sp sel salt ⟨_, _, bytes, pos.seen⟩) pos len fmp hs hc hst hm hw k

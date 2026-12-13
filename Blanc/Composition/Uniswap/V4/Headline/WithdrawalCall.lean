@@ -47,8 +47,8 @@ The rest is the transaction statement's premises read over the call, built from 
   so far, what the transaction did before the call, and what the call tried. For the transaction's
   own call that list is the transaction statement's (`callHashed_ownCall`); for a nested call it
   also holds what the frames around the call had done before it;
-* the subscriber's word (`SubscriberSetAt`) is its `SubscriberSetAtBlockEnd` read where the call
-  starts.
+* for a subscribed position the deployment order and the zero-address conditions extend
+  the history argument for the subscriber word up to the start of the call.
 
 This statement supplies them with other things:
 
@@ -88,10 +88,9 @@ That the transaction keeps the withdrawal. A caller that reverts after the call 
 
 ## What changed on 2026-12-11
 
-* **The subscriber's word** (`ReadyAt`, part 2; `SubscriberSetAt`). A position with a subscriber
-  has its subscriber's address recorded where the call starts. It is the transaction statement's
-  `SubscriberSetAtBlockEnd`, read where the call starts: the deployed `unsubscribe` reverts on a
-  zero word, and the flag alone does not give it.
+* **The subscriber's word.** The deployed `unsubscribe` reverts on a zero word. The earlier
+  statement asked for a nonzero word in `ReadyAt`. For subscribed positions the proof now
+  derives `SubscriberSetAt` from the history and the steps before the call.
 
 * **The conduct inside the call** (`KeptAsReadInside`; in `TriedAsAsked`, part 1, until the
   unbundling below). The call asked
@@ -116,7 +115,7 @@ That the transaction keeps the withdrawal. A caller that reverts after the call 
   virtually certain premise (`CertainInside`, part 8) that holds the zero-address part with the two
   hash premises, as the transaction statement's `CertainThroughout` holds its zero-address part
   with its hash part. What is read of the chain is one part (`ReadForCall`). The statement has nine
-  parts, the conclusion included; `SubscriberSetAt` was already part of `ReadyAt`.
+  parts including the conclusion.
 
 * **The hash list** (WSL's review, M2; the master's decision). The hash premises read
   `didSoFar landing ++ [allTried execution]`: everything the transaction tried, also after the call
@@ -249,9 +248,8 @@ flag `held` reads is set, the position manager's subscriber word for the positio
 (`subscriber(t)`) is not zero. The deployed `unsubscribe` reverts when that word is zero, and the
 flag alone does not give it.
 
-It is `SubscriberSetAtBlockEnd` read where a call starts, in the same form: a read, phrased as the
-conclusion a history invariant tying the flag to the word would give, so that such an invariant
-can discharge it. -/
+This is the call-entry counterpart of `SubscriberSetAtBlockEnd`. The history proof
+`subscriber_set_at_call` supplies it. -/
 def SubscriberSetAt (s : State) (held : Holding) : Prop :=
   held.subscribed = true → Lp.subscriberAt s held.t ≠ 0
 
@@ -259,22 +257,20 @@ def SubscriberSetAt (s : State) (held : Holding) : Prop :=
 rest, and no frame of the manager is in progress.** How it is settled: the caller, by a theorem
 about the code that makes the call. For a transaction's own call the transaction statement reads
 the same facts at a block's end and asks conduct over the span; no stated lemma carries them to
-where the call starts.
+where the call starts. (`SubscriberSetAt` is proved from history and open-ancestor analysis by
+`subscriber_set_at_call`, so it is no longer a premise here.)
 
 1. The position is held as `held` says.
-2. If it has a subscriber, its subscriber's address is recorded (`SubscriberSetAt`). Read, as the
-   transaction statement reads `SubscriberSetAtBlockEnd`.
-3. `caller` is its owner. An account that is only approved for the position, or is an operator of
+2. `caller` is its owner. An account that is only approved for the position, or is an operator of
    its owner, is not covered: the owner's side can withdraw that standing while a subscriber is
    being told of its removal.
-4. The manager is locked: the call is not made inside a session of the manager.
-5. No request of the position manager is in progress.
-6. No frame of the manager is in progress where the call is made (`NoFrameInProgress`): the call
+3. The manager is locked: the call is not made inside a session of the manager.
+4. No request of the position manager is in progress.
+5. No frame of the manager is in progress where the call is made (`NoFrameInProgress`): the call
    is not made from a hook that `initialize` calls, or from a token that `collectProtocolFees`
    calls or that `sync` reads, where the manager is locked too. -/
 def ReadyAt (c : CallTried) (held : Holding) (caller : Address) : Prop :=
-  HeldAs c.made.call.start.state held ∧ SubscriberSetAt c.made.call.start.state held ∧
-    caller = held.owner ∧
+  HeldAs c.made.call.start.state held ∧ caller = held.owner ∧
     Locked c.made.call.start ∧ Lp.NoRequest c.made.call.start ∧ NoFrameInProgress manager c
 
 /-- **In state `s` account `r` is a plain account that has sent a transaction**: it has no code,
@@ -372,20 +368,28 @@ the call tried, and the hash parts read the history and the call's hash list (`c
 2. For the manager and the position manager, the storage words that hold the position where the
    call starts are kept apart (`WithdrawalSlotsApart`).
 3. For whoever calls the position manager inside the call, its operator word for the owner is kept
-   apart (`CallersApartInside`). -/
-def CertainInside (hist : History) (landing : BlockInProgress hist) (held : Holding)
-    (c : CallTried) : Prop :=
+   apart (`CallersApartInside`).
+4. When the position has a subscriber, address zero holds no code at any position-manager step from
+   the position manager's deployment up to the call (`ZeroCodelessToCall`), and no position-manager
+   instruction in `everywhere c.before` has caller address zero. This covers every such
+   step in the prefix, including steps in unfinished ancestor frames (`NoStepFromZero`). -/
+def CertainInside (hist : History) (posmFreshAt : Nat) (landing : BlockInProgress hist)
+    (held : Holding) (c : CallTried) : Prop :=
   NoCallFromZero [c.made.attempt] ∧
     WithdrawalSlotsApart hist c.made.call.start held.t (sentBy c.made.call) (callHashed landing c) ∧
-    CallersApartInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt
+    CallersApartInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt ∧
+    (held.subscribed = true → ZeroCodelessToCall hist posmFreshAt landing c ∧ NoStepFromZero c.before)
 
 /-! ## 6. The statement -/
 
 /-- **What is read of the chain**: every block of the history ran under one of the manager's forks
-(`UnderManagerForks`), and the two contracts are in place, each read fresh at a block's end
-(`ContractsInPlace`). Read. -/
-def ReadForCall (hist : History) (freshAt posmFreshAt : Nat) : Prop :=
-  UnderManagerForks hist ∧ ContractsInPlace hist freshAt posmFreshAt
+(`UnderManagerForks`), the two contracts are in place, each read fresh at a block's end
+(`ContractsInPlace`). Only a subscribed holding requires the manager to have been deployed
+no later than the position manager (`freshAt ≤ posmFreshAt`, on mainnet
+`21,688,329 ≤ 21,689,089`). -/
+def ReadForCall (hist : History) (freshAt posmFreshAt : Nat) (held : Holding) : Prop :=
+  UnderManagerForks hist ∧ ContractsInPlace hist freshAt posmFreshAt ∧
+    (held.subscribed = true → freshAt ≤ posmFreshAt)
 
 /-! ### The situated-reasoner derivation
 
@@ -405,7 +409,7 @@ deployments.
 **Lines, premise by premise** (`T` instantiated with `hist` a continuation of `H`, `freshAt`,
 `posmFreshAt` read from `H`, and `held`, `ask`, `depth` as the caller's code fixes them):
 
-1. `ReadForCall hist freshAt posmFreshAt`. Read: both runtimes fresh at blocks of `H`, and `H`'s
+1. `ReadForCall hist freshAt posmFreshAt held`. Read: both runtimes fresh at blocks of `H`, and `H`'s
    blocks under Cancun to BPO2; for the continuation, an antecedent: the call lands before the next
    unlisted fork, which is announced months ahead.
 2. `TriedInNext …`. Names the call; it stays the binder of the winning line ("for the call the
@@ -452,14 +456,14 @@ lower by exactly the amount, and the fees owed count afresh.
 The statement, part by part, with how each is settled:
 
 1. `ReadForCall`: every block of the history ran under one of the manager's forks, and the two
-   contracts are in place, each read fresh at a block's end. Read.
+   contracts are in place, each read fresh at a block's end. For a subscribed holding, the
+   manager was deployed no later than the position manager. Read.
 2. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress. It names the
    call; nothing is asked.
 3. `Asks`: the call carries the withdrawal request for the ask, whose deadline has not passed,
    with the gas and the depth. Chosen, by the caller.
-4. `ReadyAt`: where the call starts the position is as read, with its subscriber's address
-   recorded if it has one, the caller owns it, both contracts are at rest, and no frame of the
-   manager is in progress. The caller.
+4. `ReadyAt`: where the call starts the position is as read, the caller owns it, both
+   contracts are at rest, and no frame of the manager is in progress. The caller.
 5. `KeptAsReadInside`: inside the call the position is kept as read where the call starts, and no
    permit for it is accepted. Conduct.
 6. `CurrenciesBehave`: each currency of the pool behaves, in this call, at the depth the caller
@@ -471,7 +475,8 @@ The statement, part by part, with how each is settled:
    over the history and the call's hash list (the block so far, what the transaction did before
    the call, and what the call tried): for the position where the call starts
    (`WithdrawalSlotsApart`), and for whoever calls the position manager inside the call
-   (`CallersApartInside`). Virtually certain.
+   (`CallersApartInside`). Subscribed positions also require `ZeroCodelessToCall` and
+   `NoStepFromZero c.before`. Virtually certain.
 9. `WithdrawnIn`: the withdrawal is made in the call, read from what the call did and kept.
 
 **Statement only**: `gasFigure` is a parameter until the walk of the position manager delivers the
@@ -489,7 +494,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
     -- The call, with what the transaction had done before it.
     (c : CallTried),
     -- The forks of the history, and both contracts in place. Read.
-    ReadForCall hist freshAt posmFreshAt →
+    ReadForCall hist freshAt posmFreshAt held →
     -- `c` is a call tried in the next transaction of `landing`.
     TriedInNext landing tx admitted execution c →
     -- It carries the request for the ask, with the gas and the depth. Chosen, by the caller.
@@ -507,8 +512,8 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
         (PlainAt c.made.call.start.state ask.recipient) →
       -- Where the removal starts, the principal meets the request's minima. Chosen.
       MinimaMet held ask c.made.attempt →
-      -- No call from the zero address, and the hash premises. Virtually certain.
-      CertainInside hist landing held c →
+      -- No call from the zero address, the hash premises, and address zero codeless. Virtually certain.
+      CertainInside hist posmFreshAt landing held c →
       WithdrawnIn books held ask c.made.call.result c.made.kept
 
 end Blanc.V4.Headline

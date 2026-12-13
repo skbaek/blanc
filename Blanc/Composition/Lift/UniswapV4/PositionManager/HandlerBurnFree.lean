@@ -229,6 +229,7 @@ variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Nod
 gets the path from `x₁` to it. -/
 theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     {ek : Option Frame.Run.Node} (guard : GuardAt F g tok) {x₁ : Frame.Run.Node}
+    (cleared : BurnRecordCleared F tok W)
     (hS : ∀ x, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       ReachesBoundary F Q x → BurnStoreOf F tok x → SideStore F tok x → S x)
     (hOwn : ∀ x, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
@@ -239,17 +240,18 @@ theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok r
     (hw : nd.start.state.world = W)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → (FmpOk M → FmpOk M') →
-      AllocatedMemoryKept M M' → ToBoundary F g S C Q mid none) :
+      AllocatedMemoryKept M M' → BurnRecordCleared F tok mid.start.state.world →
+      ToBoundary F g S C Q mid none) :
     Pathed F x₁ (ToBoundary F g S C Q) nd ek := by
   dsimp only [t_4faa_c320] at hs
   iterate 15 step_spine
-  clear * - guard hS hOwn k hs hc hst hm hw
+  clear * - guard cleared hS hOwn k hs hc hst hm hw
   apply pathed_mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw _
-  clear * - guard hS hOwn k hs hc hst hm hw
+  clear * - guard cleared hS hOwn k hs hc hst hm hw
   show Pathed F x₁ (ToBoundary F g S C Q) nx ek
   step_spine_all
-  clear * - guard hS hOwn k hs hc hst hm hw
+  clear * - guard cleared hS hOwn k hs hc hst hm hw
   refine cpsPre_enterCall (R := Pathed F x₁ (ToBoundary F g S C Q)) (fun _ _ _ h => h) (show cert.prog[209]? = some t_25e3_c209 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
   dsimp only [t_25e3_c209] at hs
@@ -261,14 +263,14 @@ theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok r
     refine cpsPre_ret (R := Pathed F x₁ (ToBoundary F g S C Q)) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     have hs := cont mid same
-    clear * - guard hS hOwn k hs hc hst hm hw
+    clear * - guard cleared hS hOwn k hs hc hst hm hw
     show Pathed F x₁ (ToBoundary F g S C Q) mid ek
     dsimp only [t_4fcc_c320] at hs
     iterate 9 step_spine
-    clear * - guard hS hOwn k hs hc hst hm hw
+    clear * - guard cleared hS hOwn k hs hc hst hm hw
     apply pathed_mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen3
-    clear * - guard hS hOwn k hs hc hst hm hw seen3
+    clear * - guard cleared hS hOwn k hs hc hst hm hw seen3
     show Pathed F x₁ (ToBoundary F g S C Q) nx ek
     iterate 5 step_spine
     simp only [List.set] at hst
@@ -284,22 +286,29 @@ theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok r
     have p' := pStep hpn
     clear pStep
     refine (show Pathed F x₁ (ToBoundary F g S C Q) nx ek → _ from fun h => h p') ?_
-    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    have keq := key3
+    unfold SStoreKey at keq
+    rw [hst, List.headD_cons] at keq
+    obtain ⟨hst, hm', -, -, keep, -, -⟩ := step_sstore_world hst run
+    have cleared1 : BurnRecordCleared F tok nx.start.state.world := fun apart => by
+      rw [hc] at keep
+      rw [keep _ (by rw [keq]; exact apart k3 3 (Or.inr (Or.inl rfl)) seen3), hw]
+      exact cleared apart
     have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
-    generalize hw : nx.start.state.world = W1
-    clear * - guard hS hOwn k hs hc hst hm hw
+    generalize hw : nx.start.state.world = W1 at cleared1
+    clear * - guard cleared1 hS hOwn k hs hc hst hm hw
     show Pathed F x₁ (ToBoundary F g S C Q) nx ek
     iterate 9 step_spine
-    clear * - guard hS hOwn k hs hc hst hm hw
+    clear * - guard cleared1 hS hOwn k hs hc hst hm hw
     apply pathed_mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen2
-    clear * - guard hS hOwn k hs hc hst hm hw seen2
+    clear * - guard cleared1 hS hOwn k hs hc hst hm hw seen2
     show Pathed F x₁ (ToBoundary F g S C Q) nx ek
     step_spine_all
     refine cpsPre_jump (show cert.prog[325]? = some t_5010_c325 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
-    clear * - guard hS hOwn k hs hc hst hm hw seen2
+    clear * - guard cleared1 hS hOwn k hs hc hst hm hw seen2
     dsimp only [t_5010_c325] at hs
     step_spine_all
     simp only [List.set] at hst
@@ -312,22 +321,26 @@ theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok r
     · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
       exact clearedWord_toAddress _
     intro nx hpn run hs
-    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    obtain ⟨hst, hm', -, -, keep, -, -⟩ := step_sstore_world hst run
+    rw [hc, hw] at keep
+    have cleared2 : BurnRecordCleared F tok nx.start.state.world := fun apart => by
+      rw [keep _ (apart _ 2 (Or.inl rfl) seen2)]
+      exact cleared1 apart
     have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
-    generalize hw : nx.start.state.world = W2
-    clear * - guard hS hOwn k hs hc hst hm hw
+    generalize hw : nx.start.state.world = W2 at cleared2
+    clear * - guard cleared2 hS hOwn k hs hc hst hm hw
     show ToBoundary F g S C Q nx ek
     iterate 9 step_spine
-    clear * - guard hS hOwn k hs hc hst hm hw
+    clear * - guard cleared2 hS hOwn k hs hc hst hm hw
     apply ToBoundary.mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen4
-    clear * - guard hS hOwn k hs hc hst hm hw seen4
+    clear * - guard cleared2 hS hOwn k hs hc hst hm hw seen4
     show ToBoundary F g S C Q nx ek
     step_spine_all
     refine cpsPre_jump (show cert.prog[328]? = some t_503d_c328 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
-    clear * - guard hS hOwn k hs hc hst hm hw seen4
+    clear * - guard cleared2 hS hOwn k hs hc hst hm hw seen4
     dsimp only [t_503d_c328] at hs
     step_spine_all
     simp only [List.set] at hst
@@ -339,18 +352,22 @@ theorem burnTokenP {Q : Frame.Run.Node → Prop} {M : Memory} {W : World} {tok r
     · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
       exact clearedWord_toAddress _
     intro nx hpn run hs
-    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    obtain ⟨hst, hm', -, -, keep, -, -⟩ := step_sstore_world hst run
+    rw [hc, hw] at keep
+    have cleared3 : BurnRecordCleared F tok nx.start.state.world := fun apart => by
+      rw [keep _ (apart _ 4 (Or.inr (Or.inr rfl)) seen4)]
+      exact cleared2 apart
     have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
-    generalize hw : nx.start.state.world = W3
-    clear * - guard hS hOwn k hs hc hst hm hw
+    generalize hw : nx.start.state.world = W3 at cleared3
+    clear * - guard cleared3 hS hOwn k hs hc hst hm hw
     show ToBoundary F g S C Q nx ek
     step_spine_all
     refine cpsPre_log (R := ToBoundary F g S C Q) (topics := [_, _, _, _]) hs hc hst rfl hm hw ?_
     intro nx hs hc hst hm hw
     refine cpsPre_ret (R := ToBoundary F g S C Q) hs hc hst hm hw ?_
-    intro mid same hc hst hm _
-    refine k mid _ same hc hst hm (fun f => fmpOk_carry hm (by fmp_simp) f) ?_
+    intro mid same hc hst hm hwm
+    refine k mid _ same hc hst hm (fun f => fmpOk_carry hm (by fmp_simp) f) ?_ (hwm ▸ cleared3)
     constructor
     · fmp_simp
       exact Nat.le_refl _
@@ -386,7 +403,8 @@ theorem burnFrontFree {R : World → U256 → U256 → Prop} (read : BurnRead F 
       SFunc.RunPrefix cert mid t_425f_c317 ek → mid.start.context = F.start.context →
       mid.start.state.stack = x4 :: p1 :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: x0 ::
         ret :: rest →
-      mid.start.state.memory.ByteEq M' → FmpOk M' → SAhead F g S C mid ek)
+      mid.start.state.memory.ByteEq M' → FmpOk M' → BurnRecordCleared F x0 mid.start.state.world →
+      SAhead F g S C mid ek)
     (fmp : FmpOk M) : Ahead F S C nd ek := by
   refine SAhead.start fun g0 _ => ?_
   dsimp only [t_41c1_c272] at hs
@@ -548,11 +566,15 @@ theorem burnFrontFree {R : World → U256 → U256 → Prop} (read : BurnRead F 
     have p0 : BalPath F x₁ nx := BalPath.start hpn
     have st₁ := stOf nx hpn
     clear stOf
-    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    obtain ⟨hst, hm', -, written, -, -, -⟩ := step_sstore_world hst run
+    rw [hc] at written
+    have cleared : BurnRecordCleared F x0 nx.start.state.world := fun _ => by
+      rw [show (Bytes.toU256 [9] : U256) = 9 from rfl] at written
+      exact written
     have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
-    generalize hw : nx.start.state.world = W3
-    clear * - rules value hRec hS hOwn safe k hs hc hst hm hw guard f4 ownerNZ pos p0 sfx seen9 key9 val0 st₁
+    generalize hw : nx.start.state.world = W3 at cleared
+    clear * - rules value hRec hS hOwn safe k hs hc hst hm hw guard f4 ownerNZ pos p0 sfx seen9 key9 val0 st₁ cleared
     refine (show Pathed F x₁ (ToBoundary F gN S C (BurnBoundary F gN x0 x4 R)) nx ek → _ from
       fun h => h p0) ?_
     clear p0
@@ -561,13 +583,13 @@ theorem burnFrontFree {R : World → U256 → U256 → Prop} (read : BurnRead F 
     refine cpsPre_enterCall (R := Pathed F x₁ (ToBoundary F gN S C (BurnBoundary F gN x0 x4 R)))
       (fun _ _ _ h => h) (show cert.prog[320]? = some t_4faa_c320 from rfl) hs hc hst hm hw ?_
     intro nx ek' hs hc hst hm hw cont
-    refine burnTokenP guard (fun x loc pre reached store side =>
+    refine burnTokenP guard cleared (fun x loc pre reached store side =>
         hS x store ⟨gN, guard, ownerNZ, loc, pre, reached⟩ side)
       (fun x loc pre reached store seen key path => hOwn gN x₁ x guard ownerNZ loc pre reached store seen key sfx
         ⟨st₁, seen9, key9, val0⟩ path) hs hc hst hm hw ?_
-    intro mid M5 same hc hst hm f5 kept
+    intro mid M5 same hc hst hm f5 kept clearedM
     refine ToBoundary.done ?_ ?_
-    · exact k gN mid _ _ _ _ _ _ _ guard ownerNZ (pos.keep kept) value (cont mid same) hc hst hm (f5 f4)
+    · exact k gN mid _ _ _ _ _ _ _ guard ownerNZ (pos.keep kept) value (cont mid same) hc hst hm (f5 f4) clearedM
     · exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, pos.keep kept, value, cont mid same, hc,
         hst, hm, f5 f4⟩
   · intro nx _ hs _ _ _ _

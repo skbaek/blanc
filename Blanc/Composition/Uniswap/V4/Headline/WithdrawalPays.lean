@@ -11,7 +11,7 @@ the user's decision of 2026-12-11 it is the only transaction-level withdrawal he
 withdrawal statement it was aligned with on 2026-12-11 (`v4_withdraws_headline`, then in
 `Headline/WithdrawalTx.lean`) was deleted on 2026-12-12, and its `Withdrawn` is concluded here.
 That alignment gave it the same determined transaction
-(`Lp.withdrawalTx`, `Lp.SendsWith`), the same reads (with the subscriber word), and the same
+(`Lp.withdrawalTx`, `Lp.SendsWith`), the same position and contract reads, and the same
 virtually certain premises (with the callers' hash premise). Its premises are that statement's,
 with the conduct premise `KeptAsReadThroughout` replaced by the one conduct premise
 `OwnersSideQuietThroughoutAt`. The conduct and payment clauses use the same block-end state.
@@ -114,22 +114,29 @@ def PaidFromReading (held : Holding) (ask : Ask) (read : State) (moments : List 
             (sqrtPrice removal.call.start x.key) (tick removal.call.start x.key) +
           (accruedGrowthInState read x side + credited).toNat * held.liquidity / 2 ^ 128
 
-/-- **What is virtually certain over the withdrawal's span**: the withdrawal statement's two
-premises of that kind, as it asks them.
+/-- **What is virtually certain over the withdrawal's span**: the withdrawal statement's premises
+of that kind, as it asks them.
 
 1. `CertainThroughout`: no call reaches the position manager from the zero address from the
    reading through the withdrawal (`NoCallFromZeroThroughout`), and the hash premise for the
    position as read (`SlotsApartAsRead`).
 2. `CallersApartThroughout`: the hash premise for whoever calls the position manager over the
-   span. -/
-def SpanVirtuallyCertain (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) (held : Holding) : Prop :=
+   span.
+3. `ZeroCodelessInHistory` (when the position has a subscriber): address zero holds no code at any
+   position-manager step from the position manager's deployment through block `readAt` (used to
+   discharge `SubscriberSetAtBlockEnd` from history). -/
+def SpanVirtuallyCertain (hist : History) (posmFreshAt readAt : Nat)
+    (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding) : Prop :=
   CertainThroughout hist readAt landing execution held ∧
-    CallersApartThroughout hist readAt landing execution held
+    CallersApartThroughout hist readAt landing execution held ∧
+    (held.subscribed = true → ZeroCodelessInHistory hist posmFreshAt readAt)
 
-/-- The contracts and position at the reading, including the address of any subscriber. -/
+/-- The contracts and position at the reading; when the position has a subscriber, the manager was
+deployed no later than the position manager (`freshAt ≤ posmFreshAt`; on mainnet
+`21,688,329 ≤ 21,689,089`). `SubscriberSetAtBlockEnd` is proved from this and
+`SpanVirtuallyCertain` rather than read separately. -/
 def ReadForPayment (hist : History) (freshAt posmFreshAt readAt : Nat) (held : Holding) : Prop :=
-  ReadAtBlockEnds hist freshAt posmFreshAt readAt held ∧ SubscriberSetAtBlockEnd hist readAt held
+  ReadAtBlockEnds hist freshAt posmFreshAt readAt held ∧ (held.subscribed = true → freshAt ≤ posmFreshAt)
 
 /-! ## 3. The statement -/
 
@@ -150,9 +157,10 @@ The statement, part by part, with how a reader standing at the end of a block se
 
 1. `UnderManagerForks`: every block of the history ran under one of the manager's forks. Read, for
    the blocks so far; for the blocks still to come it bounds when the withdrawal lands.
-2. `ReadForPayment`: the two contracts fresh, the position at the end of block `readAt`
-   (`ReadAtBlockEnds`), and its subscriber's address if it has one (`SubscriberSetAtBlockEnd`).
-   The payment uses the growth accrued at the end of that block.
+2. `ReadForPayment` covers the two fresh contracts and the position at the end of block
+   `readAt` (`ReadAtBlockEnds`). The payment uses growth accrued by the end of that block.
+   A subscribed position requires the manager to have been deployed no later than the position
+   manager. The proof derives `SubscriberSetAtBlockEnd` from history.
 3. `Lp.SendsWith`: what she picks and signs is in order for a block in progress `landing`, as in
    the withdrawal statement. Chosen, read and conduct (she signs as the owner).
 4. Then there is an `execution` of the transaction's top-level call (`IsRun`). The four parts that
@@ -164,8 +172,8 @@ The statement, part by part, with how a reader standing at the end of a block se
    token, for a token; for ether, virtually certain and, for a plain recipient, read and conduct.
 7. `MinimaMet`: where the removal starts, the principal meets the request's minima. Chosen,
    against the market.
-8. `SpanVirtuallyCertain`: the withdrawal statement's two virtually certain premises
-   (`CertainThroughout`, `CallersApartThroughout`). Virtually certain.
+8. `SpanVirtuallyCertain`: the withdrawal statement's virtually certain premises
+   (`CertainThroughout`, `CallersApartThroughout`, `ZeroCodelessInHistory`). Virtually certain.
 9. Then the withdrawal is made (`Withdrawn`), and it pays what the reading and the moments since
    say (`PaidFromReading`).
 
@@ -190,7 +198,7 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
     (∃ inHist : readAt < hist.runs.length, read = hist.runs[readAt].post.state) →
     -- Every block so far ran under a fork the manager has run under since it was deployed.
     UnderManagerForks hist →
-    -- The position, its subscriber word, and the contracts as deployed.
+    -- The position and both contracts, with deployment order required only for subscribers.
     ReadForPayment hist freshAt posmFreshAt readAt held →
     -- What she picks and signs is in order for `landing`, and its gas covers `gasFigure`.
     Lp.SendsWith gasFigure landing held ask choice sig →
@@ -205,8 +213,8 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
           (PlainRecipient hist readAt landing ask.recipient) →
         -- Where the removal starts, the principal meets the request's minima.
         MinimaMet held ask (attempt execution) →
-        -- No call from the zero address, and the hash premises.
-        SpanVirtuallyCertain hist readAt landing execution held →
+        -- No call from the zero address, the hash premises, and address zero codeless.
+        SpanVirtuallyCertain hist posmFreshAt readAt landing execution held →
         -- Then the withdrawal is made, and it pays what the reading and the moments since say.
         Withdrawn books held ask landing (Lp.withdrawalTx landing held ask choice sig) execution ∧
           PaidFromReading held ask read

@@ -366,14 +366,14 @@ theorem subscriberSetAtB_iff (s : State) (held : Holding) :
 
 /-- `ReadyAt`, decided. -/
 def readyAtB (c : CallTried) (held : Holding) (caller : Address) : Bool :=
-  heldAsB c.made.call.start.state held && subscriberSetAtB c.made.call.start.state held &&
+  heldAsB c.made.call.start.state held &&
     decide (caller = held.owner) && lockedB c.made.call.start &&
     noRequestB c.made.call.start && noFrameInProgressB manager c
 
 theorem readyAtB_iff (c : CallTried) (held : Holding) (caller : Address) :
     readyAtB c held caller = true ↔ ReadyAt c held caller := by
   unfold readyAtB ReadyAt
-  simp only [Bool.and_eq_true, heldAsB_iff, subscriberSetAtB_iff, decide_eq_true_eq, lockedB_iff,
+  simp only [Bool.and_eq_true, heldAsB_iff, decide_eq_true_eq, lockedB_iff,
     noRequestB_iff, noFrameInProgressB_iff, and_assoc]
 
 /-- `PlainAt`, decided. -/

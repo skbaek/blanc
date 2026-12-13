@@ -214,7 +214,7 @@ theorem mintStore_clauses {F w : Frame.Run.Node} {ref : World} {t : U256} {a : A
   obtain ⟨wOwner, wApproved, wSub, wInfo, -, -, wFiled⟩ := (mem_watched : _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧
     Posm.poolKeyPre ref t ∈ watchedPre ref t a)
   rcases store with key | ⟨k, seen, key⟩ |
-      ⟨g, tok, mint, loc, pre, ⟨seen, key⟩ | ⟨seen, key, h, pre', inF, inH, hashedH, len, val⟩⟩ |
+      ⟨g, tok, mint, loc, pre, ⟨seen, key⟩ | ⟨seen, key, h, pre', inF, inH, hashedH, len, val, -⟩⟩ |
       ⟨g, pid, j, file, loc, pre, hj, key⟩
   · have key8 : (SStoreKey w).toNat = 8 := by rw [key]; rfl
     have small : 8 < Posm.plainSlots := by decide

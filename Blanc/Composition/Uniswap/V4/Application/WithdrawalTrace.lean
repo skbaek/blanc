@@ -78,7 +78,7 @@ theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
 
 /-- The same observations give the owner's conduct for the payment theorem.
 Storage separation is a separate premise, which call targets cannot establish. -/
-theorem withdrawalPaysConduct_of_call_trace {hist : History} {readAt : Nat}
+theorem withdrawalPaysConduct_of_call_trace {hist : History} {posmFreshAt readAt : Nat}
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
     (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
     (earlier : NoPositionManagerCalls (txsDid landing))
@@ -87,11 +87,12 @@ theorem withdrawalPaysConduct_of_call_trace {hist : History} {readAt : Nat}
     (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
       Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
     (owner : held.owner ≠ 0) (read : State)
-    (apart : SlotsApartAsRead hist readAt landing held (attempt execution)) :
+    (apart : SlotsApartAsRead hist readAt landing held (attempt execution))
+    (zeroCodeless : held.subscribed = true → ZeroCodelessInHistory hist posmFreshAt readAt) :
     OwnersSideQuietThroughoutAt hist readAt landing execution read held.t ∧
-      SpanVirtuallyCertain hist readAt landing execution held := by
+      SpanVirtuallyCertain hist posmFreshAt readAt landing execution held := by
   obtain ⟨span, _, callers, zero⟩ :=
     conductFromTrace landing execution held last quiet earlier outside senders owner
-  exact ⟨span read, ⟨zero, apart⟩, callers⟩
+  exact ⟨span read, ⟨zero, apart⟩, callers, zeroCodeless⟩
 
 end Blanc.V4.Headline

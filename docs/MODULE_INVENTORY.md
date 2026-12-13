@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-413 shared modules, 410 with a module summary.
+436 shared modules, 429 with a module summary.
 
 ## `Blanc/`
 
@@ -165,6 +165,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`EtherMoves.lean`](../Blanc/Chain/EtherMoves.lean) | **Where an account's ether balance moves (J12).** Goal `blanc-uniswap-line-v1`, unit hist-b: the design's J12 ("the manager's ether balance changes only by value moved at a frame entry, a value call's entry, a withdrawal or a settlement credit"), with the complete list part A … | [T5](COMMON_API.md#t5-track-ether-over-one-call) |
 | [`EverywhereByMem.lean`](../Blanc/Chain/EverywhereByMem.lean) | **Membership in the effect-order walk.** `everywhereBy late items` lists the same items as `everywhere items`, only some calls at a later place (`HistoryFrames.lean`). | [E3](COMMON_API.md#e3-recover-the-calls-a-frame-attempted) |
 | [`EverywhereByMemAxioms.lean`](../Blanc/Chain/EverywhereByMemAxioms.lean) | Exact axiom checks of membership in the effect-order walk | [E3](COMMON_API.md#e3-recover-the-calls-a-frame-attempted) |
+| [`FieldInverse.lean`](../Blanc/Chain/FieldInverse.lean) | *(no module summary)* | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
 | [`ForkHistory.lean`](../Blanc/Chain/ForkHistory.lean) | **Histories from Byzantium: the fork interface and code that stays.** Contract-neutral (goal `blanc-uniswap-line-v1`, the USDC pre-Cancun history, "D3"). | [Root](COMMON_API.md#which-fork-applies-at-a-given-block) |
 | [`ForkHistoryAxioms.lean`](../Blanc/Chain/ForkHistoryAxioms.lean) | Exact axiom audit for the fork interface and code persistence from a history's start | [Root](COMMON_API.md#which-fork-applies-at-a-given-block) |
 | [`FrameFacts.lean`](../Blanc/Chain/FrameFacts.lean) | **Facts about how Jaune runs frames: locality, static calls, creation, delegation.** General facts about Jaune's frame steps (`Jaune.step`), frame entry (`Jaune.enter`), return (`Jaune.settle`, `Jaune.resume`), whole frame runs (`Jaune.Frame.Run`) and top-level preparation … | [E1](COMMON_API.md#e1-locate-an-instruction-or-an-entered-frame) |
@@ -307,6 +308,33 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`WordsHistoryScans.lean`](../Blanc/Chain/WordsHistoryScans.lean) | Actual adjacency in the fee credits, deletion scan, and touched-account sweep. | [T3](COMMON_API.md#t3-recover-words-across-calls-and-settlement) |
 | [`WordsHistorySettlement.lean`](../Blanc/Chain/WordsHistorySettlement.lean) | **Persistent storage across non-interpreter state changes.** Balance credits, fees, and a sweep of empty accounts preserve the storage of an account with code. | [T3](COMMON_API.md#t3-recover-words-across-calls-and-settlement) |
 | [`WordsHistoryTrace.lean`](../Blanc/Chain/WordsHistoryTrace.lean) | Which consecutive points transfer storage unchanged, and how operation traces join. | [T3](COMMON_API.md#t3-recover-words-across-calls-and-settlement) |
+
+## `Blanc/Chain/Secp256k1/`
+
+| module | summary | cited in |
+|---|---|---|
+| [`Curve.lean`](../Blanc/Chain/Secp256k1/Curve.lean) | **Self-Contained Secp256k1 Affine Curve Group (`y² = x³ + 7`).** Defines `AffinePt K` on the short Weierstrass curve `y² = x³ + 7` over any field `K` with `2 ≠ 0`, `3 ≠ 0`, `7 ≠ 0`, proves `AddCommGroup (AffinePt K)` directly via elementary slope-polynomial identities without … | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`CurveAxioms.lean`](../Blanc/Chain/Secp256k1/CurveAxioms.lean) | Axiom audit for secp256k1 affine group law and cardinality bound | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`FieldBridge.lean`](../Blanc/Chain/Secp256k1/FieldBridge.lean) | **Reading Jaune field operations in ZMod.** A raw coordinate need not be reduced. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`FieldBridgeAxioms.lean`](../Blanc/Chain/Secp256k1/FieldBridgeAxioms.lean) | Axiom checks for the field and square root bridge | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`Jacobian.lean`](../Blanc/Chain/Secp256k1/Jacobian.lean) | **Self-Contained Secp256k1 Jacobian Soundness, `prime_prime`, and `n • G = 0`.** 1. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JacobianAdd.lean`](../Blanc/Chain/Secp256k1/JacobianAdd.lean) | **Full Jacobian addition in Jaune.** Bring both finite inputs to the common scale Z₁ Z₂. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JacobianAddAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianAddAxioms.lean) | Axiom checks for full Jacobian addition | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JacobianAffine.lean`](../Blanc/Chain/Secp256k1/JacobianAffine.lean) | **Affine coordinates of full Jacobian sums.** Relate the scaled equations used by full addition to Jaune's own conversion functions. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JacobianAffineAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianAffineAxioms.lean) | Axiom checks for Jaune's affine conversion of full sums | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JacobianAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianAxioms.lean) | Axiom audit for secp256k1 field primality, Jacobian ops, and generator order | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JacobianGroup.lean`](../Blanc/Chain/Secp256k1/JacobianGroup.lean) | Full Jacobian addition and normalization in the secp256k1 group | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JacobianGroupAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianGroupAxioms.lean) | *(no module summary)* | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JointMul.lean`](../Blanc/Chain/Secp256k1/JointMul.lean) | **Jaune's two-scalar multiplication.** The recovery routine consumes one pair of bits per step. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`JointMulAxioms.lean`](../Blanc/Chain/Secp256k1/JointMulAxioms.lean) | *(no module summary)* | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`Primes.lean`](../Blanc/Chain/Secp256k1/Primes.lean) | **Secp256k1 Primality Infrastructure.** Self-contained Pocklington primality soundness and kernel-checked primality certificate for `Jaune.secp256k1.curveOrder`. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`PrimesAxioms.lean`](../Blanc/Chain/Secp256k1/PrimesAxioms.lean) | Axiom audit for secp256k1 curve-order primality | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`Recover.lean`](../Blanc/Chain/Secp256k1/Recover.lean) | **Soundness of `Jaune.secp256k1.recover` and ECDSA Signature Existence.** Proves: 1. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`RecoverAxioms.lean`](../Blanc/Chain/Secp256k1/RecoverAxioms.lean) | Axiom audit for secp256k1.recover soundness and ECDSA signature existence | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`Signing.lean`](../Blanc/Chain/Secp256k1/Signing.lean) | **Contract-Agnostic EIP-1559 EOA Signing Existence.** Combines `Recover.exists_ecdsa_signature` (two-nonce low-`s` ECDSA signature existence over `Jaune.secp256k1.recover`) with `TxSigning.recoverSender_signedTx` (EIP-1559 digest independence and RLP canonical byte encoding) to … | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`SigningAxioms.lean`](../Blanc/Chain/Secp256k1/SigningAxioms.lean) | Axiom audit for EIP-1559 EOA signature existence | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`TxSigning.lean`](../Blanc/Chain/Secp256k1/TxSigning.lean) | **Recovering the sender of a signed fee-market transaction.** The signing digest uses the chain identifier in the envelope. | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
+| [`TxSigningAxioms.lean`](../Blanc/Chain/Secp256k1/TxSigningAxioms.lean) | *(no module summary)* | [T8](COMMON_API.md#t8-construct-a-contract-agnostic-eip-1559-eoa-signature-from-a-secp256k1-key) |
 
 ## `Blanc/Lift/`
 

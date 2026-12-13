@@ -673,6 +673,34 @@ The token record specifies how a balance depends on storage. The call selector a
 - [`Blanc/Chain/ScanAllow.lean`](../Blanc/Chain/ScanAllow.lean)
 - [`Blanc/Chain/PremiseAlong.lean`](../Blanc/Chain/PremiseAlong.lean)
 
+### T8. Construct a contract-agnostic EIP-1559 EOA signature from a secp256k1 key
+
+Use the self-contained secp256k1 signing stack when a transaction-level liveness theorem only needs `Secp256k1.IsEoa owner` instead of a caller-supplied signature and `recoverSender` premise. `Signing.lean` exports `exists_eip1559_signature_of_key` and `exists_eip1559_signature` against Jaune's `secp256k1.recover` and `recoverSender`.
+
+- [`Blanc/Chain/FieldInverse.lean`](../Blanc/Chain/FieldInverse.lean)
+- [`Blanc/Chain/Secp256k1/Primes.lean`](../Blanc/Chain/Secp256k1/Primes.lean)
+- [`Blanc/Chain/Secp256k1/PrimesAxioms.lean`](../Blanc/Chain/Secp256k1/PrimesAxioms.lean)
+- [`Blanc/Chain/Secp256k1/Curve.lean`](../Blanc/Chain/Secp256k1/Curve.lean)
+- [`Blanc/Chain/Secp256k1/CurveAxioms.lean`](../Blanc/Chain/Secp256k1/CurveAxioms.lean)
+- [`Blanc/Chain/Secp256k1/FieldBridge.lean`](../Blanc/Chain/Secp256k1/FieldBridge.lean)
+- [`Blanc/Chain/Secp256k1/FieldBridgeAxioms.lean`](../Blanc/Chain/Secp256k1/FieldBridgeAxioms.lean)
+- [`Blanc/Chain/Secp256k1/Jacobian.lean`](../Blanc/Chain/Secp256k1/Jacobian.lean)
+- [`Blanc/Chain/Secp256k1/JacobianAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianAxioms.lean)
+- [`Blanc/Chain/Secp256k1/JacobianAdd.lean`](../Blanc/Chain/Secp256k1/JacobianAdd.lean)
+- [`Blanc/Chain/Secp256k1/JacobianAddAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianAddAxioms.lean)
+- [`Blanc/Chain/Secp256k1/JacobianAffine.lean`](../Blanc/Chain/Secp256k1/JacobianAffine.lean)
+- [`Blanc/Chain/Secp256k1/JacobianAffineAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianAffineAxioms.lean)
+- [`Blanc/Chain/Secp256k1/JacobianGroup.lean`](../Blanc/Chain/Secp256k1/JacobianGroup.lean)
+- [`Blanc/Chain/Secp256k1/JacobianGroupAxioms.lean`](../Blanc/Chain/Secp256k1/JacobianGroupAxioms.lean)
+- [`Blanc/Chain/Secp256k1/JointMul.lean`](../Blanc/Chain/Secp256k1/JointMul.lean)
+- [`Blanc/Chain/Secp256k1/JointMulAxioms.lean`](../Blanc/Chain/Secp256k1/JointMulAxioms.lean)
+- [`Blanc/Chain/Secp256k1/TxSigning.lean`](../Blanc/Chain/Secp256k1/TxSigning.lean)
+- [`Blanc/Chain/Secp256k1/TxSigningAxioms.lean`](../Blanc/Chain/Secp256k1/TxSigningAxioms.lean)
+- [`Blanc/Chain/Secp256k1/Recover.lean`](../Blanc/Chain/Secp256k1/Recover.lean)
+- [`Blanc/Chain/Secp256k1/RecoverAxioms.lean`](../Blanc/Chain/Secp256k1/RecoverAxioms.lean)
+- [`Blanc/Chain/Secp256k1/Signing.lean`](../Blanc/Chain/Secp256k1/Signing.lean)
+- [`Blanc/Chain/Secp256k1/SigningAxioms.lean`](../Blanc/Chain/Secp256k1/SigningAxioms.lean)
+
 ## C — compilation and deployment
 
 ### C9. I need to verify deployed bytecode Blanc did not compile

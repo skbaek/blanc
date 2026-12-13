@@ -20,12 +20,6 @@ alm-proxy = "Holder of a Uniswap v4 position for a controller withdrawal"
 uniswap-v4-pool-manager = "Uniswap v4 pool execution, accounting and settlement"
 uniswap-v4-position-manager = "Uniswap v4 position ownership, liquidity and withdrawal"
 uniswap-v4-usdc = "USDC history, conduct, solvency and payment evidence for Uniswap v4"
-withdrawal-request = "EIP-7002; its kit is reused by EIP-8282 and EIP-7251"
-builder-request = "EIP-8282 builder request contracts"
-consolidation-request = "EIP-7251 consolidation requests"
-beacon-deposit = "Beacon deposit contract; protocol-contract-corpus-v1"
-beacon-roots = "EIP-4788 beacon roots; protocol-contract-corpus-v1"
-history-storage = "EIP-2935 history storage; protocol-contract-corpus-v1"
 
 # One table per release, written by the release operation:
 # [[released]]

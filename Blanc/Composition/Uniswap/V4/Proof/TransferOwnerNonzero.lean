@@ -63,7 +63,7 @@ theorem transfer_entries_ownerNonzero {F : Frame.Run.Node} (member : entrySelect
     rcases which with h | h | h | h
     · exact h.2.1
     · exact absurd h (by decide +kernel)
-    · exact absurd h (by decide +kernel)
+    · exact absurd h.1 (by decide +kernel)
     · exact absurd h.1 (by decide +kernel)
 
 /-- **W-T in the mint carry's form** (`TransferOwnerNonzero`, `Proof/MintCarryWalks.lean` on the
