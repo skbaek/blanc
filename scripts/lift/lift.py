@@ -212,7 +212,7 @@ LEAN_REG: Dict[int, str] = {
     0x1c: ".plain .shr", 0x1d: ".plain .sar", 0x20: ".plain .keccak256", 0x30: ".plain .address",
     0x31: ".plain .balance", 0x32: ".plain .origin", 0x33: ".plain .caller",
     0x34: ".plain .callvalue", 0x35: ".plain .calldataload", 0x36: ".plain .calldatasize",
-    0x37: ".plain .calldatacopy", 0x38: ".plain .codesize", 0x39: ".plain .codecopy", 0x3b: ".plain .extcodesize", 0x3f: ".plain .extcodehash",
+    0x37: ".plain .calldatacopy", 0x38: ".plain .codesize", 0x39: ".plain .codecopy", 0x3b: ".plain .extcodesize", 0x3c: ".plain .extcodecopy", 0x3f: ".plain .extcodehash",
     0x3d: ".plain .returndatasize", 0x3e: ".plain .returndatacopy", 0x42: ".plain .timestamp",
     0x43: ".plain .number",
     0x46: ".plain .chainid", 0x47: ".plain .selfbalance", 0x50: ".plain .pop",

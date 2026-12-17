@@ -510,6 +510,7 @@ def producerShapes : List (NextOp × Nat × Bool) := [
   (.plain .codesize, 0, true),  -- CODESIZE (0x38)
   (.plain .codecopy, 3, false),  -- CODECOPY (0x39)
   (.plain .extcodesize, 1, true),  -- EXTCODESIZE (0x3b)
+  (.plain .extcodecopy, 4, false),  -- EXTCODECOPY (0x3c)
   (.plain .extcodehash, 1, true),  -- EXTCODEHASH (0x3f)
   (.plain .returndatasize, 0, true),  -- RETURNDATASIZE (0x3d)
   (.plain .returndatacopy, 3, false),  -- RETURNDATACOPY (0x3e)
