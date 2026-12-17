@@ -7,7 +7,7 @@ namespace Blanc.Lift
 open Jaune Blanc.Chain
 
 /-- Pass EXP, whose gas cost depends on its exponent, with a step-and-cut continuation. -/
-theorem cpsPre_exp {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R] [SpineCut R]
+theorem cpsPre_exp {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoglessStep R] [SpineCut R]
     {cert : Cert} {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {f : SFunc} {ctx : CallContext}
     {x y : U256} {rest : List U256} {mem : Memory} {w : World}
@@ -21,7 +21,7 @@ theorem cpsPre_exp {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Spin
   cases hs with
   | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
   | next hop run next _ tail =>
-    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
+    refine LoglessStep.step hop rfl (by intro h; cases h) (by intro _ h; cases h) next ?_
     obtain ⟨_, ⟨base, exponent⟩, rest', stack, memory, world, out⟩ := step_word_ok rfl run
     change nd.start.state.stack = base :: exponent :: rest' at stack
     rw [hst] at stack

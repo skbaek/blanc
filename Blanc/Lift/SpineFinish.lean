@@ -237,7 +237,7 @@ end
 section
 
 variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-  {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R] [cutR : SpineCut R]
+  {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : LoglessStep R] [cutR : SpineCut R]
   {ctx : CallContext} {mem : Memory}
 
 /-- A `TSTORE` of `val` at `key`: where the frame goes on, the recipient's transient word at `key`
@@ -254,7 +254,7 @@ theorem cpsPre_tstore {key val : U256} {rest : List U256}
   | next hop hrun hpn _ hs' =>
     obtain ⟨hst', hmem', -, stored, -⟩ := step_tstore_world hst hrun
     rw [hctx] at stored
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (k _ hs' ((parentNext_context hpn).1.trans hctx) hst'
         (fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)) stored)
 

@@ -11,7 +11,7 @@ exactly which events it emitted:
 * `logs_of_quiet`: a quiet step other than a `LOG` keeps the logs, `SSTORE` included.
 * `step_log_logs`: the entry a `LOG n` appends.
 * `WithLogs L R`: `R`, given that the logs are `L`. It is a `LoglessStep` and a `SpineCut`, so
-  every `cpsPre_*` lemma and `step_spine` carry it; `cpsPre_log_entry` passes a `LOG n` and
+  every contract-neutral `cpsPre_*` lemma and `step_spine` carry it; `cpsPre_log_entry` passes a `LOG n` and
   appends its entry to `L`; `WithLogs.pass` passes any other step, such as an `SSTORE`.
 * `Ends.returned`: a `RETURN` keeps the world and the substate (`HaltOp.run_return_state`), so the
   finished frame's logs are the ones the walk carried to it.

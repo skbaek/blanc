@@ -67,7 +67,7 @@ private theorem buffer (m : Memory) (p a b c d : U256) (room : Room p) :
     rw [Memory.wordAt_write_disjoint _ _ _ _ (.inl (by rw [U256.length_toBytes]; omega))]
     exact Memory.wordAt_write_self _ _ _
 
-private theorem arrange {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
+private theorem arrange {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoglessStep R]
     {c : Cert} {x : Frame.Run.Node} {e : Option Frame.Run.Node} {f : SFunc}
     {ctx : CallContext} {m : Memory} {p last : U256} {rest : List U256}
     (hs : SFunc.RunSpine c x (inputs f) e) (hc : x.start.context = ctx)
@@ -90,7 +90,7 @@ private theorem arrange {R : Frame.Run.Node → Option Frame.Run.Node → Prop} 
   | next hop run next _ sub =>
     obtain ⟨stack, memory, _⟩ := step_gas run
     rw [hst] at stack
-    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
+    refine LoglessStep.step hop rfl (by intro h; cases h) (by intro _ h; cases h) next ?_
     rename_i y _ _
     refine k _ y.start.state.gasLeft.toU256 (last - (32 + p)) sub ((parentNext_context next).1.trans hc) ?_ ?_ ?_
     · rw [stack]
@@ -101,7 +101,7 @@ private theorem arrange {R : Frame.Run.Node → Option Frame.Run.Node → Prop} 
     · rw [memory]
       exact (Memory.wordAt_eq_of_agreeOn (hm.agreeOn _ _)).trans buf.2
 
-private theorem buildInput {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
+private theorem buildInput {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoglessStep R]
     {c : Cert} {x : Frame.Run.Node} {e : Option Frame.Run.Node} {f : SFunc}
     {ctx : CallContext} {m : Memory} {p z a b u d : U256} {rest : List U256}
     (hs : SFunc.RunSpine c x (payload f) e) (hc : x.start.context = ctx)
@@ -122,7 +122,7 @@ private theorem buildInput {R : Frame.Run.Node → Option Frame.Run.Node → Pro
   rw [hst]
   exact congrArg (fun x => x :: 32 :: (32 + (32 + (32 + (32 + (32 + p))))) :: 1 :: 0 :: z :: a :: b :: u :: d :: rest) buf.1
 
-theorem ready {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
+theorem ready {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoglessStep R]
     {c : Cert} {x : Frame.Run.Node} {e : Option Frame.Run.Node} {f : SFunc}
     {ctx : CallContext} {m : Memory} {z a b u d : U256} {rest : List U256}
     (hs : SFunc.RunSpine c x (prepare f) e) (hc : x.start.context = ctx)

@@ -62,7 +62,7 @@ structure Entries (c : Cert) (t : Tags) : Prop where
   back : c.prog[t.loopIndex]? = some (loop t)
   exit : c.prog[t.tailIndex]? = some t.tail
 
-variable {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R] [SpineCut R]
+variable {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoglessStep R] [SpineCut R]
   {c : Cert} {t : Tags} {ctx : CallContext} {x : Frame.Run.Node} {e : Option Frame.Run.Node}
   {m : Memory} {w : World} {P : Memory → Prop} {src dst len cur : U256} {rest : List U256}
 

@@ -50,7 +50,7 @@ def verify (allow : U256 → Nat → Bool) (fallback : Nat) :
       return ⟨.fork l.down r.down⟩
   | _, _ => none
 
-variable {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R] [SpineCut R]
+variable {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoglessStep R] [SpineCut R]
   {c : Cert} {allow : U256 → Nat → Bool} {fallback : Nat} {t : SFunc}
   {ctx : CallContext} {sel : U256} {M : Memory} {W : World} {nd : Frame.Run.Node}
 
