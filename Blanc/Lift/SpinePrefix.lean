@@ -84,9 +84,11 @@ def scanEnter (pc : Nat) (a : List AVal) (k : Nat) (s : Scan) : Scan := ((pc, a)
 def scanJoin (pc : Nat) (a : List AVal) (s t : Scan) : Scan :=
   ((pc, a) :: (s.1 ++ t.1), s.2 ++ t.2)
 
-/-- A node at `pc` with frame `a`, then each of the scans `ss`. -/
-def scanEach (pc : Nat) (a : List AVal) (ss : List Scan) : Scan :=
-  ((pc, a) :: ss.flatMap Prod.fst, ss.flatMap Prod.snd)
+/-- A node at `pc` with frame `a`, then each of the scans `ss`. A single scan is passed on as it
+is: appending to it would copy the rest of the program at every node of a whole-program scan. -/
+def scanEach (pc : Nat) (a : List AVal) : List Scan → Scan
+  | [s] => scanCons pc a s
+  | ss => ((pc, a) :: ss.flatMap Prod.fst, ss.flatMap Prod.snd)
 
 /-- A `JUMPI` at `pc` on the condition `v`: a decided condition (a constant, or a word known to
 be nonzero) decides the side, as `checkNode` does (the dead side is not walked); otherwise both
@@ -158,9 +160,13 @@ theorem ScanIn.cons {Q : Nat → List AVal → Prop} {K : List Nat} {pc : Nat} {
   ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ hp), h.2⟩
 
 theorem ScanIn.each {Q : Nat → List AVal → Prop} {K : List Nat} {pc : Nat} {a : List AVal}
-    {ss : List Scan} (h : ScanIn Q K (scanEach pc a ss)) {s : Scan} (hs : s ∈ ss) : ScanIn Q K s :=
-  ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨s, hs, hp⟩)),
-    fun k hk => h.2 k (List.mem_flatMap.mpr ⟨s, hs, hk⟩)⟩
+    {ss : List Scan} (h : ScanIn Q K (scanEach pc a ss)) {s : Scan} (hs : s ∈ ss) : ScanIn Q K s := by
+  unfold scanEach at h
+  split at h
+  · rw [List.mem_singleton.mp hs]
+    exact h.cons
+  · exact ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨s, hs, hp⟩)),
+      fun k hk => h.2 k (List.mem_flatMap.mpr ⟨s, hs, hk⟩)⟩
 
 theorem ScanIn.enter {Q : Nat → List AVal → Prop} {K : List Nat} {pc k : Nat} {a : List AVal}
     {s : Scan} (h : ScanIn Q K (scanEnter pc a k s)) : k ∈ K ∧ ScanIn Q K s :=

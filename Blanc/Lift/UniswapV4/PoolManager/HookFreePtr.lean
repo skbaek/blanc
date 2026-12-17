@@ -935,9 +935,13 @@ private theorem treeScan_tail_of_cons {pc : Nat} {a : List AVal} {s : Scan}
 private theorem treeScan_tail_of_each {pc : Nat} {a : List AVal} {ss : List Scan}
     (h1 : ∀ pa ∈ (scanEach pc a ss).1.tail, pa.1 ≠ 0x3f25)
     (h2 : ∀ k ∈ (scanEach pc a ss).2, k ∈ allEntries) {s : Scan} (hs : s ∈ ss) :
-    ScanIn (fun p _ => p ≠ 0x3f25) allEntries s :=
-  ⟨fun p hp => h1 p (List.mem_flatMap.mpr ⟨s, hs, hp⟩),
-    fun k hk => h2 k (List.mem_flatMap.mpr ⟨s, hs, hk⟩)⟩
+    ScanIn (fun p _ => p ≠ 0x3f25) allEntries s := by
+  unfold scanEach at h1 h2
+  split at h1
+  · rw [List.mem_singleton.mp hs]
+    exact ⟨h1, h2⟩
+  · exact ⟨fun p hp => h1 p (List.mem_flatMap.mpr ⟨s, hs, hp⟩),
+      fun k hk => h2 k (List.mem_flatMap.mpr ⟨s, hs, hk⟩)⟩
 
 private theorem treeScan_tail_of_enter {pc k : Nat} {a : List AVal} {s : Scan}
     (h1 : ∀ pa ∈ (scanEnter pc a k s).1.tail, pa.1 ≠ 0x3f25)
