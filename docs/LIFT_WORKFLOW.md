@@ -55,7 +55,7 @@ All are off by default, so every row that omits them regenerates byte-identicall
 - `fold` (`--fold`): fold ADD, MUL, SUB, LT, GT, EQ, AND, ISZERO over constant operands exactly as `foldConst` in
   `Blanc/Lift/Check.lean`. Used by solc-optimised code (the USDC and Uniswap V2 Pair rows). `fold_div_or`
   (`--fold-div-or`, needs `fold`) also folds unsigned DIV (zero divisor included) and OR.
-- `pc` (`--pc`): lift PC as `SFunc.pcAt` (pushes the node's own pc). `decide_jumpi` (`--decide-jumpi`): a JUMPI with a
+- `pc` (`--pc`): accepted for older rows; PC is always lifted, as `SFunc.pcAt` (it pushes the node's own pc). `decide_jumpi` (`--decide-jumpi`): a JUMPI with a
   constant condition keeps its live side and the dead side is `.undefined`, which `checkNode` does not check.
 - `zero_tests` (`--zero-tests`, regular mode): also turns on `fold` and `decide_jumpi`, and follows the taken side of
   `DUP1; ISZERO; PUSH t; JUMPI` with the copied word known to be zero. `checkNode` checks such a test of an unknown word

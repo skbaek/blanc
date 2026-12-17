@@ -32,9 +32,8 @@ exploration differences of the solc-w3 fork are options (`--no-join-entries`,
 `--wrapper-order fall-first`), not code paths per contract.  `--fold` (registry
 option `"fold": true`) folds ADD, MUL, SUB, LT, GT, EQ, AND and ISZERO over constant
 operands exactly as `foldConst` in `Blanc/Lift/Check.lean`; off by default, so
-every certificate registered without it regenerates byte-identically.  `--pc`
-(registry option `"pc": true`) lifts `PC` as `SFunc.pcAt pc`, pushing the node's
-own pc; off by default.  `--decide-jumpi` (registry option `"decide_jumpi":
+every certificate registered without it regenerates byte-identically.  `PC` is
+lifted as `SFunc.pcAt pc`, pushing the node's own pc.  `--decide-jumpi` (registry option `"decide_jumpi":
 true`) emits a JUMPI with a constant condition with its dead side `.undefined`,
 which `checkNode` does not check (`AVal.jumps?`); off by default.
 `--zero-tests` (registry option `"zero_tests": true`, regular mode) also turns on the
@@ -141,6 +140,7 @@ OPCODE_EFFECTS: Dict[int, Tuple[str, int, int]] = {
     0x1b: ("SHL", 2, 1),
     0x1c: ("SHR", 2, 1),
     0x1d: ("SAR", 2, 1),
+    0x1e: ("CLZ", 1, 1),
     0x20: ("KECCAK256", 2, 1),
     0x30: ("ADDRESS", 0, 1),
     0x31: ("BALANCE", 1, 1),
@@ -162,11 +162,13 @@ OPCODE_EFFECTS: Dict[int, Tuple[str, int, int]] = {
     0x41: ("COINBASE", 0, 1),
     0x42: ("TIMESTAMP", 0, 1),
     0x43: ("NUMBER", 0, 1),
-    0x44: ("DIFFICULTY", 0, 1),
+    0x44: ("PREVRANDAO", 0, 1),
     0x45: ("GASLIMIT", 0, 1),
     0x46: ("CHAINID", 0, 1),
     0x47: ("SELFBALANCE", 0, 1),
     0x48: ("BASEFEE", 0, 1),
+    0x49: ("BLOBHASH", 1, 1),
+    0x4a: ("BLOBBASEFEE", 0, 1),
     0x50: ("POP", 1, 0),
     0x51: ("MLOAD", 1, 1),
     0x52: ("MSTORE", 2, 0),
@@ -208,24 +210,26 @@ for _i in range(0, 5):
 # shape (checked by `check_lean_transfers`).
 LEAN_REG: Dict[int, str] = {
     0x01: ".plain .add", 0x02: ".plain .mul", 0x03: ".plain .sub", 0x04: ".plain .div",
-    0x05: ".plain .sdiv", 0x06: ".plain .mod", 0x07: ".plain .smod", 0x09: ".plain .mulmod",
+    0x05: ".plain .sdiv", 0x06: ".plain .mod", 0x07: ".plain .smod", 0x08: ".plain .addmod", 0x09: ".plain .mulmod",
     0x0a: ".plain .exp", 0x0b: ".plain .signextend",
     0x10: ".plain .lt", 0x11: ".plain .gt", 0x12: ".plain .slt", 0x13: ".plain .sgt",
     0x14: ".plain .eq", 0x15: ".plain .iszero", 0x16: ".plain .and", 0x17: ".plain .or",
     0x18: ".plain .xor", 0x19: ".plain .not", 0x1a: ".plain .byte", 0x1b: ".plain .shl",
-    0x1c: ".plain .shr", 0x1d: ".plain .sar", 0x20: ".plain .keccak256", 0x30: ".plain .address",
+    0x1c: ".plain .shr", 0x1d: ".plain .sar", 0x1e: ".plain .clz", 0x20: ".plain .keccak256", 0x30: ".plain .address",
     0x31: ".plain .balance", 0x32: ".plain .origin", 0x33: ".plain .caller",
     0x34: ".plain .callvalue", 0x35: ".plain .calldataload", 0x36: ".plain .calldatasize",
-    0x37: ".plain .calldatacopy", 0x38: ".plain .codesize", 0x39: ".plain .codecopy", 0x3b: ".plain .extcodesize", 0x3c: ".plain .extcodecopy", 0x3f: ".plain .extcodehash",
-    0x3d: ".plain .returndatasize", 0x3e: ".plain .returndatacopy", 0x42: ".plain .timestamp",
-    0x43: ".plain .number",
-    0x46: ".plain .chainid", 0x47: ".plain .selfbalance", 0x50: ".plain .pop",
+    0x37: ".plain .calldatacopy", 0x38: ".plain .codesize", 0x39: ".plain .codecopy", 0x3a: ".plain .gasprice", 0x3b: ".plain .extcodesize", 0x3c: ".plain .extcodecopy", 0x3f: ".plain .extcodehash",
+    0x3d: ".plain .returndatasize", 0x3e: ".plain .returndatacopy",
+    0x40: ".plain .blockhash", 0x41: ".plain .coinbase", 0x42: ".plain .timestamp",
+    0x43: ".plain .number", 0x44: ".plain .prevrandao", 0x45: ".plain .gaslimit",
+    0x46: ".plain .chainid", 0x47: ".plain .selfbalance", 0x48: ".plain .basefee",
+    0x49: ".plain .blobhash", 0x4a: ".plain .blobbasefee", 0x50: ".plain .pop",
     0x51: ".plain .mload", 0x52: ".plain .mstore", 0x53: ".plain .mstore8",
     0x54: ".plain .sload", 0x55: ".plain .sstore", 0x59: ".plain .msize", 0x5a: ".plain .gas",
     0x5c: ".plain .tload", 0x5d: ".plain .tstore", 0x5e: ".plain .mcopy",
     0xa0: ".plain (.log 0)", 0xa1: ".plain (.log 1)", 0xa2: ".plain (.log 2)",
     0xa3: ".plain (.log 3)", 0xa4: ".plain (.log 4)",
-    0xf1: ".message .call", 0xfa: ".message .staticcall", 0xf5: ".message .create2",
+    0xf0: ".message .create", 0xf1: ".message .call", 0xf2: ".message .callcode", 0xfa: ".message .staticcall", 0xf5: ".message .create2",
     0xf4: ".message .delegatecall",
 }
 
@@ -637,8 +641,8 @@ parser.add_argument("--decide-jumpi", action="store_true",
 parser.add_argument("--zero-tests", action="store_true",
                     help="the taken side of DUP1; ISZERO; PUSH t; JUMPI knows the copied word is zero "
                          "(legacy solc try/catch; implies --fold and --decide-jumpi)")
-parser.add_argument("--pc", action="store_true",
-                    help="lift PC as SFunc.pcAt (pushes the node's own pc)")
+parser.add_argument("--pc", action="store_true", default=True,
+                    help="accepted for older commands: PC is always lifted, as SFunc.pcAt")
 parser.add_argument("--fold", action="store_true",
                     help="fold ADD/MUL/SUB/LT/GT/EQ/AND/ISZERO over constant operands (mirror of foldConst)")
 parser.add_argument("--fold-div-or", action="store_true",
@@ -690,8 +694,6 @@ if args.retain_constant and MEMRET:
 RETAIN_CONSTANTS = frozenset(args.retain_constant)
 FOLD_ADD = MEMRET and not args.no_fold_add
 CONST_MEM = MEMRET and args.const_mem
-if MEMRET:
-    args.pc = True     # PC as SFunc.pcAt (the node's own pc)
 if CONST_MEM:
     args.fold = True   # exactly foldConst's eight ops (Blanc/Lift/Check.lean)
 ENTRY_CAP = args.entry_cap
@@ -777,8 +779,7 @@ if len(code) >= 2:
         trailer_len = potential_cbor_len + 2
         trailer_start = len(code) - trailer_len
 
-if MEMRET:
-    BASE_SUPPORTED_OPS = BASE_SUPPORTED_OPS | {0x58}  # PROBE: PC (no Lean transfer; pcFree rejects it)
+BASE_SUPPORTED_OPS = BASE_SUPPORTED_OPS | {0x58}  # PC: its own node, `SFunc.pcAt`
 # PROBE site diagnostics
 probe_pc_sites: Dict[int, Set[int]] = {}      # pc of PC -> constants produced
 probe_mload_hits: Dict[int, Set[Any]] = {}     # pc of MLOAD -> abstract values read back
@@ -812,7 +813,7 @@ if args.fold_div_or:
         0x17: lambda x, y: x | y,                   # OR
     })
 def step_inst(op: int, data: bytes, stack: List[Tuple[Any, ...]], cur_pc: Optional[int] = None) -> Optional[List[Tuple[Any, ...]]]:
-    if op == 0x58 and args.pc:  # PC: the node's own pc (SFunc.pcAt)
+    if op == 0x58:  # PC: the node's own pc (SFunc.pcAt)
         if cur_pc is None:
             return None
         st = list(stack)
@@ -1658,7 +1659,7 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
         nxt_st, nxt_mem = nxt_full if nxt_full is not None else (None, None)
         if nxt_st is None:
             op_name = OPCODE_EFFECTS.get(op, ("UNKNOWN", 0, 0))[0]
-            if op not in BASE_SUPPORTED_OPS and not (op == 0x58 and args.pc):
+            if op not in BASE_SUPPORTED_OPS:
                 raise RuntimeError(f"Unsupported opcode {op_name} (0x{op:02x}) at 0x{cur_pc:04x}")
             else:
                 raise RuntimeError(f"Stack underflow at 0x{cur_pc:04x} on {op_name} (stack depth {len(cur_st)})")
@@ -1681,7 +1682,7 @@ def scan_unsupported() -> Dict[int, List[int]]:
             continue
         visited.add(p)
         op, sz, d = inst_map[p]
-        if op not in BASE_SUPPORTED_OPS and not (op == 0x58 and args.pc):
+        if op not in BASE_SUPPORTED_OPS:
             unsupported_found.setdefault(op, []).append(p)
         if op in (0x00, 0xf3, 0xfd, 0xfe, 0xff):
             continue
@@ -1936,7 +1937,8 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
             if nxt is None: return fail(f"next step_inst returned None for {hex(op)}")
             return check_node(code_bytes, es, m, pc + sz, nxt[0], tree[2], nxt[1])
         if jaune_decode(code_bytes, pc) != ('next', op, d): return fail(f"next: Jaune decodes {jaune_decode(code_bytes, pc)} at {pc}, not {hex(op)}")
-        if op == 0x58: return fail("next: PC under .next (nextPcFree)")
+        if op == 0x58:  # emitted as `.pcAt pc`, whose arm pushes the node's own pc
+            return check_node(code_bytes, es, m, pc + 1, [('const', pc)] + list(a), tree[2], mem)
         nxt_a = lean_abs_next(op, d, a)
         if nxt_a is None: return fail(f"next: absNext refuses {hex(op)} on {a}")
         return all(check_node(code_bytes, es, m, pc + sz, b, tree[2], mem)
