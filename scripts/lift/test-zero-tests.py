@@ -18,9 +18,17 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCER = ROOT / "scripts/lift/lift.py"
 CODE = "3480156009576063905b801560145790505000fe5b00"
-# A loop entered with a zero on the stack and repeated while the call value is zero: the jump back
-# enters a frame that keeps the zero, so its check must be skipped for the nonzero word.
-LOOP = "5f5b5034801560015700"
+# Programs that lift only if the producer uses everything the checker knows about a tested word.
+LIFTS = {
+    # The jump back enters a frame that keeps the zero: its check is skipped for the nonzero word.
+    "a zero test may jump to an entry whose frame keeps the zero": "5f5b5034801560015700",
+    # Zero takes the first jump and a nonzero word the second, so the POP is dead.
+    "the fallthrough knows the word is nonzero": "348015600a57600a57505b00",
+    # Both sides meet at 0x07 under a zero, which decides the JUMPI there.
+    "a known zero survives a join": "5f3480156007575b9060075700",
+    # Past the end of the code the EVM stops, here after PC.
+    "code may end without a halting instruction": "58",
+}
 COUNT = 0
 
 
@@ -59,13 +67,13 @@ with tempfile.TemporaryDirectory(prefix="lift-zero-tests-") as directory:
     require(result.returncode == 2 and "only in regular mode" in result.stderr and not refused.exists(),
             "--zero-tests is refused with the memory-tracking mode", result)
 
-    loop = root / "loop.hex"
-    loop.write_text(LOOP + "\n")
-    result = invoke(["--hex", str(loop), "--sha256", hashlib.sha256(bytes.fromhex(LOOP)).hexdigest(),
-                     "--namespace", "Blanc.Lift.ZeroTestLoop", "--blanc-root", str(ROOT),
-                     "--cert-out", str(root / "loop.lean"), "--zero-tests", "--retain-constant", "0"])
-    require(result.returncode == 0 and "Self-check verdict: PASS" in result.stdout,
-            "a zero test may jump to an entry whose frame keeps the zero", result)
+    for label, program in LIFTS.items():
+        source = root / "program.hex"
+        source.write_text(program + "\n")
+        result = invoke(["--hex", str(source), "--sha256", hashlib.sha256(bytes.fromhex(program)).hexdigest(),
+                         "--namespace", "Blanc.Lift.ZeroTestProgram", "--blanc-root", str(ROOT),
+                         "--cert-out", str(root / "program.lean"), "--zero-tests"])
+        require(result.returncode == 0 and "Self-check verdict: PASS" in result.stdout, label, result)
 
     registry_root = root / "registry-root"
     (registry_root / "Blanc/Lift").mkdir(parents=True)
@@ -80,5 +88,10 @@ with tempfile.TemporaryDirectory(prefix="lift-zero-tests-") as directory:
     result = invoke(["--registry", str(registry), "--blanc-root", str(registry_root), "--write"])
     require(result.returncode == 0 and (registry_root / "Cert.lean").read_bytes() == cert.read_bytes(),
             "the registry option writes the command line's certificate", result)
+    rows = json.loads(registry.read_text())
+    rows["certificates"][0]["options"]["fold_div_or"] = True
+    registry.write_text(json.dumps(rows))
+    result = invoke(["--registry", str(registry), "--blanc-root", str(registry_root), "--write"])
+    require(result.returncode == 0, "in a registry row too, zero_tests is enough for fold_div_or", result)
 
 print(f"OK — zero-tests option: {COUNT} controls; no Lean invoked")

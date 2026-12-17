@@ -362,8 +362,8 @@ def load_cert(row: Dict[str, Any]):
     for option in ("fold_div_or", "zero_tests"):
         if not isinstance(opts.get(option, False), bool):
             raise Reject(f"{option} registry option must be a boolean")
-    if opts.get("fold_div_or") is True and opts.get("fold") is not True:
-        raise Reject("fold_div_or needs options.fold=true")
+    if opts.get("fold_div_or") is True and not (opts.get("fold") is True or opts.get("zero_tests") is True):
+        raise Reject("fold_div_or needs options.fold=true or options.zero_tests=true")
     retained = opts.get("retain_constants", [])
     if (not isinstance(retained, list)
             or any(type(v) is not int or not 0 <= v < 2 ** 256 for v in retained)):

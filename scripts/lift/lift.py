@@ -37,9 +37,9 @@ lifted as `SFunc.pcAt pc`, pushing the node's own pc.  `--decide-jumpi` (registr
 true`) emits a JUMPI with a constant condition with its dead side `.undefined`,
 which `checkNode` does not check (`AVal.jumps?`); off by default.
 `--zero-tests` (registry option `"zero_tests": true`, regular mode) also turns on the
-eight folds and `--decide-jumpi`, and follows the taken side of `DUP1; ISZERO; PUSH t;
-JUMPI` with the copied word known to be zero, as `nextFrames` in `Blanc/Lift/Check.lean`
-lets the checker do.  solc's legacy `try`/`catch` needs it; off by default.
+eight folds and `--decide-jumpi`, keeps the constant zero at entries and joins, and follows
+`DUP1; ISZERO; PUSH t; JUMPI` with the copied word known to be zero on the taken side and
+nonzero on the fallthrough, as `nextFrames` in `Blanc/Lift/Check.lean` lets the checker do.  solc's legacy `try`/`catch` needs it; off by default.
 `--fold-div-or` (registry option `"fold_div_or": true`, requiring `"fold": true`)
 also folds unsigned DIV (including a zero divisor) and bitwise OR.  This separate
 opt-in preserves the historical eight-operation fold path for existing rows.
@@ -360,8 +360,8 @@ def run_registry(args: argparse.Namespace) -> int:
                 print(f"FAIL {ident}: {not_bool[0]} registry option must be a boolean")
                 failures += 1
                 continue
-            if opts.get("fold_div_or") is True and opts.get("fold") is not True:
-                print(f"FAIL {ident}: fold_div_or needs options.fold=true")
+            if opts.get("fold_div_or") is True and not (opts.get("fold") is True or opts.get("zero_tests") is True):
+                print(f"FAIL {ident}: fold_div_or needs options.fold=true or options.zero_tests=true")
                 failures += 1
                 continue
             retained = opts.get("retain_constants", [])
@@ -692,7 +692,7 @@ if args.registry is not None and args.retain_constant:
 MEMRET = args.memret != "off"
 if args.retain_constant and MEMRET:
     parser.error("--retain-constant is supported only in regular mode (--memret off)")
-RETAIN_CONSTANTS = frozenset(args.retain_constant)
+RETAIN_CONSTANTS = frozenset(args.retain_constant) | ({0} if args.zero_tests else set())  # a known zero survives joins
 FOLD_ADD = MEMRET and not args.no_fold_add
 CONST_MEM = MEMRET and args.const_mem
 if CONST_MEM:
@@ -858,6 +858,8 @@ def step_inst(op: int, data: bytes, stack: List[Tuple[Any, ...]], cur_pc: Option
         x = st.pop(0)
         if args.fold and op == 0x15 and x[0] == 'const':
             st.insert(0, ('const', 1 if x[1] == 0 else 0))
+        elif args.fold and op == 0x15 and x[0] == 'nonzero':
+            st.insert(0, ('const', 0))
         else:
             st.insert(0, ('unk',))
         return st
@@ -887,17 +889,23 @@ def step_inst(op: int, data: bytes, stack: List[Tuple[Any, ...]], cur_pc: Option
     else:
         return None
 
-def jumpi_taken_frame(pc: int, rem: List[Tuple[Any, ...]]) -> List[Tuple[Any, ...]]:
-    """--zero-tests: the frame on the taken side of the JUMPI at `pc`, whose operands are already
-    popped. After `DUP1; ISZERO; PUSH t; JUMPI` the top word is the copied one, and it is zero."""
-    if not args.zero_tests or not rem or rem[0] != ('unk',):
-        return rem
-    for width in range(33):           # PUSHn is n + 1 bytes
-        start = pc - width - 3
-        if start in inst_map and [inst_map.get(q, (None,))[0] for q in (start, start + 1, start + 2)] \
-                == [0x80, 0x15, 0x5f + width]:
-            return [('const', 0)] + list(rem[1:])
-    return rem
+def jumpi_frames(pc: int, rem: List[Tuple[Any, ...]]) -> Tuple[List[Tuple[Any, ...]], List[Tuple[Any, ...]]]:
+    """--zero-tests: the frames on the fallthrough and on the taken side of the JUMPI at `pc`, whose
+    operands are already popped. After `DUP1; ISZERO; PUSH t; JUMPI` the top word is the copied one:
+    nonzero on the fallthrough, zero on the taken side."""
+    if args.zero_tests and rem and rem[0] == ('unk',):
+        for width in range(33):           # PUSHn is n + 1 bytes
+            start = pc - width - 3
+            if start in inst_map and [inst_map.get(q, (None,))[0] for q in (start, start + 1, start + 2)] \
+                    == [0x80, 0x15, 0x5f + width]:
+                return [('nonzero',)] + list(rem[1:]), [('const', 0)] + list(rem[1:])
+    return rem, rem
+
+def jumps(cond: Tuple[Any, ...]) -> Optional[bool]:
+    """Mirror of `AVal.jumps?`: what a JUMPI condition decides, if anything."""
+    if cond[0] == 'const':
+        return cond[1] != 0
+    return True if cond[0] == 'nonzero' else None
 
 def goto_compat(caller_frame: List[Tuple[Any, ...]], entry_frame: Tuple[Tuple[Any, ...], ...]) -> bool:
     if len(caller_frame) != len(entry_frame):
@@ -1100,6 +1108,8 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
         new_path = path | {state_key}
         
         while True:
+            if cur_pc >= len(code):  # past the end Jaune decodes STOP
+                return
             if cur_pc not in inst_map:
                 failed = True
                 return
@@ -1113,8 +1123,9 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
                 tgt = cur_st[0]
                 rem = cur_st[2:]
                 cond = cur_st[1]
-                if (CONST_MEM or args.zero_tests) and cond[0] == 'const':
-                    if cond[1] == 0:
+                decided = jumps(cond) if CONST_MEM or args.zero_tests else None
+                if decided is not None:
+                    if decided is False:
                         explore(cur_pc + 1, rem, new_path, cur_mem)
                     elif tgt[0] == 'const':
                         if not on_path(tgt[1], new_path, len(rem)):
@@ -1122,10 +1133,11 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
                     else:
                         failed = True
                     return
-                explore(cur_pc + 1, rem, new_path, cur_mem)
+                fall_rem, taken_rem = jumpi_frames(cur_pc, rem)
+                explore(cur_pc + 1, fall_rem, new_path, cur_mem)
                 if tgt[0] == 'const':
                     if not on_path(tgt[1], new_path, len(rem)):
-                        explore(tgt[1], jumpi_taken_frame(cur_pc, rem), new_path, cur_mem)
+                        explore(tgt[1], taken_rem, new_path, cur_mem)
                 else:
                     failed = True
                 return
@@ -1241,7 +1253,7 @@ def pointwise_generalization(frames: List[List[Tuple[Any, ...]]]) -> Tuple[Optio
                 return None, f"Return positions disagree at index {i}"
             gen.append(('ret',))
         elif all(v == vals[0] for v in vals):
-            if (vals[0][0] == 'const' and vals[0][1] not in jumpdests
+            if vals[0][0] == 'nonzero' or (vals[0][0] == 'const' and vals[0][1] not in jumpdests
                     and vals[0][1] not in RETAIN_CONSTANTS and not CONST_MEM):
                 gen.append(('unk',))
             else:
@@ -1405,22 +1417,22 @@ while func_queue:
                 # so a frame loop's exit is explored once, at its real stack height; a decided
                 # jump that closes a loop still explores the fall-through (the loop's exit)
                 closes = tgt[0] == 'const' and in_pre_path(tgt[1], len(rem), path)
-                decides = (FRAME_LOOPS or args.zero_tests) and cond[0] == 'const'
-                live_fall = not (decides and cond[1] != 0 and not closes)
-                live_taken = not (decides and cond[1] == 0)
+                decided = jumps(cond) if FRAME_LOOPS or args.zero_tests else None
+                live_fall = decided is not True or closes
+                live_taken = decided is not False
+                fall_rem, taken_rem = jumpi_frames(pc, rem)
                 if live_fall:
                     if fall_pc in jumpdests:
-                        pre_incoming_edges.setdefault(fall_pc, []).append((pc, 'fallthrough', (list(rem), mem)))
-                    explore_func(fall_pc, rem, path, mem)
+                        pre_incoming_edges.setdefault(fall_pc, []).append((pc, 'fallthrough', (list(fall_rem), mem)))
+                    explore_func(fall_pc, fall_rem, path, mem)
                 if tgt[0] == 'const' and live_taken:
                     target_pc = tgt[1]
-                    rem = jumpi_taken_frame(pc, rem)
                     if target_pc in jumpdests:
-                        pre_incoming_edges.setdefault(target_pc, []).append((pc, 'jumpi_taken', (list(rem), mem)))
+                        pre_incoming_edges.setdefault(target_pc, []).append((pc, 'jumpi_taken', (list(taken_rem), mem)))
                         if in_pre_path(target_pc, len(rem), path):
                             pre_back_edges.add((pc, target_pc))
                         else:
-                            explore_func(target_pc, rem, path, mem)
+                            explore_func(target_pc, taken_rem, path, mem)
                 return
             else:
                 nxt = step_full(op, d, st, mem, pc)
@@ -1498,6 +1510,8 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
         raise RuntimeError(msg)
     new_path = path | {state_key}
     
+    if cur_pc >= len(code):  # past the end Jaune decodes STOP
+        return ('last', 0x00, cur_pc)
     if cur_pc not in inst_map:
         return ('undefined', cur_pc)
     
@@ -1510,10 +1524,12 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
         sub = build_tree(cur_pc + 1, cur_st, cur_rets, new_path, entry_idx, cur_mem)
         return ('dest', sub, cur_pc)
     elif op == 0x57: # JUMPI
+        if len(cur_st) < 2:
+            raise RuntimeError(f"Stack underflow at 0x{cur_pc:04x} on JUMPI (stack depth {len(cur_st)})")
         tgt = cur_st[0]
         rem = cur_st[2:]
         M = cur_mem
-        cond = cur_st[1] if len(cur_st) >= 2 else ('unk',)
+        cond = cur_st[1]
         if CONST_MEM and cond[0] == 'const':
             # PROBE: decided JUMPI, only the live side is built
             if cond[1] == 0:
@@ -1537,13 +1553,13 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
             return ('jumpiT', taken, cur_pc)
         # --decide-jumpi (without --const-mem, which decides above): the dead side is
         # emitted as `.undefined`, which checkNode (AVal.jumps?) never checks.
-        decided_false = args.decide_jumpi and tgt[0] == 'const' and cond[0] == 'const' and cond[1] == 0
-        decided_true = args.decide_jumpi and tgt[0] == 'const' and cond[0] == 'const' and cond[1] != 0
-        taken_rem = jumpi_taken_frame(cur_pc, rem)
+        decided = jumps(cond) if args.decide_jumpi and tgt[0] == 'const' else None
+        decided_false, decided_true = decided is False, decided is True
+        fall_rem, taken_rem = jumpi_frames(cur_pc, rem)
         def fall_tree():
             if decided_true:
                 return ('undefined', cur_pc + 1)
-            return build_tree(cur_pc + 1, rem, cur_rets, new_path, entry_idx, M)
+            return build_tree(cur_pc + 1, fall_rem, cur_rets, new_path, entry_idx, M)
         if tgt[0] == 'const' and not decided_false:
             if is_back_tree(tgt[1], len(rem), new_path) or ((cur_pc, tgt[1]) in pre_back_edges):
                 k = get_or_create_entry(tgt[1], gf(taken_rem), cur_rets, role="loop", emem=gm(M))
@@ -1568,12 +1584,12 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
                 # Build order only decides entry numbering (solc-w3 built the fallthrough first).
                 jsite(cur_pc, f"branchTo wrapper (0x{tgt[1]:04x})")
                 if args.wrapper_order == "fall-first":
-                    fall = build_tree(cur_pc + 1, rem, cur_rets, new_path, entry_idx, M)
+                    fall = build_tree(cur_pc + 1, fall_rem, cur_rets, new_path, entry_idx, M)
                 taken = build_tree(tgt[1], taken_rem, cur_rets, new_path, entry_idx, M)
                 wrap_idx = len(deferred_wrappers)
                 deferred_wrappers.append((tgt[1], gf(taken_rem), cur_rets, taken, gm(M)))
                 if args.wrapper_order == "taken-first":
-                    fall = build_tree(cur_pc + 1, rem, cur_rets, new_path, entry_idx, M)
+                    fall = build_tree(cur_pc + 1, fall_rem, cur_rets, new_path, entry_idx, M)
                 return ('branchTo', fall, ('wrapper', wrap_idx), cur_pc)
         if tgt[0] != 'const':
             raise RuntimeError(f"Non-const JUMPI target {tgt} at 0x{cur_pc:04x}")
@@ -1585,6 +1601,8 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
             taken = build_tree(tgt[1], taken_rem, cur_rets, new_path, entry_idx, M)
         return ('branch', fall, taken, cur_pc)
     elif op == 0x56: # JUMP
+        if not cur_st:
+            raise RuntimeError(f"Stack underflow at 0x{cur_pc:04x} on JUMP (stack depth 0)")
         tgt = cur_st[0]
         rem = cur_st[1:]
         M = cur_mem
@@ -1900,13 +1918,6 @@ def next_frames(op: int, tree: Any, a: List[Tuple[Any, ...]]) -> List[List[Tuple
     if push[0] != 'next' or not 0x5f <= push[1][0] <= 0x7f or see(push[2])[0] not in ('branch', 'branchTo'):
         return [a]
     return [[v, v] + a[2:] for v in (('const', 0), ('nonzero',))]
-
-
-def jumps(cond: Tuple[Any, ...]) -> Optional[bool]:
-    """Mirror of `AVal.jumps?`: what a JUMPI condition decides, if anything."""
-    if cond[0] == 'const':
-        return cond[1] != 0
-    return True if cond[0] == 'nonzero' else None
 
 
 def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]], tree: Any, mem=EMPTY_MEM) -> bool:

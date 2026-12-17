@@ -30,8 +30,8 @@ example : Cert.check
             (.next (.push [0x14] (by decide)) (.branch .undefined (.dest (.last .stop))))))))))))] = true := by
   decide +kernel
 
-/-- A zero test that jumps back to an entry whose frame keeps the zero (`--zero-tests` with
-`--retain-constant 0`, same test file): a nonzero word does not jump, so `checkNode` does not ask
+/-- A zero test that jumps back to an entry whose frame keeps the zero (`--zero-tests`, same
+test file): a nonzero word does not jump, so `checkNode` does not ask
 its frame to match. -/
 example : Cert.check ⟨#[0x5f, 0x5b, 0x50, 0x34, 0x80, 0x15, 0x60, 0x01, 0x57, 0x00]⟩
     [(⟨0x0, [], 0⟩, .next (.push [] (by decide)) (.dest (.next (.plain .pop)

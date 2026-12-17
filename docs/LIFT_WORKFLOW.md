@@ -57,11 +57,14 @@ All are off by default, so every row that omits them regenerates byte-identicall
   (`--fold-div-or`, needs `fold`) also folds unsigned DIV (zero divisor included) and OR.
 - `pc` (`--pc`): accepted for older rows; PC is always lifted, as `SFunc.pcAt` (it pushes the node's own pc). `decide_jumpi` (`--decide-jumpi`): a JUMPI with a
   constant condition keeps its live side and the dead side is `.undefined`, which `checkNode` does not check.
-- `zero_tests` (`--zero-tests`, regular mode): also turns on `fold` and `decide_jumpi`, and follows the taken side of
-  `DUP1; ISZERO; PUSH t; JUMPI` with the copied word known to be zero. `checkNode` checks such a test of an unknown word
+- `zero_tests` (`--zero-tests`, regular mode): also turns on `fold` and `decide_jumpi`, keeps the constant zero as
+  `retain_constants: [0]` does, and follows `DUP1; ISZERO; PUSH t; JUMPI` with the copied word known to be zero on the
+  taken side and nonzero on the fallthrough. `checkNode` checks such a test of an unknown word
   once for zero and once for a nonzero word (`nextFrames` in `Blanc/Lift/Check.lean`), in every certificate. Use it for
-  legacy (non-via-IR) solc `try`/`catch`, whose success and failure paths meet with stacks of different heights. A zero
-  that must survive a join of several predecessors also needs `retain_constants: [0]`.
+  legacy (non-via-IR) solc `try`/`catch`, whose success and failure paths meet with stacks of different heights. An entry
+  frame cannot say that a word is nonzero, so that fact ends at a join; another constant that must survive a join needs
+  `retain_constants`. The free-pointer analysis (`Blanc/Lift/FreePtr.lean`) does not follow zero tests, so it can refuse
+  a certificate that `Cert.check` accepts.
 - `max_run` (`--max-run N`): name the rest of a straight-line `.next` run after N nodes; a long run of unoptimised code
   otherwise exceeds the elaborator's recursion depth (USDC V1 rows use 128).
 - `join_entries: false` (`--no-join-entries`) and `wrapper_order: "fall-first"`: solc-w3 exploration switches, kept
