@@ -1,7 +1,7 @@
 import Blanc.Lift.CheckFast
 import Blanc.Lift.LogStep
 
-/-! # Two small lifted programs
+/-! # Small lifted programs
 
 `example`s only, so this module declares nothing. Each exercises a rule that no registered
 certificate needs: the zero test of `checkNode` (`nextFrames`), and a walk that carries the logs
@@ -28,6 +28,18 @@ example : Cert.check
                 (.dest (.last .stop)))))))))
           (.dest (.next (.plain (.dup 0)) (.next (.plain .iszero)
             (.next (.push [0x14] (by decide)) (.branch .undefined (.dest (.last .stop))))))))))))] = true := by
+  decide +kernel
+
+/-- A zero test that jumps back to an entry whose frame keeps the zero (`--zero-tests` with
+`--retain-constant 0`, same test file): a nonzero word does not jump, so `checkNode` does not ask
+its frame to match. -/
+example : Cert.check ⟨#[0x5f, 0x5b, 0x50, 0x34, 0x80, 0x15, 0x60, 0x01, 0x57, 0x00]⟩
+    [(⟨0x0, [], 0⟩, .next (.push [] (by decide)) (.dest (.next (.plain .pop)
+        (.next (.plain .callvalue) (.next (.plain (.dup 0)) (.next (.plain .iszero)
+          (.next (.push [0x01] (by decide)) (.branchTo (.last .stop) 1)))))))),
+      (⟨0x1, [.const 0], 0⟩, .dest (.next (.plain .pop)
+        (.next (.plain .callvalue) (.next (.plain (.dup 0)) (.next (.plain .iszero)
+          (.next (.push [0x01] (by decide)) (.branchTo (.last .stop) 1)))))))] = true := by
   decide +kernel
 
 /-- A frame that logs the word `7` as its one topic, with the first 32 bytes of its memory as data,

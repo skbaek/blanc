@@ -728,6 +728,21 @@ lemma ret_mem_of_absNext {n : NextOp} {a a' : List AVal} (h : absNext n a = some
               · subst h; exact List.mem_cons_self
       | exchange i j => simp only [absShape, reduceCtorEq] at ha0
 
+/-- On a nonzero condition word, what the checker asks of the taken side of a `JUMPI` holds. -/
+theorem taken_succ {ρ w : U256} {v : AVal} {P : Prop} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
+    (h : v.jumps? = some false ∨ P) : P := by
+  rcases h with h | h
+  · cases v with
+    | const w' =>
+      simp only [AVal.Matches] at hw
+      subst hw
+      simp only [AVal.jumps?, Option.some.injEq, bne_eq_false_iff_eq] at h
+      exact absurd h hnz
+    | ret => simp only [AVal.jumps?, reduceCtorEq] at h
+    | unk => simp only [AVal.jumps?, reduceCtorEq] at h
+    | nonzero => simp only [AVal.jumps?, Option.some.injEq, Bool.true_eq_false] at h
+  · exact h
+
 /-- **A node's successor is checked with a frame that describes it.** A successful step of a node
 whose abstract effect is `a'` leaves a stack that one of `nextFrames n f a'` describes. -/
 theorem nextFrames_sound {ρ : U256} {n : NextOp} {a a' : List AVal} {S base : List U256}
@@ -1282,7 +1297,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
         match a, hm, hcheck with
         | .const tv :: v :: a', hm, hcheck =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcheck
-          obtain ⟨⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩, hf⟩ := hcheck
+          obtain ⟨⟨hat, hto⟩, hf⟩ := hcheck
           cases hm with
           | @cons _ w1 _ S1 hw1 hm1 =>
             cases hm1 with
@@ -1310,7 +1325,8 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
                 rcases IH rest hlt hcode hrules m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
                 · exact .inl (.toZero tv hop hpn pb h)
                 · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .toZero tv hop hpn pb hr, hs'', hlen⟩
-              · simp only [hw, ↓reduceIte] at hpc
+              · obtain ⟨⟨hepc, herets⟩, hgoto⟩ := taken_succ hw2 hw hto
+                simp only [hw, ↓reduceIte] at hpc
                 obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
                 have hcg := hc k e g hes hg
                 rw [herets, hepc, ← hpc] at hcg

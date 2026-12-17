@@ -430,7 +430,7 @@ private theorem deadSub_prefix :
         match a, hm, hcheck, hscan with
         | .const tv :: v :: a', hm, hcheck, hscan =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcheck
-          obtain ⟨⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩, h1⟩ := hcheck
+          obtain ⟨⟨hat, hto⟩, h1⟩ := hcheck
           cases hm with
           | @cons _ w1 _ S1 hw1 hm1 =>
             simp only [AVal.Matches] at hw1; subst w1
@@ -460,7 +460,8 @@ private theorem deadSub_prefix :
                     simp only [List.cons_append, List.nil_append, List.cons.injEq] at hst1
                     exact absurd hst1.2.1.symm hnz)
                   (IH hcode' m a' f1 ρ S0 base hc1 hs' hm0 hdead.1 hsc1)
-              · have hkAll : k ∈ allEntries := hscan'.branchTo_succ hw2 hw
+              · obtain ⟨⟨hepc, herets⟩, hgoto⟩ := taken_succ hw2 hw hto
+                have hkAll : k ∈ allEntries := hscan'.branchTo_succ hw2 hw
                 obtain ⟨g, hg⟩ := cert_prog_of_entry cert k e hes
                 have hcg := hc k e g hes hg
                 have hsg := scan_ne_3f25_of_ne139 hkAll (ne139_of_hook_false hhk) hes hg
@@ -1971,7 +1972,7 @@ private theorem memWatch_prefix :
         match a, hfm, hchk, st, hsm, hm64 with
         | .const tv :: v :: a', hfm, hchk, _ :: cond :: st', hsm, hm64 =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hchk
-          obtain ⟨⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩, h1⟩ := hchk
+          obtain ⟨⟨hat, hto⟩, h1⟩ := hchk
           cases hms : memSpecs[k]? with
           | none => rw [hms] at hm64; simp only [Bool.false_eq_true] at hm64
           | some sp =>
@@ -2034,7 +2035,8 @@ private theorem memWatch_prefix :
                           hsm0 (by rw [hmem']; exact hptr) hsafe' hne44
                           (fun hp => absurd hp hsc1.head)
                           (fun pa hpa => hsc1.1 pa (List.mem_of_mem_tail hpa)) hsc1.2)
-                · have hkAll : k ∈ allEntries :=
+                · obtain ⟨⟨hepc, herets⟩, hgoto⟩ := taken_succ hw2 hw hto
+                  have hkAll : k ∈ allEntries :=
                     scanBranchTo_tail_succ hw2 hw (by simpa only [treeScan] using hall)
                   obtain ⟨g, hg⟩ := cert_prog_of_entry cert k e hes
                   have hpc0 : nx.start.pc = e.pc := by rw [← hpc', hpc, hepc]; simp only [hw, ↓reduceIte]

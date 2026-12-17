@@ -355,8 +355,9 @@ def run_registry(args: argparse.Namespace) -> int:
         for row in rows:
             ident = row["id"]
             opts = row.get("options", {})
-            if "fold_div_or" in opts and not isinstance(opts["fold_div_or"], bool):
-                print(f"FAIL {ident}: fold_div_or registry option must be a boolean")
+            not_bool = [o for o in ("fold_div_or", "zero_tests") if not isinstance(opts.get(o, False), bool)]
+            if not_bool:
+                print(f"FAIL {ident}: {not_bool[0]} registry option must be a boolean")
                 failures += 1
                 continue
             if opts.get("fold_div_or") is True and opts.get("fold") is not True:
@@ -1938,6 +1939,7 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
             return check_node(code_bytes, es, m, pc + sz, nxt[0], tree[2], nxt[1])
         if jaune_decode(code_bytes, pc) != ('next', op, d): return fail(f"next: Jaune decodes {jaune_decode(code_bytes, pc)} at {pc}, not {hex(op)}")
         if op == 0x58:  # emitted as `.pcAt pc`, whose arm pushes the node's own pc
+            if tree[3] != pc: return fail(f"pcAt {tree[3]} at {pc}")
             return check_node(code_bytes, es, m, pc + 1, [('const', pc)] + list(a), tree[2], mem)
         nxt_a = lean_abs_next(op, d, a)
         if nxt_a is None: return fail(f"next: absNext refuses {hex(op)} on {a}")
@@ -1967,10 +1969,12 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         if k >= len(es): return fail("branchTo k >= len(es)")
         e_pc, e_frame, e_rets, e_mem = es[k]
         if jaune_decode(code_bytes, pc) != ('jump', 0x57, b""): return fail("branchTo not 0x57")
-        if e_pc != tgt[1] or e_rets != m: return fail(f"branchTo epc {hex(e_pc)} != tgt {hex(tgt[1])} or erets {e_rets} != m {m}")
-        if not goto_compat(rem, e_frame): return fail(f"branchTo goto_compat failed: rem={rem} != e_frame={e_frame}")
-        if not mem_compat(mem, e_mem): return fail("branchTo memcompat")
-        if jumps(a[1]) is True:
+        decided = jumps(a[1])  # a decided condition skips the dead side
+        if decided is not False:
+            if e_pc != tgt[1] or e_rets != m: return fail(f"branchTo epc {hex(e_pc)} != tgt {hex(tgt[1])} or erets {e_rets} != m {m}")
+            if not goto_compat(rem, e_frame): return fail(f"branchTo goto_compat failed: rem={rem} != e_frame={e_frame}")
+            if not mem_compat(mem, e_mem): return fail("branchTo memcompat")
+        if decided is True:
             return True
         return check_node(code_bytes, es, m, pc + 1, rem, fall, mem)
     elif kind == 'jump':

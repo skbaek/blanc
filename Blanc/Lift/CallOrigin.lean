@@ -238,7 +238,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
         match a, hm, hcheck, hscan with
         | .const tv :: v :: a', hm, hcheck, hscan =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcheck
-          obtain ⟨⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩, hf⟩ := hcheck
+          obtain ⟨⟨hat, hto⟩, hf⟩ := hcheck
           simp only [callOriginScanB, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
             List.contains_iff_mem] at hscan
           obtain ⟨⟨-, hkK⟩, hsf⟩ := hscan
@@ -265,7 +265,8 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
                   (fun h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))
                   (fun h => .toZero tv hop hpn (by rw [← hst']; exact pb) h)
                   (IH hcode' m a' f ρ S0 base hf' hs' hm0 (by rw [hpc0]; exact hsf'))
-              · have hpc0 : nx.start.pc = e.pc := by
+              · obtain ⟨⟨hepc, herets⟩, hgoto⟩ := taken_succ hw2 hw hto
+                have hpc0 : nx.start.pc = e.pc := by
                   rw [← hpc', hpc, hepc]; simp only [hw, ↓reduceIte]
                 obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
                 have hcg := hc k e g hes hg

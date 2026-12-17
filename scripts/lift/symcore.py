@@ -359,8 +359,9 @@ def load_cert(row: Dict[str, Any]):
     and return (entries, trees, effects, lean_reg, step_inst)."""
     hex_file = ROOT / row["input"]["hex"]
     opts = row.get("options", {})
-    if "fold_div_or" in opts and not isinstance(opts["fold_div_or"], bool):
-        raise Reject("fold_div_or registry option must be a boolean")
+    for option in ("fold_div_or", "zero_tests"):
+        if not isinstance(opts.get(option, False), bool):
+            raise Reject(f"{option} registry option must be a boolean")
     if opts.get("fold_div_or") is True and opts.get("fold") is not True:
         raise Reject("fold_div_or needs options.fold=true")
     retained = opts.get("retain_constants", [])

@@ -187,8 +187,9 @@ def checkNode (code : ByteArray) (es : List Entry) (m : Nat) :
   | pc, a, .branchTo f k =>
     match a, es[k]? with
     | .const t :: v :: a', some e =>
-      jumpAt code pc .jumpi && e.pc == t.toNat &&
-        e.rets == m && gotoCompat a' e.frame &&
+      jumpAt code pc .jumpi &&
+        (v.jumps? == some false ||
+          (e.pc == t.toNat && e.rets == m && gotoCompat a' e.frame)) &&
         (v.jumps? == some true || checkNode code es m (pc + 1) a' f)
     | _, _ => false
   | pc, a, .jump k =>

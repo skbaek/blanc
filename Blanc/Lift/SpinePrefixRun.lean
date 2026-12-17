@@ -463,7 +463,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
         match a, hm, hcheck with
         | .const tv :: v :: a', hm, hcheck =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcheck
-          obtain ⟨⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩, hf⟩ := hcheck
+          obtain ⟨⟨hat, hto⟩, hf⟩ := hcheck
           cases hm with
           | @cons _ w1 _ S1 hw1 hm1 =>
             cases hm1 with
@@ -491,7 +491,8 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
                 rcases IH rest hlt hcode m a' f ρ S0 base hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
                 · exact .inl (.toZero tv hop hpn pb h)
                 · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .toZero tv hop hpn pb hr, hs'', hlen⟩
-              · simp only [hw, ↓reduceIte] at hpc
+              · obtain ⟨⟨hepc, herets⟩, hgoto⟩ := taken_succ hw2 hw hto
+                simp only [hw, ↓reduceIte] at hpc
                 obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
                 have hcg := hc k e g hes hg
                 rw [herets, hepc, ← hpc] at hcg

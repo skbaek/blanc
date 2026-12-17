@@ -479,20 +479,6 @@ theorem taken_zero {ρ : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v 0)
     | nonzero => exact absurd rfl hw
   · exact h
 
-theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
-    (h : v.jumps? = some false ∨ b = true) : b = true := by
-  rcases h with h | h
-  · cases v with
-    | const w' =>
-      simp only [AVal.Matches] at hw
-      subst hw
-      simp only [AVal.jumps?, Option.some.injEq, bne_eq_false_iff_eq] at h
-      exact absurd h hnz
-    | ret => simp only [AVal.jumps?, reduceCtorEq] at h
-    | unk => simp only [AVal.jumps?, reduceCtorEq] at h
-    | nonzero => simp only [AVal.jumps?, Option.some.injEq, Bool.true_eq_false] at h
-  · exact h
-
 /-- A return constant read below a call's target is in the caller's frame. -/
 theorem ret_mem_of_return {n k : Nat} {a' : List AVal} {tv : U256}
     (h : AVal.ret ∈ List.replicate n AVal.unk ++ a'.drop k) : AVal.ret ∈ AVal.const tv :: a' := by
@@ -696,7 +682,7 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
         match a, hm, hcheck, hscan with
         | .const tv :: v :: a', hm, hcheck, hscan =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcheck
-          obtain ⟨⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩, hf⟩ := hcheck
+          obtain ⟨⟨hat, hto⟩, hf⟩ := hcheck
           have hscan' := hscan
           simp only [treeScan] at hscan'
           cases hm with
@@ -723,6 +709,7 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
                   (IH hcode' m a' f ρ S0 base hf' hs' hm0
                   (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hsf)
               · have hkK := hscan'.branchTo_succ hw2 hw
+                obtain ⟨⟨hepc, herets⟩, hgoto⟩ := taken_succ hw2 hw hto
                 have hpc0 : nx.start.pc = e.pc := by
                   rw [← hpc', hpc, hepc]; simp only [hw, ↓reduceIte]
                 obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes

@@ -15,7 +15,7 @@ the `CALL` node to the instruction that reads it:
 * `messageNode_resume`, `callNode_reply`: what a `CALL` node hands its successor: a refused call
   (no spawn, flag `0`), or the spawned child's result `r` with the buffer `r.output`, the output
   window holding its prefix, and flag `0` (failed child) or `1` (successful child).
-* `WithReply out R`: `R`, given that the buffer is `out`; `SpineStep` and `SpineCut` instances,
+* `WithReply out R`: `R`, given that the buffer is `out`; `SpineStep`, `LoglessStep` and `SpineCut` instances,
   and `cpsPre_returndatasize_reply`, `cpsPre_returndatacopy_reply` reading the buffer.
 * `cpsPre_enterCall`: an internal helper entered, for any step-and-cut walk that ignores where the
   walk ends.

@@ -18,6 +18,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCER = ROOT / "scripts/lift/lift.py"
 CODE = "3480156009576063905b801560145790505000fe5b00"
+# A loop entered with a zero on the stack and repeated while the call value is zero: the jump back
+# enters a frame that keeps the zero, so its check must be skipped for the nonzero word.
+LOOP = "5f5b5034801560015700"
 COUNT = 0
 
 
@@ -55,6 +58,14 @@ with tempfile.TemporaryDirectory(prefix="lift-zero-tests-") as directory:
     result = invoke([*common[:-1], str(refused), "--zero-tests", "--memret", "callnext"])
     require(result.returncode == 2 and "only in regular mode" in result.stderr and not refused.exists(),
             "--zero-tests is refused with the memory-tracking mode", result)
+
+    loop = root / "loop.hex"
+    loop.write_text(LOOP + "\n")
+    result = invoke(["--hex", str(loop), "--sha256", hashlib.sha256(bytes.fromhex(LOOP)).hexdigest(),
+                     "--namespace", "Blanc.Lift.ZeroTestLoop", "--blanc-root", str(ROOT),
+                     "--cert-out", str(root / "loop.lean"), "--zero-tests", "--retain-constant", "0"])
+    require(result.returncode == 0 and "Self-check verdict: PASS" in result.stdout,
+            "a zero test may jump to an entry whose frame keeps the zero", result)
 
     registry_root = root / "registry-root"
     (registry_root / "Blanc/Lift").mkdir(parents=True)

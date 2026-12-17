@@ -65,8 +65,9 @@ def checkNodeD (dec : Nat → Option Op) (es : List Entry) (m : Nat) :
   | pc, a, .branchTo f k =>
     match a, es[k]? with
     | .const t :: v :: a', some e =>
-      jumpAtD dec pc .jumpi && e.pc == t.toNat &&
-        e.rets == m && gotoCompat a' e.frame &&
+      jumpAtD dec pc .jumpi &&
+        (v.jumps? == some false ||
+          (e.pc == t.toNat && e.rets == m && gotoCompat a' e.frame)) &&
         (v.jumps? == some true || checkNodeD dec es m (pc + 1) a' f)
     | _, _ => false
   | pc, a, .jump k =>
