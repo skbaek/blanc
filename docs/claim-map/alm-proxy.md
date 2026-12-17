@@ -95,6 +95,6 @@ No result for Safe holders follows.
 ## Uses of the shared API
 
 The deployed proxy lift `Blanc.Lift.AlmProxy.lift` (`Blanc/Lift/AlmProxy/Lift.lean:19`) uses
-`Blanc.Lift.lift_sound_located_checked` (`Blanc/Lift/Sound.lean:1491`) at program counter zero for an execution
+`Blanc.Lift.lift_sound_located_checked` (`Blanc/Lift/Sound.lean:1545`) at program counter zero for an execution
 that stops or reverts. The controller-call proof uses the actual child
 in the attempted execution, then checks retention at the proxy boundary.

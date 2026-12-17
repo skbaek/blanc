@@ -101,9 +101,9 @@ collision resistance.
 ## Uses of the shared API
 
 The runtime lift `Blanc.Lift.UniswapV4.PoolManager.lift` (`Blanc/Lift/UniswapV4/PoolManager/Lift.lean:31`) uses
-`Blanc.Lift.lift_sound_located` (`Blanc/Lift/Sound.lean:1482`) with the program's call and static-call law. The
+`Blanc.Lift.lift_sound_located` (`Blanc/Lift/Sound.lean:1536`) with the program's call and static-call law. The
 constructor lift `Blanc.Lift.UniswapV4.PoolManagerCreation.lift` (`Blanc/Lift/UniswapV4/PoolManagerCreation/Lift.lean:23`) uses
-`Blanc.Lift.lift_sound_noMessage` (`Blanc/Lift/Sound.lean:1508`). Both start at program counter zero and require an
+`Blanc.Lift.lift_sound_noMessage` (`Blanc/Lift/Sound.lean:1562`). Both start at program counter zero and require an
 execution ending in a stop or revert. Neither lift asserts that a call will
 succeed.
 

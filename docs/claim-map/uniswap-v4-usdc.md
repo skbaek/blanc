@@ -155,5 +155,5 @@ of account proofs alone cannot establish.
 `Blanc.Chain.fromBlock` (`Blanc/Chain/HistoryFromBlock.lean:31`) retains the manager deployment block and the later runs
 of that same history. The call proofs use the deployed runtime lifts
 `Blanc.Lift.Usdc.Proxy.lift` (`Blanc/Lift/Usdc/Proxy/Lift.lean:20`), `Blanc.Lift.Usdc.Impl.lift` (`Blanc/Lift/Usdc/Impl/Lift.lean:20`) and `Blanc.Lift.Usdc.Lib.lift` (`Blanc/Lift/Usdc/Lib/Lift.lean:20`).
-Each applies `Blanc.Lift.lift_sound_located_checked` (`Blanc/Lift/Sound.lean:1491`) to a frame entering at program
+Each applies `Blanc.Lift.lift_sound_located_checked` (`Blanc/Lift/Sound.lean:1545`) to a frame entering at program
 counter zero and ending in a stop or revert.
