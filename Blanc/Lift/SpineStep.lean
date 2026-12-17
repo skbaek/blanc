@@ -14,6 +14,18 @@ class SpineStep (R : Frame.Run.Node → Option Frame.Run.Node → Prop) : Prop w
     (noStore : op ≠ .next (.plain .sstore)) (next : nd.parentNext = some nx) :
     R nx endN → R nd endN
 
+/-- A continuation property that transfers backwards over a step which cannot call out, finish the
+frame, write persistent storage, or append a log. Every `SpineStep` is one; a property of the
+logs (`WithLogs`, `Blanc/Lift/LogStep.lean`) is only this. The walk lemmas below need no more. -/
+class LoglessStep (R : Frame.Run.Node → Option Frame.Run.Node → Prop) : Prop where
+  step {nd nx : Frame.Run.Node} {op : Op} {endN : Option Frame.Run.Node}
+    (hop : nd.start.getOp = some op) (quiet : OpQuiet (some op) = true)
+    (noStore : op ≠ .next (.plain .sstore)) (noLog : ∀ n, op ≠ .next (.plain (.log n)))
+    (next : nd.parentNext = some nx) : R nx endN → R nd endN
+
+instance {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R] : LoglessStep R where
+  step hop quiet noStore _ next := walk.step hop quiet noStore next
+
 instance [o : SpineOrigin] {P Q : Frame.Run.Node → Prop} : SpineStep (@SpineSegAt o P Q) where
   step hop _ hne hn h := SpineSegAt.step_non_sstore hop hne hn h
 
@@ -179,7 +191,7 @@ theorem BeforeBoundary.enterCall {F m nd : Frame.Run.Node} {G : Prop} {c : Cert}
       (k nx d (some mid) hn pb subrun (fun _ h => by cases Option.some.inj h; exact cont))
 
 /-- Follow a resolved jump to its checked program entry. -/
-theorem cpsStep_jump {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R]
+theorem cpsStep_jump {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : LoglessStep R]
     {c : Cert} {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {idx : Nat} {f : SFunc} {ctx : CallContext}
     {M : Memory} {W : World} {d : U256} {rest : List U256}
     (entry : c.prog[idx]? = some f) (hs : SFunc.RunSpine c nd (.jump idx) endN)
@@ -192,14 +204,14 @@ theorem cpsStep_jump {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [wa
     cases Option.some.inj (hg.symm.trans entry)
     have st := pb.stack_eq
     rw [hst, List.singleton_append] at st
-    exact walk.step hop rfl (by intro h; cases h) hn (k _ run ((Blanc.Lift.parentNext_context hn).1.trans hc)
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hn (k _ run ((Blanc.Lift.parentNext_context hn).1.trans hc)
       (List.cons.inj st).2.symm (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j))
       (pb.world_eq.trans hw))
 
 section CpsWorld
 
 variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-  {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R] {ctx : CallContext} {mem : Memory} {W : Jaune.World}
+  {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : LoglessStep R] {ctx : CallContext} {mem : Memory} {W : Jaune.World}
 
 theorem cpsStep_push {bs : Bytes} {hb : bs.length ≤ 32} {st : List U256}
     (hs : SFunc.RunSpine c nd (.next (.push bs hb) f) endN) (hctx : nd.start.context = ctx)
@@ -215,7 +227,7 @@ theorem cpsStep_push {bs : Bytes} {hb : bs.length ≤ 32} {st : List U256}
     have hc' := (parentNext_context hpn).1.trans hctx
     rw [hst] at hst'
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_dup {i : Fin 16} {st : List U256} {v : U256}
     (hs : SFunc.RunSpine c nd (.next (.plain (.dup i)) f) endN) (hctx : nd.start.context = ctx)
@@ -232,7 +244,7 @@ theorem cpsStep_dup {i : Fin 16} {st : List U256} {v : U256}
     have hc' := (parentNext_context hpn).1.trans hctx
     rw [hst] at hst'
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_swap {i : Fin 16} {x y : U256} {xs : List U256}
     (hs : SFunc.RunSpine c nd (.next (.plain (.swap i)) f) endN) (hctx : nd.start.context = ctx)
@@ -247,7 +259,7 @@ theorem cpsStep_swap {i : Fin 16} {x y : U256} {xs : List U256}
     obtain ⟨hst', hmem', hw'⟩ := step_swap hst hy hrun
     have hc' := (parentNext_context hpn).1.trans hctx
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_pop {x : U256} {rest : List U256}
     (hs : SFunc.RunSpine c nd (.next (.plain .pop) f) endN) (hctx : nd.start.context = ctx)
@@ -262,7 +274,7 @@ theorem cpsStep_pop {x : U256} {rest : List U256}
     obtain ⟨hst', hmem', hw'⟩ := step_pop hst hrun
     have hc' := (parentNext_context hpn).1.trans hctx
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_unary {op : PlainOp} {fn : U256 → U256} {cost : Nat} {x : U256} {rest : List U256}
     (hne : op ≠ .sstore) (hf : PlainOp.family op = .word (.unary fn cost))
@@ -278,7 +290,8 @@ theorem cpsStep_unary {op : PlainOp} {fn : U256 → U256} {cost : Nat} {x : U256
     obtain ⟨hst', hmem', hw'⟩ := step_unary hf hst hrun
     have hc' := (parentNext_context hpn).1.trans hctx
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (fun h => hne (by cases h; rfl)) hpn
+    exact walk.step hop rfl (fun h => hne (by cases h; rfl))
+      (fun _ h => by cases h; cases hf) hpn
       (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_binary {op : PlainOp} {fn : U256 → U256 → U256} {cost : Nat} {x y : U256}
@@ -295,7 +308,8 @@ theorem cpsStep_binary {op : PlainOp} {fn : U256 → U256 → U256} {cost : Nat}
     obtain ⟨hst', hmem', hw'⟩ := step_binary hf hst hrun
     have hc' := (parentNext_context hpn).1.trans hctx
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (fun h => hne (by cases h; rfl)) hpn
+    exact walk.step hop rfl (fun h => hne (by cases h; rfl))
+      (fun _ h => by cases h; cases hf) hpn
       (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_binary_shift {op : PlainOp} {fn : U256 → U256 → U256} {cost : Nat} {x y : U256}
@@ -313,7 +327,8 @@ theorem cpsStep_binary_shift {op : PlainOp} {fn : U256 → U256 → U256} {cost 
     obtain ⟨hst', hmem', hw'⟩ := step_binary_shift hf hst hrun
     have hc' := (parentNext_context hpn).1.trans hctx
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (fun h => hne (by cases h; rfl)) hpn
+    exact walk.step hop rfl (fun h => hne (by cases h; rfl))
+      (fun _ h => by cases h; cases hf) hpn
       (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_mload {i : U256} {rest : List U256}
@@ -329,7 +344,7 @@ theorem cpsStep_mload {i : U256} {rest : List U256}
     obtain ⟨hst', hmem', hw'⟩ := step_mload hst hrun
     have hc' := (parentNext_context hpn).1.trans hctx
     rw [Memory.wordAt_eq_of_agreeOn (hmem.agreeOn i.toNat (i.toNat + 32))] at hst'
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (k _ hs' hc' hst' (hmem'.trans hmem) (hw'.trans hw))
 
 theorem cpsStep_mstore {i x : U256} {rest : List U256}
@@ -347,7 +362,7 @@ theorem cpsStep_mstore {i x : U256} {rest : List U256}
     have hc' := (parentNext_context hpn).1.trans hctx
     have hmw : _ := fun j =>
       (congrArg (fun m => m.byteAt j) hmem').trans (byteEq_write hmem i.toNat x.toBytes j)
-    exact walk.step hop rfl (by intro h; cases h) hpn (k _ hs' hc' hst' hmw (hw'.trans hw))
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn (k _ hs' hc' hst' hmw (hw'.trans hw))
 
 theorem cpsStep_mstore_opaque {i x : U256} {rest : List U256}
     (hs : SFunc.RunSpine c nd (.next (.plain .mstore) f) endN) (hctx : nd.start.context = ctx)
@@ -376,7 +391,7 @@ theorem cpsStep_keccak256 {i sz : U256} {rest : List U256}
     have readEq : (nd.start.state.memory.read i.toNat sz.toNat).1 = (mem.read i.toNat sz.toNat).1 :=
       Memory.read_eq_of_agreeOn (hmem.agreeOn _ _)
     rw [readEq] at hst'
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (k _ hs' hc' hst' (hmem'.trans hmem) (hw'.trans hw))
 
 /-- `SLOAD` reads the word stored at the key in the world carried so far. -/
@@ -394,7 +409,7 @@ theorem cpsStep_sload {skey : U256} {rest : List U256}
     have hc' := (parentNext_context hpn).1.trans hctx
     rw [hw, hctx] at hst'
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_tload {skey : U256} {rest : List U256}
@@ -411,7 +426,7 @@ theorem cpsStep_tload {skey : U256} {rest : List U256}
     have hc' := (parentNext_context hpn).1.trans hctx
     rw [hw, hctx] at hst'
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 theorem cpsStep_dest
@@ -427,7 +442,7 @@ theorem cpsStep_dest
     have hc' := (parentNext_context hpn).1.trans hctx
     have hs1 : _ := (Burn.stack_eq hb).trans hst
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (Burn.memory_eq hb)).trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (k _ hs' hc' hs1 hm1 ((Burn.world_eq hb).trans hw))
 
 theorem cpsStep_branch {g : SFunc} {d w : U256} {rest : List U256}
@@ -449,7 +464,7 @@ theorem cpsStep_branch {g : SFunc} {d w : U256} {rest : List U256}
     obtain ⟨_, hwr⟩ := List.cons.inj hpb
     obtain ⟨hw0, hst'⟩ := List.cons.inj hwr
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (kz _ hw0 hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
   | succ d' w' hwnz hop hpn pb hs' =>
     have hc' := (parentNext_context hpn).1.trans hctx
@@ -458,7 +473,7 @@ theorem cpsStep_branch {g : SFunc} {d w : U256} {rest : List U256}
     obtain ⟨_, hwr⟩ := List.cons.inj hpb
     obtain ⟨hweq, hst'⟩ := List.cons.inj hwr
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (knz _ (by rw [hweq]; exact hwnz) hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
 
 theorem cpsStep_branchTo {idx : Nat} {d w : U256} {rest : List U256}
@@ -480,7 +495,7 @@ theorem cpsStep_branchTo {idx : Nat} {d w : U256} {rest : List U256}
     obtain ⟨_, hwr⟩ := List.cons.inj hpb
     obtain ⟨hw0, hst'⟩ := List.cons.inj hwr
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (kz _ hw0 hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
   | toSucc d' w' hwnz hg hop hpn pb hs' =>
     have hc' := (parentNext_context hpn).1.trans hctx
@@ -489,12 +504,12 @@ theorem cpsStep_branchTo {idx : Nat} {d w : U256} {rest : List U256}
     obtain ⟨_, hwr⟩ := List.cons.inj hpb
     obtain ⟨hweq, hst'⟩ := List.cons.inj hwr
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (knz _ _ (by rw [hweq]; exact hwnz) hg hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
 
 /-- A context word is pushed without changing memory or world. -/
 theorem cpsStep_contextWord {op : PlainOp} {word : CallContext → U256} {st : List U256}
-    (noStore : op ≠ .sstore)
+    (plainOnly : op ≠ .sstore ∧ ∀ n, op ≠ .log n)
     (effect : ∀ {cx : CallContext} {s s' : Frame.State}, NextOp.Run cx s (.plain op) s' →
       s'.stack = word cx :: s.stack ∧ s'.memory = s.memory ∧ s'.world = s.world)
     (hs : SFunc.RunSpine c nd (.next (.plain op) f) endN) (hctx : nd.start.context = ctx)
@@ -506,7 +521,8 @@ theorem cpsStep_contextWord {op : PlainOp} {word : CallContext → U256} {st : L
   | next hop hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := effect hrun
     rw [hst, hctx] at hst'
-    exact walk.step hop rfl (fun h => noStore (NextOp.plain.inj (Op.next.inj h))) hpn
+    exact walk.step hop rfl (fun h => plainOnly.1 (NextOp.plain.inj (Op.next.inj h)))
+      (fun n h => plainOnly.2 n (NextOp.plain.inj (Op.next.inj h))) hpn
       (k _ hs' ((parentNext_context hpn).1.trans hctx) hst'
         (fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)) (hw'.trans hw))
 
@@ -528,7 +544,7 @@ theorem cpsStep_calldataload {offset : U256} {rest : List U256}
   | next hop hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_calldataload hst hrun
     rw [hctx] at hst'
-    exact walk.step hop rfl (by intro h; cases h) hpn
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn
       (k _ hs' ((parentNext_context hpn).1.trans hctx) hst'
         (fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)) (hw'.trans hw))
 
@@ -543,7 +559,7 @@ theorem cpsStep_ret {d : U256} {rest : List U256}
   | ret d' hop hn pb =>
     have stack := pb.stack_eq
     rw [hst, List.singleton_append] at stack
-    exact walk.step hop rfl (by intro h; cases h) hn (k _ rfl ((parentNext_context hn).1.trans hc)
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hn (k _ rfl ((parentNext_context hn).1.trans hc)
       (List.cons.inj stack).2.symm (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j))
       (pb.world_eq.trans hw))
 

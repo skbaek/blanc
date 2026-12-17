@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-436 shared modules, 429 with a module summary.
+438 shared modules, 431 with a module summary.
 
 ## `Blanc/`
 
@@ -391,12 +391,14 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`GasWalkCopy.lean`](../Blanc/Lift/GasWalkCopy.lean) | **More steps for the forward gas walk: `CODECOPY`, `SELFBALANCE`, `RETURNDATASIZE`, `EXTCODESIZE`.** Contract-neutral additions to `Blanc/Lift/GasWalk.lean`'s `Sh` kit, for any certified code. | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`GasWalkPriced.lean`](../Blanc/Lift/GasWalkPriced.lean) | **Storage priced by what the walk knows (W12, contract-neutral).** `Sh.sload` counts every `SLOAD` cold (`2100`) and `Sh.sstore` every `SSTORE` at its worst case (`22100`). | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean) | **Keeping a child reply through a forward gas walk.** Pass the unchanged return-data buffer between the size reads and the copy. | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
+| [`LiftControls.lean`](../Blanc/Lift/LiftControls.lean) | **Two small lifted programs.** `example`s only, so this module declares nothing. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`LocalFrameStorage.lean`](../Blanc/Lift/LocalFrameStorage.lean) | An unwritten storage word in a frame with no messages or self-destruction | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
 | [`LocalWord.lean`](../Blanc/Lift/LocalWord.lean) | **A predicate on one word through a local frame.** A store into the selected slot can reestablish the predicate using the old word. | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
 | [`LocatedFinish.lean`](../Blanc/Lift/LocatedFinish.lean) | **Exit-world effects from located calls to internal helpers.** Keep the root spine available at the call site. | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
 | [`LocatedPrefix.lean`](../Blanc/Lift/LocatedPrefix.lean) | A cut cannot witness a return | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
 | [`LocatedReturn.lean`](../Blanc/Lift/LocatedReturn.lean) | **Returning helpers with observed mapping keys.** Keep the root spine in scope while following a returning helper. | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
 | [`LocatedWordStore.lean`](../Blanc/Lift/LocatedWordStore.lean) | The word effect and the instruction that produced it | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
+| [`LogStep.lean`](../Blanc/Lift/LogStep.lean) | **The logs along a spine walk.** Contract-neutral. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`MemFacts.lean`](../Blanc/Lift/MemFacts.lean) | **Generic EVM memory byte and word facts.** Reusable helpers over Jaune's `Memory` (`Memory.read`, `Memory.write`, `Memory.extend`, `Memory.extends`): exact byte-level read/write equations, disjointness, agreement-on-range congruence, 32-byte word reads (`Memory.wordAt`), and … | [M2](COMMON_API.md#m2-read-a-window-across-a-memory-write) |
 | [`MemoryWindows.lean`](../Blanc/Lift/MemoryWindows.lean) | Memory bounds for writes and the STATICCALL output window | [M2](COMMON_API.md#m2-read-a-window-across-a-memory-write), [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |
 | [`NextTrace.lean`](../Blanc/Lift/NextTrace.lean) | **Straight-line traces on a frame spine.** Recover the actual next-operation runs along a checked list of predecessor positions. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
@@ -436,7 +438,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`SpinePredTable.lean`](../Blanc/Lift/SpinePredTable.lean) | Recovering a spine predecessor from a certified instruction table | [C9.7](COMMON_API.md#c97-locate-a-lifted-instruction-relative-to-a-frame) |
 | [`SpinePrefix.lean`](../Blanc/Lift/SpinePrefix.lean) | **Prefix soundness: where every node of any frame run lies in the certificate.** Contract-neutral. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`SpinePrefixRun.lean`](../Blanc/Lift/SpinePrefixRun.lean) | **The lifting theorem for every frame: a certified run's spine, up to where the frame stopped.** `lift_sound_spine` (`Blanc/Lift/Sound.lean`) gives `SFunc.RunSpine c F f none` only for a frame that **stops** (`Stops`: it finishes or reverts). | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
-| [`SpinePrefixStep.lean`](../Blanc/Lift/SpinePrefixStep.lean) | **Walking a prefix run: the `cpsStep_*` lemmas for `SFunc.RunPrefix`.** A walk over `SFunc.RunSpine` proves a continuation property `R` backwards over the steps it passes (`SpineStep R`). | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
+| [`SpinePrefixStep.lean`](../Blanc/Lift/SpinePrefixStep.lean) | **Walking a prefix run: the `cpsStep_*` lemmas for `SFunc.RunPrefix`.** A walk over `SFunc.RunSpine` proves a continuation property `R` backwards over the steps it passes (`SpineStep R`, or the weaker `LoglessStep R` when `R` speaks of the logs). | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`SpineReturn.lean`](../Blanc/Lift/SpineReturn.lean) | **Returning paths of a certified internal function.** The continuation at a return carries the postcondition. | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
 | [`SpineStep.lean`](../Blanc/Lift/SpineStep.lean) | World-carrying steps between call and finish boundaries | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`SpineStorage.lean`](../Blanc/Lift/SpineStorage.lean) | Persistent storage between external calls on a frame's execution spine | [C9.8](COMMON_API.md#c98-count-stores-or-locate-the-first-write) |

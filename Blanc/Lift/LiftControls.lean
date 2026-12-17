@@ -1,0 +1,58 @@
+import Blanc.Lift.CheckFast
+import Blanc.Lift.LogStep
+
+/-! # Two small lifted programs
+
+`example`s only, so this module declares nothing. Each exercises a rule that no registered
+certificate needs: the zero test of `checkNode` (`nextFrames`), and a walk that carries the logs
+from a frame's start through a `LOG1` to its `RETURN`. -/
+
+namespace Blanc.Lift
+
+open Jaune Blanc.Chain
+
+/-- The shape of solc's legacy `try`/`catch` in 22 bytes (the producer's output for
+`scripts/lift/test-zero-tests.py`). The call value is tested at `0x05`. Zero jumps to `0x09` with
+one word on the stack; a nonzero word goes there with two. `0x09` tests the word again, and the
+side for a nonzero word pops two words, so on the jump's side it must be known to be dead. -/
+example : Cert.check
+    ⟨#[0x34, 0x80, 0x15, 0x60, 0x09, 0x57, 0x60, 0x63, 0x90, 0x5b, 0x80, 0x15, 0x60, 0x14, 0x57,
+      0x90, 0x50, 0x50, 0x00, 0xfe, 0x5b, 0x00]⟩
+    [(⟨0x0, [], 0⟩,
+      .next (.plain .callvalue) (.next (.plain (.dup 0)) (.next (.plain .iszero)
+        (.next (.push [0x09] (by decide)) (.branch
+          (.next (.push [0x63] (by decide)) (.next (.plain (.swap 0))
+            (.dest (.next (.plain (.dup 0)) (.next (.plain .iszero)
+              (.next (.push [0x14] (by decide)) (.branch
+                (.next (.plain (.swap 0)) (.next (.plain .pop) (.next (.plain .pop) (.last .stop))))
+                (.dest (.last .stop)))))))))
+          (.dest (.next (.plain (.dup 0)) (.next (.plain .iszero)
+            (.next (.push [0x14] (by decide)) (.branch .undefined (.dest (.last .stop))))))))))))] = true := by
+  decide +kernel
+
+/-- A frame that logs the word `7` as its one topic, with the first 32 bytes of its memory as data,
+and returns nothing: once it finishes, its logs are the ones it started with and that entry. -/
+example {c : Cert} {F : Frame.Run.Node} {mem : Memory}
+    (hs : SFunc.RunPrefix c F (.next (.push [0x07] (by decide)) (.next (.push [0x20] (by decide))
+      (.next (.push [0x00] (by decide)) (.next (.plain (.log 1)) (.next (.push [0x00] (by decide))
+        (.next (.push [0x00] (by decide)) (.last .return_))))))) none)
+    (hst : F.start.state.stack = []) (hm : F.start.state.memory.ByteEq mem)
+    (fin : Frame.rawFinished F.exit = true) :
+    ∃ out st, F.exit = .ok (.finished out st) ∧ st.substate.logs = F.start.state.substate.logs ++
+      [⟨F.start.context.recipient, [Bytes.toU256 [0x07]],
+        (mem.read (Bytes.toU256 [0x00]).toNat (Bytes.toU256 [0x20]).toNat).1⟩] := by
+  suffices walk : ∀ x, SFunc.RunPrefix c x _ none → x.start.context = F.start.context →
+      x.start.state.stack = [] → x.start.state.memory.ByteEq mem →
+      x.start.state.world = F.start.state.world →
+      WithLogs F.start.state.substate.logs (Ends F _) x none from
+    walk F hs rfl hst hm rfl rfl List.suffix_rfl fin
+  clear hs hst hm
+  intro x hs hc hst hm hw
+  iterate 3 step_spine
+  refine cpsPre_log_entry (topics := [_]) hs hc hst rfl hm hw ?_
+  intro nx hs hc hst hm hw
+  iterate 2 step_spine
+  intro hl
+  exact Ends.returned hs hst hm hw fun st hx _ hsub => ⟨_, st, hx, by rw [hsub, hl]⟩
+
+end Blanc.Lift

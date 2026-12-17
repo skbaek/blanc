@@ -1403,12 +1403,14 @@ import Blanc.Lift.GasWalk
 import Blanc.Lift.GasWalkCopy
 import Blanc.Lift.GasWalkPriced
 import Blanc.Lift.GasWalkReply
+import Blanc.Lift.LiftControls
 import Blanc.Lift.LocalFrameStorage
 import Blanc.Lift.LocalWord
 import Blanc.Lift.LocatedFinish
 import Blanc.Lift.LocatedPrefix
 import Blanc.Lift.LocatedReturn
 import Blanc.Lift.LocatedWordStore
+import Blanc.Lift.LogStep
 import Blanc.Lift.MemFacts
 import Blanc.Lift.MemoryWindows
 import Blanc.Lift.NextTrace

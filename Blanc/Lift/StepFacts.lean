@@ -679,4 +679,35 @@ theorem Address.toU256_and_mask160 (a : Address) :
   rw [u64_and_mask32 a1, u64_and_mask64 a21, u64_and_mask64 a22]
   rfl
 
+/-- **What a `RETURN` finishes with**: the named slice of memory, and the state's own world and
+substate. -/
+theorem HaltOp.run_return_state {ctx : CallContext} {s : Frame.State} {oi os : U256}
+    {rest : List U256} {out : Bytes} {s' : Frame.State} (hst : s.stack = oi :: os :: rest)
+    (h : HaltOp.step ctx s .return_ = .ok (.finished out s')) :
+    out = (s.memory.read oi.toNat os.toNat).1 ∧ s'.world = s.world ∧ s'.substate = s.substate := by
+  dsimp only [HaltOp.step, Frame.Exit.catchHalt] at h
+  split at h
+  · cases h
+  · rename_i heq
+    cases h
+    simp only [bind, Except.bind, pure, Except.pure, Frame.State.popToNat,
+      Frame.State.liftMachineValue, Frame.State.withMachine, Machine.popToNat, Machine.pop] at heq
+    have hm_stk : s.machine.stack = oi :: os :: rest := hst
+    rw [hm_stk] at heq
+    dsimp only at heq
+    cases hcg : Frame.State.chargeGas _ {
+        s with machine := { s.machine with stack := rest } } with
+    | error _ => rw [hcg] at heq; cases heq
+    | ok s₃ =>
+      rw [hcg] at heq
+      obtain ⟨m, hm_cg, hm_eq⟩ := liftMachine_ok hcg
+      dsimp only [Machine.chargeGas] at hm_cg
+      split at hm_cg
+      · cases hm_cg
+      · cases hm_cg
+        rw [hm_eq] at heq
+        dsimp only [Frame.State.readMemory, Machine.readMemory, Frame.State.withMachine] at heq
+        cases heq
+        exact ⟨rfl, rfl, rfl⟩
+
 end Blanc.Lift

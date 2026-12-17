@@ -796,6 +796,14 @@ For individual edges see StepFacts. Prefix, straight-line execution and jump pro
   `QuietPrefix.findCall` and `QuietPrefix.boundary` transport the first call and a segment end.
   `WithQuietPrefix` carries this information through a `SpineStep` walk, and
   `SFunc.RunSpine.quietPrefix` gives it across a returning internal helper.
+  The walk lemmas and `step_spine` need only `LoglessStep R`, which every `SpineStep R` is: the step
+  passed over is also not a `LOG`.
+- [`Blanc/Lift/LogStep.lean`](../Blanc/Lift/LogStep.lean) carries the frame's logs along a prefix walk, so a
+  theorem can say exactly which events a finished frame emitted. Walk in `WithLogs L R`; `cpsPre_log_entry`
+  passes a `LOG n` and appends its entry (address, topics, data) to `L`, `WithLogs.pass` carries `L` over a step
+  with its own lemma, such as an `SSTORE`, and `Ends.returned` reads the substate at the `RETURN`.
+  `logs_of_quiet` is the underlying fact. [`Blanc/Lift/LiftControls.lean`](../Blanc/Lift/LiftControls.lean)
+  has a worked example.
 - [`Blanc/Lift/SpineJumpIn.lean`](../Blanc/Lift/SpineJumpIn.lean)
 
 #### C9.7. Locate a lifted instruction relative to a frame

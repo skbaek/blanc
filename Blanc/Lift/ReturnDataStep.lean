@@ -259,6 +259,11 @@ instance {out : Bytes} {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [
   step hop quiet noStore next k := fun hr =>
     walk.step hop quiet noStore next (k ((returnData_of_quiet hop quiet next).trans hr))
 
+instance {out : Bytes} {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : LoglessStep R] :
+    LoglessStep (WithReply out R) where
+  step hop quiet noStore noLog next k := fun hr =>
+    walk.step hop quiet noStore noLog next (k ((returnData_of_quiet hop quiet next).trans hr))
+
 instance {out : Bytes} {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [cutR : SpineCut R] :
     SpineCut (WithReply out R) where
   cut hop quiet noStore last := fun _ => cutR.cut hop quiet noStore last
@@ -275,7 +280,7 @@ theorem WithReply.drop (h : R nd endN) : WithReply out R nd endN := fun _ => h
 theorem WithReply.here (h : WithReply nd.start.state.machine.returnData R nd endN) : R nd endN :=
   h rfl
 
-variable [walk : SpineStep R] [cutR : SpineCut R] {c : Cert} {f : SFunc} {ctx : CallContext}
+variable [walk : LoglessStep R] [cutR : SpineCut R] {c : Cert} {f : SFunc} {ctx : CallContext}
   {mem : Memory} {W : World}
 
 /-- **`RETURNDATASIZE` with the reply known**: it pushes the reply's length. -/
@@ -292,7 +297,7 @@ theorem cpsPre_returndatasize_reply {st : List U256}
   | next hop hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_returndatasize hrun
     rw [hst, hr] at hst'
-    exact walk.step hop rfl (by intro h; cases h) hpn (k _ hs' ((parentNext_context hpn).1.trans hctx)
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn (k _ hs' ((parentNext_context hpn).1.trans hctx)
       hst' (byteEq_of_eq hmem' hmem) (hw'.trans hw) ((NextOp.Run.returnData_eq
         (fun _ h => by cases h) hrun).trans hr))
 
@@ -314,7 +319,7 @@ theorem cpsPre_returndatacopy_reply {d o sz : U256} {rest : List U256}
     obtain ⟨hst', hmem', hw'⟩ := step_returndatacopy hst hrun
     have within := step_returndatacopy_within hst hrun
     rw [hr] at hmem' within
-    exact walk.step hop rfl (by intro h; cases h) hpn (k _ hs' ((parentNext_context hpn).1.trans hctx)
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) hpn (k _ hs' ((parentNext_context hpn).1.trans hctx)
       hst' within (byteEq_of_eq hmem' (byteEq_write hmem _ _)) (hw'.trans hw)
       ((NextOp.Run.returnData_eq (fun _ h => by cases h) hrun).trans hr))
 
@@ -336,14 +341,14 @@ theorem cpsPre_enterCall (irr : ∀ x e e', R x e → R x e') {idx : Nat} {gf : 
     cases Option.some.inj (hg.symm.trans found)
     have st := burn.stack_eq
     rw [hst, List.singleton_append] at st
-    exact walk.step hop rfl (by intro h; cases h) next (irr _ _ _
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) next (irr _ _ _
       (k _ none subrun ((parentNext_context next).1.trans hc) (List.cons.inj st).2.symm
         (byteEq_of_eq burn.memory_eq hm) (burn.world_eq.trans hw) (fun _ h => by cases h)))
   | @callRet _ nx mid _ e _ _ _ d' _ hg hop next burn subrun _ cont =>
     cases Option.some.inj (hg.symm.trans found)
     have st := burn.stack_eq
     rw [hst, List.singleton_append] at st
-    exact walk.step hop rfl (by intro h; cases h) next (irr _ _ _
+    exact walk.step hop rfl (by intro h; cases h) (by intro _ h; cases h) next (irr _ _ _
       (k nx (some mid) subrun ((parentNext_context next).1.trans hc) (List.cons.inj st).2.symm
         (byteEq_of_eq burn.memory_eq hm) (burn.world_eq.trans hw)
         (fun _ h => by cases Option.some.inj h; exact cont)))
