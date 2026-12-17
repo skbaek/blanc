@@ -129,7 +129,9 @@ theorem step_log_logs {ctx : CallContext} {s s' : Frame.State} {n : Fin 5} {off 
 
 /-! ### Carrying the logs along a walk -/
 
-/-- **A walk that knows the logs**: if the logs at `nd` are `L`, `R` holds at `nd`. -/
+/-- **A walk that knows the logs**: if the logs at `nd` are `L`, `R` holds at `nd`. When `R` names the
+walk's first node (`Ends F`), state the walk for an arbitrary node, as `Blanc/Lift/LiftControls.lean`
+does: from `F` itself, `step_spine` takes `R` to vary with the node. -/
 def WithLogs (L : List Log) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
     (nd : Frame.Run.Node) (endN : Option Frame.Run.Node) : Prop :=
   nd.start.state.substate.logs = L → R nd endN
@@ -138,11 +140,6 @@ section
 
 variable {L : List Log} {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
   {nd nx : Frame.Run.Node} {endN : Option Frame.Run.Node}
-
-/-- Start carrying the logs the node has. When the walk's predicate names its first node (`Ends F`
-from `F` itself), state the walk for an arbitrary node instead, as `Blanc/Lift/LiftControls.lean`
-does: otherwise `step_spine` takes the predicate to vary with the node. -/
-theorem WithLogs.here (h : WithLogs nd.start.state.substate.logs R nd endN) : R nd endN := h rfl
 
 /-- Pass a quiet step that is not a `LOG`, given how `R` passes it. `SpineStep` leaves `SSTORE`
 to the walk's own lemma; this carries the logs over it. -/

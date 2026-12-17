@@ -40,8 +40,6 @@ abbrev RAhead (F g : Frame.Run.Node) (S : Frame.Run.Node → Prop) (C : Frame.Ru
     (out : Bytes) : Frame.Run.Node → Option Frame.Run.Node → Prop :=
   WithReply out (EAhead F g S C)
 
-instance {out : Bytes} : SpineStep (RAhead F g S C out) := inferInstanceAs (SpineStep (WithReply out _))
-
 instance {out : Bytes} : SpineCut (RAhead F g S C out) := inferInstanceAs (SpineCut (WithReply out _))
 
 variable {out : Bytes} {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
