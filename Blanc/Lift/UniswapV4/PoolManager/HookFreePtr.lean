@@ -415,6 +415,7 @@ private theorem deadSub_prefix :
                 | succ _ _ _ _ hpn' _ tail => rw [hpn] at hpn'; cases Option.some.inj hpn'; exact tail)
                 (IH hcode' m a' f2 ρ S0 base hc2 hs' hm0 hdead.2 hsc2)
       | [], _, hcheck, _ | .ret :: _, _, hcheck, _ | .unk :: _, _, hcheck, _ |
+        .nonzero :: _, _, hcheck, _ |
         .const _ :: [], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
     | branchTo f1 k =>
       have hhk := hook_false_of_subLive_false_branchTo hdead
@@ -479,7 +480,7 @@ private theorem deadSub_prefix :
                     rw [hg] at hg'; cases Option.some.inj hg'; exact tail)
                   (IH hcode' e.rets e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0) hdg hsg)
         | [], _, hcheck, _ | [_], _, hcheck, _ | .ret :: _ :: _, _, hcheck, _ |
-          .unk :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+          .unk :: _ :: _, _, hcheck, _ | .nonzero :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
     | jump k =>
       have hhk := hook_false_of_subLive_false_jump hdead
       simp only [subLive] at hdead
@@ -517,7 +518,8 @@ private theorem deadSub_prefix :
                 rw [hpn] at hpn'; cases Option.some.inj hpn'
                 rw [hg] at hg'; cases Option.some.inj hg'; exact tail)
               (IH hcode' e.rets e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0) hdg hsg)
-        | [], _, hcheck, _ | .ret :: _, _, hcheck, _ | .unk :: _, _, hcheck, _ =>
+        | [], _, hcheck, _ | .ret :: _, _, hcheck, _ | .unk :: _, _, hcheck, _ |
+        .nonzero :: _, _, hcheck, _ =>
           simp only [Bool.false_eq_true] at hcheck
     | callNext k f0 =>
       simp only [checkNode] at hcheck
@@ -631,6 +633,7 @@ private theorem deadSub_prefix :
                               hcont (by rw [hS1]; simp only [List.append_assoc]) hm2 hf0 hscont).1 x h
                     · exact runSpine_no_return_of_subLive_false hr hdead
         | [], _, _, hcheck, _ | .ret :: _, _, _, hcheck, _ | .unk :: _, _, _, hcheck, _ |
+        .nonzero :: _, _, _, hcheck, _ |
           .const _ :: _, .next _ _, _, hcheck, _ | .const _ :: _, .last _, _, hcheck, _ |
           .const _ :: _, .branch _ _, _, hcheck, _ | .const _ :: _, .branchTo _ _, _, hcheck, _ |
           .const _ :: _, .jump _, _, hcheck, _ | .const _ :: _, .callNext _ _, _, hcheck, _ |
@@ -936,8 +939,8 @@ private theorem treeScan_tail_of_each {pc : Nat} {a : List AVal} {ss : List Scan
     (h1 : ∀ pa ∈ (scanEach pc a ss).1.tail, pa.1 ≠ 0x3f25)
     (h2 : ∀ k ∈ (scanEach pc a ss).2, k ∈ allEntries) {s : Scan} (hs : s ∈ ss) :
     ScanIn (fun p _ => p ≠ 0x3f25) allEntries s := by
-  unfold scanEach at h1 h2
-  split at h1
+  rcases ss with _ | ⟨_, _ | ⟨_, _⟩⟩
+  · cases hs
   · rw [List.mem_singleton.mp hs]
     exact ⟨h1, h2⟩
   · exact ⟨fun p hp => h1 p (List.mem_flatMap.mpr ⟨s, hs, hp⟩),
@@ -1673,7 +1676,8 @@ private theorem memWatch_prefix :
                 rcases List.mem_cons.mp hx with rfl | hx
                 · exact .inl fun _ => hndw
                 · exact .inr hx
-      | [], _, hchk, _, _, _ | .const _ :: _, _, hchk, _, _, _ | .unk :: _, _, hchk, _, _, _ =>
+      | [], _, hchk, _, _, _ | .const _ :: _, _, hchk, _, _, _ | .unk :: _, _, hchk, _, _, _ |
+        .nonzero :: _, _, hchk, _, _, _ =>
         simp only [Bool.false_eq_true] at hchk
       | .ret :: _, _, _, [], _, hm64 => simp only [Bool.false_eq_true] at hm64
     | last l =>
@@ -1951,6 +1955,7 @@ private theorem memWatch_prefix :
                     (fun hp => absurd hp hsc2.head)
                     (fun pa hpa => hsc2.1 pa (List.mem_of_mem_tail hpa)) hsc2.2)
       | [], _, hchk, _, _, _ | .ret :: _, _, hchk, _, _, _ | .unk :: _, _, hchk, _, _, _ |
+        .nonzero :: _, _, hchk, _, _, _ |
         .const _ :: [], _, hchk, _, _, _ => simp only [Bool.false_eq_true] at hchk
       | .const _ :: _ :: _, _, _, [], _, hm64 | .const _ :: _ :: _, _, _, [_], _, hm64 =>
         simp only [Bool.false_eq_true] at hm64
@@ -2046,7 +2051,7 @@ private theorem memWatch_prefix :
                         ⟨q, hqMem, by rw [hqPtr]; exact houtP, stackBoundLe_sound hqLe (by rw [← herets]; exact houtS)⟩,
                         hcov⟩)
         | [], _, hchk, _, _, _ | [_], _, hchk, _, _, _ | .ret :: _ :: _, _, hchk, _, _, _ |
-          .unk :: _ :: _, _, hchk, _, _, _ => simp only [Bool.false_eq_true] at hchk
+          .unk :: _ :: _, _, hchk, _, _, _ | .nonzero :: _ :: _, _, hchk, _, _, _ => simp only [Bool.false_eq_true] at hchk
         | .const _ :: _ :: _, _, _, [], _, hm64 | .const _ :: _ :: _, _, _, [_], _, hm64 =>
           simp only [Bool.false_eq_true] at hm64
     | jump k =>
@@ -2105,7 +2110,8 @@ private theorem memWatch_prefix :
                     (.inr ⟨hret, mid, hmid, hmidpc, ⟨S1, hS1, by rw [← herets, hlen1]⟩,
                       ⟨q, hqMem, by rw [hqPtr]; exact houtP, stackBoundLe_sound hqLe (by rw [← herets]; exact houtS)⟩,
                       hcov⟩)
-        | [], _, hchk, _, _, _ | .ret :: _, _, hchk, _, _, _ | .unk :: _, _, hchk, _, _, _ =>
+        | [], _, hchk, _, _, _ | .ret :: _, _, hchk, _, _, _ | .unk :: _, _, hchk, _, _, _ |
+        .nonzero :: _, _, hchk, _, _, _ =>
           simp only [Bool.false_eq_true] at hchk
         | .const _ :: _, _, _, [], _, hm64 => simp only [Bool.false_eq_true] at hm64
     | callNext k f0 =>
@@ -2165,7 +2171,7 @@ private theorem memWatch_prefix :
                     | some va =>
                       rw [hai] at hcall
                       cases va with
-                      | ret | unk => cases hcall
+                      | ret | unk | nonzero => cases hcall
                       | const rr =>
                         simp only [Bool.and_eq_true] at hcall
                         obtain ⟨hcc, hcont⟩ := hcall
@@ -2343,6 +2349,7 @@ private theorem memWatch_prefix :
                                         · exact .inl fun _ => hmidw
                                         · exact hcov2 x h
         | [], _, _, hchk, _, _, _ | .ret :: _, _, _, hchk, _, _, _ | .unk :: _, _, _, hchk, _, _, _ |
+        .nonzero :: _, _, _, hchk, _, _, _ |
           .const _ :: _, .next _ _, _, hchk, _, _, _ | .const _ :: _, .last _, _, hchk, _, _, _ |
           .const _ :: _, .branch _ _, _, hchk, _, _, _ | .const _ :: _, .branchTo _ _, _, hchk, _, _, _ |
           .const _ :: _, .jump _, _, hchk, _, _, _ | .const _ :: _, .callNext _ _, _, hchk, _, _, _ |

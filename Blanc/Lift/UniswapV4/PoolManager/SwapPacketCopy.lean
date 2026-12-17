@@ -30,7 +30,7 @@ theorem packetFinalizer_ret_at {F x : Frame.Run.Node} {i expected : Nat} {ret : 
   | some v =>
     rw [ha] at hcheck
     cases v with
-    | ret | unk => cases hcheck
+    | ret | unk | nonzero => cases hcheck
     | const saved =>
       obtain ⟨w, hw, hmatchw⟩ := forall₂_getElem? hmatch ha
       have hi : i < words.length := (List.getElem?_eq_some_iff.mp hw).1

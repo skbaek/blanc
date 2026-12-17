@@ -135,7 +135,7 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
       (match v4 with
         | .const r => r.toNat ≠ 0x2345 ∨ y'.start.pc = 0x2344
         | .ret => decide (ρ.toNat = 0x2345) = false
-        | .unk => False) := by
+        | .unk | .nonzero => False) := by
     rcases h4 : a[4]? with _ | v4
     · rw [h4] at hret; simp only [Bool.false_eq_true] at hret
     · rw [h4] at hret
@@ -145,7 +145,7 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
         simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hret
         exact hret
       | ret => simpa only [Bool.not_eq_true'] using hret
-      | unk => simp only [Bool.false_eq_true] at hret
+      | unk | nonzero => simp only [Bool.false_eq_true] at hret
   obtain ⟨s4, hs4, hmv⟩ := frameMatches_getElem? hm hv4
   have hst4 : y'.start.state.stack[4]? = some s4 := by
     rw [hs, List.getElem?_append_left ((List.getElem?_eq_some_iff.mp hs4).1)]
@@ -172,7 +172,7 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
       simp only [AVal.Matches] at hmv
       subst hmv
       simp only [ht, decide_true, Bool.true_eq_false] at hret
-    | unk => exact hret.elim
+    | unk | nonzero => exact hret.elim
   -- before the encoder
   obtain ⟨A, B, C, fmp, R0, M, hy'st', hy'm, z0, hz0, hz0m⟩ := unlock_segE hcode hpc hy' hy'p
   rw [hy'st] at hy'st'

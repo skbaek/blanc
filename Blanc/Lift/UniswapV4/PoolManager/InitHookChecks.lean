@@ -112,7 +112,7 @@ theorem initHook_stack_const {F x : Frame.Run.Node} {slot expected : Nat}
   | some v =>
     rw [ha] at slotOk
     cases v with
-    | unk | ret => cases slotOk
+    | unk | ret | nonzero => cases slotOk
     | const saved =>
       obtain ⟨w, hw, hword⟩ := forall₂_getElem? matched ha
       have bound := (List.getElem?_eq_some_iff.mp hw).1
