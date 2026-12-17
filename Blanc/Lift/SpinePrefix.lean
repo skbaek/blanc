@@ -84,17 +84,24 @@ def scanEnter (pc : Nat) (a : List AVal) (k : Nat) (s : Scan) : Scan := ((pc, a)
 def scanJoin (pc : Nat) (a : List AVal) (s t : Scan) : Scan :=
   ((pc, a) :: (s.1 ++ t.1), s.2 ++ t.2)
 
-/-- A `JUMPI` at `pc` on the condition `v`: a constant condition decides the side, as
-`checkNode` does (the dead side is not walked); otherwise both sides. -/
+/-- A node at `pc` with frame `a`, then each of the scans `ss`. -/
+def scanEach (pc : Nat) (a : List AVal) (ss : List Scan) : Scan :=
+  ((pc, a) :: ss.flatMap Prod.fst, ss.flatMap Prod.snd)
+
+/-- A `JUMPI` at `pc` on the condition `v`: a decided condition (a constant, or a word known to
+be nonzero) decides the side, as `checkNode` does (the dead side is not walked); otherwise both
+sides. -/
 def scanBranch (pc : Nat) (a : List AVal) (v : AVal) (s t : Scan) : Scan :=
   match v with
   | .const w => if w = 0 then scanCons pc a s else scanCons pc a t
+  | .nonzero => scanCons pc a t
   | _ => scanJoin pc a s t
 
 /-- A `JUMPI` at `pc` to entry `k` on the condition `v`, falling through to `s`. -/
 def scanBranchTo (pc : Nat) (a : List AVal) (k : Nat) (v : AVal) (s : Scan) : Scan :=
   match v with
   | .const w => if w = 0 then scanCons pc a s else ([(pc, a)], [k])
+  | .nonzero => ([(pc, a)], [k])
   | _ => scanEnter pc a k s
 
 /-- The tree positions of the nodes of a tree position and the entries it enters, walked as
@@ -102,7 +109,7 @@ def scanBranchTo (pc : Nat) (a : List AVal) (k : Nat) (v : AVal) (s : Scan) : Sc
 def treeScan (es : List Entry) : Nat → List AVal → SFunc → Scan
   | pc, a, .next n f =>
     match absNext n a with
-    | some a' => scanCons pc a (treeScan es (pc + n.size) a' f)
+    | some a' => scanEach pc a ((nextFrames n f a').map fun b => treeScan es (pc + n.size) b f)
     | none => ([(pc, a)], [])
   | pc, a, .last _ => ([(pc, a)], [])
   | pc, a, .dest f => scanCons pc a (treeScan es (pc + 1) a f)
@@ -135,7 +142,7 @@ def treeScan (es : List Entry) : Nat → List AVal → SFunc → Scan
 theorem treeScan_head (es : List Entry) (pc : Nat) (a : List AVal) (f : SFunc) :
     (pc, a) ∈ (treeScan es pc a f).1 := by
   cases f <;> simp only [treeScan] <;> (repeat' split) <;>
-    simp only [scanCons, scanEnter, scanJoin, scanBranch, scanBranchTo, List.mem_cons, true_or] <;>
+    simp only [scanCons, scanEach, scanEnter, scanJoin, scanBranch, scanBranchTo, List.mem_cons, true_or] <;>
     (repeat' split) <;> simp only [List.mem_cons, true_or]
 
 /-- Every tree position of the scan satisfies `Q`, and every entry it enters is in `K`. -/
@@ -149,6 +156,11 @@ theorem ScanIn.head {Q : Nat → List AVal → Prop} {K : List Nat} {es : List E
 theorem ScanIn.cons {Q : Nat → List AVal → Prop} {K : List Nat} {pc : Nat} {a : List AVal}
     {s : Scan} (h : ScanIn Q K (scanCons pc a s)) : ScanIn Q K s :=
   ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ hp), h.2⟩
+
+theorem ScanIn.each {Q : Nat → List AVal → Prop} {K : List Nat} {pc : Nat} {a : List AVal}
+    {ss : List Scan} (h : ScanIn Q K (scanEach pc a ss)) {s : Scan} (hs : s ∈ ss) : ScanIn Q K s :=
+  ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨s, hs, hp⟩)),
+    fun k hk => h.2 k (List.mem_flatMap.mpr ⟨s, hs, hk⟩)⟩
 
 theorem ScanIn.enter {Q : Nat → List AVal → Prop} {K : List Nat} {pc k : Nat} {a : List AVal}
     {s : Scan} (h : ScanIn Q K (scanEnter pc a k s)) : k ∈ K ∧ ScanIn Q K s :=
@@ -173,6 +185,7 @@ theorem ScanIn.branch_zero {Q : Nat → List AVal → Prop} {K : List Nat} {ρ :
     exact h.cons
   | ret => exact h.join.1
   | unk => exact h.join.1
+  | nonzero => exact absurd rfl hw
 
 theorem ScanIn.branch_succ {Q : Nat → List AVal → Prop} {K : List Nat} {ρ w : U256} {pc : Nat}
     {a : List AVal} {v : AVal} {s t : Scan} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
@@ -185,6 +198,7 @@ theorem ScanIn.branch_succ {Q : Nat → List AVal → Prop} {K : List Nat} {ρ w
     exact h.cons
   | ret => exact h.join.2
   | unk => exact h.join.2
+  | nonzero => exact h.cons
 
 theorem ScanIn.branchTo_zero {Q : Nat → List AVal → Prop} {K : List Nat} {ρ : U256} {pc k : Nat}
     {a : List AVal} {v : AVal} {s : Scan} (hw : AVal.Matches ρ v 0)
@@ -197,6 +211,7 @@ theorem ScanIn.branchTo_zero {Q : Nat → List AVal → Prop} {K : List Nat} {ρ
     exact h.cons
   | ret => exact h.enter.2
   | unk => exact h.enter.2
+  | nonzero => exact absurd rfl hw
 
 theorem ScanIn.branchTo_succ {Q : Nat → List AVal → Prop} {K : List Nat} {ρ w : U256}
     {pc k : Nat} {a : List AVal} {v : AVal} {s : Scan} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
@@ -209,6 +224,7 @@ theorem ScanIn.branchTo_succ {Q : Nat → List AVal → Prop} {K : List Nat} {ρ
     exact h.2 k List.mem_cons_self
   | ret => exact h.enter.1
   | unk => exact h.enter.1
+  | nonzero => exact h.2 k List.mem_cons_self
 
 /-- Every entry of `K` has a scan in `Q`/`K`: the closure the entries of `K` reach is `K`. -/
 def ScanClosed (c : Cert) (Q : Nat → List AVal → Prop) (K : List Nat) : Prop :=
@@ -454,6 +470,7 @@ theorem taken_zero {ρ : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v 0)
       simp only [AVal.jumps?, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true] at h
     | ret => simp only [AVal.jumps?, reduceCtorEq] at h
     | unk => simp only [AVal.jumps?, reduceCtorEq] at h
+    | nonzero => exact absurd rfl hw
   · exact h
 
 theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
@@ -467,6 +484,7 @@ theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v w
       exact absurd h hnz
     | ret => simp only [AVal.jumps?, reduceCtorEq] at h
     | unk => simp only [AVal.jumps?, reduceCtorEq] at h
+    | nonzero => simp only [AVal.jumps?, Option.some.injEq, Bool.true_eq_false] at h
   · exact h
 
 /-- A return constant read below a call's target is in the caller's frame. -/
@@ -534,6 +552,7 @@ theorem frameMatches_of_ret_not_mem {r ρ : U256} :
     cases v with
     | const _ => exact hv
     | unk => exact hv
+    | nonzero => exact hv
     | ret => exact absurd List.mem_cons_self hn
 
 /-- **The prefix lemma, mode-indexed.** For a checked certificate, closed `(Q m, K m)` in every
@@ -575,20 +594,17 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
       | some a' =>
         rw [ha] at hrest
         obtain ⟨hrun, hpc, -⟩ := parentNext_nextOp hop hpn
-        obtain ⟨S', hs', hm'⟩ :=
-          absNext_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun
-        have hsub : ScanIn (Q (μ ρ)) (K (μ ρ)) (treeScan c.entries nx.start.pc a' f) := by
-          have he : treeScan c.entries nd.start.pc a (.next n f) =
-              scanCons nd.start.pc a (treeScan c.entries (nd.start.pc + n.size) a' f) := by
-            simp only [treeScan, ha]
-          rw [he] at hscan
+        obtain ⟨b, hb, hbr, S', hs', hm'⟩ :=
+          nextFrames_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun f
+        have hsub : ScanIn (Q (μ ρ)) (K (μ ρ)) (treeScan c.entries nx.start.pc b f) := by
+          simp only [treeScan, ha] at hscan
           rw [hpc]
-          exact hscan.cons
+          exact hscan.each (List.mem_map_of_mem hb)
         rw [← hpc] at hrest
-        exact claim_cons hsp hQ (ret_mem_of_absNext ha)
+        exact claim_cons hsp hQ hbr
           (fun h => .next hop hrun.toNextOpRun hpn (step_of_next hop) h)
-          (IH hcode' m a' f ρ S' base hrest hs' hm'
-            (fun h => hρ (ret_mem_of_absNext ha h)) hsub)
+          (IH hcode' m b f ρ S' base (List.all_eq_true.mp hrest b hb) hs' hm'
+            (fun h => hρ (hbr h)) hsub)
     | last l =>
       simp only [checkNode] at hcheck
       have hop : nd.start.context.code.getOp nd.start.pc = some (.halt l) := by
@@ -662,12 +678,13 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
       | [_], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
       | .ret :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
     | branchTo f k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         match a, hm, hcheck, hscan with
@@ -717,12 +734,13 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
         | [_], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
     | jump k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         have hkK : k ∈ K (μ ρ) := hscan.2 k (by simp only [treeScan, List.mem_singleton])
@@ -754,12 +772,13 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | callNext k f =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> cases f <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> cases f <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         match a, f, hm, hcheck, hscan with
@@ -806,6 +825,7 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
                 cases v with
                 | ret => simp only [hai, Bool.false_eq_true] at hcall
                 | unk => simp only [hai, Bool.false_eq_true] at hcall
+                | nonzero => simp only [hai, Bool.false_eq_true] at hcall
                 | const rr =>
                   simp only [hai, Bool.and_eq_true] at hcall
                   obtain ⟨hcc, hcont⟩ := hcall
@@ -867,6 +887,7 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
         | [], _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branch _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branchTo _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .last _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
@@ -904,6 +925,7 @@ theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q 
       | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .const _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | pcAt p f =>
       simp only [checkNode, Bool.and_eq_true, beq_iff_eq] at hcheck
       obtain ⟨⟨hat, rfl⟩, hrest⟩ := hcheck

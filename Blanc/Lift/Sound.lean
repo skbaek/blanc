@@ -312,6 +312,11 @@ theorem foldConst_sound {ρ : U256} {n : NextOp} {a : List AVal} {S base : List 
   split at hf <;> (try cases hf) <;> first
     | exact fold2 rfl hm hs run
     | exact fold1 (f := fun x => U256.eqCheck x 0) rfl hm hs run
+    | (cases hm with
+       | cons hx _ =>
+         exact ⟨_, by
+           rw [nodeRun_unary (f := fun x => U256.eqCheck x 0) rfl (by rw [hs]; rfl) run,
+             show U256.eqCheck _ 0 = 0 from ite_eq_right hx]⟩)
 
 theorem absNext_nonpush {n : NextOp} (hn : ∀ bs h, n ≠ .push bs h) (a : List AVal) :
     absNext n a = (nextShape n).bind fun sh =>
@@ -722,6 +727,50 @@ lemma ret_mem_of_absNext {n : NextOp} {a a' : List AVal} (h : absNext n a = some
               · exact List.mem_cons_of_mem _ h
               · subst h; exact List.mem_cons_self
       | exchange i j => simp only [absShape, reduceCtorEq] at ha0
+
+/-- **A node's successor is checked with a frame that describes it.** A successful step of a node
+whose abstract effect is `a'` leaves a stack that one of `nextFrames n f a'` describes. -/
+theorem nextFrames_sound {ρ : U256} {n : NextOp} {a a' : List AVal} {S base : List U256}
+    {ctx : CallContext} {s s' : Frame.State}
+    (law : ∀ x, n = .message x → MessageStackLaw ctx.block.rules x)
+    (habs : absNext n a = some a') (hm : FrameMatches ρ a S) (hs : s.stack = S ++ base)
+    (run : NodeRun ctx s n s') (f : SFunc) :
+    ∃ b ∈ nextFrames n f a', (AVal.ret ∈ b → AVal.ret ∈ a) ∧
+      ∃ S', s'.stack = S' ++ base ∧ FrameMatches ρ b S' := by
+  obtain ⟨S', hs', hm'⟩ := absNext_sound law habs hm hs run
+  have hret := fun h => ret_mem_of_absNext habs h
+  unfold nextFrames
+  split
+  · rename_i r htest
+    have hn : n = .plain (.dup 0) := by
+      unfold zeroTest at htest
+      split at htest
+      · rfl
+      · rfl
+      · cases htest
+    subst hn
+    have hold := nodeRun_shape (sh := .shuffle (.dup 0)) rfl (fun _ h => by cases h) run
+    cases hm' with
+    | @cons _ w _ _ _ hm1 =>
+      cases hm1 with
+      | @cons _ w' _ S0 _ hm0 =>
+        have hw : w = w' := by
+          rw [hs'] at hold
+          cases hb : s.stack with
+          | nil => rw [hb] at hold; cases hold
+          | cons x xs =>
+            rw [hb] at hold
+            have := Option.some.inj hold
+            simp only [List.cons_append, List.cons.injEq] at this
+            exact this.1.symm.trans this.2.1
+        subst hw
+        by_cases h0 : w = 0
+        · refine ⟨_, List.mem_cons_self, fun h => hret ?_, _, hs', .cons h0 (.cons h0 hm0)⟩
+          simpa only [List.mem_cons, reduceCtorEq, false_or] using h
+        · refine ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, fun h => hret ?_, _, hs',
+            .cons h0 (.cons h0 hm0)⟩
+          simpa only [List.mem_cons, reduceCtorEq, false_or] using h
+  · exact ⟨_, List.mem_singleton.mpr rfl, hret, S', hs', hm'⟩
 
 theorem treeLaw_next {rules : ForkRules} {n : NextOp} {f : SFunc} (h : TreeLaw rules (.next n f)) :
     (∀ x, n = .message x → MessageStackLaw rules x) ∧ TreeLaw rules f := by
@@ -1153,10 +1202,10 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
             TreeLaw rules f := by
           rw [hrules]
           exact treeLaw_next hlane
-        obtain ⟨S', hs', hm'⟩ := absNext_sound hl.1 ha hm hs hrun
-        rcases IH rest hlt hcode hrules m a' f ρ S' base hl.2 hrest hs' hm' with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+        obtain ⟨b, hb, hbr, S', hs', hm'⟩ := nextFrames_sound hl.1 ha hm hs hrun f
+        rcases IH rest hlt hcode hrules m b f ρ S' base hl.2 (List.all_eq_true.mp hrest b hb) hs' hm' with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
         · exact .inl (.next hop hrun.toNextOpRun hpn (step_of_next hop) h)
-        · exact .inr ⟨ret_mem_of_absNext ha hret, s'', S'', t', by omega, .next hop hrun.toNextOpRun hpn (step_of_next hop) hr, hs'', hlen⟩
+        · exact .inr ⟨hbr hret, s'', S'', t', by omega, .next hop hrun.toNextOpRun hpn (step_of_next hop) hr, hs'', hlen⟩
     | last l =>
       simp only [checkNode] at hcheck
       have hop : HaltOp.At r.context.code r.pc l := by
@@ -1203,7 +1252,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
             · subst hw
               have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
                 rcases hf with h | h
-                · cases v <;> simp_all only [AVal.jumps?, Bool.true_and, List.cons_append, ↓reduceIte, Option.some.injEq, bne_eq_false_iff_eq, AVal.Matches, bne_self_eq_false, Bool.false_eq_true, reduceCtorEq, false_or]
+                · cases v <;> simp_all only [AVal.jumps?, Bool.true_and, List.cons_append, ↓reduceIte, Option.some.injEq, bne_eq_false_iff_eq, AVal.Matches, bne_self_eq_false, Bool.false_eq_true, reduceCtorEq, false_or, ne_eq, not_true_eq_false]
                 · exact h
               simp only [↓reduceIte] at hpc
               rw [← hpc] at hf'
@@ -1223,6 +1272,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
       | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | branchTo f k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
@@ -1252,7 +1302,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
               · subst hw
                 have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
                   rcases hf with h | h
-                  · cases v <;> simp_all only [Bool.true_and, AVal.jumps?, List.cons_append, ↓reduceIte, AVal.Matches, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true, reduceCtorEq]
+                  · cases v <;> simp_all only [Bool.true_and, AVal.jumps?, List.cons_append, ↓reduceIte, AVal.Matches, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true, reduceCtorEq, ne_eq, not_true_eq_false]
                   · exact h
                 simp only [↓reduceIte] at hpc
                 rw [← hpc] at hf'
@@ -1274,6 +1324,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
         | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | jump k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
@@ -1309,6 +1360,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | callNext k f =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
@@ -1373,6 +1425,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
         | [], _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branch _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branchTo _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .last _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
@@ -1409,6 +1462,7 @@ theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex :
       | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .const _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | pcAt p f =>
       simp only [checkNode, Bool.and_eq_true, beq_iff_eq] at hcheck
       obtain ⟨⟨hat, rfl⟩, hrest⟩ := hcheck

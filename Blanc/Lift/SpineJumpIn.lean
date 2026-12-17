@@ -121,6 +121,7 @@ private theorem jumpTop_word {p : Nat} {sites : List Nat} {pc : Nat} {a : List A
     exact ⟨_, _, by rw [hs]; rfl, fun _ => .inr ⟨List.mem_cons_self, rfl⟩⟩
   | [], _, ht => simp only [jumpTopOk, Bool.false_eq_true] at ht
   | .unk :: _, _, ht => simp only [jumpTopOk, Bool.false_eq_true] at ht
+  | .nonzero :: _, _, ht => simp only [jumpTopOk, Bool.false_eq_true] at ht
 
 /-- A `JUMPI` that ran found its two words. -/
 theorem jumpi_run_words {r r' : Frame.Running} (h : JumpOp.step r .jumpi = .ok r') :
@@ -325,6 +326,7 @@ private theorem jumpTopM_word {p : Nat} {sites retSites : List Nat} {m : Bool} {
     simp only [List.contains_append, ht, Bool.or_true]
   | [], _, ht => simp only [jumpTopOkM, Bool.false_eq_true] at ht
   | .unk :: _, _, ht => simp only [jumpTopOkM, Bool.false_eq_true] at ht
+  | .nonzero :: _, _, ht => simp only [jumpTopOkM, Bool.false_eq_true] at ht
 
 /-- **The jump-in census, mode-indexed**: in any run of a frame entered at pc `0`, for closed
 `(Q m, K m)` implying the census at `p` in mode `m`, with entry `0` in the mode-`false` closure

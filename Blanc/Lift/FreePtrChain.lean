@@ -231,7 +231,7 @@ private theorem checkHead_correct (bounds : StorageBounds) (es : List Entry) (an
     | nil => rfl
     | cons x a =>
       cases x with
-      | unk | ret => rfl
+      | unk | ret | nonzero => rfl
       | const x =>
         generalize σ.kv = kv
         cases kv with

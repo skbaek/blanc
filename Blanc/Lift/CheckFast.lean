@@ -51,7 +51,7 @@ def checkNodeD (dec : Nat → Option Op) (es : List Entry) (m : Nat) :
   | pc, a, .next n f =>
     nextAtD dec pc n && nextPcFree n &&
       match absNext n a with
-      | some a' => checkNodeD dec es m (pc + n.size) a' f
+      | some a' => (nextFrames n f a').all fun b => checkNodeD dec es m (pc + n.size) b f
       | none => false
   | pc, _, .last l => haltAtD dec pc l
   | pc, a, .dest f => jumpAtD dec pc .jumpdest && checkNodeD dec es m (pc + 1) a f
@@ -127,25 +127,25 @@ theorem checkNodeD_eq {code : ByteArray} {dec : Nat → Option Op}
         fun _ h => by cases h; exact ih.1⟩
     | branch f g ihf ihg =>
       refine ⟨fun pc a => ?_, fun _ h => by cases h⟩
-      rcases a with _ | ⟨_ | _ | _, _ | ⟨_, a⟩⟩ <;>
+      rcases a with _ | ⟨_ | _ | _ | _, _ | ⟨_, a⟩⟩ <;>
         simp only [checkNodeD, checkNode, hj, ihf.1, ihg.1]
     | branchTo f k ih =>
       refine ⟨fun pc a => ?_, fun _ h => by cases h⟩
-      rcases a with _ | ⟨_ | _ | _, _ | ⟨_, a⟩⟩ <;> cases es[k]? <;>
+      rcases a with _ | ⟨_ | _ | _ | _, _ | ⟨_, a⟩⟩ <;> cases es[k]? <;>
         simp only [checkNodeD, checkNode, hj, ih.1] <;> rfl
     | jump k =>
       refine ⟨fun pc a => ?_, fun _ h => by cases h⟩
-      rcases a with _ | ⟨_ | _ | _, a⟩ <;> cases es[k]? <;>
+      rcases a with _ | ⟨_ | _ | _ | _, a⟩ <;> cases es[k]? <;>
         simp only [checkNodeD, checkNode, hj] <;> rfl
     | callNext k f ih =>
       refine ⟨fun pc a => ?_, fun _ h => by cases h⟩
-      rcases a with _ | ⟨_ | _ | _, a⟩ <;> cases f <;> cases es[k]? <;>
+      rcases a with _ | ⟨_ | _ | _ | _, a⟩ <;> cases f <;> cases es[k]? <;>
         first
         | (simp only [checkNodeD, checkNode, hj]; done)
         | (simp only [checkNodeD, checkNode, hj, ih.2 _ rfl]; rfl)
     | ret =>
       refine ⟨fun pc a => ?_, fun _ h => by cases h⟩
-      rcases a with _ | ⟨_ | _ | _, a⟩ <;> simp only [checkNodeD, checkNode, hj]
+      rcases a with _ | ⟨_ | _ | _ | _, a⟩ <;> simp only [checkNodeD, checkNode, hj]
     | pcAt p f ih =>
       exact ⟨fun pc a => by simp only [checkNodeD, checkNode, hn, ih.1], fun _ h => by cases h⟩
     | undefined => exact ⟨fun pc a => by simp only [checkNodeD, checkNode, hdec], fun _ h => by cases h⟩

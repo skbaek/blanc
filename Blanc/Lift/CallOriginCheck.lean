@@ -20,7 +20,8 @@ def callOriginScanB (es : List Entry) (p : Nat) (callSites : List (Nat × Nat)) 
   | pc, a, .next n f =>
     pc != p &&
       match absNext n a with
-      | some a' => callOriginScanB es p callSites K (pc + n.size) a' f
+      | some a' =>
+        (nextFrames n f a').all fun b => callOriginScanB es p callSites K (pc + n.size) b f
       | none => false
   | pc, _, .last _ => pc != p
   | pc, a, .dest f => pc != p && callOriginScanB es p callSites K (pc + 1) a f

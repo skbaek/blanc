@@ -11,7 +11,7 @@ successful check into the lifting theorem.
 
 **Frames.** An abstract frame describes the operand-stack words above the current function's
 base, top first. A word is a known constant, the current function's own return address (`ret`),
-or unknown. Everything below the base belongs to callers and is never read: an instruction that
+known to be nonzero (`nonzero`), or unknown. Everything below the base belongs to callers and is never read: an instruction that
 needs more words than the frame holds fails the check.
 
 **Calls.** A `callNext k f` site jumps to entry `k` whose declared frame is a prefix of the
@@ -19,6 +19,13 @@ caller's frame. Wherever the callee's frame says `ret`, the caller's word must b
 same constant: the program counter of the continuation `f`. When the callee returns it leaves
 exactly `rets` words, so the continuation runs with that many unknown words on top of the
 caller's remaining frame.
+
+**Zero tests.** `DUP1; ISZERO; PUSH t; JUMPI` jumps exactly when the word it copied is zero.
+When that word is unknown the checker follows the test twice, once with the word known to be zero
+and once known to be nonzero (`nextFrames`). Each case decides the `JUMPI`, so each side of the
+branch is checked once, and the side taken on zero knows that the word below is zero. solc's
+legacy `try`/`catch` relies on it: the two paths reach their join with stacks of different
+heights, and only the failed call's zero says which way the join's own `JUMPI` goes.
 
 **Decoding.** The checker does not re-encode instructions: it asks Jaune's decoder
 (`ByteArray.getOp`) what is at each program counter. **Stack effects** come from Jaune's
@@ -37,6 +44,7 @@ inductive AVal : Type
   | const : U256 → AVal
   | ret : AVal
   | unk : AVal
+  | nonzero : AVal
 deriving DecidableEq
 
 /-- One abstract word describes one concrete word, reading `.ret` as `ρ`. -/
@@ -44,6 +52,7 @@ def AVal.Matches (ρ : U256) : AVal → U256 → Prop
   | .const c, w => w = c
   | .ret, w => w = ρ
   | .unk, _ => True
+  | .nonzero, w => w ≠ 0
 
 /-- An abstract frame describes the words above the base, top first. -/
 def FrameMatches (ρ : U256) (a : List AVal) (s : List U256) : Prop :=
@@ -82,8 +91,8 @@ def absShape : Shape → List AVal → Option (List AVal)
   | .shuffle (.exchange _ _), _ => none
 
 /-- The word a folded instruction leaves on top when its operands are known constants: Jaune's
-own word function (each row's `WordRow.binary f`, which computes `f top second`). Only these ten
-instructions fold. -/
+own word function (each row's `WordRow.binary f`, which computes `f top second`). `ISZERO` also
+folds on a word known to be nonzero. Only these ten instructions fold. -/
 def foldConst : NextOp → List AVal → Option U256
   | .plain .add, .const x :: .const y :: _ => some (x + y)
   | .plain .mul, .const x :: .const y :: _ => some (x * y)
@@ -95,6 +104,7 @@ def foldConst : NextOp → List AVal → Option U256
   | .plain .and, .const x :: .const y :: _ => some (U256.and x y)
   | .plain .or, .const x :: .const y :: _ => some (U256.or x y)
   | .plain .iszero, .const x :: _ => some (U256.eqCheck x 0)
+  | .plain .iszero, .nonzero :: _ => some 0
   | _, _ => none
 
 /-- Replace the top word of a transferred frame by a folded constant. -/
@@ -111,6 +121,21 @@ def absNext (n : NextOp) (frame : List AVal) : Option (List AVal) :=
     let sh ← nextShape n
     let a' ← absShape sh frame
     pure (foldTop (foldConst n frame) a')
+
+/-- The node `n` copies the top word and `f` is the zero test of the copy:
+`DUP1; ISZERO; PUSH t; JUMPI`. -/
+def zeroTest : NextOp → SFunc → Bool
+  | .plain (.dup ⟨0, _⟩), .next (.plain .iszero) (.next (.push _ _) (.branch _ _)) => true
+  | .plain (.dup ⟨0, _⟩), .next (.plain .iszero) (.next (.push _ _) (.branchTo _ _)) => true
+  | _, _ => false
+
+/-- The frames the tree `f` after the node `n` is checked with, when the node's abstract effect is
+`a`. A zero test of an unknown word is checked for the zero word and for a nonzero word; every
+other node keeps its one frame. -/
+def nextFrames (n : NextOp) (f : SFunc) (a : List AVal) : List (List AVal) :=
+  match zeroTest n f, a with
+  | true, .unk :: .unk :: r => [.const 0 :: .const 0 :: r, .nonzero :: .nonzero :: r]
+  | _, a => [a]
 
 /-- A node may stand under `next` only if its step does not read the program counter: `PC` has
 its own node, which records the pc it pushes. -/
@@ -135,11 +160,12 @@ def callCompat (t : U256) : List AVal → List AVal → Bool
   | .const c :: a, .ret :: e => c == t && callCompat t a e
   | _, _ => false
 
-/-- What a `JUMPI` condition word decides: `some true` for a known nonzero constant, `some
+/-- What a `JUMPI` condition word decides: `some true` for a word known to be nonzero, `some
 false` for the constant zero, `none` when the word is unknown. A decided `JUMPI`'s dead side is
 not checked: no execution reaches it. -/
 def AVal.jumps? : AVal → Option Bool
   | .const w => some (w != 0)
+  | .nonzero => some true
   | _ => none
 
 def checkNode (code : ByteArray) (es : List Entry) (m : Nat) :
@@ -147,7 +173,7 @@ def checkNode (code : ByteArray) (es : List Entry) (m : Nat) :
   | pc, a, .next n f =>
     nextAt code pc n && nextPcFree n &&
       match absNext n a with
-      | some a' => checkNode code es m (pc + n.size) a' f
+      | some a' => (nextFrames n f a').all fun b => checkNode code es m (pc + n.size) b f
       | none => false
   | pc, _, .last l => haltAt code pc l
   | pc, a, .dest f => jumpAt code pc .jumpdest && checkNode code es m (pc + 1) a f

@@ -381,10 +381,11 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
           show r.context.code.getOp r.pc = _; rw [hcode]; exact getOp_of_nextAt hat
         rcases prefix_of_nextOp t (step_of_next hop) with hpn | ⟨s', hrun, -, rest, hlt, hpn⟩
         · exact .inl (.cut hop hpn)
-        obtain ⟨S', hs', hm'⟩ := absNext_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun
-        rcases IH rest hlt hcode m a' f ρ S' base hrest hs' hm' with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+        obtain ⟨b, hb, hbr, S', hs', hm'⟩ :=
+          nextFrames_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun f
+        rcases IH rest hlt hcode m b f ρ S' base (List.all_eq_true.mp hrest b hb) hs' hm' with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
         · exact .inl (.next hop hrun.toNextOpRun hpn (step_of_next hop) h)
-        · exact .inr ⟨ret_mem_of_absNext ha hret, s'', S'', t', by omega, .next hop hrun.toNextOpRun hpn (step_of_next hop) hr, hs'', hlen⟩
+        · exact .inr ⟨hbr hret, s'', S'', t', by omega, .next hop hrun.toNextOpRun hpn (step_of_next hop) hr, hs'', hlen⟩
     | last l =>
       simp only [checkNode] at hcheck
       have hop : HaltOp.At r.context.code r.pc l := by
@@ -432,7 +433,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
             · subst hw
               have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
                 rcases hf with h | h
-                · cases v <;> simp_all only [AVal.jumps?, Bool.true_and, List.cons_append, ↓reduceIte, Option.some.injEq, bne_eq_false_iff_eq, AVal.Matches, bne_self_eq_false, Bool.false_eq_true, reduceCtorEq, false_or]
+                · cases v <;> simp_all only [AVal.jumps?, Bool.true_and, List.cons_append, ↓reduceIte, Option.some.injEq, bne_eq_false_iff_eq, AVal.Matches, bne_self_eq_false, Bool.false_eq_true, reduceCtorEq, false_or, ne_eq, not_true_eq_false]
                 · exact h
               simp only [↓reduceIte] at hpc
               rw [← hpc] at hf'
@@ -452,6 +453,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
       | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | branchTo f k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
@@ -482,7 +484,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
               · subst hw
                 have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
                   rcases hf with h | h
-                  · cases v <;> simp_all only [Bool.true_and, AVal.jumps?, List.cons_append, ↓reduceIte, AVal.Matches, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true, reduceCtorEq]
+                  · cases v <;> simp_all only [Bool.true_and, AVal.jumps?, List.cons_append, ↓reduceIte, AVal.Matches, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true, reduceCtorEq, ne_eq, not_true_eq_false]
                   · exact h
                 simp only [↓reduceIte] at hpc
                 rw [← hpc] at hf'
@@ -503,6 +505,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
         | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | jump k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
@@ -539,6 +542,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | callNext k f =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
@@ -603,6 +607,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
         | [], _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branch _ _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branchTo _ _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .last _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -640,6 +645,7 @@ theorem node_prefix_spine {code : ByteArray} {c : Cert} (hc : Cert.Checked code 
       | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .const _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | pcAt p f =>
       simp only [checkNode, Bool.and_eq_true, beq_iff_eq] at hcheck
       obtain ⟨⟨hat, rfl⟩, hrest⟩ := hcheck

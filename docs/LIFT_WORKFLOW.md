@@ -57,6 +57,11 @@ All are off by default, so every row that omits them regenerates byte-identicall
   (`--fold-div-or`, needs `fold`) also folds unsigned DIV (zero divisor included) and OR.
 - `pc` (`--pc`): lift PC as `SFunc.pcAt` (pushes the node's own pc). `decide_jumpi` (`--decide-jumpi`): a JUMPI with a
   constant condition keeps its live side and the dead side is `.undefined`, which `checkNode` does not check.
+- `zero_tests` (`--zero-tests`, regular mode): also turns on `fold` and `decide_jumpi`, and follows the taken side of
+  `DUP1; ISZERO; PUSH t; JUMPI` with the copied word known to be zero. `checkNode` checks such a test of an unknown word
+  once for zero and once for a nonzero word (`nextFrames` in `Blanc/Lift/Check.lean`), in every certificate. Use it for
+  legacy (non-via-IR) solc `try`/`catch`, whose success and failure paths meet with stacks of different heights. A zero
+  that must survive a join of several predecessors also needs `retain_constants: [0]`.
 - `max_run` (`--max-run N`): name the rest of a straight-line `.next` run after N nodes; a long run of unoptimised code
   otherwise exceeds the elaborator's recursion depth (USDC V1 rows use 128).
 - `join_entries: false` (`--no-join-entries`) and `wrapper_order: "fall-first"`: solc-w3 exploration switches, kept
@@ -195,6 +200,9 @@ or a `Code.lean`; change the row or the producer and regenerate.
 
 `python3 scripts/lift/test-code-reference.py` runs the source-emission and malformed-option controls for `code_import`/
 `code_ref` (no Lean). The registry run is the real regression test for every other option.
+
+`python3 -B scripts/lift/test-zero-tests.py` runs the controls of `zero_tests` on a 22-byte program that lifts only with
+it (no Lean); `Blanc/Lift/LiftControls.lean` checks that program's certificate.
 
 python3 -B scripts/lift/test-retain-constants.py exercises real regular-mode
 output, omitted/empty default identity, numeric/schema and mode refusals,

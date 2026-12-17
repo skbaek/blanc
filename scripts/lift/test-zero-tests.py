@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Controls for `--zero-tests` / registry option `zero_tests`; no Lean invocation.
+
+The program is the 22 bytes checked in Lean by `Blanc/Lift/LiftControls.lean`: two zero tests of
+one word, the paths between them leaving stacks of different heights (solc's legacy try/catch).
+That the checker's rule is sound is `nextFrames_sound`; these controls cover the producer only:
+the option is what makes the program liftable, the registry forwards it, and the producer's
+self-check, the mirror of `checkNode`, accepts the result.
+"""
+from pathlib import Path
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+PRODUCER = ROOT / "scripts/lift/lift.py"
+CODE = "3480156009576063905b801560145790505000fe5b00"
+COUNT = 0
+
+
+def invoke(args):
+    return subprocess.run([sys.executable, "-B", str(PRODUCER), *args],
+                          cwd=ROOT, capture_output=True, text=True, timeout=30)
+
+
+def require(condition, label, result):
+    global COUNT
+    if not condition:
+        raise AssertionError(f"{label}\nexit={result.returncode}\n{result.stdout}{result.stderr}")
+    COUNT += 1
+
+
+with tempfile.TemporaryDirectory(prefix="lift-zero-tests-") as directory:
+    root = Path(directory)
+    runtime = root / "runtime.hex"
+    runtime.write_text(CODE + "\n")
+    digest = hashlib.sha256(bytes.fromhex(CODE)).hexdigest()
+    cert = root / "cli.lean"
+    common = ["--hex", str(runtime), "--sha256", digest, "--namespace", "Blanc.Lift.ZeroTestControl",
+              "--blanc-root", str(ROOT), "--cert-out", str(cert)]
+
+    # The dead side of the second test underflows the stack unless the word is known to be zero.
+    for options in ([], ["--fold", "--decide-jumpi"]):
+        result = invoke([*common, *options])
+        require(result.returncode != 0 and not cert.exists()
+                and "Stack underflow at 0x000f" in result.stdout + result.stderr,
+                f"without --zero-tests {options} the program is refused", result)
+    result = invoke([*common, "--zero-tests"])
+    require(result.returncode == 0 and "Self-check verdict: PASS" in result.stdout,
+            "--zero-tests lifts the program and the self-check accepts it", result)
+    refused = root / "refused.lean"
+    result = invoke([*common[:-1], str(refused), "--zero-tests", "--memret", "callnext"])
+    require(result.returncode == 2 and "only in regular mode" in result.stderr and not refused.exists(),
+            "--zero-tests is refused with the memory-tracking mode", result)
+
+    registry_root = root / "registry-root"
+    (registry_root / "Blanc/Lift").mkdir(parents=True)
+    shutil.copyfile(ROOT / "Blanc/Lift/Transfer.lean", registry_root / "Blanc/Lift/Transfer.lean")
+    shutil.copyfile(runtime, registry_root / "runtime.hex")
+    registry = root / "registry.json"
+    registry.write_text(json.dumps({"certificates": [{
+        "id": "zero-tests-control", "namespace": "Blanc.Lift.ZeroTestControl", "cert": "Cert.lean",
+        "input": {"hex": "runtime.hex", "runtime_sha256": digest,
+                  "file_sha256": hashlib.sha256(runtime.read_bytes()).hexdigest()},
+        "options": {"zero_tests": True}}]}))
+    result = invoke(["--registry", str(registry), "--blanc-root", str(registry_root), "--write"])
+    require(result.returncode == 0 and (registry_root / "Cert.lean").read_bytes() == cert.read_bytes(),
+            "the registry option writes the command line's certificate", result)
+
+print(f"OK — zero-tests option: {COUNT} controls; no Lean invoked")

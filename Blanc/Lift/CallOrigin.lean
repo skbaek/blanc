@@ -154,11 +154,13 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
         rw [ha] at hrest
         simp only [callOriginScanB, ha, Bool.and_eq_true] at hscan
         obtain ⟨hrun, hpc, -⟩ := parentNext_nextOp hop hpn
-        obtain ⟨S', hs', hm'⟩ := absNext_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun
+        obtain ⟨b, hb, hbr, S', hs', hm'⟩ :=
+          nextFrames_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun f
         rw [← hpc] at hrest
-        exact callOrigin_cons hsp hne (ret_mem_of_absNext ha)
+        exact callOrigin_cons hsp hne hbr
           (fun h => .next hop hrun.toNextOpRun hpn (step_of_next hop) h)
-          (IH hcode' m a' f ρ S' base hrest hs' hm' (by rw [hpc]; exact hscan.2))
+          (IH hcode' m b f ρ S' base (List.all_eq_true.mp hrest b hb) hs' hm'
+            (by rw [hpc]; exact List.all_eq_true.mp hscan.2 b hb))
     | last l =>
       simp only [checkNode] at hcheck
       have hop : nd.start.context.code.getOp nd.start.pc = some (.halt l) := by
@@ -224,12 +226,13 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
       | [_], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
       | .ret :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
     | branchTo f k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         match a, hm, hcheck, hscan with
@@ -277,12 +280,13 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
         | [_], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
     | jump k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         simp only [callOriginScanB, Bool.and_eq_true, List.contains_iff_mem] at hscan
@@ -314,12 +318,13 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | callNext k f =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> cases f <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> cases f <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         match a, f, hm, hcheck, hscan with
@@ -366,6 +371,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
                 cases v with
                 | ret => simp only [hai, Bool.false_eq_true] at hcall
                 | unk => simp only [hai, Bool.false_eq_true] at hcall
+                | nonzero => simp only [hai, Bool.false_eq_true] at hcall
                 | const rr =>
                   simp only [hai, Bool.and_eq_true] at hcall
                   dsimp only at hsc
@@ -503,6 +509,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
         | [], _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .nonzero :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branch _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .branchTo _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .const _ :: _, .last _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
@@ -539,6 +546,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
       | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .const _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .nonzero :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | pcAt _ f =>
       simp only [checkNode, Bool.and_eq_true, beq_iff_eq] at hcheck
       obtain ⟨⟨hat, rfl⟩, hrest⟩ := hcheck

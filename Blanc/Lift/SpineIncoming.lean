@@ -37,6 +37,7 @@ private theorem no_incoming_jump_word {p pc : Nat} {a : List AVal} {ret : U256} 
     exact hret List.mem_cons_self
   | [], _, check => simp only [jumpTopOk, Bool.false_eq_true] at check
   | .unk :: _, _, check => simp only [jumpTopOk, Bool.false_eq_true] at check
+  | .nonzero :: _, _, check => simp only [jumpTopOk, Bool.false_eq_true] at check
 
 /-- Recover an actual predecessor from its checked allowed sites. -/
 theorem spine_incomingSite {code : ByteArray} {c : Cert} (cert : Cert.check code c = true)

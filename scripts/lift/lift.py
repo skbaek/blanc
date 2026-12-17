@@ -37,6 +37,10 @@ every certificate registered without it regenerates byte-identically.  `--pc`
 own pc; off by default.  `--decide-jumpi` (registry option `"decide_jumpi":
 true`) emits a JUMPI with a constant condition with its dead side `.undefined`,
 which `checkNode` does not check (`AVal.jumps?`); off by default.
+`--zero-tests` (registry option `"zero_tests": true`, regular mode) also turns on the
+eight folds and `--decide-jumpi`, and follows the taken side of `DUP1; ISZERO; PUSH t;
+JUMPI` with the copied word known to be zero, as `nextFrames` in `Blanc/Lift/Check.lean`
+lets the checker do.  solc's legacy `try`/`catch` needs it; off by default.
 `--fold-div-or` (registry option `"fold_div_or": true`, requiring `"fold": true`)
 also folds unsigned DIV (including a zero divisor) and bitwise OR.  This separate
 opt-in preserves the historical eight-operation fold path for existing rows.
@@ -412,6 +416,8 @@ def run_registry(args: argparse.Namespace) -> int:
                 argv.append("--pc")
             if opts.get("decide_jumpi") is True:
                 argv.append("--decide-jumpi")
+            if opts.get("zero_tests") is True:
+                argv.append("--zero-tests")
             if opts.get("qualified_refs") is True:
                 argv.append("--qualified-refs")
             if "memret" in opts:
@@ -628,6 +634,9 @@ parser.add_argument("--wrapper-order", choices=("taken-first", "fall-first"), de
                     help="build order of a dispatcher selector branch (fall-first: solc-w3 exploration)")
 parser.add_argument("--decide-jumpi", action="store_true",
                     help="a constant JUMPI condition decides the branch; the dead side is .undefined")
+parser.add_argument("--zero-tests", action="store_true",
+                    help="the taken side of DUP1; ISZERO; PUSH t; JUMPI knows the copied word is zero "
+                         "(legacy solc try/catch; implies --fold and --decide-jumpi)")
 parser.add_argument("--pc", action="store_true",
                     help="lift PC as SFunc.pcAt (pushes the node's own pc)")
 parser.add_argument("--fold", action="store_true",
@@ -659,6 +668,11 @@ parser.add_argument("--qualified-refs", action="store_true", help="write the cer
 parser.add_argument("--no-callee-join-exempt", action="store_true", help="PROBE (inline): do not exempt joins whose disagreeing positions hold jump destinations")
 
 args = parser.parse_args()
+if args.zero_tests:
+    if args.memret != "off":
+        parser.error("--zero-tests is supported only in regular mode (--memret off)")
+    args.fold = True
+    args.decide_jumpi = True
 if args.fold_div_or and not args.fold:
     parser.error("--fold-div-or needs --fold")
 error = code_reference_error(args.code_import, args.code_ref)
@@ -870,6 +884,18 @@ def step_inst(op: int, data: bytes, stack: List[Tuple[Any, ...]], cur_pc: Option
         return st
     else:
         return None
+
+def jumpi_taken_frame(pc: int, rem: List[Tuple[Any, ...]]) -> List[Tuple[Any, ...]]:
+    """--zero-tests: the frame on the taken side of the JUMPI at `pc`, whose operands are already
+    popped. After `DUP1; ISZERO; PUSH t; JUMPI` the top word is the copied one, and it is zero."""
+    if not args.zero_tests or not rem or rem[0] != ('unk',):
+        return rem
+    for width in range(33):           # PUSHn is n + 1 bytes
+        start = pc - width - 3
+        if start in inst_map and [inst_map.get(q, (None,))[0] for q in (start, start + 1, start + 2)] \
+                == [0x80, 0x15, 0x5f + width]:
+            return [('const', 0)] + list(rem[1:])
+    return rem
 
 def goto_compat(caller_frame: List[Tuple[Any, ...]], entry_frame: Tuple[Tuple[Any, ...], ...]) -> bool:
     if len(caller_frame) != len(entry_frame):
@@ -1085,7 +1111,7 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
                 tgt = cur_st[0]
                 rem = cur_st[2:]
                 cond = cur_st[1]
-                if CONST_MEM and cond[0] == 'const':
+                if (CONST_MEM or args.zero_tests) and cond[0] == 'const':
                     if cond[1] == 0:
                         explore(cur_pc + 1, rem, new_path, cur_mem)
                     elif tgt[0] == 'const':
@@ -1097,7 +1123,7 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
                 explore(cur_pc + 1, rem, new_path, cur_mem)
                 if tgt[0] == 'const':
                     if not on_path(tgt[1], new_path, len(rem)):
-                        explore(tgt[1], rem, new_path, cur_mem)
+                        explore(tgt[1], jumpi_taken_frame(cur_pc, rem), new_path, cur_mem)
                 else:
                     failed = True
                 return
@@ -1377,14 +1403,16 @@ while func_queue:
                 # so a frame loop's exit is explored once, at its real stack height; a decided
                 # jump that closes a loop still explores the fall-through (the loop's exit)
                 closes = tgt[0] == 'const' and in_pre_path(tgt[1], len(rem), path)
-                live_fall = not (FRAME_LOOPS and cond[0] == 'const' and cond[1] != 0 and not closes)
-                live_taken = not (FRAME_LOOPS and cond[0] == 'const' and cond[1] == 0)
+                decides = (FRAME_LOOPS or args.zero_tests) and cond[0] == 'const'
+                live_fall = not (decides and cond[1] != 0 and not closes)
+                live_taken = not (decides and cond[1] == 0)
                 if live_fall:
                     if fall_pc in jumpdests:
                         pre_incoming_edges.setdefault(fall_pc, []).append((pc, 'fallthrough', (list(rem), mem)))
                     explore_func(fall_pc, rem, path, mem)
                 if tgt[0] == 'const' and live_taken:
                     target_pc = tgt[1]
+                    rem = jumpi_taken_frame(pc, rem)
                     if target_pc in jumpdests:
                         pre_incoming_edges.setdefault(target_pc, []).append((pc, 'jumpi_taken', (list(rem), mem)))
                         if in_pre_path(target_pc, len(rem), path):
@@ -1509,13 +1537,14 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
         # emitted as `.undefined`, which checkNode (AVal.jumps?) never checks.
         decided_false = args.decide_jumpi and tgt[0] == 'const' and cond[0] == 'const' and cond[1] == 0
         decided_true = args.decide_jumpi and tgt[0] == 'const' and cond[0] == 'const' and cond[1] != 0
+        taken_rem = jumpi_taken_frame(cur_pc, rem)
         def fall_tree():
             if decided_true:
                 return ('undefined', cur_pc + 1)
             return build_tree(cur_pc + 1, rem, cur_rets, new_path, entry_idx, M)
         if tgt[0] == 'const' and not decided_false:
             if is_back_tree(tgt[1], len(rem), new_path) or ((cur_pc, tgt[1]) in pre_back_edges):
-                k = get_or_create_entry(tgt[1], gf(rem), cur_rets, role="loop", emem=gm(M))
+                k = get_or_create_entry(tgt[1], gf(taken_rem), cur_rets, role="loop", emem=gm(M))
                 back_edges.append({
                     "kind": "branchTo",
                     "pc": cur_pc,
@@ -1528,7 +1557,7 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
                 fall = fall_tree()
                 return ('branchTo', fall, k, cur_pc)
             elif (tgt[1] in join_entries and cur_rets == entries[join_entries[tgt[1]]][2]
-                  and goto_compat(rem, entries[join_entries[tgt[1]]][1]) and mem_compat(M, entries[join_entries[tgt[1]]][3])):
+                  and goto_compat(taken_rem, entries[join_entries[tgt[1]]][1]) and mem_compat(M, entries[join_entries[tgt[1]]][3])):
                 k = join_entries[tgt[1]]
                 jsite(cur_pc, f"branchTo join entry {k} (0x{tgt[1]:04x})")
                 fall = fall_tree()
@@ -1538,9 +1567,9 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
                 jsite(cur_pc, f"branchTo wrapper (0x{tgt[1]:04x})")
                 if args.wrapper_order == "fall-first":
                     fall = build_tree(cur_pc + 1, rem, cur_rets, new_path, entry_idx, M)
-                taken = build_tree(tgt[1], rem, cur_rets, new_path, entry_idx, M)
+                taken = build_tree(tgt[1], taken_rem, cur_rets, new_path, entry_idx, M)
                 wrap_idx = len(deferred_wrappers)
-                deferred_wrappers.append((tgt[1], gf(rem), cur_rets, taken, gm(M)))
+                deferred_wrappers.append((tgt[1], gf(taken_rem), cur_rets, taken, gm(M)))
                 if args.wrapper_order == "taken-first":
                     fall = build_tree(cur_pc + 1, rem, cur_rets, new_path, entry_idx, M)
                 return ('branchTo', fall, ('wrapper', wrap_idx), cur_pc)
@@ -1551,7 +1580,7 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
         if decided_false:
             taken = ('undefined', tgt[1])
         else:
-            taken = build_tree(tgt[1], rem, cur_rets, new_path, entry_idx, M)
+            taken = build_tree(tgt[1], taken_rem, cur_rets, new_path, entry_idx, M)
         return ('branch', fall, taken, cur_pc)
     elif op == 0x56: # JUMP
         tgt = cur_st[0]
@@ -1848,7 +1877,34 @@ def lean_abs_next(op: int, data: bytes, a: List[Tuple[Any, ...]]) -> Optional[Li
         st[0] = ('const', LEAN_FOLD2[op](a[0][1], a[1][1]) % W256)
     elif op == 0x15 and a and a[0][0] == 'const':
         st[0] = ('const', 1 if a[0][1] == 0 else 0)
+    elif op == 0x15 and a and a[0][0] == 'nonzero':
+        st[0] = ('const', 0)
     return st
+
+
+def next_frames(op: int, tree: Any, a: List[Tuple[Any, ...]]) -> List[List[Tuple[Any, ...]]]:
+    """Mirror of `nextFrames` (`Blanc/Lift/Check.lean`): the frames the tree after `op` is
+    checked with. A zero test of an unknown word is checked for zero and for a nonzero word."""
+    def see(t):
+        while t[0] == 'join_ref':     # names the entry's tree, which the checker unfolds
+            t = trees[t[1]]
+        return t
+    if op != 0x80 or a[:2] != [('unk',), ('unk',)]:
+        return [a]
+    iszero = see(tree)
+    if iszero[0] != 'next' or iszero[1][0] != 0x15:
+        return [a]
+    push = see(iszero[2])
+    if push[0] != 'next' or not 0x5f <= push[1][0] <= 0x7f or see(push[2])[0] not in ('branch', 'branchTo'):
+        return [a]
+    return [[v, v] + a[2:] for v in (('const', 0), ('nonzero',))]
+
+
+def jumps(cond: Tuple[Any, ...]) -> Optional[bool]:
+    """Mirror of `AVal.jumps?`: what a JUMPI condition decides, if anything."""
+    if cond[0] == 'const':
+        return cond[1] != 0
+    return True if cond[0] == 'nonzero' else None
 
 
 def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]], tree: Any, mem=EMPTY_MEM) -> bool:
@@ -1883,7 +1939,8 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         if op == 0x58: return fail("next: PC under .next (nextPcFree)")
         nxt_a = lean_abs_next(op, d, a)
         if nxt_a is None: return fail(f"next: absNext refuses {hex(op)} on {a}")
-        return check_node(code_bytes, es, m, pc + sz, nxt_a, tree[2], mem)
+        return all(check_node(code_bytes, es, m, pc + sz, b, tree[2], mem)
+                   for b in next_frames(op, tree[2], nxt_a))
     elif kind == 'last':
         if jaune_decode(code_bytes, pc) != ('halt', tree[1], b""):
             return fail(f"last: Jaune decodes {jaune_decode(code_bytes, pc)} at {pc}, not {hex(tree[1])}")
@@ -1897,10 +1954,9 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         tgt, rem = a[0], a[2:]
         if tgt[0] != 'const': return fail("branch target not const")
         if jaune_decode(code_bytes, pc) != ('jump', 0x57, b""): return fail("branch not 0x57")
-        cond = a[1]  # mirror of AVal.jumps?: a constant condition skips the dead side
-        jumps = (cond[1] != 0) if cond[0] == 'const' else None
-        return ((jumps is True or check_node(code_bytes, es, m, pc + 1, rem, fall, mem)) and
-                (jumps is False or check_node(code_bytes, es, m, tgt[1], rem, taken, mem)))
+        decided = jumps(a[1])  # a decided condition skips the dead side
+        return ((decided is True or check_node(code_bytes, es, m, pc + 1, rem, fall, mem)) and
+                (decided is False or check_node(code_bytes, es, m, tgt[1], rem, taken, mem)))
     elif kind == 'branchTo':
         fall, k = tree[1], tree[2]
         if len(a) < 2: return fail(f"branchTo stack < 2: {a}")
@@ -1912,8 +1968,7 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         if e_pc != tgt[1] or e_rets != m: return fail(f"branchTo epc {hex(e_pc)} != tgt {hex(tgt[1])} or erets {e_rets} != m {m}")
         if not goto_compat(rem, e_frame): return fail(f"branchTo goto_compat failed: rem={rem} != e_frame={e_frame}")
         if not mem_compat(mem, e_mem): return fail("branchTo memcompat")
-        cond = a[1]
-        if cond[0] == 'const' and cond[1] != 0:
+        if jumps(a[1]) is True:
             return True
         return check_node(code_bytes, es, m, pc + 1, rem, fall, mem)
     elif kind == 'jump':

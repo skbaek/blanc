@@ -387,6 +387,8 @@ def load_cert(row: Dict[str, Any]):
             argv.append("--pc")
         if opts.get("decide_jumpi") is True:
             argv.append("--decide-jumpi")
+        if opts.get("zero_tests") is True:
+            argv.append("--zero-tests")
         for option in ("code_import", "code_ref"):
             if opts.get(option) is not None:
                 argv += ["--" + option.replace("_", "-"), opts[option]]

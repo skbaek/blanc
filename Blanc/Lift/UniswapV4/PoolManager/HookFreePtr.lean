@@ -59,7 +59,8 @@ private def safe139Head (rets : Nat) (outs : List (PtrMode × List VBound))
     (n != .plain .mstore) && (n != .plain .returndatacopy) &&
     (n != .plain .lt) && (n != .plain .gt) && (n != .plain .or) &&
     match absNext n a, stepFVal 139 0 n (bs.map fun b => ⟨b, 0, .none⟩) ptr 0 with
-    | some a', some (st', ptr', _) => safe139Head rets outs (pc + n.size) a' (st'.map FVal.bound) ptr' f
+    | some a', some (st', ptr', _) => (nextFrames n f a').all fun b =>
+      safe139Head rets outs (pc + n.size) b (st'.map FVal.bound) ptr' f
     | _, _ => false
   | .branch f g =>
     match a, bs with
@@ -353,17 +354,15 @@ private theorem deadSub_prefix :
         have hop : nd.start.context.code.getOp nd.start.pc = some (.next n) := by
           rw [hcode]; exact getOp_of_nextAt hat
         obtain ⟨hrun, hpc, _⟩ := parentNext_nextOp hop hpn
-        obtain ⟨S', hs', hm'⟩ :=
-          absNext_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun
-        have hscan' : ScanIn (fun p _ => p ≠ 0x3f25) allEntries (treeScan cert.entries nx.start.pc a' f0) := by
-          have he : treeScan cert.entries nd.start.pc a (.next n f0) =
-              scanCons nd.start.pc a (treeScan cert.entries (nd.start.pc + n.size) a' f0) := by
-            simp only [treeScan, ha]
-          rw [he] at hscan; rw [hpc]; exact hscan.cons
+        obtain ⟨b, hb, -, S', hs', hm'⟩ :=
+          nextFrames_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun f0
+        have hscan' : ScanIn (fun p _ => p ≠ 0x3f25) allEntries (treeScan cert.entries nx.start.pc b f0) := by
+          simp only [treeScan, ha] at hscan
+          rw [hpc]; exact hscan.each (List.mem_map_of_mem hb)
         rw [← hpc] at hcheck
         exact deadSub_cons hsp hndpc (fun mid hr => by cases hr with | next _ _ hpn' _ tail =>
           rw [hpn] at hpn'; cases Option.some.inj hpn'; exact tail)
-          (IH hcode' m a' f0 ρ S' base hcheck hs' hm' hdead hscan')
+          (IH hcode' m b f0 ρ S' base (List.all_eq_true.mp hcheck b hb) hs' hm' hdead hscan')
     | branch f1 f2 =>
       simp only [subLive, Bool.or_eq_false_iff] at hdead
       simp only [checkNode] at hcheck
@@ -424,7 +423,7 @@ private theorem deadSub_prefix :
       cases hes : cert.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         match a, hm, hcheck, hscan with
@@ -488,7 +487,7 @@ private theorem deadSub_prefix :
       cases hes : cert.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         match a, hm, hcheck, hscan with
@@ -525,7 +524,7 @@ private theorem deadSub_prefix :
       cases hes : cert.entries[k]? with
       | none =>
         rw [hes] at hcheck
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> cases f0 <;> simp only [Bool.false_eq_true] at hcheck
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> cases f0 <;> simp only [Bool.false_eq_true] at hcheck
       | some e =>
         rw [hes] at hcheck
         match a, f0, hm, hcheck, hscan with
@@ -576,7 +575,7 @@ private theorem deadSub_prefix :
               | none => simp only [hai, Bool.false_eq_true] at hcall
               | some v =>
                 cases v with
-                | ret | unk => simp only [hai, Bool.false_eq_true] at hcall
+                | ret | unk | nonzero => simp only [hai, Bool.false_eq_true] at hcall
                 | const rr =>
                   simp only [hai, Bool.and_eq_true] at hcall
                   obtain ⟨hcc, hcont⟩ := hcall
@@ -933,6 +932,13 @@ private theorem treeScan_tail_of_cons {pc : Nat} {a : List AVal} {s : Scan}
     ScanIn (fun p _ => p ≠ 0x3f25) allEntries s :=
   ⟨by simpa only [scanCons, List.tail_cons] using h1, h2⟩
 
+private theorem treeScan_tail_of_each {pc : Nat} {a : List AVal} {ss : List Scan}
+    (h1 : ∀ pa ∈ (scanEach pc a ss).1.tail, pa.1 ≠ 0x3f25)
+    (h2 : ∀ k ∈ (scanEach pc a ss).2, k ∈ allEntries) {s : Scan} (hs : s ∈ ss) :
+    ScanIn (fun p _ => p ≠ 0x3f25) allEntries s :=
+  ⟨fun p hp => h1 p (List.mem_flatMap.mpr ⟨s, hs, hp⟩),
+    fun k hk => h2 k (List.mem_flatMap.mpr ⟨s, hs, hk⟩)⟩
+
 private theorem treeScan_tail_of_enter {pc k : Nat} {a : List AVal} {s : Scan}
     (h1 : ∀ pa ∈ (scanEnter pc a k s).1.tail, pa.1 ≠ 0x3f25)
     (h2 : ∀ j ∈ (scanEnter pc a k s).2, j ∈ allEntries) :
@@ -950,6 +956,7 @@ private theorem scanBranch_tail_zero {pc : Nat} {a : List AVal} {ρ : U256} {v :
     simp only [AVal.Matches] at hw; subst hw
     simp only [scanBranch, ↓reduceIte, scanCons, List.tail_cons] at h1 h2
     exact ⟨h1, h2⟩
+  | nonzero => exact absurd rfl hw
   | ret | unk =>
     simp only [scanBranch, scanJoin, List.tail_cons] at h1 h2
     exact ⟨fun p hp => h1 p (List.mem_append_left _ hp), fun j hj => h2 j (List.mem_append_left _ hj)⟩
@@ -963,6 +970,9 @@ private theorem scanBranch_tail_succ {pc : Nat} {a : List AVal} {ρ w : U256} {v
   | const w' =>
     simp only [AVal.Matches] at hw; subst hw
     simp only [scanBranch, hnz, ↓reduceIte, scanCons, List.tail_cons] at h1 h2
+    exact ⟨h1, h2⟩
+  | nonzero =>
+    simp only [scanBranch, scanCons, List.tail_cons] at h1 h2
     exact ⟨h1, h2⟩
   | ret | unk =>
     simp only [scanBranch, scanJoin, List.tail_cons] at h1 h2
@@ -978,6 +988,7 @@ private theorem scanBranchTo_tail_zero {pc k : Nat} {a : List AVal} {ρ : U256} 
     simp only [AVal.Matches] at hw; subst hw
     simp only [scanBranchTo, ↓reduceIte, scanCons, List.tail_cons] at h1 h2
     exact ⟨h1, h2⟩
+  | nonzero => exact absurd rfl hw
   | ret | unk =>
     simp only [scanBranchTo, scanEnter, List.tail_cons, List.mem_cons] at h1 h2
     exact ⟨h1, fun j hj => h2 j (.inr hj)⟩
@@ -990,6 +1001,9 @@ private theorem scanBranchTo_tail_succ {pc k : Nat} {a : List AVal} {ρ w : U256
   | const w' =>
     simp only [AVal.Matches] at hw; subst hw
     simp only [scanBranchTo, hnz, ↓reduceIte, List.mem_singleton] at h2
+    exact h2 k rfl
+  | nonzero =>
+    simp only [scanBranchTo, List.mem_singleton] at h2
     exact h2 k rfl
   | ret | unk =>
     simp only [scanBranchTo, scanEnter, List.mem_cons] at h2
@@ -1729,7 +1743,8 @@ private theorem memWatch_prefix :
             have hop : nd.start.context.code.getOp nd.start.pc = some (.next n) := by
               rw [hcode]; exact getOp_of_nextAt hat.1
             obtain ⟨hrun, hpc, _⟩ := parentNext_nextOp hop hpn
-            obtain ⟨S', hs', hfm'⟩ := absNext_sound (fun x _ => messageStackLaw_all _ x) ha hfm hs hrun
+            obtain ⟨b, hb, hbr, S', hs', hfm'⟩ :=
+              nextFrames_sound (fun x _ => messageStackLaw_all _ x) ha hfm hs hrun f0
             have h139_ms : curIdx = 139 → n ≠ .plain .mstore := by
               intro hi
               have hs0 := hsafe hi
@@ -1750,10 +1765,11 @@ private theorem memWatch_prefix :
             have hpos' : 0 < nextId' := by
               have hle := stepFVal_nextId_mono hstep
               omega
-            have hscan' := treeScan_tail_of_cons (by simpa only [treeScan, ha] using htail)
-              (by simpa only [treeScan, ha] using hall)
+            have hscan' := treeScan_tail_of_each (by simpa only [treeScan, ha] using htail)
+              (by simpa only [treeScan, ha] using hall) (List.mem_map_of_mem hb)
+            have hchk := List.all_eq_true.mp hchk b hb
             rw [← hpc] at hchk hm64 hscan'
-            have hsafe' : curIdx = 139 → safe139 rets outs nx.start.pc a' (st'.map FVal.bound) ptr' f0 = true := by
+            have hsafe' : curIdx = 139 → safe139 rets outs nx.start.pc b (st'.map FVal.bound) ptr' f0 = true := by
               intro hi
               have hs0 := hsafe hi
               rw [hi] at hstep
@@ -1765,10 +1781,10 @@ private theorem memWatch_prefix :
                 obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hrest⟩ := hs0
                 obtain ⟨st0, nextId0, hstep0, hmap⟩ := stepFVal_map_bound h1 h2 h3 h4 h5 hstep
                 rw [ha, hstep0] at hrest
-                exact .inr (by rw [hpc, ← hmap]; exact hrest)
-            exact memWatch_cons hsp hndw (ret_mem_of_absNext ha)
+                exact .inr (by rw [hpc, ← hmap]; exact List.all_eq_true.mp hrest b hb)
+            exact memWatch_cons hsp hndw hbr
               (memWatch_prefix N nx hlen ((congrArg CallContext.code (Blanc.Lift.parentNext_context hpn).1).trans hcode) hpot'
-                curIdx rets outs a' f0 ρ S' base st' ptr' nextId' env' hchk hm64 hs' hfm' hpos' hids' hsm'
+                curIdx rets outs b f0 ρ S' base st' ptr' nextId' env' hchk hm64 hs' hfm' hpos' hids' hsm'
                 hptr' hsafe' hne44
                 (fun hp => absurd hp hscan'.head)
                 (fun pa hpa => hscan'.1 pa (List.mem_of_mem_tail hpa)) hscan'.2)
@@ -1940,7 +1956,7 @@ private theorem memWatch_prefix :
       cases hes : cert.entries[k]? with
       | none =>
         rw [hes] at hchk
-        rcases a with _ | ⟨_ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hchk
+        rcases a with _ | ⟨_ | _ | _ | _, _ | ⟨_, _⟩⟩ <;> simp only [Bool.false_eq_true] at hchk
       | some e =>
         rw [hes] at hchk
         match a, hfm, hchk, st, hsm, hm64 with
@@ -2035,7 +2051,7 @@ private theorem memWatch_prefix :
       cases hes : cert.entries[k]? with
       | none =>
         rw [hes] at hchk
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hchk
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> simp only [Bool.false_eq_true] at hchk
       | some e =>
         rw [hes] at hchk
         match a, hfm, hchk, st, hsm, hm64 with
@@ -2099,7 +2115,7 @@ private theorem memWatch_prefix :
       cases hes : cert.entries[k]? with
       | none =>
         rw [hes] at hchk
-        rcases a with _ | ⟨_ | _ | _, _⟩ <;> cases f0 <;> simp only [Bool.false_eq_true] at hchk
+        rcases a with _ | ⟨_ | _ | _ | _, _⟩ <;> cases f0 <;> simp only [Bool.false_eq_true] at hchk
       | some e =>
         rw [hes] at hchk
         match a, f0, hfm, hchk, st, hsm, hm64 with
