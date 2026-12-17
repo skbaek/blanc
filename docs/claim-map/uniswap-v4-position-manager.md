@@ -201,5 +201,5 @@ not certify the full mainnet history.
 
 The signature step uses `Blanc.Chain.Secp256k1.exists_eip1559_signature` (`Blanc/Chain/Secp256k1/Signing.lean:38`) for the
 fixed chain ID and transaction template. The runtime lift
-`Blanc.Lift.UniswapV4.PositionManager.lift` (`Blanc/Lift/UniswapV4/PositionManager/Lift.lean:17`) applies `Blanc.Lift.lift_sound_located_checked` (`Blanc/Lift/Sound.lean:1545`)
+`Blanc.Lift.UniswapV4.PositionManager.lift` (`Blanc/Lift/UniswapV4/PositionManager/Lift.lean:17`) applies `Blanc.Lift.lift_sound_located_checked` (`Blanc/Lift/Sound.lean:1561`)
 to a frame entering at program counter zero that stops or reverts.
