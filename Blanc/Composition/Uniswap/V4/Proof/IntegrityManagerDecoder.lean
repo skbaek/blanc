@@ -508,7 +508,7 @@ theorem unlock_encoder_args {F y : Frame.Run.Node}
       (match v3 with
         | .const r => r.toNat ≠ 0x22b9 ∨ j.start.pc = 0x22b8
         | .ret => decide (ρ.toNat = 0x22b9) = false
-        | .unk => False) := by
+        | .unk | .nonzero => False) := by
     rcases h3 : a[3]? with _ | v3
     · rw [h3] at hret; simp only [Bool.false_eq_true] at hret
     · rw [h3] at hret
@@ -518,7 +518,7 @@ theorem unlock_encoder_args {F y : Frame.Run.Node}
         simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hret
         exact hret
       | ret => simpa only [Bool.not_eq_true'] using hret
-      | unk => simp only [Bool.false_eq_true] at hret
+      | unk | nonzero => simp only [Bool.false_eq_true] at hret
   obtain ⟨s3, hs3, hmv⟩ := frameMatches_getElem? hm hv3
   have hst3 : j.start.state.stack[3]? = some s3 := by
     rw [hs, List.getElem?_append_left ((List.getElem?_eq_some_iff.mp hs3).1)]
@@ -543,7 +543,7 @@ theorem unlock_encoder_args {F y : Frame.Run.Node}
       simp only [AVal.Matches] at hmv
       subst hmv
       simp only [ht, decide_true, Bool.true_eq_false] at hret
-    | unk => exact hret.elim
+    | unk | nonzero => exact hret.elim
   obtain ⟨aN, -, hjargs⟩ := dec_caller_args hcode hpc hj hjp
   rw [hjst, ← hdst, hdR] at hjargs
   obtain ⟨-, hargs⟩ := List.cons.inj hjargs
