@@ -39,7 +39,7 @@ protocol served by that runtime.
 
 ## 3. Trust base
 
-- Lean toolchain `v4.35.0` checks the proofs in the kernel.
+- Lean toolchain `v4.37.1` checks the proofs in the kernel.
 - Jaune revision `befca9c839b82f72806b5fcb3729a0b42b8634a7` supplies the
   executable EVM and transaction semantics. Their correspondence with the
   network is a trust assumption.
