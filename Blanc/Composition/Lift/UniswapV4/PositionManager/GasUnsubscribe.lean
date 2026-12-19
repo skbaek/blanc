@@ -34,27 +34,8 @@ theorem guard36 : U256.eqCheck (U256.ltCheck (Nat.toU256 36) 4) 0 ≠ 0 := by
 theorem prologue {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     (h : Sh W s [] Memory.empty G 0) (hcd : ctx.calldata.length = 36) (hg : 42 ≤ G)
     (k : ∀ s', Sh W s' [] GasEntry.mem0 G 42 → Reach ⟨0x22, ctx, s'⟩ P) :
-    Reach ⟨0, ctx, s⟩ P := by
-  refine h.push (pc := 0) hc [0x80] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_nil]; omega)
-    (fun s1 h1 => ?_) (v := 0x80) (c' := 3) (hv := by decide) (hc' := rfl)
-  refine h1.push (pc := 2) hc [0x40] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; omega)
-    (fun s2 h2 => ?_) (v := 0x40) (c' := 6) (hv := by decide) (hc' := rfl)
-  refine h2.mstore hc (pc := 4) (by decide +kernel) (k := 12) (by decide +kernel) (by omega)
-    (fun s3 h3 => ?_) (c' := 18) (hc' := rfl)
-  refine h3.push (pc := 5) hc [0x04] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_nil]; omega)
-    (fun s4 h4 => ?_) (v := 4) (c' := 21) (hv := by decide) (hc' := rfl)
-  refine h4.calldatasize hc (pc := 7) (by decide +kernel) (by omega) (by simp only [List.length_cons, List.length_nil]; omega) (fun s5 h5 => ?_)
-    (c' := 23) (hc' := rfl)
-  rw [hcd] at h5
-  refine h5.binary hc (op := .lt) rfl (pc := 8) (by decide +kernel) (by omega) (by simp only [List.length_nil]; omega)
-    (fun s6 h6 => ?_) (c' := 26) (hc' := rfl)
-  refine h6.unary hc (op := .iszero) rfl (pc := 9) (by decide +kernel) (by omega) (by simp only [List.length_nil]; omega)
-    (fun s7 h7 => ?_) (c' := 29) (hc' := rfl)
-  refine h7.push (pc := 0xa) hc [0x00, 0x22] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; omega)
-    (fun s8 h8 => ?_) (v := 0x22) (c' := 32) (hv := by decide) (hc' := rfl)
-  refine h8.jumpi_taken hc (pc := 0xd) (by decide +kernel) guard36 GasEntry.jd22
-    (by omega) (fun s9 h9 => ?_) (t := 0x22) (c' := 42) (ht := by decide) (hc' := rfl)
-  exact k s9 h9
+    Reach ⟨0, ctx, s⟩ P :=
+  GasEntry.prologue_of_length hc h hcd guard36 hg k
 
 /-- **The selector word**: the first four bytes of the call data are `unsubscribe`'s. -/
 def SelectorIs (cd : Bytes) : Prop :=
