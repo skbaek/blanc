@@ -188,21 +188,29 @@ private theorem origin_back {p : Nat} {sites : List (Nat × Nat)}
   rw [spine_of_parentNext_some next]
   exact List.mem_cons_of_mem _ (runSpine_end_mem run x rfl)
 
+/-! The three straight lines between the single forwarder's masking point and its call. -/
+
+private theorem chain_e71 : chainOk tableSingle 0xe51 0xe71 64 = true := by decide +kernel
+
+private theorem chain_e50 : chainOk tableSingle 0xe3d 0xe50 64 = true := by decide +kernel
+
+private theorem chain_e3c : chainOk tableSingle 0xdea 0xe3c 64 = true := by decide +kernel
+
 /-- The single forwarder's call is preceded by its masking point. -/
 private theorem single_back {F c : Frame.Run.Node} (hcode : F.start.context.code = code)
     (hpc : F.start.pc = 0) (hc : c ∈ Frame.Run.spine F.run) (cpc : c.start.pc = 0xe71) :
     ∃ w ∈ Frame.Run.spine F.run, w.start.pc = 0xdea ∧ c ∈ Frame.Run.spine w.run := by
   obtain ⟨r1, h1, p1, c1⟩ :=
-    chain_back tableSingle_checked 64 0xe71 (target := 0xe51) (by decide +kernel) hcode hpc hc cpc
+    chain_back tableSingle_checked 64 0xe71 chain_e71 hcode hpc hc cpc
   obtain ⟨call1, hcall1, ⟨_, site1⟩, c2⟩ := origin_back originE51_closed hcode hpc h1 p1
   simp only [sitesE51, List.mem_singleton, Prod.mk.injEq] at site1
   obtain ⟨r2, h2, p2, c3⟩ :=
-    chain_back tableSingle_checked 64 0xe50 (target := 0xe3d) (by decide +kernel) hcode hpc hcall1
+    chain_back tableSingle_checked 64 0xe50 chain_e50 hcode hpc hcall1
       site1.1
   obtain ⟨call2, hcall2, ⟨_, site2⟩, c4⟩ := origin_back originE3d_closed hcode hpc h2 p2
   simp only [sitesE3d, List.mem_singleton, Prod.mk.injEq] at site2
   obtain ⟨w, hw, wpc, c5⟩ :=
-    chain_back tableSingle_checked 64 0xe3c (target := 0xdea) (by decide +kernel) hcode hpc hcall2
+    chain_back tableSingle_checked 64 0xe3c chain_e3c hcode hpc hcall2
       site2.1
   exact ⟨w, hw, wpc, spine_mem_spine_trans c5 (spine_mem_spine_trans c4
     (spine_mem_spine_trans c3 (spine_mem_spine_trans c2 c1)))⟩

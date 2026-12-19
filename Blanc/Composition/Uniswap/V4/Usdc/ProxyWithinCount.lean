@@ -37,7 +37,7 @@ private theorem delegateBounds : StoreCountBounds cert markDelegate delegateBudg
   StoreCountBounds.of_check (by decide +kernel)
 
 /-- A finished frame of the deployed proxy traverses at most one delegate instruction. -/
-theorem delegateCount {F : Frame.Run.Node} (proxy : F.start.context.code = code)
+theorem delegateCount {F : Frame.Run.Node} (proxy : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (entered : F.start.Entered) (finished : Frame.rawFinished F.exit = true) :
     (Frame.Run.spine F.run).countP isDelegate ≤ 1 := by
   obtain ⟨tree, found, walk⟩ := lift_prefix_node cert_check proxy entered.pc

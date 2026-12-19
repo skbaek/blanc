@@ -88,6 +88,6 @@ mid-session theorems. A `sorry` anywhere under a proof shows here as `sorryAx`.
 
 -- The block-level facts a consumer starts from (`Blanc.Chain.HistoryInProgress`).
 #expect_axioms Blanc.Chain.operationsSoFar_facts
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.transaction_prepare_total
   [propext, Classical.choice, Quot.sound]

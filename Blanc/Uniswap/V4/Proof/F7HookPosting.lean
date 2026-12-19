@@ -30,7 +30,7 @@ node between the postings, with the hook's two checked steps into it from the ta
 theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityPosted.callerPostNode_hookSteps {F first last : Frame.Run.Node} {W : World} {hook : Address}
     {c0 c1 hookDelta callerDelta fees : U256} {ok : Prop}
     (posted : LiquidityPosted F.start.context first last W hook c0 c1 hookDelta callerDelta fees ok)
-    (firstF : first ∈ Frame.Run.spine F.run) (hcode : F.start.context.code = code) :
+    (firstF : first ∈ Frame.Run.spine F.run) (hcode : F.start.context.code = Blanc.Lift.UniswapV4.PoolManager.code) :
     ∃ pn, callerPostNode F = some pn ∧
       ((hookDelta.arithmeticShiftRight (Bytes.toU256 [128]).toNat ≠ 0 →
           deltaSlotU256 hook.toU256 c0 ≠ countSlotU256) →
@@ -41,7 +41,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityPosted.callerPostNode_h
             ((Bytes.toU256 [15]).signextend hookDelta) w1 pn.start.state.world) := by
   obtain ⟨pn, q1, -, run, cx, ⟨j, s0, rest, st⟩, steps, -⟩ := posted.post
   have pnF : pn ∈ Frame.Run.spine F.run := mem_spine_trans firstF (q1.suffix.subset (spine_self_mem pn))
-  have pcode : pn.start.context.code = code := by rw [cx]; exact hcode
+  have pcode : pn.start.context.code = Blanc.Lift.UniswapV4.PoolManager.code := by rw [cx]; exact hcode
   rw [show Bytes.toU256 [0x18, 0x60] = Nat.toU256 0x1860 by decide] at st
   exact ⟨pn, callerPostNode_eq_of_stack pnF pcode (callerPost_pc pcode run) st, steps⟩
 
@@ -54,7 +54,7 @@ the hook's delta. -/
 theorem hookPosted_tail {F first last s : Frame.Run.Node} {W : World} {hook : Address}
     {c0 c1 hookDelta callerDelta fees : U256} {ok : Prop} {T : List Bytes}
     (posted : LiquidityPosted F.start.context first last W hook c0 c1 hookDelta callerDelta fees ok)
-    (firstF : first ∈ Frame.Run.spine F.run) (hcode : F.start.context.code = code)
+    (firstF : first ∈ Frame.Run.spine F.run) (hcode : F.start.context.code = Blanc.Lift.UniswapV4.PoolManager.code)
     (recipient : F.start.context.recipient = manager) (hookIs : hook = (frameKey F).hooks)
     (cur0 : c0.toAddress = (frameKey F).currency0) (cur1 : c1.toAddress = (frameKey F).currency1)
     (distinct : (frameKey F).currency0 ≠ (frameKey F).currency1)

@@ -150,7 +150,7 @@ theorem supportsInterface_readOnlySpine {F : Frame.Run.Node} (hF : ManagerFrame 
     cases ex with
     | halted | reverted => cases hfinished
     | finished out s =>
-      have hcode : r.context.code = code := hF.code.trans code_eq_managerCode.symm
+      have hcode : r.context.code = Blanc.Lift.UniswapV4.PoolManager.code := hF.code.trans code_eq_managerCode.symm
       obtain ⟨f, hf, hrun⟩ :=
         lift_sound_spine cert_check (cert_law _) hcode hF.entered.pc (by trivial) run
       rw [show cert.prog[0]? = some t_0000_c0 from rfl, Option.some.injEq] at hf

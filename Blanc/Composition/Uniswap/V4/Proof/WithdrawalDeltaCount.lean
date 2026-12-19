@@ -122,7 +122,7 @@ private theorem nonManager_spine_books {S₀ listed : List Bytes} {d : Int} {F :
           KeepsPoolPrices (S₀ ++ listed) (nodeWorldN n) st.world := by
   intro len
   induction len using Nat.strong_induction_on with
-  | h len ih =>
+  | ind len ih =>
     intro n hlen nMem nFin hbooks
     have nCode := facts.spineHasCode_core nMem
     have nOther : n.start.context.recipient ≠ manager := by
@@ -258,7 +258,7 @@ private theorem manager_spine_books {S₀ listed : List Bytes}
           KeepsPoolPrices (S₀ ++ listed) F.start.state.world st.world := by
   intro len
   induction len using Nat.strong_induction_on with
-  | h len ihSeg =>
+  | ind len ihSeg =>
     intro n prev hlen start hbooksN hPriceN carried
     obtain ⟨Gn, hrelN⟩ := hbooksN.books
     obtain ⟨m, endAt⟩ := retainedSegment_hasEnd finished start

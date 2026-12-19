@@ -1067,7 +1067,7 @@ private theorem opChain_nonManager {S : List Bytes} {F : Frame.Run.Node} {key : 
       OpChain S key (nodeWorldN w) e.state.world (opsOf key (did w.run)) := by
     intro len
     induction len using Nat.strong_induction_on with
-    | h len ih =>
+    | ind len ih =>
       intro w length member
       cases next : w.parentNext with
       | none =>

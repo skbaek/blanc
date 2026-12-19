@@ -763,7 +763,7 @@ theorem visits_hash {hist : History} {q d i k : Nat} {sp : List Frame.Run.Node} 
   unfold segPre
   split
   · rename_i hr
-    refine List.filterMap_congr fun n hn => ?_
+    refine List.filterMap_congr rfl fun n hn => ?_
     show (if RunsAs m n.start.context = true then hashedAt? (bare n) else none) = _
     rw [hsub n hn, ite_eq_left hr]
   · rename_i hr

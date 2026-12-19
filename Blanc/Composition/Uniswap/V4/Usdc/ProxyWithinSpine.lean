@@ -36,7 +36,7 @@ private theorem withinSpine {F : Frame.Run.Node} {data : Bytes} {out : Frame.Sta
       managerBalance last = managerBalance out.world := by
   generalize lenEq : (Frame.Run.spine n.run).length = size
   induction size using Nat.strong_induction_on generalizing n before budget with
-  | h size ih =>
+  | ind size ih =>
     have enter := fall_unchanged prior budget
     have guard := proxy_frame proxy frm.fresh n inside
     have noStore : n.start.getOp ≠ some (.next (.plain .sstore)) :=

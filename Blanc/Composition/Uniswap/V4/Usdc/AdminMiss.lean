@@ -171,7 +171,7 @@ namespace V1Miss
 
 open Blanc.Lift.Usdc.ImplV1
 
-theorem walk {F : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+theorem walk {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.ImplV1.code) (hpc : F.start.pc = 0)
     {sel : U256} (key : (Bytes.toU256 [255, 255, 255, 255]).and
       (Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [0]).toNat 32 0) /
         Bytes.toU256 [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) = sel)

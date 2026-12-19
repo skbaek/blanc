@@ -290,6 +290,36 @@ private theorem cp_catchHalt {a : Address} {s : Frame.State} {x}
     exact ⟨cpca h', fun ha => hs (cpsd h' ▸ ha)⟩
   | ok r => exact h
 
+/-- The end of `SELFDESTRUCT`, from any state `w` the beneficiary's credit leaves. -/
+private theorem cp_selfDestruct_finish {a : Address} {ctx : CallContext} {s w : Frame.State}
+    (honly : ctx.block.rules.settlement.selfdestructOnlyCreated = true)
+    (hs : a ∉ s.selfDestructs) (hc : ctx.recipient = a → a ∉ s.createdAccounts)
+    (hw : CPSame s w) :
+    Walk (ε := ExceptionalHalt) (CPSame s) (CPExit a s)
+      (if ctx.recipient ∈ w.createdAccounts ∨
+          ctx.block.rules.settlement.selfdestructOnlyCreated = false then
+        pure (.ok (.finished [] (((w.setBalance ctx.recipient 0).addSelfDestruct
+          ctx.recipient).creditSelfdestructRefund ctx.block.rules
+            (ctx.recipient ∈ w.selfDestructs))))
+      else pure (.ok (.finished [] w))) := by
+  have hca := cpca hw
+  have hsd := cpsd hw
+  split
+  · rename_i hif
+    refine ⟨?_, ?_⟩
+    · unfold Frame.State.creditSelfdestructRefund
+      split <;> exact hca
+    · unfold Frame.State.creditSelfdestructRefund
+      split <;>
+        (intro ha
+         rcases Std.HashSet.mem_insert.mp ha with ha | ha
+         · have hra : ctx.recipient = a := LawfulBEq.eq_of_beq ha
+           rcases hif with hif | hif
+           · exact hc hra (hra ▸ (hca ▸ hif))
+           · rw [honly] at hif; cases hif
+         · exact hs (hsd ▸ ha))
+  · exact ⟨hca, fun ha => hs (hsd ▸ ha)⟩
+
 private theorem cp_selfDestruct {a : Address} {ctx : CallContext} {s : Frame.State}
     (hn : ctx.block.rules.stateGas = none)
     (honly : ctx.block.rules.settlement.selfdestructOnlyCreated = true)
@@ -312,25 +342,8 @@ private theorem cp_selfDestruct {a : Address} {ctx : CallContext} {s : Frame.Sta
     split
     · exact True.intro
     · rename_i v hv
-      have he := (cp_subBalance hv).trans hu
-      have credit (value : U256) := (cp_credit ctx.block.rules v donee value).trans he
-      have hca (value : U256) := cpca (credit value)
-      have hsd (value : U256) := cpsd (credit value)
-      split
-      · rename_i hif
-        refine ⟨?_, ?_⟩
-        · unfold Frame.State.creditSelfdestructRefund
-          split <;> exact hca _
-        · unfold Frame.State.creditSelfdestructRefund
-          split <;>
-            (intro ha
-             rcases Std.HashSet.mem_insert.mp ha with ha | ha
-             · have hra : ctx.recipient = a := LawfulBEq.eq_of_beq ha
-               rcases hif with hif | hif
-               · exact hc hra (hra ▸ (hca _ ▸ hif))
-               · rw [honly] at hif; cases hif
-             · exact hs (hsd _ ▸ ha))
-      · exact ⟨hca _, fun ha => hs (hsd _ ▸ ha)⟩
+      exact cp_selfDestruct_finish honly hs hc
+        ((cp_credit ctx.block.rules v donee _).trans ((cp_subBalance hv).trans hu))
 
 private theorem cp_halt {a : Address} {r : Frame.Running} {op : HaltOp}
     (hn : r.context.block.rules.stateGas = none)

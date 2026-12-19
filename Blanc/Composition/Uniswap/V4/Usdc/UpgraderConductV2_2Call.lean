@@ -47,7 +47,7 @@ private theorem v22Storage {F : Frame.Run.Node}
   · cases h
 
 /-- The report at every V2.2 CALL, including the one after both copies. -/
-theorem upgraderV2_2_callConduct {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem upgraderV2_2_callConduct {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.UpgraderV2_2.code)
     (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
     (harray : ∀ z ∈ Frame.Run.spine F.run,
       (storageAt F.start.context.recipient z.start.state).get 5 = 206)
@@ -65,7 +65,7 @@ private theorem v22_order : orderCheck v22PacketConfig wantedHandback v22AfterHa
   decide +kernel
 
 /-- Every SELFDESTRUCT in this upgrader follows a successful handback. -/
-theorem upgraderV2_2_handback {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem upgraderV2_2_handback {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.UpgraderV2_2.code)
     (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
     (harray : ∀ z ∈ Frame.Run.spine F.run,
       (storageAt F.start.context.recipient z.start.state).get 5 = 206)

@@ -20,16 +20,16 @@ anywhere under a proof shows here as `sorryAx`. One row per theorem of unit U2 (
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.transfer_selector_ne_callback
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.hookCallback_selector_ne
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.managerFrame_callback_spawn
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Proof.unlockSelectorW_toNat
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Proof.frame_callsBackToUnlocker
   [propext, Classical.choice, Quot.sound]

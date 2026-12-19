@@ -458,7 +458,7 @@ Look for unused private theorems that still cost time on every build.
 ## Verification status
 
 **Which execution model?** [`lakefile.lean`](lakefile.lean) pins Jaune.
-Read [Jaune's trust document at that revision](https://github.com/skbaek/jaune/blob/befca9c839b82f72806b5fcb3729a0b42b8634a7/TRUSTED.md)
+Read [Jaune's trust document at that revision](https://github.com/skbaek/jaune/blob/9a62275e42ffa8ae082ce7f6fd3fb5b888daf123/TRUSTED.md)
 for the kernel, dependency pins, exceptions and the boundary between
 testing and proof. Lake fetches the pinned code independently of any
 sibling checkout.

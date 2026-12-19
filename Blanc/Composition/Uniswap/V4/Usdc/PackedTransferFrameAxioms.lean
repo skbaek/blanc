@@ -6,7 +6,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.BalancesWithin.transfer [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.RawSpend.afterPayment [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.masked [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Usdc.Packed.fits [propext, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.Packed.fits [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.Store.balance [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.read [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.query [propext, Classical.choice, Quot.sound]

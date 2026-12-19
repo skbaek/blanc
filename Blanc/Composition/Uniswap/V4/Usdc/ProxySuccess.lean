@@ -479,7 +479,7 @@ theorem dispatchE {F nd : Frame.Run.Node} {e : Option Frame.Run.Node} {M : Memor
 
 /-- A non-admin frame selecting an admin function or `balanceOf` finishes only after a
 successful delegation to the implementation word read at entry. -/
-theorem proxy_nonadmin_finish_of_selector {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem proxy_nonadmin_finish_of_selector {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) (hsel : AdminSelector F.start.context ∨ selW F.start.context = 0x70a08231)
     (hne : NotAdmin F)
     (fin : Frame.rawFinished F.exit = true) : DelegateOK F := by
@@ -489,7 +489,7 @@ theorem proxy_nonadmin_finish_of_selector {F : Frame.Run.Node} (hcode : F.start.
     (List.suffix_refl _) fin
 
 /-- A non-admin frame selecting an admin function finishes only after a successful delegation. -/
-theorem proxy_nonadmin_finish {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem proxy_nonadmin_finish {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) (hsel : AdminSelector F.start.context) (hne : NotAdmin F)
     (fin : Frame.rawFinished F.exit = true) : DelegateOK F :=
   proxy_nonadmin_finish_of_selector hcode hent (.inl hsel) hne fin
@@ -671,7 +671,7 @@ theorem delegate_run {F : Frame.Run.Node} (delegated : DelegateOK F)
 /-- **With (M): a proxy frame selecting an admin function finishes only for the admin**, with the
 implementation `t` no precompile under the frame's own fork (`proxy_caller_admin` asks it under
 every rule set). -/
-theorem proxy_caller_admin_at {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem proxy_caller_admin_at {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
     (hsel : AdminSelector F.start.context) (fin : Frame.rawFinished F.exit = true) {t : Address}
     (himpl : implW F.start.context F.start.state.world = t.toU256)
@@ -696,7 +696,7 @@ implementation word at entry is `t`, a precompile under no fork's rules, whose c
 delegation designator; and no frame entered fresh running
 `t`'s code at the call finishes on an admin selector. Then the caller is the admin word read at
 entry. -/
-theorem proxy_caller_admin {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem proxy_caller_admin {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
     (hsel : AdminSelector F.start.context) (fin : Frame.rawFinished F.exit = true) {t : Address}
     (himpl : implW F.start.context F.start.state.world = t.toU256)

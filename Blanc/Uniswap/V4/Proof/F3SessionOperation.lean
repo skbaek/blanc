@@ -82,7 +82,7 @@ theorem manager_session_funded {seeds listed : List Bytes}
       ∃ last ∈ Frame.Run.spine F.run, ∃ b, FundedSpine v S F prev n t last b := by
     intro len
     induction len using Nat.strong_induction_on with
-    | h len ih =>
+    | ind len ih =>
       intro n prev t length start funds price carried
       obtain ⟨m, stop⟩ := retainedSegment_hasEnd finished start
       have starts := priorStartsRelated_of_fixedBooks prior carried

@@ -1493,7 +1493,7 @@ theorem manager_spineWalk {S : List Bytes}
           RelatedSegments S F prev n m := by
     intro len
     induction len using Nat.strong_induction_on with
-    | h len ih =>
+    | ind len ih =>
       intro n prev length start carried
       obtain ⟨G, price, books⟩ := carried prev n start (spine_self_mem n)
       obtain ⟨m, endAt⟩ := retainedSegment_hasEnd finished start
@@ -2757,7 +2757,7 @@ private theorem feeSpan_nonManager {F : Frame.Run.Node} {key : PoolKey} {side : 
       FeeSpan key side r (nodeWorldN w) e.state.world (everywhere (did w.run)) := by
     intro len
     induction len using Nat.strong_induction_on with
-    | h len ih =>
+    | ind len ih =>
       intro w length member
       cases next : w.parentNext with
       | none =>
