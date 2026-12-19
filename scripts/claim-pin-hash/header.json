@@ -4,27 +4,27 @@
  "verdict": "roots.tsv only; constants.tsv, boundary.tsv and these counts are diagnostic",
  "pin_key": "label (thm:/iff:/eq:/stmt:/uses:/anon); a repeated label gets #<statement digest prefix>",
  "pins": 20,
- "entries": 5040,
+ "entries": 5039,
  "kinds": {
   "block": 181,
-  "boundary": 672,
+  "boundary": 673,
   "ctor": 449,
   "def": 3109,
   "inductive": 181,
   "pin": 20,
   "rec": 80,
-  "theorem": 368
+  "theorem": 366
  },
  "hashed_constants": {
-  "blanc": 1082,
-  "jaune": 3105
+  "blanc": 1081,
+  "jaune": 3104
  },
  "boundary_identities": {
-  "@toolchain": "leanprover/lean4:v4.35.0",
-  "batteries": "batteries@66e469188fe07963e5cf666c7d4433f45b8131c5",
-  "mathlib": "mathlib@56a005855ea17e0b0958f73ec801ae140b0a1679"
+  "@toolchain": "leanprover/lean4:v4.37.1",
+  "batteries": "batteries@18769424d1fbdc9c879be31a1c59d2f3aa5622b1",
+  "mathlib": "mathlib@58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf"
  },
  "fully_hashed_provenance": {
-  "jaune": "jaune@befca9c839b82f72806b5fcb3729a0b42b8634a7"
+  "jaune": "jaune@9a62275e42ffa8ae082ce7f6fd3fb5b888daf123"
  }
 }
