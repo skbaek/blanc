@@ -63,7 +63,8 @@ def auxComponent (s : String) : Bool :=
     "splitter", "sizeOf_spec", "injEq", "inj", "noConfusion", "noConfusionType", "below",
     "brecOn", "binductionOn", "ibelow", "rec", "recOn", "casesOn", "ctorIdx",
     "eq_unfold", "ofNat_ctorIdx", "eq_iff_enumToBitVec_eq"].contains s ||
-  (["match_", "proof_", "eq_", "sunfold_", "unfold_"].any fun p =>
+  -- `congr_eq_N`: the matcher congruence equations (`Lean.Meta.Match.congrEqnThmSuffixBase`).
+  (["match_", "proof_", "eq_", "congr_eq_", "sunfold_", "unfold_"].any fun p =>
     s.startsWith p && (s.drop p.length).toString.all Char.isDigit && s.length > p.length)
 
 /-- Keep the components before the first auxiliary component. -/
@@ -76,6 +77,10 @@ def cutAux (n : Name) : Name × Bool :=
       | .str _ s => if auxComponent s then (acc, true) else go cs (acc ++ c)
       | _ => go cs (acc ++ c)
   go comps .anonymous
+
+/-- Whether `n` is a matcher compiled for the declaration that is its prefix. -/
+def ownedMatcher (env : Environment) (n : Name) : Bool :=
+  Meta.isMatcherCore env n && !n.getPrefix.isAnonymous && env.contains n.getPrefix
 
 /-- `some owner` for a constant attributable to a real declaration; `none` for a parentless
 auxiliary (looked through to its own users). -/
@@ -91,7 +96,7 @@ def owner (env : Environment) (n : Name) : Option Name :=
     else if let some (.ctorInfo v) := (match n with | .str p "elim" => env.find? p | _ => (none : Option ConstantInfo)) then
       some v.induct
     -- A matcher (`f.match_1`, `f.match_1_1`, ...) belongs to the declaration it was compiled for.
-    else if Meta.isMatcherCore env n && !n.getPrefix.isAnonymous && env.contains n.getPrefix then
+    else if ownedMatcher env n then
       some n.getPrefix
     else
       let (pfx, rest) := match privatePrefix? n with
@@ -102,6 +107,9 @@ def owner (env : Environment) (n : Name) : Option Name :=
       else if kept.isAnonymous then none
       else
         let parent := pfx ++ kept
+        -- A matcher's auxiliaries belong to the declaration the matcher was compiled for. Otherwise
+        -- an unused theorem appears used by its own `match_1_1.congr_eq_1`.
+        if ownedMatcher env parent then some parent.getPrefix else
         -- Constructor auxiliaries belong to the type, just like the constructor.
         -- Otherwise an unused structure appears used by its own `mk.injEq`.
         match env.find? parent with
