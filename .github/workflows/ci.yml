@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 300
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # Full history supports reviewed base comparisons and proof-change audits.
           fetch-depth: 0
@@ -108,7 +108,7 @@ jobs:
       # (.lake/packages/jaune) to check the relocated execution declarations.
       - name: Execution-settlement extraction ownership
         run: scripts/check-extraction-ownership.sh
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - name: Build the Jaune fixture runner
@@ -120,7 +120,7 @@ jobs:
       # lean-action's own key scheme so the next run restores it; lean-action's
       # end-of-job save then finds the key present and skips.
       - name: Save the built .lake cache
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ./.lake
           key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
