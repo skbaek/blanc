@@ -5,7 +5,7 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.posmCall_congr [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.toNat_add_of_lt [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Proof.LiquidityCallData.sliceD_split [propext, Quot.sound]
+#expect_axioms Blanc.V4.Proof.LiquidityCallData.sliceD_split [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.word_at [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.and_low [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallData.hook_of_prefix [propext, Classical.choice, Quot.sound]

@@ -1141,7 +1141,7 @@ the caller is the admin read at entry, to the admin slot (`changeAdmin`) or the 
 (`upgradeTo`, `upgradeToAndCall`), of the call's address argument; a `CALL` only by the admin under
 `upgradeToAndCall`, to the proxy itself; a `DELEGATECALL` only when the caller is not the admin,
 to the implementation word read at entry. -/
-theorem proxy_frame {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem proxy_frame {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) :
     ∀ x ∈ Frame.Run.spine F.run, Guard F.start.context F.start.state.world x := by
   obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check hcode hent.pc
@@ -1151,7 +1151,7 @@ theorem proxy_frame {F : Frame.Run.Node} (hcode : F.start.context.code = code)
 /-- **The proxy frame's operand facts**: when the implementation word at entry is a member's
 address, every node of the frame is `OperandSafe` for the members. -/
 theorem proxy_operandSafe {A : List Address} {F : Frame.Run.Node}
-    (hcode : F.start.context.code = code) (hent : F.start.Entered)
+    (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code) (hent : F.start.Entered)
     (himpl : ∃ t ∈ A, implW F.start.context F.start.state.world = t.toU256) :
     ∀ x ∈ Frame.Run.spine F.run, OperandSafe A x := by
   intro x hx
@@ -1165,7 +1165,7 @@ theorem proxy_operandSafe {A : List Address} {F : Frame.Run.Node}
 
 /-- **The frame's two cases cannot mix**: a frame running the proxy code either stores nothing or
 delegates nothing; a store is the admin's (case (i)), a delegation the others' (case (ii)). -/
-theorem proxy_store_or_delegate {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem proxy_store_or_delegate {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) :
     (∀ x ∈ Frame.Run.spine F.run, opOf x ≠ some (.next (.plain .sstore))) ∨
       (∀ x ∈ Frame.Run.spine F.run, opOf x ≠ some (.next (.message .delegatecall))) := by

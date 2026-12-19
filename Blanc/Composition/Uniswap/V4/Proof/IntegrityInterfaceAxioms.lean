@@ -27,7 +27,7 @@ The joining theorems are in `Proof/IntegrityHeadline.lean`, audited by
 #expect_axioms Blanc.V4.Proof.frameStops_of_finished
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.getElem_mem_drop
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.approvedOrOwner_iff_passes
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.isOperator_iff_slot

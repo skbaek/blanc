@@ -25,7 +25,7 @@ private theorem v2_packets : check accepts cert v2PacketConfig = true := by
   decide +kernel
 
 /-- The report at every V2 CALL, including the one after the string copy. -/
-theorem upgraderV2_callConduct {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem upgraderV2_callConduct {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.UpgraderV2.code)
     (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
     {event : Frame.Run.Call} (he : event ∈ Frame.Run.calls F.run)
     (hsite : event.site.node ∈ Frame.Run.spine F.run)
@@ -42,7 +42,7 @@ private theorem v2_order : orderCheck v2PacketConfig wantedHandback v2AfterHandb
   decide +kernel
 
 /-- Every SELFDESTRUCT in this upgrader follows a successful handback. -/
-theorem upgraderV2_handback {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem upgraderV2_handback {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.UpgraderV2.code)
     (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
     {x : Frame.Run.Node} (hx : x ∈ Frame.Run.spine F.run)
     (hop : x.start.getOp = some (.halt .selfdestruct)) : HandbackBefore F x :=

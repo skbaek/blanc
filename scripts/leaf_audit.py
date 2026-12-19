@@ -1564,6 +1564,36 @@ def self_test(root: Path) -> int:
         print(f"OK — constructor-eliminator attribution disabled in the driver: {gained} become "
               f"definition leaves; the shared driver attributes them to their inductive")
 
+    # Lean generates the matcher congruence equations (`f.match_1_1.congr_eq_1`) on demand, for
+    # example for `split` or `grind`, and the finished proof need not mention them. They are never
+    # leaves: without the rule each unmentioned one of a numbered matcher is counted as a theorem
+    # leaf (`match_1` is cut as an auxiliary component, `match_1_1` is not).
+    checks += 1
+    matcher = base + ("\n\nnamespace LeafFixture\n"
+                      "theorem matched_unused (n : Nat) : (match n with | 0 => 0 | k + 1 => k) ≤ n := by\n"
+                      "  match n with\n  | 0 => exact Nat.le_refl _\n  | k + 1 => exact Nat.le_succ _\n"
+                      "run_meta do\n  Lean.enableRealizationsForConst ``matched_unused.match_1_1\n"
+                      "  discard <| Lean.Meta.Match.genMatchCongrEqns ``matched_unused.match_1_1\n"
+                      "end LeafFixture\n")
+    kept = {r["name"] for r in census_of(matcher)["leaves"]}
+    gained = sorted({r["name"] for r in census_of(matcher, ('"congr_eq_", ', ""))["leaves"]} - kept)
+    generated = [ns + f"matched_unused.match_1_1.congr_eq_{i}" for i in (1, 2)]
+    if kept != {r["name"] for r in base_census["leaves"]} | {ns + "matched_unused"} or gained != generated:
+        failures.append(f"matcher-congruence control: expected only {generated} to become leaves, got "
+                        f"{gained} over {sorted(kept)}")
+    else:
+        print(f"OK — matcher congruence rule disabled in the driver: {gained} become leaves; "
+              f"the shared driver attributes them to the declaration their matcher belongs to")
+
+    checks += 1
+    hidden = kept - {r["name"] for r in census_of(matcher, (
+        "if ownedMatcher env parent then some parent.getPrefix else\n", "\n"))["leaves"]}
+    if hidden != {ns + "matched_unused"}:
+        failures.append(f"matcher-owner control: expected matched_unused to be hidden, got {sorted(hidden)}")
+    else:
+        print(f"OK — matcher owner rule disabled in the driver: {sorted(hidden)} disappears, used only by "
+              f"its own matcher's auxiliaries; control bites")
+
     # The used side is attributed to the parent as well: without it `gq_iff` (used only through its
     # generated `gq_iff._simp_1`) is a leaf although the `simp` call in `uses_gq` needs it.
     checks += 1

@@ -97,13 +97,13 @@ private theorem posm_jumpable_zero : jumpable code 0 = false := by
   rw [jumpable_eq_jumpdestOk]
   decide +kernel
 
-/-- No node with `G.start.pc = 0` and `G.start.context.code = code` can be the `parentNext`
+/-- No node with `G.start.pc = 0` and `G.start.context.code = Blanc.Lift.UniswapV4.PositionManager.code` can be the `parentNext`
 of an earlier node on a `code` spine starting at `pc = 0`. -/
 private theorem posm_parentNext_pc_ne_zero {F y G : Frame.Run.Node}
-    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hcode : F.start.context.code = Blanc.Lift.UniswapV4.PositionManager.code) (hpc : F.start.pc = 0)
     (hy : y ∈ Frame.Run.spine F.run) (hpn : y.parentNext = some G)
     (gpc : G.start.pc = 0) : False := by
-  have hyc : y.start.context.code = code := (frame_spine_startAt code_startClosed hcode hpc y hy).1
+  have hyc : y.start.context.code = Blanc.Lift.UniswapV4.PositionManager.code := (frame_spine_startAt code_startClosed hcode hpc y hy).1
   have hyst : StartAt code y.start.pc := (frame_spine_startAt code_startClosed hcode hpc y hy).2
   have hnj : jumpable code G.start.pc = false := by
     rw [gpc]
@@ -132,12 +132,12 @@ private theorem frameWalk_of_reachedOutside_posm {a : Address} {F G : Frame.Run.
     have resInR : resumed ∈ Frame.Run.spine R.run :=
       spine_mem_spine_trans nInR (by rw [spine_of_parentNext_some resumes]; exact List.mem_cons_of_mem _ (spine_self_mem _))
     rcases ih mpc mcode ⟨R, rpc, resInR⟩ with ⟨rfl, rfl⟩ | fw
-    · have rCode : R.start.context.code = code :=
+    · have rCode : R.start.context.code = Blanc.Lift.UniswapV4.PositionManager.code :=
         (congrArg CallContext.code (spine_context R.run resumed resInR)).symm.trans mcode
       exact (posm_parentNext_pc_ne_zero rCode rpc nInR resumes mpc).elim
     · cases fw with
       | here _ =>
-        have rCode : R.start.context.code = code :=
+        have rCode : R.start.context.code = Blanc.Lift.UniswapV4.PositionManager.code :=
           (congrArg CallContext.code (spine_context R.run resumed resInR)).symm.trans mcode
         exact (posm_parentNext_pc_ne_zero rCode rpc nInR resumes mpc).elim
       | @step_enter _ n' C _ pre post k atK other' enters earlier fwRest =>

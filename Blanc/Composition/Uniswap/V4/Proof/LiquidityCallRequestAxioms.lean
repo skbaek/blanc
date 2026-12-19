@@ -19,7 +19,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.roundC_self [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.roundC_self_succ [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.roundC_sendsSafe [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Proof.LiquidityCallRequest.round_low [propext, Quot.sound]
+#expect_axioms Blanc.V4.Proof.LiquidityCallRequest.round_low [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.roundSpecs [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.withoutUnlock_last [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.LiquidityCallRequest.callback_last [propext, Classical.choice, Quot.sound]

@@ -101,7 +101,7 @@ private theorem encode {value : U256} {W : World}
 
 /-- A committed V2.2 delegated frame answers with the requested account's entry balance. -/
 theorem implementation {codes : UsdcCodes} {fork : Fork}
-    (frame : UsdcFrame codes .v22 fork F) (runtime : codes.code .v22 = code)
+    (frame : UsdcFrame codes .v22 fork F) (runtime : codes.code .v22 = Blanc.Lift.Usdc.Impl.code)
     (selector : calldataSelector F.start.context.calldata = selBalanceOf) :
     F.exit.map Frame.Exit.output =
       .ok (wordOf (usdcToken.balance F.start.state.world (BoolFrame.account F))) := by

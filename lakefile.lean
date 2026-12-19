@@ -15,7 +15,7 @@ require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.1"
 
 require jaune from git
-  "https://github.com/skbaek/jaune.git" @ "0a2ecdac96d6403ae2324f45e7748ddafc41385a"
+  "https://github.com/skbaek/jaune.git" @ "9a62275e42ffa8ae082ce7f6fd3fb5b888daf123"
 
 /-- Blanc's library. `needs` builds the pinned Jaune's `Assurance` library first:
 its `ExecutionAxioms` module pins the exact axiom sets of the canonical

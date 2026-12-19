@@ -75,7 +75,7 @@ private theorem rejected {Q : Prop} {st : List U256} {m : Memory}
 
 theorem library
     (legacy : F.start.context.block.rules.stateGas = none) (asUsdc : RunsAs usdc F.start.context = true)
-    (positive : Positive F) (runtime : F.start.context.code = code) (entered : F.start.Entered) :
+    (positive : Positive F) (runtime : F.start.context.code = Blanc.Lift.Usdc.Lib.code) (entered : F.start.Entered) :
     Accepted F (calldataWord F.start.context 4).toAddress := by
   have done : Frame.rawFinished F.exit = true := by
     obtain ⟨out, s, exit, _⟩ := positive

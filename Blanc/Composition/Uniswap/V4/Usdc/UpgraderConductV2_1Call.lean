@@ -12,7 +12,7 @@ private theorem v21_packets : check accepts cert = true := by
   decide +kernel
 
 /-- The report at every V2.1 CALL on the upgrader's own spine. -/
-theorem upgraderV2_1_callConduct {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem upgraderV2_1_callConduct {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.UpgraderV2_1.code)
     (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F) {event : Frame.Run.Call} (he : event ∈ Frame.Run.calls F.run)
     (hsite : event.site.node ∈ Frame.Run.spine F.run)
     (hop : event.site.node.start.getOp = some (.next (.message .call))) :
@@ -28,7 +28,7 @@ private theorem v21_order : orderCheck ({} : Config) wantedHandback v21AfterHand
   decide +kernel
 
 /-- Every SELFDESTRUCT in this upgrader follows a successful handback. -/
-theorem upgraderV2_1_handback {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem upgraderV2_1_handback {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.UpgraderV2_1.code)
     (hpc : F.start.pc = 0) (hfp : SpineAll FpNodeObs F) (hok : SpineAll NodeOk F)
     {x : Frame.Run.Node} (hx : x ∈ Frame.Run.spine F.run)
     (hop : x.start.getOp = some (.halt .selfdestruct)) : HandbackBefore F x :=

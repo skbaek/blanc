@@ -169,11 +169,11 @@ private theorem linkedCert_closed :
   exact (entry_checked (cert_pair_mem linkedCert k e f entry program)).2
 
 private theorem linkedNodes {F : Frame.Run.Node}
-    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0) :
+    (hcode : F.start.context.code = Blanc.Lift.Usdc.Impl.code) (hpc : F.start.pc = 0) :
     ∀ x ∈ Frame.Run.spine F.run, NodeIn (fun p a => operandsChecked p a = true) x :=
   frame_spine_scan linkedCert_checked linkedCert_closed (by decide +kernel) hcode hpc
 
-private theorem actualOpcode {F x : Frame.Run.Node} (hcode : F.start.context.code = code)
+private theorem actualOpcode {F x : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Impl.code)
     (hx : x ∈ Frame.Run.spine F.run) {m : MessageOp}
     (op : x.start.getOp = some (.next (.message m))) :
     decoder x.start.pc = some (.next (.message m)) := by
@@ -206,7 +206,7 @@ private theorem operand_of_node {x : Frame.Run.Node}
 /-- An actual delegate instruction in an entered FiatTokenV2_2 frame takes the literal
 SignatureChecker address in the target slot. This holds before child resolution. -/
 theorem v22SignatureCheckerOperand {F x : Frame.Run.Node}
-    (hcode : F.start.context.code = code) (entered : F.start.Entered)
+    (hcode : F.start.context.code = Blanc.Lift.Usdc.Impl.code) (entered : F.start.Entered)
     (hx : x ∈ Frame.Run.spine F.run)
     (op : x.start.getOp = some (.next (.message .delegatecall))) :
     ∃ gas rest, x.start.state.machine.stack = gas :: usdcSignatureChecker.toU256 :: rest :=
@@ -220,7 +220,7 @@ theorem v22Ops {F x : Frame.Run.Node} (hcode : F.start.context.code = mainnetCod
       m = .call ∨ m = .staticcall ∨
         (m = .delegatecall ∧
           ∃ gas rest, x.start.state.machine.stack = gas :: usdcSignatureChecker.toU256 :: rest) := by
-  have codeAtEntry : F.start.context.code = code := hcode
+  have codeAtEntry : F.start.context.code = Blanc.Lift.Usdc.Impl.code := hcode
   refine ⟨v22Frame_not_selfdestruct codeAtEntry entered.pc x hx, ?_⟩
   intro m op
   have decoded := actualOpcode codeAtEntry hx op

@@ -4,7 +4,7 @@ import AxiomAudit
 /-! # Exact axiom audit for the companion's span up to the request (C2, U6 part 1) -/
 
 #expect_axioms Blanc.V4.Proof.removalCallWith_eq_actionsRequest
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.removalActions_spare
   [propext]
 #expect_axioms Blanc.V4.Proof.NobodyNewIn.of_nil
@@ -14,7 +14,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.leftTheSame_of_nobodyNew
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.exists_getElem_of_mem_drop
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.span_reading
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.spanBlocks

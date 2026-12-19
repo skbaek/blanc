@@ -5,7 +5,7 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Usdc.Packed.Flag.ledger [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.Flag.allowance [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Usdc.Packed.highBit [propext, Quot.sound]
+#expect_axioms Blanc.V4.Usdc.Packed.highBit [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.setFlag [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.Blacklist.runUpdate [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Packed.Blacklist.run [propext, Classical.choice, Quot.sound]

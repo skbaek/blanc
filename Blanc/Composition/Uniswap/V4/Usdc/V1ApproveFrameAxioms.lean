@@ -3,7 +3,7 @@ import AxiomAudit
 
 /-! Exact axiom checks for the V1 approval branch and shared write helpers. -/
 
-#expect_axioms Blanc.Chain.hashSlot_zero [propext, Quot.sound]
+#expect_axioms Blanc.Chain.hashSlot_zero [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.mapPre_length [propext]
 #expect_axioms Blanc.V4.Usdc.V1Walk.hashPair [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.V1Walk.storeMapping [propext, Classical.choice, Quot.sound]

@@ -402,7 +402,7 @@ current inputs. In scope are `Blanc` and every `Blanc/**` module, and every
 workspace-package module (Jaune, Mathlib, Batteries and the rest) in their
 import closure or in a library they `need`. The only dependency modules left
 unreplayed are a pinned set, `PERMITTED_UNCHECKED` in `scripts/gate-cache.py`:
-today the ten ProofWidgets library modules, whose `extraDep` trace includes
+today the thirteen ProofWidgets library modules, whose `extraDep` trace includes
 its JavaScript build target (`widgetJsAll`). The pin records the reason, the
 package's manifest revision, and per module the Lake hash of its Lean source
 text and its recorded Lake input hash (`depHash`). Certification refuses if

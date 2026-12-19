@@ -637,7 +637,7 @@ STRUCTURAL_DISPATCH_ARMS = frozenset()
 # When ``.lake/packages/jaune`` is materialized at that exact rev, every name is
 # additionally resolved against the pinned source. See ``validate_jaune_dispatch``
 # for what that verification does and does not establish.
-JAUNE_DISPATCH_PIN = "befca9c839b82f72806b5fcb3729a0b42b8634a7"
+JAUNE_DISPATCH_PIN = "9a62275e42ffa8ae082ce7f6fd3fb5b888daf123"
 JAUNE_DISPATCH_SURFACE = frozenset({"Jaune.Memory.read"})
 
 # Names outside both namespaces that an arm may dispatch on. These are Lean core

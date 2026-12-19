@@ -18,7 +18,7 @@ anywhere under a proof shows here as `sorryAx`. The rows cover the storage prici
 #expect_axioms Blanc.Lift.Sh.lower
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.tickWord_ne_zero
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.tb0Priced
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.tb4Priced

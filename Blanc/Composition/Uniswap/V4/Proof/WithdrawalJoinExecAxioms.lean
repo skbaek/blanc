@@ -3,7 +3,7 @@ import AxiomAudit
 
 /-! # Axiom audit for the withdrawal's transaction at the execution level -/
 
-#expect_axioms Blanc.V4.Lp.authorizationList_of_feeMarket [propext]
+#expect_axioms Blanc.V4.Lp.authorizationList_of_feeMarket [propext, Classical.choice]
 #expect_axioms Blanc.V4.Lp.transactionPrepare_ok [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.transactionPrepare_entry [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.topPrepare_call_ok [propext, Classical.choice, Quot.sound]

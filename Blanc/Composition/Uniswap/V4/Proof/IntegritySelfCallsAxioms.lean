@@ -30,6 +30,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.requestWalk
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.dispatchPartition
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.rowSelectors_eq
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
