@@ -39,16 +39,11 @@ theorem jd22 : jumpdestOk code (0x22 : U256).toNat = true := by decide +kernel
 /-- The free-memory pointer's word written into empty memory. -/
 abbrev mem0 : Memory := Memory.empty.write (U256.toNat 0x40) (U256.toBytes 0x80)
 
-theorem prologue {s : Frame.State} {G : Nat} (hc : ctx.code = code)
-    (h : Sh W s [] Memory.empty G 0) (hcd : ctx.calldata.length = 676) (hg : 42 ≤ G)
+/-- The length guard alone (pc `5` to `0x22`, 24 gas), after the free-memory pointer is written. -/
+private theorem lengthGuard {s : Frame.State} {G : Nat} (hc : ctx.code = code)
+    (h3 : Sh W s [] mem0 G 18) (hcd : ctx.calldata.length = 676) (hg : 42 ≤ G)
     (k : ∀ s', Sh W s' [] mem0 G 42 → Reach ⟨0x22, ctx, s'⟩ P) :
-    Reach ⟨0, ctx, s⟩ P := by
-  refine h.push (pc := 0) hc [0x80] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_nil]; omega)
-    (fun s1 h1 => ?_) (v := 0x80) (c' := 3) (hv := by decide) (hc' := rfl)
-  refine h1.push (pc := 2) hc [0x40] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; omega)
-    (fun s2 h2 => ?_) (v := 0x40) (c' := 6) (hv := by decide) (hc' := rfl)
-  refine h2.mstore hc (pc := 4) (by decide +kernel) (k := 12) (by decide +kernel) (by omega)
-    (fun s3 h3 => ?_) (c' := 18) (hc' := rfl)
+    Reach ⟨5, ctx, s⟩ P := by
   refine h3.push (pc := 5) hc [0x04] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_nil]; omega)
     (fun s4 h4 => ?_) (v := 4) (c' := 21) (hv := by decide) (hc' := rfl)
   refine h4.calldatasize hc (pc := 7) (by decide +kernel) (by omega) (by simp only [List.length_cons, List.length_nil]; omega) (fun s5 h5 => ?_)
@@ -63,6 +58,18 @@ theorem prologue {s : Frame.State} {G : Nat} (hc : ctx.code = code)
   refine h8.jumpi_taken hc (pc := 0xd) (by decide +kernel) guard_word jd22
     (by omega) (fun s9 h9 => ?_) (t := 0x22) (c' := 42) (ht := by decide) (hc' := rfl)
   exact k s9 h9
+
+theorem prologue {s : Frame.State} {G : Nat} (hc : ctx.code = code)
+    (h : Sh W s [] Memory.empty G 0) (hcd : ctx.calldata.length = 676) (hg : 42 ≤ G)
+    (k : ∀ s', Sh W s' [] mem0 G 42 → Reach ⟨0x22, ctx, s'⟩ P) :
+    Reach ⟨0, ctx, s⟩ P := by
+  refine h.push (pc := 0) hc [0x80] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_nil]; omega)
+    (fun s1 h1 => ?_) (v := 0x80) (c' := 3) (hv := by decide) (hc' := rfl)
+  refine h1.push (pc := 2) hc [0x40] (by decide) (by decide +kernel) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; omega)
+    (fun s2 h2 => ?_) (v := 0x40) (c' := 6) (hv := by decide) (hc' := rfl)
+  refine h2.mstore hc (pc := 4) (by decide +kernel) (k := 12) (by decide +kernel) (by omega)
+    (fun s3 h3 => ?_) (c' := 18) (hc' := rfl)
+  exact lengthGuard hc h3 hcd hg k
 
 open _root_.Blanc.Lift.GasDispatch (chain_miss chainEnd)
 
