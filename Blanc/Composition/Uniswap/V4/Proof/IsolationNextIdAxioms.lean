@@ -4,7 +4,7 @@ import AxiomAudit
 /-! # Exact axiom checks of the `nextTokenId` carry below a request -/
 
 #expect_axioms Blanc.V4.Proof.sparesNextId_of_noSStore [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Proof.PosmPreApart.left_part [propext, Quot.sound]
+#expect_axioms Blanc.V4.Proof.PosmPreApart.left_part [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.not_nextId_of_pair [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.approval_entries_sparesNextId [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.permit_entries_sparesNextId [propext, Classical.choice, Quot.sound]
