@@ -129,7 +129,7 @@ LEGACY_EVIDENCE_FILENAME = "evidence.json"
 BUILD_CERTIFICATE_RELATIVE = ".lake/blanc-build-certificate-v4.json"
 BUILD_CERTIFICATE_SCHEMA = 4
 # Lake's trace-file format in the pinned toolchain (`BuildMetadata.schemaVersion`
-# in v4.35.0's `Lake/Build/Common.lean`).  Any other spelling is an unknown
+# in v4.37.1's `Lake/Build/Common.lean`).  Any other spelling is an unknown
 # format, and the source-currency check refuses it rather than guessing.
 LAKE_TRACE_SCHEMA = "2025-09-10"
 # `Lake.Hash.nil` (`Lake/Build/Trace.lean`): the hash of every `BuildTrace.nil`.
@@ -1686,7 +1686,7 @@ def build_trace_state(root: Path, lake_root: Path | None = None) -> dict[str, st
 # the input hash Lake itself would compute now, and refusing unless it equals
 # the hash Lake recorded when it built or restored those artifacts.
 #
-# What Lake records (toolchain v4.35.0; `Lake/Build/Module.lean`,
+# What Lake records (toolchain v4.37.1; `Lake/Build/Module.lean`,
 # `Lake/Build/Common.lean`, `Lake/Build/Trace.lean`):
 #
 # * A module's input trace is `BuildTrace.nil` mixed, in order, with nine
@@ -2101,18 +2101,21 @@ PERMITTED_UNCHECKED: dict[str, dict[str, Any]] = {
     "proofwidgets/ProofWidgets": {
         "reason": "needs widgetJsAll, not a Lean library",
         "package": "proofwidgets",
-        "rev": "df72b022e558978a1c50264cfc4d7fec86fa8e04",
+        "rev": "b73b2425e20b658d63cd5ae2ed30be6348834470",
         "modules": {
-            "ProofWidgets.Cancellable": {"source": "75cb4081505abca9", "depHash": "2df47a108059f708"},
-            "ProofWidgets.Compat": {"source": "d8efb1d07e7c4193", "depHash": "c9940a389ce31ede"},
-            "ProofWidgets.Component.Basic": {"source": "c2583e028a0af8b6", "depHash": "f1cbd274f8e6b1a0"},
-            "ProofWidgets.Component.FilterDetails": {"source": "1253cc9003b5bbd5", "depHash": "d8d3f552dd8b6cb0"},
-            "ProofWidgets.Component.MakeEditLink": {"source": "775fcdf9eb52ea19", "depHash": "baf719627b1007cb"},
-            "ProofWidgets.Component.OfRpcMethod": {"source": "d122cc0ed6b217b8", "depHash": "a37272bfcd2c4eca"},
-            "ProofWidgets.Component.Panel.Basic": {"source": "bc4340283a4553e2", "depHash": "e722f0b195de84b1"},
-            "ProofWidgets.Component.RefreshComponent": {"source": "f411b1269101b066", "depHash": "12e64e52cfede32c"},
-            "ProofWidgets.Data.Html": {"source": "19578a64cbf37be8", "depHash": "1ef2533efe62bfb5"},
-            "ProofWidgets.Util": {"source": "c15dbbc68f903dab", "depHash": "e618cc7d3117d0e2"},
+            "ProofWidgets.Cancellable": {"source": "75cb4081505abca9", "depHash": "fa207c5fbbffbf07"},
+            "ProofWidgets.Compat": {"source": "d8efb1d07e7c4193", "depHash": "c6c19baa9e7214f1"},
+            "ProofWidgets.Component.Basic": {"source": "4c52056f2c653020", "depHash": "a569bff0ff0e8860"},
+            "ProofWidgets.Component.FilterDetails": {"source": "25f75b0c22bdc97a", "depHash": "47ec06e6573f2358"},
+            "ProofWidgets.Component.MakeEditLink": {"source": "775fcdf9eb52ea19", "depHash": "97f3b4311acfe234"},
+            "ProofWidgets.Component.OfRpcMethod": {"source": "55cfc016447653fa", "depHash": "192a72d42f8943a4"},
+            "ProofWidgets.Component.Panel.Basic": {"source": "bc4340283a4553e2", "depHash": "5bdabc5ff16ef916"},
+            "ProofWidgets.Component.RefreshComponent": {"source": "b5e85ba424c424d9", "depHash": "3f4fe705a81f9f4f"},
+            "ProofWidgets.Data.Html": {"source": "3197ad33eb22f6b7", "depHash": "639831ba2ffc1cd3"},
+            "ProofWidgets.Data.Html.Basic": {"source": "1cece9e1c46d1b66", "depHash": "312fba3627eda940"},
+            "ProofWidgets.Data.Html.Elab": {"source": "9c02244ba8427c8f", "depHash": "ae549711ca11dd16"},
+            "ProofWidgets.Data.Html.Jsx": {"source": "f66c25d508a518ae", "depHash": "7d5b96522aaa2749"},
+            "ProofWidgets.Util": {"source": "c15dbbc68f903dab", "depHash": "e96f85ab32bdbc75"},
         },
     },
 }
