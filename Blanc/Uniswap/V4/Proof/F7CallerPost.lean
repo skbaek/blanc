@@ -16,7 +16,7 @@ open Jaune Blanc.Lift Blanc.Lift.UniswapV4.PoolManager
 
 /-- **The caller's posting node is the walk's node at `0x1857`.** -/
 theorem callerPostNode_eq {F nd : Frame.Run.Node} (hmem : nd ∈ Frame.Run.spine F.run)
-    (hcode : nd.start.context.code = code) (hpc : nd.start.pc = callerPostPc) {ρ : U256}
+    (hcode : nd.start.context.code = Blanc.Lift.UniswapV4.PoolManager.code) (hpc : nd.start.pc = callerPostPc) {ρ : U256}
     {S base : List U256} (hs : nd.start.state.stack = S ++ base) (hm : FrameMatches ρ frame22 S) :
     callerPostNode F = some nd := by
   unfold callerPostNode
@@ -26,7 +26,7 @@ theorem callerPostNode_eq {F nd : Frame.Run.Node} (hmem : nd ∈ Frame.Run.spine
 
 /-- `callerPostNode_eq` for a stack written out (third word the continuation `0x1860`). -/
 theorem callerPostNode_eq_of_stack {F nd : Frame.Run.Node} (hmem : nd ∈ Frame.Run.spine F.run)
-    (hcode : nd.start.context.code = code) (hpc : nd.start.pc = callerPostPc)
+    (hcode : nd.start.context.code = Blanc.Lift.UniswapV4.PoolManager.code) (hpc : nd.start.pc = callerPostPc)
     {w0 w1 w3 w4 w5 w6 : U256} {rest : List U256}
     (hs : nd.start.state.stack = w0 :: w1 :: Nat.toU256 0x1860 :: w3 :: w4 :: w5 :: w6 :: rest) :
     callerPostNode F = some nd := by

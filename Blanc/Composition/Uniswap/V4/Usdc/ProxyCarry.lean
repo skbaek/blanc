@@ -165,7 +165,7 @@ structure ProxyAt (F : Frame.Run.Node) : Prop where
   noStateGas : F.start.context.block.rules.stateGas = none
 
 theorem ProxyAt.spine_stored {F : Frame.Run.Node} (p : ProxyAt F) :
-    ∀ n ∈ Frame.Run.spine F.run, n.start.state.world.state.getCode usdc = code :=
+    ∀ n ∈ Frame.Run.spine F.run, n.start.state.world.state.getCode usdc = Blanc.Lift.Usdc.Proxy.code :=
   (spine_keep_code F.run code_size_ne p.stored).1
 
 theorem ProxyAt.spine_coded {F : Frame.Run.Node} (p : ProxyAt F) {n : Frame.Run.Node}

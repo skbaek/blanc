@@ -180,7 +180,7 @@ theorem dispatchA {F nd : Frame.Run.Node} {e : Option Frame.Run.Node} {M : Memor
         Ends.mono' (fbE (show cert.prog[24]? = some t_0682_c23 from rfl) hs hc hst hm hw) .inr
 
 /-- **A proxy frame from the admin selecting `changeAdmin` finishes only after storing.** -/
-theorem changeAdmin_stores {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem changeAdmin_stores {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) (hsel : selW F.start.context = selChangeAdmin)
     (hcal : F.start.context.caller.toU256 = admW F.start.context F.start.state.world &&& mask160)
     (fin : Frame.rawFinished F.exit = true) : Stores F := by
@@ -198,7 +198,7 @@ open Blanc.Chain.PlaceCarry in
 running the deployed proxy code, entered fresh under a fork without state gas, from the admin read
 at entry, selecting `changeAdmin`, with its account holding code at every node of its spine: where
 it finishes, its admin word is the call's address argument. -/
-theorem changeAdmin_effect {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+theorem changeAdmin_effect {F : Frame.Run.Node} (hcode : F.start.context.code = Blanc.Lift.Usdc.Proxy.code)
     (hent : F.start.Entered) (rules : F.start.context.block.rules.stateGas = none)
     (hsel : selW F.start.context = selChangeAdmin)
     (hcal : F.start.context.caller.toU256 = admW F.start.context F.start.state.world &&& mask160)

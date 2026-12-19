@@ -134,7 +134,7 @@ theorem f7Core_ofJoin {F R u ne nf nj : Frame.Run.Node} {S : List Bytes} {m last
   have finishedR : Frame.rawFinished R.exit = true := sameExit ▸ finished
   have rulesR : R.start.context.block.rules.stateGas = none := rcx ▸ frame.noStateGas
   have recipient : F.start.context.recipient = manager := eq_of_beq frame.runsAs
-  have hcode : F.start.context.code = code := frame.code.trans code_eq_managerCode.symm
+  have hcode : F.start.context.code = Blanc.Lift.UniswapV4.PoolManager.code := frame.code.trans code_eq_managerCode.symm
   obtain ⟨addr, -, -, price, -⟩ := manager_modifyLiquidity_before frame finished sized sel member bound
   have ahead : m ∈ Frame.Run.spine nj.run := J.path.boundary finish.1 bound
   have lastM : last ∈ Frame.Run.spine m.run := last_mem_of_final member final
