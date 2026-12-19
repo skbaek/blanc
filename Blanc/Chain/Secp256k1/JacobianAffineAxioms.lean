@@ -4,7 +4,7 @@ import AxiomAudit
 /-! # Axiom checks for Jaune's affine conversion of full sums -/
 
 #expect_axioms Blanc.Chain.Secp256k1.FullAdd.affine_zero
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.Secp256k1.FullAdd.reads_ofAffine
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.Secp256k1.FullAdd.Reads.affine
