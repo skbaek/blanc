@@ -30,7 +30,7 @@ termination_by e
 theorem powMod_cast_zmod (a e m : Nat) :
     ((powMod a e m : Nat) : ZMod m) = ((a : Nat) : ZMod m) ^ e := by
   induction e using Nat.strong_induction_on with
-  | h e ih =>
+  | ind e ih =>
     unfold powMod
     split_ifs with h0 h2
     · subst h0

@@ -20,7 +20,7 @@ private theorem within_local_from {holder token : Address} {observe : State → 
       some (left, last) ∧ observe last.state = observe s.world.state := by
   generalize lengthEq : (Frame.Run.spine F.run).length = len
   induction len using Nat.strong_induction_on generalizing F before budget with
-  | h len ih =>
+  | ind len ih =>
     let gap := observe before.state - observe F.start.state.world.state
     have pay : gap ≤ budget := Nat.le_trans (Nat.le_add_right _ _) enough
     have enter : fallTo (fun u => observe u.state) budget before F.start.state.world =

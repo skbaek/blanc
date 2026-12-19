@@ -532,7 +532,7 @@ private theorem checkedMulG_sound {r : Nat} (hr : Nat.Prime r) [Fact r.Prime] (h
       jacToAffine (Q.1 : ZMod r) (Q.2.1 : ZMod r) (Q.2.2 : ZMod r) hQ =
         k • AffinePt.pt (secpGx : ZMod r) (secpGy : ZMod r) (secpG_onCurve_zmod hrm) := by
   induction k using Nat.strong_induction_on generalizing Q with
-  | h k ih =>
+  | ind k ih =>
     unfold checkedMulG at hk
     by_cases hk0 : k = 0
     · simp only [hk0, ↓reduceIte] at hk
@@ -979,7 +979,7 @@ theorem jaune_mulLoop_sound {q : secp256k1.Point} (hq : JauneAffValid q) :
           k • jauneAffToAffine q hq := by
   intro k
   induction k using Nat.strong_induction_on with
-  | h k ih =>
+  | ind k ih =>
     intro hflag
     cases k with
     | zero =>

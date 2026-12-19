@@ -247,7 +247,7 @@ private theorem within_of_segEndN {tok : Address} {bal : World → Nat} :
           AlongCalls P pend U (did m.run) → AlongCalls P pend U (did n.run)) := by
   intro len
   induction len using Nat.strong_induction_on with
-  | h len ih =>
+  | ind len ih =>
     intro n m left left' w' hlen hse hfin hw
     by_cases hnm : n = m
     · subst hnm
@@ -527,7 +527,7 @@ private theorem nonManager_spine_token {S₀ : List Bytes}
           TokenAlong S c U (did n.run) := by
   intro S bal len
   induction len using Nat.strong_induction_on with
-  | h len ih =>
+  | ind len ih =>
     intro n hlen nMem nFin U left C left' w' hw htok
     have nCode := facts.spineHasCode_core nMem
     have nOther : n.start.context.recipient ≠ manager := by
@@ -744,7 +744,7 @@ private theorem manager_spine_token {S₀ listed : List Bytes}
   have hashedF : HashedAmong S₀ (did F.run) := fun item seen => (retained item seen).1
   intro len
   induction len using Nat.strong_induction_on with
-  | h len ihSeg =>
+  | ind len ihSeg =>
     intro n prev left_n hlen start hw htokN hLockN hPriceN carried
     obtain ⟨hlfN, _, Gn, hrelN, h1N, h2N⟩ := htokN
     obtain ⟨m, endAt⟩ := retainedSegment_hasEnd finished start

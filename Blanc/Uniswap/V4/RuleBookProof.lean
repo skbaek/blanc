@@ -60,7 +60,7 @@ private theorem RuleBook.noApprovalAt {B : RuleBook} {pts : List Point} {p q : N
     (spender : Address) (j : Nat) (pt : Point) (hp : p ≤ j) (hq : j ≤ q)
     (point : pts[j]? = some pt) : B.allowance pt.world manager spender = 0 := by
   induction j using Nat.strong_induction_on generalizing pt with
-  | h j ih =>
+  | ind j ih =>
     by_cases atStart : j = p
     · subst j
       have initial := rules.initial spender

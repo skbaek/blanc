@@ -2,6 +2,9 @@ import Lake
 open Lake DSL
 
 package «blanc» where
+  -- Mathlib is built for the module system and Blanc's files carry no `module` header.
+  -- Without this, Lake warns on each such import and repeats the warning along every import path.
+  allowNonModules := true
   enableArtifactCache := true
   restoreAllArtifacts := true
   leanOptions := #[
@@ -9,10 +12,10 @@ package «blanc» where
   ]
 
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4.git" @ "v4.35.0"
+  "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.1"
 
 require jaune from git
-  "https://github.com/skbaek/jaune.git" @ "befca9c839b82f72806b5fcb3729a0b42b8634a7"
+  "https://github.com/skbaek/jaune.git" @ "8699ac92b62803f254fdf02901b0956de7016f84"
 
 /-- Blanc's library. `needs` builds the pinned Jaune's `Assurance` library first:
 its `ExecutionAxioms` module pins the exact axiom sets of the canonical

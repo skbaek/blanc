@@ -91,7 +91,7 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
           AlongCalls P pend U (did m.run) → AlongCalls P pend U (did n.run)) := by
   intro len
   induction len using Nat.strong_induction_on with
-  | h len ih =>
+  | ind len ih =>
     intro n m hlen hse hfin hnoGas hfle
     by_cases hnm : n = m
     · subst hnm
@@ -256,7 +256,7 @@ private theorem nonManager_spine_ether {S₀ : List Bytes}
           EtherAlong S U (did n.run) := by
   intro S len
   induction len using Nat.strong_induction_on with
-  | h len ih =>
+  | ind len ih =>
     intro n hlen nMem nFin hfle U heth
     have nCode := facts.spineHasCode_core nMem
     have nOther : n.start.context.recipient ≠ manager := by
@@ -440,7 +440,7 @@ private theorem manager_spine_ether {S₀ listed : List Bytes}
   have apartS : PreApart S := preApart_sub apart fun pre mem => List.mem_append_left _ mem
   intro len
   induction len using Nat.strong_induction_on with
-  | h len ihSeg =>
+  | ind len ihSeg =>
     intro n prev hlen start hfleN hethN hLockN hPriceN carried
     obtain ⟨hlfN, _, Gn, hrelN, h1N⟩ := hethN
     obtain ⟨m, endAt⟩ := retainedSegment_hasEnd finished start
