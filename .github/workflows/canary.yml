@@ -49,7 +49,7 @@ jobs:
     timeout-minutes: 300
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Re-pin jaune to main HEAD (CI checkout only — never committed)
         id: jaune-head
@@ -70,7 +70,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Restore project artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           # Match lean-action's default path spelling for cache-version parity.
           path: ./.lake
@@ -111,7 +111,7 @@ jobs:
       # timeout does not throw away a cold rebuild.
       - name: Save the built .lake cache
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ./.lake
           key: canary-lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ steps.jaune-head.outputs.sha }}-${{ github.sha }}
