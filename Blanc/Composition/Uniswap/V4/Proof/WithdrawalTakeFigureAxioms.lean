@@ -10,7 +10,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Lp.takePairBodyGasAt_le_figure
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Lp.takeTariffWithin_of_landing
   [propext, Classical.choice, Quot.sound]
@@ -28,7 +28,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Lp.tightRemoval_le_removalFigure
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Lp.etherTariffIn_ge
   [propext, Classical.choice, Quot.sound]

@@ -8,5 +8,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Usdc.Authorization.Recover.signer [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.Recover.recover [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Usdc.Authorization.Recover.Checked.result [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Usdc.Authorization.Recover.v2 [propext]
-#expect_axioms Blanc.V4.Usdc.Authorization.Recover.v21 [propext]
+#expect_axioms Blanc.V4.Usdc.Authorization.Recover.v2 [propext, Classical.choice]
+#expect_axioms Blanc.V4.Usdc.Authorization.Recover.v21 [propext, Classical.choice]

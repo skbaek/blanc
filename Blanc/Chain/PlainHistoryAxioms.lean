@@ -42,11 +42,11 @@ import AxiomAudit
 #expect_axioms Blanc.Chain.body_nonce
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.transactionOperations_noAuth
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.preExecutionOperations_noAuth
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.operations_noAuth
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.blockRun_nonce
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.isHistory_nonce

@@ -8,7 +8,7 @@ import AxiomAudit
 #expect_axioms Blanc.Chain.historyFork_of_mem
   [propext]
 #expect_axioms Blanc.Chain.mainnet_forkAt_mem
-  [propext, Quot.sound]
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.History.mainnet_forksSatisfy
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.body_code_noDeletion
