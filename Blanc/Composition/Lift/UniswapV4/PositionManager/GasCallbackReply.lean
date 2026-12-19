@@ -487,6 +487,33 @@ theorem modifyChild_reply64 {ctx : CallContext} {s returnedState : Frame.State}
     (by rw [memory]; exact memorySize) reply returned gas (by change 25 < 1024; decide)
   rwa [memory] at decoded
 
+/-- The nonzero branch of `modifyReply_dispatch`, from the conditional jump at `0x57ac`. -/
+private theorem modifyReply_dispatch_taken {ctx : CallContext} {s : Frame.State} {W : World}
+    {high low token delta flagWord : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code)
+    (h41 : Sh W s (0x57b1 :: flagWord :: delta :: high :: token :: 0x4a73 :: high :: low :: S)
+      m G (c + 41))
+    (flag : flagWord ≠ 0) (gas : c + 69 ≤ G) (room : S.length + 8 < 1024) :
+    Reach ⟨0x57ac, ctx, s⟩ fun r => r.context = ctx ∧ r.pc = 0x5a00 ∧
+      Sh W r.state (token :: delta :: high :: 0x2b5 :: 0x4a73 :: high :: low :: S) m G (c + 69) := by
+  refine h41.jumpi_taken hc (pc := 0x57ac) (jumpAt_trie (by decide +kernel)) flag
+    (by decide +kernel) (by omega) 0x57b1 (c + 51) rfl (by omega) fun _ h51 => ?_
+  refine h51.jumpdest hc (pc := 0x57b1) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 52) (by omega) fun _ h52 => ?_
+  refine h52.push hc (pc := 0x57b2) [0x02, 0xb5] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x2b5 (c + 55) rfl (by omega) fun _ h55 => ?_
+  refine h55.swap hc (pc := 0x57b5) 2 rfl (nextAt_trie (by decide +kernel))
+    (by omega) (c + 58) (by omega) fun _ h58 => ?_
+  have callArgs : Sh W _ (token :: delta :: high :: 0x2b5 :: 0x4a73 :: high :: low :: S) m G
+      (c + 58) := h58
+  refine callArgs.push hc (pc := 0x57b6) [0x5a, 0x00] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x5a00 (c + 61) rfl (by omega) fun _ h61 => ?_
+  refine h61.jump hc (pc := 0x57b9) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x5a00 (c + 69) rfl (by omega) fun _ h69 => ?_
+  exact Reach.here ⟨rfl, rfl, h69⟩
+
 /-- The continuation tests the low byte of the position info word. A zero byte
 returns to `0x4a73` in 65 gas with the two decoded words. A nonzero byte
 enters `0x5a00` in 69 gas with the arguments for the next call. -/
@@ -558,22 +585,8 @@ theorem modifyReply_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
       (by omega) 0x4a73 (c + 65) rfl (by omega) fun _ h65 => ?_
     exact Reach.here ⟨rfl, Or.inl ⟨flag, rfl, h65⟩⟩
   · rw [ite_eq_right flag] at gas
-    refine h41.jumpi_taken hc (pc := 0x57ac) (jumpAt_trie (by decide +kernel)) flag
-      (by decide +kernel) (by omega) 0x57b1 (c + 51) rfl (by omega) fun _ h51 => ?_
-    refine h51.jumpdest hc (pc := 0x57b1) (jumpAt_trie (by decide +kernel))
-      (by omega) (c + 52) (by omega) fun _ h52 => ?_
-    refine h52.push hc (pc := 0x57b2) [0x02, 0xb5] (by decide) (nextAt_trie (by decide +kernel))
-      (by decide) (by omega) (by simp only [List.length_cons]; omega)
-      0x2b5 (c + 55) rfl (by omega) fun _ h55 => ?_
-    refine h55.swap hc (pc := 0x57b5) 2 rfl (nextAt_trie (by decide +kernel))
-      (by omega) (c + 58) (by omega) fun _ h58 => ?_
-    have callArgs : Sh W _ (token :: delta :: high :: 0x2b5 :: 0x4a73 :: high :: low :: S) m G
-        (c + 58) := h58
-    refine callArgs.push hc (pc := 0x57b6) [0x5a, 0x00] (by decide) (nextAt_trie (by decide +kernel))
-      (by decide) (by omega) (by simp only [List.length_cons]; omega)
-      0x5a00 (c + 61) rfl (by omega) fun _ h61 => ?_
-    refine h61.jump hc (pc := 0x57b9) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
-      (by omega) 0x5a00 (c + 69) rfl (by omega) fun _ h69 => ?_
+    refine (modifyReply_dispatch_taken hc h41 flag gas room).trans ?_
+    rintro ⟨_, _, _⟩ ⟨rfl, rfl, h69⟩
     exact Reach.here ⟨rfl, Or.inr ⟨flag, rfl, h69⟩⟩
 
 /-- After Jaune resumes the actual deployed CALL with a two-word success, the
