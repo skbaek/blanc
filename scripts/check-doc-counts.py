@@ -410,9 +410,9 @@ PATH_REFERENCES = [
 
 UNCHECKED_PUBLISHED_NUMBERS = [
     {
-        "number": "4,968/4,968 current-mainnet fixture files and 34,449/34,449 cases of "
-        "tests@v21.0.1, plus the historical lane's 3,692 files and 38,896 cases "
-        "(73,345 in all), as the pinned Jaune revision reports them",
+        "number": "4,729/4,729 current-mainnet fixture files and 34,498/34,498 cases of "
+        "tests@v21.0.3, plus the historical lane's 3,553 files and 39,218 cases "
+        "(73,716 in all), as the pinned Jaune revision reports them",
         "surfaces": "docs/index.html, docs/method.html",
         "producer": "none in this tree",
         "blocker": "Jaune's number, produced by a gate in that repository over a "
