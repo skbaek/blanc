@@ -40,7 +40,7 @@ protocol served by that runtime.
 ## 3. Trust base
 
 - Lean toolchain `v4.37.1` checks the proofs in the kernel.
-- Jaune revision `9a62275e42ffa8ae082ce7f6fd3fb5b888daf123` supplies the
+- Jaune revision `42a5f349b6e8b147a6653a98d559afd8de79c518` supplies the
   executable EVM and transaction semantics. Their correspondence with the
   network is a trust assumption.
 - The manager history covers Cancun, Prague, Osaka, BPO1 and BPO2.

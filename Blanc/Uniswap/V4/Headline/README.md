@@ -353,7 +353,7 @@ imports rewritten, and has not been elaborated on this branch since. Its imports
 ## The Jaune this branch builds against
 
 The working dependency in `lakefile.lean` and `lake-manifest.json` is
-`9a62275e42ffa8ae082ce7f6fd3fb5b888daf123`. The earlier changes below explain the port
+`42a5f349b6e8b147a6653a98d559afd8de79c518`. The earlier changes below explain the port
 through `127729c`.
 
 - `62f4c6f`: the field `message` of `Transaction.Result` and `SystemCall.Result` is `messageResult`.
