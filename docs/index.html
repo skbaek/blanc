@@ -44,7 +44,7 @@
       <p class="eyebrow">EVM bytecode, verified in Lean 4</p>
       <h1>Nothing but<br>the bytes.</h1>
       <p class="lede">Blanc proves theorems about Ethereum contracts as they are deployed: the exact bytes at mainnet addresses — compiled by solc and Vyper, or written by hand in assembly — read without trusting the tools that produced them.</p>
-      <p class="lede">Every theorem is stated against <a href="https://skbaek.github.io/jaune/">Jaune</a>, an executable semantics of the EVM and of block processing that passes all 73,345 blockchain-test cases of Ethereum’s <code>tests@v21.0.1</code> fixtures for the forks from Byzantium through BPO2. Lean’s kernel checks every proof, and none uses an axiom beyond Lean’s three standard ones. Gas is exact, so a theorem can say not only that a contract keeps its books, but that a transaction sent to it is admitted, and exactly what it costs.</p>
+      <p class="lede">Every theorem is stated against <a href="https://skbaek.github.io/jaune/">Jaune</a>, an executable semantics of the EVM and of block processing that passes all 73,716 blockchain-test cases of Ethereum’s <code>tests@v21.0.3</code> fixtures for the forks from Byzantium through BPO2. Lean’s kernel checks every proof, and none uses an axiom beyond Lean’s three standard ones. Gas is exact, so a theorem can say not only that a contract keeps its books, but that a transaction sent to it is admitted, and exactly what it costs.</p>
       <div class="cta">
         <a class="btn solid big" href="#corpus">The live artifacts</a>
         <a class="btn big" href="method.html">How it works</a>
@@ -120,7 +120,7 @@
       <div class="q"><h3>Was the code written for the verifier?</h3>
         <p>No. solc 0.4.24 and 0.6.12, Vyper 0.2.4, 0.2.15 and 0.3.7, and 504 bytes of hand-written assembly the protocol runs. None of it was shaped for Blanc’s tools.</p></div>
       <div class="q"><h3>Is the machine the real machine?</h3>
-        <p>Jaune defines the machine, every transaction type, block validation, system calls, withdrawals and requests, every precompile from <code>ecrecover</code> to BLS12-381, and fork selection by schedule — and it runs: 73,345 of 73,345 blockchain-test cases pass, Byzantium through BPO2, run through the core of the block transition the theorems quantify over.</p></div>
+        <p>Jaune defines the machine, every transaction type, block validation, system calls, withdrawals and requests, every precompile from <code>ecrecover</code> to BLS12-381, and fork selection by schedule — and it runs: 73,716 of 73,716 blockchain-test cases pass, Byzantium through BPO2, run through the core of the block transition the theorems quantify over.</p></div>
       <div class="q"><h3>Does the theorem matter?</h3>
         <p>The properties are the ones people rely on: withdrawal requests delivered first in, first out, a lock that actually excludes, a ledger that balances.</p></div>
       <div class="q"><h3>Does it say the contract works?</h3>
@@ -210,7 +210,7 @@
       <h2>A small kernel, three axioms, and two facts the proofs take from the world.</h2>
     </div>
     <div class="stats" style="margin-bottom:40px">
-      <div class="stat"><span class="n num">73,345</span><span class="l">conformance cases Jaune passes, of 73,345 selected, at the revision Blanc pins</span></div>
+      <div class="stat"><span class="n num">73,716</span><span class="l">conformance cases Jaune passes, of 73,716 selected, at the revision Blanc pins</span></div>
       <div class="stat"><span class="n num">29</span><span class="l">gates in the catalogue</span></div>
     </div>
     <div class="ledger">

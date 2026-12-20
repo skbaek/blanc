@@ -30,8 +30,8 @@
     "scripts/execution-settlement-lift-manifest.json": "9432ac57175eb8124f27b5937e22dd2e0ced02d07379b66027288ce2106e5f70"
   },
   "jaunePinFiles": {
-    "lake-manifest.json": "0e9f1a282bee6c4fcf5a88e6c57937a16745b26b35317ed7f916e0f24e93d599",
-    "lakefile.lean": "185b957d7a59d01e2241481eab58e8bdb4e2551f8c050e53c5503e42f85885de"
+    "lake-manifest.json": "3ada2289b20b2627dfeb5bbe9975722ccbbafc4ba3d6c31c8faeb705cc3500e9",
+    "lakefile.lean": "0d9c6c13ddd36746e1874f68e2470cea97d64f1bb234743e3efdd9c8f4d41517"
   },
   "movedDonors": [
     [
