@@ -42,8 +42,8 @@ jobs:
     # Raised to 300 by user decision blanc-ci-cold-timeout-300-20261024: the
     # first run after the Jaune historical-forks pin (main a5d274f0, run
     # 39997414303) built for ~2 h 44 min cold and was cancelled at 180 inside
-    # the union axiom walk. The explicit cache save after the heavy build steps
-    # below keeps a cold run from repeating when a later step fails.
+    # the union axiom walk. The explicit cache save directly after the library
+    # build below keeps a cold run from repeating when a later step fails.
     timeout-minutes: 300
 
     steps:
@@ -104,6 +104,20 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           build: true
+      # lean-action saves .lake only when the whole job succeeds, so a cold
+      # build lost to a later failure or timeout was rebuilt from scratch by
+      # the next run. Save it here, directly after the library build, under
+      # lean-action's own key scheme so the next run restores it; lean-action's
+      # end-of-job save then finds the key present and skips. It used to follow
+      # the Jaune fixture-runner build, but run 50653262939 (Blanc main
+      # 8f017035b, 2026-12-21) finished a 4 h 54 min cold library build and
+      # then hit the job limit inside that runner build, before the save, so
+      # the next run would have started cold again.
+      - name: Save the built .lake cache
+        uses: actions/cache/save@v6
+        with:
+          path: ./.lake
+          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
       # After lean-action: this gate reads the pinned Jaune package's source
       # (.lake/packages/jaune) to check the relocated execution declarations.
       - name: Execution-settlement extraction ownership
@@ -113,17 +127,6 @@ jobs:
           python-version: '3.11'
       - name: Build the Jaune fixture runner
         run: lake build jaune/jaune
-      # lean-action saves .lake only when the whole job succeeds, so a cold
-      # build lost to a later failure or timeout was rebuilt from scratch by
-      # the next run. Save it here, after the heavy build steps (the authoring
-      # leaf below is small, and certification must follow it directly), under
-      # lean-action's own key scheme so the next run restores it; lean-action's
-      # end-of-job save then finds the key present and skips.
-      - name: Save the built .lake cache
-        uses: actions/cache/save@v6
-        with:
-          path: ./.lake
-          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
       # The proof-recipe authoring leaf (which imports its generated registry)
       # is deliberately unreachable from Blanc.lean, so the default build never
       # produces their oleans, but scripts/check.sh --no-build elaborates
