@@ -24,13 +24,15 @@ def outcome (call : Frame) : Except Fault Frame.Result :=
   | .run start => Frame.run start >>= settle call
 
 /--
-A call succeeds, returns `output`, and uses no more than `limit` of the gas that it is given.
+A call with this result succeeded, returned `output`, and used no more than `limit` of the gas that
+its message gave it.
 -/
-def ReturnsWithin (limit : Nat) (call : Frame) (output : Bytes) : Prop :=
+def ReturnsWithin (limit : Nat) (message : Message) (result : Except Fault Frame.Result)
+    (output : Bytes) : Prop :=
   -- The gas that is left, and what else such a call leaves behind.
   ∃ gasLeft meter world substate trail,
-    outcome call = .ok (.success output gasLeft meter world substate trail) ∧
-      call.message.gas ≤ gasLeft + limit
+    result = .ok (.success output gasLeft meter world substate trail) ∧
+      message.gas ≤ gasLeft + limit
 
 /--
 Everything that is done in a call, also in the calls that it makes, whether or not they succeed:

@@ -28,7 +28,7 @@ def proveOneStepInput (setting : Setting) (bridge : Address) (step : Nat) (befor
     (proof : Bytes) : Bytes :=
   callData "proveOneStep((uint256,address,bytes32),uint256,bytes32,bytes)" <|
     -- The number of batches that may be read, the Bridge, and the root of the program's modules.
-    abiWord setting.maxInboxMessages ++ abiWord bridge.toNat ++
+    abiWord setting.maxInboxMessages.toNat ++ abiWord bridge.toNat ++
       (modulesRoot setting.program).bytes ++
     -- The number of the step, and the machine before it.
     abiWord step ++ before.hash ++
@@ -48,7 +48,8 @@ def Inbox.getter : Inbox → String
 A call asks the Bridge for its record of message number `index` of an inbox.
 -/
 def AsksRecord (bridge : Address) (inbox : Inbox) (index : BitVec 64) (made : Call) : Prop :=
-  made.message.codeAddress = some bridge ∧
+  -- It runs the Bridge's code on the Bridge's storage.
+  (made.message.codeAddress = some bridge ∧ made.message.context.recipient = bridge) ∧
     made.message.context.calldata = callData inbox.getter (abiWord index.toNat)
 
 /--
@@ -62,16 +63,17 @@ def BridgeIsTruthful (setting : Setting) (bridge : Address) (call : Jaune.Frame)
         output = (setting.record inbox index.toNat).toBytes
 
 /--
-Whenever the Bridge is asked for a record in this call, with 100,000 gas or more and with room for
-one more call inside, it gives the record of the setting.
+Whenever the Bridge is asked for a record in this call, with 15,000 gas or more and with room for
+one more call inside, it gives the record of the setting and uses no more gas than that. So every
+message that the step has to do with is there.
 -/
 def BridgeAnswers (setting : Setting) (bridge : Address) (call : Jaune.Frame) : Prop :=
   -- Any call that is made, with what is done inside it and the state after it.
   ∀ made inside after, .call made inside after ∈ activity call →
     ∀ inbox index, AsksRecord bridge inbox index made →
       -- The Bridge is a proxy, which calls its implementation.
-      100000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
-        replyBytes? made.result = some (setting.record inbox index.toNat).toBytes
+      15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
+        ReturnsWithin 15000 made.message made.result (setting.record inbox index.toNat).toBytes
 
 /-! ## Coincidences of hashes -/
 
@@ -162,8 +164,8 @@ theorem proveOneStep_sound
     (asked : verifier.Asked call (proveOneStepInput setting bridge step machine proof))
     -- With this supply the rule gives a next machine.
     (defined : (machine.next setting step supply).isSome)
-    -- The machine is no larger than a program can make it.
-    (limits : machine.WithinLimits)
+    -- The machine is one that a program can come to.
+    (wellFormed : machine.WellFormed)
     -- The Bridge tells the truth.
     (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
     -- No one has found a coincidence of hashes to use here.
@@ -186,10 +188,13 @@ offset in the preimage.
 def Running.preimageRead? (state : Running) : Option (PreimageKind × Bytes × Nat) := do
   let .read_preimage kind ← state.instruction | none
   let module ← state.modules[state.pc.module.toNat]?
-  -- The hash is in memory, at the address that lies below the offset on the stack. The instruction
-  -- fails, and reads no preimage, if there is no whole word at this address.
+  -- The instruction fails, and reads no preimage, unless the offset is that of a word and there is
+  -- a whole word of memory at the address, which lies below the offset on the stack.
+  let offset := integerAt state.active.values 0
+  guard (offset % 32 = 0)
+  -- This word is the hash.
   let hash ← module.memory.readWord (integerAt state.active.values 1)
-  return (kind, hash, integerAt state.active.values 0)
+  return (kind, hash, offset)
 
 /--
 The verifiers can check the preimage that is read, if one is.
@@ -202,13 +207,11 @@ def Running.CanShowPreimage (state : Running) (supply : Supply) (blobProof : Byt
       -- the end, and gives no bytes then, but the verifiers revert.
       | .keccak256 | .sha256 => offset ≤ content.length
       | .versionedHash =>
-        -- A read past the end of a blob needs no proof.
-        offset < content.length →
-          -- The proof is about the blob with this hash, and about the word that is read.
-          blobProof.take 96 =
-            hash ++ abiWord (blobPoint (offset / 32)) ++ content.extract offset (offset + 32) ∧
-          -- The precompile accepts it.
-          PointEvaluationAccepted blobProof
+        -- The proof is about the blob with this hash, and the precompile accepts it.
+        (blobProof.take 32 = hash ∧ PointEvaluationAccepted blobProof) ∧
+          -- It is about the word that is read. For a read past the end it may be about any word.
+          (offset < content.length → blobProof.extract 32 96 =
+            abiWord (blobPoint (offset / 32)) ++ content.extract offset (offset + 32))
 
 /--
 The verifiers can check the proof bytes that `Machine.witness` gives for a machine.
@@ -222,10 +225,13 @@ def Machine.CanShow (step : Nat) (supply : Supply) (blobProof : Bytes) : Machine
 /--
 The gas that is enough for one step with a proof of this many bytes.
 -/
-def Verifier.stepGas (proofSize : Nat) : Verifier → Nat
-  -- PLACEHOLDER until the measurements are in.
-  | .deployed => 3000000 + 100 * proofSize
-  | .native => 1000000 + 100 * proofSize
+def Verifier.stepGas (proofSize : Nat) (verifier : Verifier) : Nat :=
+  -- What the dearest step needs if the proof is short.
+  let short := match verifier with
+    | .deployed => 3000000
+    | .native => 100000
+  -- Every byte is read and copied. The price of memory grows with the square of its size.
+  short + proofSize + proofSize ^ 2 / 256000
 
 /--
 An honest party can always make a verifier return the commitment of the machine after the step. The
@@ -252,19 +258,19 @@ theorem proveOneStep_complete
       (machine.witness step supply blobProof).bytes))
     -- The rule gives this next machine.
     (rule : machine.next setting step supply = some after)
-    -- The machine is no larger than a program can make it, and its proof can be checked.
-    (showable : machine.WithinLimits ∧ machine.CanShow step supply blobProof)
+    -- The machine is one that a program can come to, and its proof can be checked.
+    (showable : machine.WellFormed ∧ machine.CanShow step supply blobProof)
     -- The Bridge gives its records.
     (bridgeAnswers : BridgeAnswers setting bridge call)
     -- No hash that commits to one of the two machines is a reserved value.
     (noReservedHash : NoReservedHash (machine.commitment.hashed ++ after.commitment.hashed))
-    -- The call has enough gas, and room for the calls inside it: to a prover, to the Bridge, and
-    -- to the implementation of the Bridge.
+    -- The call has enough gas, though no more than 64 bits can count, and room for the calls inside
+    -- it: to a prover, to the Bridge, and to the implementation of the Bridge.
     (resources : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ 3 ≤ call.message.context.depthLeft) :
+      call.message.gas ∧ call.message.gas < 2 ^ 64 ∧ 3 ≤ call.message.context.depthLeft) :
     -- The verifier returns the commitment of this machine, and uses no more gas than that.
-    ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length) call
-      after.hash := by
+    ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
+      call.message (outcome call) after.hash := by
   sorry
 
 /-! ## The commitments that a dispute starts from -/
@@ -298,7 +304,7 @@ theorem getMachineHash_correct
     -- Nothing else is ever returned.
     (∀ output, replyBytes? (outcome call) = some output → output = hash) ∧
       -- It is returned if there is enough gas.
-      (10000 ≤ call.message.gas → ReturnsWithin 10000 call hash) := by
+      (10000 ≤ call.message.gas → ReturnsWithin 10000 call.message (outcome call) hash) := by
   sorry
 
 end Blanc.Nitro

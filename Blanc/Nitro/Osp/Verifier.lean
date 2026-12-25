@@ -1,5 +1,5 @@
 import Blanc.Nitro.Osp.Call
-import Blanc.Nitro.Wavm.Limits
+import Blanc.Nitro.Wavm.WellFormed
 import Blanc.Nitro.Wavm.Witness
 import Blanc.Lift.NitroOsp.Entry.Cert
 import Blanc.Lift.NitroOsp.Prover0.Cert
