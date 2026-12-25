@@ -185,6 +185,9 @@ Exact axiom checks for this topic
 A call site remains observable on entry. The recorded outcome determines what survives in the history.
 
 - [`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean)
+- Use `outcome`, `ReturnsWithin` and `activity` to say what one call returns, with how much gas, and
+  what is done in it, and `callData` and `abiBytes` for its input.
+  [`Blanc/Chain/CallOutcome.lean`](../Blanc/Chain/CallOutcome.lean)
 - [`Blanc/Chain/DidCallSites.lean`](../Blanc/Chain/DidCallSites.lean)
 - [`Blanc/Chain/DoneCallFacts.lean`](../Blanc/Chain/DoneCallFacts.lean)
 - Use `ReachedOutside` for a prefix that stays outside an account and `SpineCarry.frame` for a

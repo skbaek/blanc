@@ -5,28 +5,42 @@ import Jaune.Hash
 /-!
 # One step of a WAVM machine
 
-`Machine.next` is the rule for one step in an Arbitrum dispute, written for the whole machine. It
-follows the Rust prover of Nitro, and not either on-chain verifier.
+`Machine.next` is the rule for one step in an Arbitrum dispute. It is written for the whole machine,
+without regard to what a proof shows of it or to how a verifier works.
 
-Sources: `Machine::step_n` in `arbitrator/prover/src/machine.rs` of Nitro `v3.6.2`, compared with
-that of `v3.13.0`; `AbsBridge.sol` and `Messages.sol` of `nitro-contracts` at `780366a0` for the
-records of the inboxes.
+Sources:
+
+* What an instruction does: `Machine::step_n` in `arbitrator/prover/src/machine.rs` of Nitro
+  `v3.6.2`, compared with that of `v3.13.0`.
+* What the steps of a dispute are: `OneStepProofEntry.sol` of `nitro-contracts` at `780366a0`. It
+  says what becomes of a machine that has stopped, and it has the last step. Nitro's own validator
+  also starts a dispute from a machine that has finished (`BoldMachine`, in
+  `validator/server_arb/bold_machine.go` of Nitro `v3.6.2`).
+* What the parent chain records of a message: `AbsBridge.sol` and `Messages.sol` of
+  `nitro-contracts` at `780366a0`.
 
 ## Where no step is defined
 
 `Machine.next` gives nothing where the program is not a valid one: a value has the wrong type, a
-stack is empty, or a number names a function, variable or table that is not there. Nitro's own
-machine gives up in these places too. A program that Nitro makes from valid WebAssembly does not
-reach them. This is not the same as a program that fails (`Halt.failure`), which is an ordinary
-step with a definite result.
+stack is empty, or a number names a function, variable or table that is not there. A program that
+Nitro makes from valid WebAssembly does not reach these places. This is not the same as a program
+that fails (`Halt.failure`), which is an ordinary step with a definite result. The rule gives
+nothing either if the supply is not what the instruction reads.
 
 ## Where the sources differ
 
 * **A batch past the end of the inbox.** The Rust machine stops with a status of its own, "too
   far", that no contract knows. The rule here is that of the dispute on Ethereum: the read fails.
+* **The last step.** Both sources let a program fail that has run for `2 ^ 43` steps. The Rust
+  machine counts its own instructions, and a dispute has one step before the first of them, so it
+  would stop one step later than the contract. The rule here is that of the contract.
 * **Switching to a cothread, or removing one, where there is none.** The Rust machine has no check
   and would take the main thread for a cothread. The rule here is that this fails. Nitro uses
   these instructions only after it has started a cothread.
+* **Setting a local variable that is not there.** The Rust machine fails, and the contracts accept
+  no proof. No step is defined here, as for the other variables.
+* **Reading a preimage from after its end.** The Rust machine reads no bytes, and this is the rule
+  here. The contracts accept no proof of it for Keccak-256 and SHA-256.
 -/
 
 namespace Blanc.Nitro
@@ -40,10 +54,12 @@ structure Setting where
   /-- The modules that the program starts with. -/
   program : List Module
   /-- How many of the sequencer's batches the program may read. -/
-  maxInboxMessages : BitVec 64
-  /-- The Bridge's record for each message of an inbox, by its number: a hash that covers the
+  maxInboxMessagesRead : U256
+  /-- The Bridge's accumulator for each message of an inbox, by its number: a hash that covers the
   message and all those before it. -/
-  record : Inbox → Nat → Hash32
+  accumulator : Inbox → Nat → Hash32
+  /-- The blob with each versioned hash. -/
+  blob : Hash32 → Bytes
 
 /--
 What a step needs from outside the machine. Most steps need nothing.
@@ -59,13 +75,13 @@ inductive Supply where
   | module (linked : Module)
 
 /--
-The record of an inbox after its first `count` messages. It is zero before the first message.
+The accumulator of an inbox after its first `count` messages. It is zero before the first message.
 -/
-def Setting.recordAfter (setting : Setting) (inbox : Inbox) : (count : Nat) → Commitment
+def Setting.accumulatorAfter (setting : Setting) (inbox : Inbox) : (count : Nat) → Commitment
   -- There is no message yet.
   | 0 => zeroHash
   -- The last of `index + 1` messages is the one numbered `index`.
-  | index + 1 => word (setting.record inbox index)
+  | index + 1 => word (setting.accumulator inbox index)
 
 /--
 The number of bytes that come before the data in a message.
@@ -77,21 +93,24 @@ def Inbox.headerSize : Inbox → Nat
   | .delayed => 113
 
 /--
-What the Bridge must have recorded for message number `index` of an inbox if its bytes are
-`content`.
+How many delayed messages a batch of the sequencer comes after: bytes 32 to 39 of the batch.
 -/
-def Setting.messageRecord (setting : Setting) (index : Nat) (content : Bytes) :
+def delayedCount (batch : Bytes) : Nat := Bytes.toNat (batch.extract 32 40)
+
+/--
+What the accumulator for message number `index` of an inbox must be if the message has these bytes.
+-/
+def Setting.messageAccumulator (setting : Setting) (index : Nat) (content : Bytes) :
     (inbox : Inbox) → Commitment
-  -- The hash of the record before it, of the batch, and of the record of the delayed messages
-  -- that this batch comes after. Bytes 32 to 39 of the batch say how many those are.
+  -- The hash of the accumulator before it, of the batch, and of the accumulator of the delayed
+  -- messages that this batch comes after.
   | .sequencer =>
-    let delayedCount := littleEndianValue (content.extract 32 40).reverse
-    .keccak (setting.recordAfter .sequencer index ++ .keccak (.raw content) ++
-      setting.recordAfter .delayed delayedCount)
-  -- The hash of the record before it and of the message. The message is hashed without the 12
+    .keccak (setting.accumulatorAfter .sequencer index ++ .keccak (.raw content) ++
+      setting.accumulatorAfter .delayed (delayedCount content))
+  -- The hash of the accumulator before it and of the message. The message is hashed without the 12
   -- bytes in front of the sender's address, which are bytes 1 to 12, and its data by their hash.
   | .delayed =>
-    .keccak (setting.recordAfter .delayed index ++
+    .keccak (setting.accumulatorAfter .delayed index ++
       .keccak (.raw (content.extract 0 1) ++ .raw (content.extract 13 113) ++
         .keccak (.raw (content.drop 113))))
 
@@ -103,21 +122,31 @@ def Supply.commitment (setting : Setting) : Supply → Commitment
   | .nothing => .raw []
   -- A preimage has its hash.
   | .preimage content => .keccak (.raw content)
-  -- A message has its record.
-  | .message inbox index content => setting.messageRecord index.toNat content inbox
+  -- A message has its accumulator.
+  | .message inbox index content => setting.messageAccumulator index.toNat content inbox
   -- A module has its commitment.
   | .module linked => linked.commitment
 
 /--
-Whether `content` is what `hash` stands for, as far as it can be told from the bytes. For a blob
-that is only its size: how its hash is made from its content is not described here.
+Whether `content` is what `hash` stands for.
 -/
-def PreimageKind.admits (hash content : Bytes) : PreimageKind → Bool
-  -- For Keccak-256 and SHA-256 the hash is worked out.
+def PreimageKind.admits (setting : Setting) (hash content : Bytes) : PreimageKind → Bool
+  -- It has this Keccak-256 or SHA-256 hash.
   | .keccak256 => (Bytes.keccak content).toBytes = hash
   | .sha256 => (Bytes.sha256 content).toBytes = hash
-  -- A blob has 4,096 words of 32 bytes.
-  | .versionedHash => content.length = 4096 * 32
+  -- It is the blob with this versioned hash. A blob has 4,096 words of 32 bytes.
+  | .versionedHash => content = setting.blob hash.toU256 ∧ content.length = 4096 * 32
+
+/--
+The thread that is running. A machine that runs a cothread has one (`Running.next`), and otherwise
+the main thread stands in for it here.
+-/
+def Running.active (state : Running) : Thread :=
+  match state.recovery with
+  -- The main thread.
+  | none => state.main
+  -- The newest cothread.
+  | some _ => state.cothreads.headD state.main
 
 /--
 Why an instruction does not simply go on to the next one.
@@ -164,13 +193,7 @@ def orInvalid {α : Type} : (x : Option α) → Execution α
 /--
 The thread that is running.
 -/
-def thread : Execution Thread := do
-  let state ← get
-  match state.recovery with
-  -- The main thread.
-  | none => return state.main
-  -- The newest cothread.
-  | some _ => orInvalid state.cothreads.head?
+def thread : Execution Thread := do return (← get).active
 
 /--
 Put `changed` in the place of the thread that is running.
@@ -235,15 +258,16 @@ def module : Execution Module := do
 /--
 Put `changed` in the place of the module that is running.
 -/
-def setModule (changed : Module) : Execution Unit :=
-  modify fun state =>
-    { state with modules := state.modules.set state.pc.module.toNat changed }
+def setModule (changed : Module) : Execution Unit := do
+  let state ← get
+  set { state with modules := state.modules.set state.pc.module.toNat changed }
 
 /--
 Go on at another place in the program.
 -/
-def goTo (pc : ProgramCounter) : Execution Unit :=
-  modify fun state => { state with pc }
+def goTo (pc : ProgramCounter) : Execution Unit := do
+  let state ← get
+  set { state with pc }
 
 /--
 The sum of two numbers, if it is below `2 ^ 32`.
@@ -405,7 +429,8 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
   -- Move the top value to the internal stack.
   | .move_to_internal => do
     let value ← pop
-    modify fun state => { state with internalStack := value :: state.internalStack }
+    let state ← get
+    set { state with internalStack := value :: state.internalStack }
   -- Move the top value of the internal stack back.
   | .move_from_internal => do
     let state ← get
@@ -488,7 +513,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let hash ← orFail ((← module).memory.readWord address.toNat)
     match supply with
     | .preimage content =>
-      if kind.admits hash content = false then invalid
+      if kind.admits setting hash content = false then invalid
       deliver address.toNat (content.extract offset.toNat (offset.toNat + 32))
     | _ => invalid
   -- Write the 32 bytes of the message from `offset` on, or as many as there are.
@@ -497,14 +522,15 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let address ← popInteger .w32
     let index ← popInteger .w64
     -- It fails for a batch that the program may not read.
-    if inbox = .sequencer ∧ setting.maxInboxMessages.toNat ≤ index.toNat then fail
+    if inbox = .sequencer ∧ setting.maxInboxMessagesRead.toNat ≤ index.toNat then fail
     let _ ← orFail ((← module).memory.readWord address.toNat)
     match supply with
     | .message suppliedInbox suppliedIndex content =>
       if suppliedInbox ≠ inbox ∨ suppliedIndex ≠ index then invalid
       if content.length < inbox.headerSize then invalid
-      -- The Bridge must have recorded this message.
-      if (supply.commitment setting).bytes ≠ (setting.record inbox index.toNat).toBytes then invalid
+      -- The Bridge must have accepted this message.
+      let accumulator := setting.accumulator inbox index.toNat
+      if (supply.commitment setting).bytes ≠ accumulator.toBytes then invalid
       deliver address.toNat (content.extract offset.toNat (offset.toNat + 32))
     | _ => invalid
   -- End the program.
@@ -523,7 +549,9 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
       push (.i32 (.ofNat 32 count))
     | _ => invalid
   -- Remove the last module.
-  | .unlink_module => modify fun state => { state with modules := state.modules.dropLast }
+  | .unlink_module => do
+    let state ← get
+    set { state with modules := state.modules.dropLast }
   -- Add a cothread with empty stacks. It fails inside a cothread.
   | .new_cothread => do
     let state ← get
@@ -568,6 +596,8 @@ def Running.afterFailure (state : Running) : Machine :=
 The machine after a running machine has carried out one instruction.
 -/
 def Running.next (setting : Setting) (supply : Supply) (state : Running) : Option Machine := do
+  -- A cothread can only be running if there is one.
+  guard (state.recovery.isSome → state.cothreads ≠ [])
   let instruction ← state.instruction
   -- By default the machine goes on with the instruction after this one.
   let following : Execution Unit := do
@@ -608,7 +638,7 @@ def Machine.next (setting : Setting) (step : Nat) (supply : Supply) (machine : M
     -- A program that has ended is started again at step zero if there is a batch left to read.
     -- Otherwise the machine stays as it is.
     | .finished globalState =>
-      if step = 0 ∧ globalState.inboxPosition.toNat < setting.maxInboxMessages.toNat then
+      if step = 0 ∧ globalState.inboxPosition.toNat < setting.maxInboxMessagesRead.toNat then
         some (setting.start globalState)
       else some (.finished globalState)
     -- A program that has failed stays so.

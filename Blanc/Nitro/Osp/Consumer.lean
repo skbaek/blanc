@@ -86,11 +86,11 @@ collision was found on the two paths, which have the same length in a history of
 theorem confirmed_edge_is_right
     {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
     {machine : Machine} {supply : Supply} {proof output : Bytes}
-    (asked : verifier.Asked call (proveOneStepInput setting bridge step machine proof))
+    (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
     (defined : (machine.next setting step supply).isSome)
     (wellFormed : machine.WellFormed)
     (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
-    (noCoincidence : NoCoincidence setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting machine supply call)
     (returned : replyBytes? (outcome call) = some output)
     {root leaf : Bytes} {siblings other : List Bytes}
     (included : inclusionRoot output (step + 1) siblings = root)
@@ -103,7 +103,7 @@ theorem confirmed_edge_is_right
     ∃ padding, (machine.next setting step (supply.withSenderPadding padding)).map Machine.hash =
       some leaf := by
   obtain ⟨padding, right⟩ :=
-    proveOneStep_sound asked defined wellFormed bridgeIsTruthful noCoincidence returned
+    proveOneStep_sound asked defined wellFormed bridgeIsTruthful cryptographyHolds returned
   refine ⟨padding, right.trans (congrArg some ?_)⟩
   have hashes := historyRoot_injective distinct _ _ _ _ _ paths.1 (U256.length_toBytes _)
     (U256.length_toBytes _) paths.2.1 paths.2.2
@@ -113,8 +113,8 @@ theorem confirmed_edge_is_right
     (List.mem_append_right _ List.mem_cons_self) (toBytes_injective hashes)
 
 /--
-`confirmEdgeByOneStepProof` can confirm the right edge: `proveOneStep` returns the hash that the
-honest history has at the next step, with less gas than `Verifier.stepGas`.
+`confirmEdgeByOneStepProof` can confirm the right edge: `proveOneStep` returns, within the gas of
+`Verifier.stepGas`, a hash with which the check of the edge's history succeeds.
 
 The premises are those of `proveOneStep_complete`, unchanged, and `included`: that the honest party
 has the path to the machine that the rule gives, in the history that it has committed to.
@@ -122,33 +122,37 @@ has the path to the machine that the rule gives, in the history that it has comm
 theorem right_edge_is_confirmed
     {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
     {machine : Machine} {supply : Supply} {after : Machine} {blobProof : Bytes}
-    (asked : verifier.Asked call (proveOneStepInput setting bridge step machine
+    (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine
       (machine.witness step supply blobProof).bytes))
     (rule : machine.next setting step supply = some after)
-    (showable : machine.WellFormed ∧ machine.CanShow step supply blobProof)
-    (bridgeAnswers : BridgeAnswers setting bridge call)
-    (noReservedHash : NoReservedHash (machine.commitment.hashed ++ after.commitment.hashed))
+    (sizes : machine.WellFormed ∧ machine.IndicesFit)
+    (readable : BridgeAnswers setting bridge call ∧
+      machine.PreimageIsProvable step supply blobProof)
+    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     (resources : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
       call.message.gas ∧ call.message.gas < 2 ^ 64 ∧ 3 ≤ call.message.context.depthLeft)
     {root : Bytes} {siblings : List Bytes}
     (included : inclusionRoot after.hash (step + 1) siblings = root) :
-    ∃ output, replyBytes? (outcome call) = some output ∧
-      inclusionRoot output (step + 1) siblings = root := by
-  obtain ⟨_, _, _, _, _, returned, -⟩ :=
-    proveOneStep_complete asked rule showable bridgeAnswers noReservedHash resources
-  exact ⟨after.hash, by rw [returned]; rfl, included⟩
+    ∃ output, ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
+        call.message (outcome call) output ∧
+      inclusionRoot output (step + 1) siblings = root :=
+  ⟨after.hash, proveOneStep_complete asked rule sizes readable noCollision resources, included⟩
 
 /--
 `createLayerZeroEdge` takes from `getMachineHash` the hash of the machine that a claim starts from,
-and of the one that it ends with. If it gets one, it is the hash of that machine, so an honest
-history has it at its first or last place.
+and of the one that it ends with. The hash that it gets is that of this machine, so an honest
+history has it at its first or last place, and with 10,000 gas it does get it.
 -/
 theorem layer_zero_end_is_right
     {verifier : Verifier} {call : Jaune.Frame} {globalState : GlobalState} {failed : Bool}
     (asked : verifier.Asked call (getMachineHashInput (if failed then 2 else 1) globalState))
-    {output : Bytes} (returned : replyBytes? (outcome call) = some output) :
-    output = (if failed then Machine.errored globalState else .finished globalState).hash :=
-  (getMachineHash_correct asked).1 output returned
+    (gas : 10000 ≤ call.message.gas) :
+    ∃ output, ReturnsWithin 10000 call.message (outcome call) output ∧
+      ∀ other, replyBytes? (outcome call) = some other →
+        other = output ∧
+          output = (if failed then Machine.errored globalState else .finished globalState).hash :=
+  let right := getMachineHash_correct asked
+  ⟨_, right.2 gas, fun other returned => ⟨right.1 other returned, rfl⟩⟩
 
 /-! ## One result -/
 
@@ -159,16 +163,16 @@ machine.
 theorem proveOneStep_sound_exact
     {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
     {machine after : Machine} {supply : Supply} {proof output : Bytes}
-    (asked : verifier.Asked call (proveOneStepInput setting bridge step machine proof))
+    (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
     (rule : machine.next setting step supply = some after)
     (wellFormed : machine.WellFormed)
     (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
-    (noCoincidence : NoCoincidence setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting machine supply call)
     (returned : replyBytes? (outcome call) = some output)
     (other : ∀ index content, supply ≠ .message .delayed index content) :
     output = after.hash := by
   obtain ⟨padding, right⟩ := proveOneStep_sound asked (by rw [rule]; rfl) wellFormed
-    bridgeIsTruthful noCoincidence returned
+    bridgeIsTruthful cryptographyHolds returned
   have same : supply.withSenderPadding padding = supply := by
     unfold Supply.withSenderPadding
     split

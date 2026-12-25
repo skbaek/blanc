@@ -75,14 +75,6 @@ def Running.waiting (state : Running) (hash : Thread → Commitment) : Commitmen
   stackHash "cothread:" (state.cothreads.tail.map hash)
 
 /--
-The thread that is running. Without a cothread it is the main thread.
--/
-def Running.active (state : Running) : Thread :=
-  match state.recovery with
-  | none => state.main
-  | some _ => state.cothreads.headD state.main
-
-/--
 A running machine as the verifiers read it: everything that its commitment covers, with the top of
 each stack of the running thread shown.
 -/

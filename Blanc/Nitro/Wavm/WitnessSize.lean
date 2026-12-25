@@ -4,8 +4,8 @@ import Blanc.Nitro.Wavm.Witness
 /-!
 # How long the proof of an honest party can be
 
-`Machine.witness_length_le` bounds the proof bytes of a well-formed machine: 9,000 bytes, and the
-preimage or the message that the step reads.
+`Machine.witness_length_le` bounds the proof bytes of an honest party: 9,200 bytes, and the preimage
+or the message that the step reads.
 -/
 
 namespace Blanc.Nitro
@@ -60,7 +60,8 @@ theorem size_join {k : Nat} : ∀ {parts : List Commitment}, (∀ c ∈ parts, c
       size_join fun d hd => h d (List.mem_cons_of_mem _ hd), List.length_cons]
     ring
 
-theorem size_merkleNode {tag : String} {leaf : Nat → Commitment} (leaves : ∀ i, (leaf i).size = 32) :
+theorem size_merkleNode {tag : String} {leaf : Nat → Commitment}
+    (leaves : ∀ i, (leaf i).size = 32) :
     ∀ height index, (merkleNode tag leaf height index).size = 32
   | 0, index => leaves index
   | _ + 1, _ => size_keccak _
@@ -304,6 +305,7 @@ theorem size_shownLastModule {modules : List Module} (room : modules.length ≤ 
     · omega
 
 theorem size_shownEntry {module : Module} (wellFormed : module.WellFormed)
+    (indices : module.IndicesFit)
     (tableNumber index : Nat) (type : FunctionType) :
     (shownEntry module tableNumber index type).size ≤ 2196 := by
   unfold shownEntry
@@ -312,11 +314,11 @@ theorem size_shownEntry {module : Module} (wellFormed : module.WellFormed)
   · rename_i table found
     have := size_listProof (tag := "Table merkle tree:")
       (leaves := module.tables.map Table.commitment) (of_map (fun _ => size_keccak _) _)
-      (h := 32) (by rw [List.length_map]; exact wellFormed.tables.1.le) tableNumber
+      (h := 32) (by rw [List.length_map]; exact indices.tableCount.le) tableNumber
     have := size_listProof (tag := "Table element merkle tree:")
       (leaves := table.elements.map TableElement.commitment) (of_map (fun _ => size_keccak _) _)
       (h := 32)
-      (by rw [List.length_map]; exact (wellFormed.tables.2 _ (List.mem_of_getElem? found)).1.le)
+      (by rw [List.length_map]; exact (wellFormed.tables _ (List.mem_of_getElem? found)).1.le)
       index
     rw [size_append, size_append, size_append, size_append, size_number,
       FunctionType.size_commitment, Table.size_encoding]
@@ -331,14 +333,14 @@ theorem size_shownBelow (cothreads : List Thread) {hash : Thread → Commitment}
   unfold shownBelow
   rw [size_append, size_stackHash, size_headD (of_map hashes _)]
 
-theorem size_shownInstruction {module : Module} (wellFormed : module.WellFormed)
+theorem size_shownInstruction {module : Module} (indices : module.IndicesFit)
     (pc : ProgramCounter) : (shownInstruction pc module).size ≤ 4227 := by
   unfold shownInstruction
   dsimp only
   have short : ((module.functions[pc.function.toNat]?).getD []).length < 2 ^ 32 := by
     cases h : module.functions[pc.function.toNat]? with
     | none => decide
-    | some code => exact (wellFormed.functions.2 _ (List.mem_of_getElem? h)).1
+    | some code => exact indices.instructionCount _ (List.mem_of_getElem? h)
   generalize (module.functions[pc.function.toNat]?).getD [] = code at *
   have := Function.size_chunk code (pc.instruction.toNat / chunkSize)
   have := size_listProof (tag := "Instruction merkle tree:") (leaves := code.chunks)
@@ -348,29 +350,30 @@ theorem size_shownInstruction {module : Module} (wellFormed : module.WellFormed)
       omega) (pc.instruction.toNat / chunkSize)
   have := size_listProof (tag := "Function merkle tree:")
     (leaves := module.functions.map Function.commitment) (of_map (fun _ => size_keccak _) _)
-    (h := 32) (by rw [List.length_map]; exact wellFormed.functions.1.le) pc.function.toNat
+    (h := 32) (by rw [List.length_map]; exact indices.functionCount.le) pc.function.toNat
   rw [size_append, size_append]
   omega
 
 theorem Instruction.size_shown {state : Running} {module : Module} {supply : Supply}
-    {blobProof : Bytes} (wellFormed : (Machine.running state).WellFormed)
-    (moduleWellFormed : module.WellFormed) (blob : blobProof.length ≤ 192)
+    {blobProof : Bytes} (indices : (Machine.running state).IndicesFit)
+    (wellFormed : module.WellFormed) (moduleIndices : module.IndicesFit)
+    (blob : blobProof.length ≤ 192)
     (instruction : Instruction) :
     (instruction.shown state module supply blobProof).size ≤ 3131 + supply.size := by
   have word := module.memory.size_shownWord
-  have globals := size_shownVariable moduleWellFormed.globals.le
+  have globals := size_shownVariable moduleIndices.globalCount.le
   have locals : (state.active.frames.head?.elim [] Frame.locals).length ≤ 2 ^ 32 := by
     cases h : state.active.frames with
     | nil => decide
     | cons f _ =>
-      refine (wellFormed.2.1 state.active ?_ f (h ▸ List.mem_cons_self)).le
+      refine (indices.2 state.active ?_ f (h ▸ List.mem_cons_self)).le
       unfold Running.active
       split
       · exact List.mem_cons_self
       · cases state.cothreads with
         | nil => exact List.mem_cons_self
         | cons t _ => exact List.mem_cons_of_mem _ List.mem_cons_self
-  have last := size_shownLastModule wellFormed.1.1
+  have last := size_shownLastModule indices.1.1
   cases instruction
   case local_get => exact (size_shownVariable locals _).trans (by omega)
   case local_set => exact (size_shownVariable locals _).trans (by omega)
@@ -378,7 +381,7 @@ theorem Instruction.size_shown {state : Running} {module : Module} {supply : Sup
   case global_set => exact (globals _).trans (by omega)
   case load => exact (Memory.size_shownBytes _ _ _ _).trans (by omega)
   case store => exact (Memory.size_shownBytes _ _ _ _).trans (by omega)
-  case call_indirect => exact (size_shownEntry moduleWellFormed _ _ _).trans (by omega)
+  case call_indirect => exact (size_shownEntry wellFormed moduleIndices _ _ _).trans (by omega)
   case get_global_state_u64 => exact (GlobalState.size_encoding _).le.trans (by omega)
   case set_global_state_u64 => exact (GlobalState.size_encoding _).le.trans (by omega)
   case unlink_module => exact last.trans (by omega)
@@ -387,7 +390,7 @@ theorem Instruction.size_shown {state : Running} {module : Module} {supply : Sup
     dsimp only
     split
     · exact Nat.zero_le _
-    · exact (size_shownModule wellFormed.1.1 _ _).trans (by omega)
+    · exact (size_shownModule indices.1.1 _ _).trans (by omega)
   case get_global_state_bytes32 =>
     unfold Instruction.shown
     dsimp only
@@ -445,7 +448,8 @@ The proof of an honest party has at most 9,200 bytes besides the preimage or the
 step reads. A blob is not sent, only 192 bytes about it.
 -/
 theorem Machine.witness_length_le {step : Nat} {supply : Supply} {blobProof : Bytes}
-    {machine : Machine} (wellFormed : machine.WellFormed) (blob : blobProof.length ≤ 192) :
+    {machine : Machine} (wellFormed : machine.WellFormed) (indices : machine.IndicesFit)
+    (blob : blobProof.length ≤ 192) :
     (machine.witness step supply blobProof).bytes.length ≤ 9200 + supply.size := by
   change (machine.witness step supply blobProof).size ≤ _
   have stopped : ∀ status globalState, (shownStopped status globalState).size = 478 := by
@@ -464,10 +468,11 @@ theorem Machine.witness_length_le {step : Nat} {supply : Supply} {blobProof : By
     dsimp only
     split
     · rename_i module instruction found _
-      have good : module.WellFormed := wellFormed.1.2 _ (List.mem_of_getElem? found)
-      have := size_shownModule wellFormed.1.1 state.pc.module.toNat module
-      have := size_shownInstruction good state.pc
-      have := instruction.size_shown (supply := supply) wellFormed good blob
+      have good := wellFormed _ (List.mem_of_getElem? found)
+      have small := indices.1.2 _ (List.mem_of_getElem? found)
+      have := size_shownModule indices.1.1 state.pc.module.toNat module
+      have := size_shownInstruction small state.pc
+      have := instruction.size_shown (supply := supply) indices good small blob
       rw [size_append]
       split
       · rw [size_none]
