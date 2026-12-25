@@ -113,7 +113,7 @@ Whether `content` is what `hash` stands for, as far as it can be told from the b
 that is only its size: how its hash is made from its content is not described here.
 -/
 def PreimageKind.admits (hash content : Bytes) : PreimageKind → Bool
-  -- The hash is worked out.
+  -- For Keccak-256 and SHA-256 the hash is worked out.
   | .keccak256 => (Bytes.keccak content).toBytes = hash
   | .sha256 => (Bytes.sha256 content).toBytes = hash
   -- A blob has 4,096 words of 32 bytes.

@@ -206,6 +206,7 @@ def Running.CanShowPreimage (state : Running) (supply : Supply) (blobProof : Byt
       -- The read starts no later than where the preimage ends. The rule allows it to start after
       -- the end, and gives no bytes then, but the verifiers revert.
       | .keccak256 | .sha256 => offset ≤ content.length
+      -- The verifiers ask the point evaluation precompile about a blob, wherever the read starts.
       | .versionedHash =>
         -- The proof is about the blob with this hash, and the precompile accepts it.
         (blobProof.take 32 = hash ∧ PointEvaluationAccepted blobProof) ∧
