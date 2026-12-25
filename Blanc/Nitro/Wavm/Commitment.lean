@@ -99,6 +99,15 @@ def merkleNode (tag : String) (leaf : Nat → Commitment) : (height index : Nat)
       merkleNode tag leaf height (2 * index + 1))
 
 /--
+Some strings one after the other.
+-/
+def join : (parts : List Commitment) → Commitment
+  -- No parts give no bytes.
+  | [] => .raw []
+  -- The first part comes before the others.
+  | first :: rest => first ++ join rest
+
+/--
 The leaf at a position of a Merkle tree over `leaves`. It is `zeroHash` where the tree is unused.
 -/
 def leafAt (leaves : List Commitment) (position : Nat) : Commitment :=

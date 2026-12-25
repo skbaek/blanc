@@ -44,6 +44,11 @@ def ValueType.number : ValueType → Nat
   | .internalRef => 6
 
 /--
+The byte that stands for a type.
+-/
+def ValueType.byte (type : ValueType) : Commitment := .raw [type.number.toUInt8]
+
+/--
 A place in the program as one number: the module, the function and the instruction, 32 bits each.
 -/
 def ProgramCounter.number (pc : ProgramCounter) : Nat :=
@@ -74,10 +79,14 @@ def Value.content : Value → Nat
   | .internalRef pc => pc.number
 
 /--
-The commitment to a value: its type and its content.
+A value in 33 bytes: its type and its content.
 -/
-def Value.commitment (value : Value) : Commitment :=
-  .keccak ("Value:" ++ number 1 value.type.number ++ number 32 value.content)
+def Value.encoding (value : Value) : Commitment := value.type.byte ++ number 32 value.content
+
+/--
+The commitment to a value.
+-/
+def Value.commitment (value : Value) : Commitment := .keccak ("Value:" ++ value.encoding)
 
 /--
 The root of a list of variables, local or global.
@@ -96,24 +105,15 @@ def ValueType.initial : ValueType → Value
   | .refNull | .funcRef | .internalRef => .refNull
 
 /--
-The numbers of some types, a byte for each.
--/
-def typeNumbers : (types : List ValueType) → Commitment
-  -- No types give no bytes.
-  | [] => .raw []
-  -- The number of the first type comes before those of the others.
-  | type :: rest => number 1 type.number ++ typeNumbers rest
-
-/--
 The commitment to the type of a function: how many arguments it takes and their types, then the
 same for the results.
 -/
 def FunctionType.commitment (type : FunctionType) : Commitment :=
   .keccak ("Function type:" ++
     -- The arguments.
-    number 32 type.inputs.length ++ typeNumbers type.inputs ++
+    number 32 type.inputs.length ++ join (type.inputs.map ValueType.byte) ++
     -- The results.
-    number 32 type.outputs.length ++ typeNumbers type.outputs)
+    number 32 type.outputs.length ++ join (type.outputs.map ValueType.byte))
 
 /--
 The number that a comparison adds to the first opcode of the comparisons.
@@ -304,48 +304,74 @@ def Instruction.argument : Instruction → Commitment
   | _ => number 32 0
 
 /--
-Some instructions one after the other: the opcode in two bytes and the argument of each.
+An instruction in 34 bytes: its opcode and its argument.
 -/
-def instructionBytes : (code : List Instruction) → Commitment
-  -- No instructions give no bytes.
-  | [] => .raw []
-  -- The first instruction comes before the others.
-  | first :: rest => number 2 first.opcode ++ first.argument ++ instructionBytes rest
+def Instruction.encoding (instruction : Instruction) : Commitment :=
+  number 2 instruction.opcode ++ instruction.argument
 
 /--
-The commitment to the 64 instructions of a function from number `64 * position` on, or to those of
-them that there are: how many they are, and the instructions.
+How many instructions of a function share a leaf of its Merkle tree.
+-/
+def chunkSize : Nat := 64
+
+/--
+The instructions in leaf `position` of the Merkle tree of a function, after a byte that says how
+many they are.
+-/
+def Function.chunk (code : Function) (position : Nat) : Commitment :=
+  -- The instructions. The last leaf may have fewer of them than the others.
+  let instructions := (code.drop (chunkSize * position)).take chunkSize
+  number 1 instructions.length ++ join (instructions.map Instruction.encoding)
+
+/--
+The commitment to the instructions in leaf `position`.
 -/
 def Function.chunkCommitment (code : Function) (position : Nat) : Commitment :=
-  -- The instructions.
-  let chunk := (code.drop (64 * position)).take 64
-  .keccak ("Instructions:" ++ number 1 chunk.length ++ instructionBytes chunk)
+  .keccak ("Instructions:" ++ code.chunk position)
 
 /--
-The commitment to a function: the root of its instructions, 64 to a leaf.
+The leaves of the Merkle tree of a function.
+-/
+def Function.chunks (code : Function) : List Commitment :=
+  -- As many as it takes to hold all the instructions.
+  (List.range ((code.length + chunkSize - 1) / chunkSize)).map code.chunkCommitment
+
+/--
+The commitment to a function.
 -/
 def Function.commitment (code : Function) : Commitment :=
-  -- How many leaves it takes to hold all the instructions.
-  let chunks := (code.length + 63) / 64
-  .keccak ("Function:" ++
-    merkleRoot "Instruction merkle tree:" ((List.range chunks).map code.chunkCommitment))
+  .keccak ("Function:" ++ merkleRoot "Instruction merkle tree:" code.chunks)
 
 /--
-The commitment to the 32 bytes of a memory from address `32 * position` on. There are zeros where
-the memory has ended.
+The 32 bytes of a memory from address `32 * position` on. There are zeros where the memory has
+ended.
+-/
+def Memory.leaf (memory : Memory) (position : Nat) : Commitment :=
+  .raw (memory.content.sliceD (32 * position) 32 0)
+
+/--
+The commitment to these 32 bytes.
 -/
 def Memory.leafCommitment (memory : Memory) (position : Nat) : Commitment :=
-  .keccak ("Memory leaf:" ++ .raw (memory.content.sliceD (32 * position) 32 0))
+  .keccak ("Memory leaf:" ++ memory.leaf position)
 
 /--
-The commitment to a memory: its size in bytes, its largest number of pages, and the root of its
-content. The tree always has room for `2 ^ 32` bytes, so growing a memory does not change its
-root.
+The height of the Merkle tree of a memory. It has room for `2 ^ 27` leaves of 32 bytes, which is
+`2 ^ 32` bytes, whatever the size of the memory.
 -/
-def Memory.commitment (memory : Memory) : Commitment :=
-  .keccak ("Memory:" ++ number 8 memory.content.length ++ number 8 memory.maxPages.toNat ++
-    -- `2 ^ 27` leaves of 32 bytes each.
-    merkleNode "Memory merkle tree:" memory.leafCommitment 27 0)
+def memoryHeight : Nat := 27
+
+/--
+A memory in 48 bytes: its size in bytes, its largest number of pages, and the root of its content.
+-/
+def Memory.encoding (memory : Memory) : Commitment :=
+  number 8 memory.content.length ++ number 8 memory.maxPages.toNat ++
+    merkleNode "Memory merkle tree:" memory.leafCommitment memoryHeight 0
+
+/--
+The commitment to a memory.
+-/
+def Memory.commitment (memory : Memory) : Commitment := .keccak ("Memory:" ++ memory.encoding)
 
 /--
 The commitment to an entry of a table: the type of the function and the reference to it.
@@ -354,29 +380,40 @@ def TableElement.commitment (element : TableElement) : Commitment :=
   .keccak ("Table element:" ++ element.type.commitment ++ element.value.commitment)
 
 /--
-The commitment to a table: the type of its entries, how many they are, and their root.
+A table in 41 bytes: the type of its entries, how many they are, and their root.
 -/
-def Table.commitment (table : Table) : Commitment :=
-  .keccak ("Table:" ++ number 1 table.type.number ++ number 8 table.elements.length ++
-    merkleRoot "Table element merkle tree:" (table.elements.map TableElement.commitment))
+def Table.encoding (table : Table) : Commitment :=
+  table.type.byte ++ number 8 table.elements.length ++
+    merkleRoot "Table element merkle tree:" (table.elements.map TableElement.commitment)
+
+/--
+The commitment to a table.
+-/
+def Table.commitment (table : Table) : Commitment := .keccak ("Table:" ++ table.encoding)
+
+/--
+What stands for the parts of a module, one after the other, with the given hash or bytes in the
+place of its memory.
+-/
+def Module.encoding (module : Module) (memory : Commitment) : Commitment :=
+  -- The global variables.
+  variablesRoot module.globals ++
+  -- The memory.
+  memory ++
+  -- The tables.
+  merkleRoot "Table merkle tree:" (module.tables.map Table.commitment) ++
+  -- The functions.
+  merkleRoot "Function merkle tree:" (module.functions.map Function.commitment) ++
+  -- The word that keeps two modules with the same content apart.
+  word module.extraHash ++
+  -- The number of the first internal function.
+  number 4 module.internalsOffset.toNat
 
 /--
 The commitment to a module.
 -/
 def Module.commitment (module : Module) : Commitment :=
-  .keccak ("Module:" ++
-    -- The global variables.
-    variablesRoot module.globals ++
-    -- The memory.
-    module.memory.commitment ++
-    -- The tables.
-    merkleRoot "Table merkle tree:" (module.tables.map Table.commitment) ++
-    -- The functions.
-    merkleRoot "Function merkle tree:" (module.functions.map Function.commitment) ++
-    -- The word that keeps two modules with the same content apart.
-    word module.extraHash ++
-    -- The number of the first internal function.
-    number 4 module.internalsOffset.toNat)
+  .keccak ("Module:" ++ module.encoding module.memory.commitment)
 
 /--
 The root of the modules of a program.
@@ -385,16 +422,21 @@ def modulesRoot (modules : List Module) : Commitment :=
   merkleRoot "Module merkle tree:" (modules.map Module.commitment)
 
 /--
+What stands for the parts of a frame, with the given hash or bytes in the place of the reference to
+where to go on when the function is left.
+-/
+def Frame.encoding (frame : Frame) (returnTo : Commitment) : Commitment :=
+  returnTo ++
+  -- The local variables.
+  variablesRoot frame.locals ++
+  -- The module that called, and the number of its first internal function.
+  number 4 frame.callerModule.toNat ++ number 4 frame.callerModuleInternals.toNat
+
+/--
 The commitment to a frame.
 -/
 def Frame.commitment (frame : Frame) : Commitment :=
-  .keccak ("Stack frame:" ++
-    -- Where to go on when the function is left.
-    frame.returnTo.commitment ++
-    -- The local variables.
-    variablesRoot frame.locals ++
-    -- The module that called, and the number of its first internal function.
-    number 4 frame.callerModule.toNat ++ number 4 frame.callerModuleInternals.toNat)
+  .keccak ("Stack frame:" ++ frame.encoding frame.returnTo.commitment)
 
 /--
 The commitment to a stack of values.
@@ -423,14 +465,25 @@ def threadsHash (main : Commitment) (cothreads : List Commitment) : Commitment :
     stackHash "cothread:" cothreads.tail)
 
 /--
+A global state in 80 bytes: its two hashes and the two positions in the inbox.
+-/
+def GlobalState.encoding (state : GlobalState) : Commitment :=
+  word state.blockHash ++ word state.sendRoot ++
+    number 8 state.inboxPosition.toNat ++ number 8 state.positionInMessage.toNat
+
+/--
 The commitment to a global state.
 -/
 def GlobalState.commitment (state : GlobalState) : Commitment :=
-  .keccak ("Global state:" ++
-    -- The two hashes.
-    word state.blockHash ++ word state.sendRoot ++
-    -- The two positions in the inbox.
-    number 8 state.inboxPosition.toNat ++ number 8 state.positionInMessage.toNat)
+  .keccak ("Global state:" ++ state.encoding)
+
+/--
+The 32 bytes for the place where the main thread goes on if a cothread fails.
+-/
+def recoveryWord : (recovery : Option ProgramCounter) → Commitment
+  -- No cothread is running.
+  | none => absentHash
+  | some pc => number 32 pc.number
 
 /--
 The commitments to the stacks of a running machine, one after the other.
@@ -444,22 +497,24 @@ def Running.stackHashes (state : Running) : Commitment :=
   threadsHash state.main.framesHash (state.cothreads.map Thread.framesHash)
 
 /--
+What stands for the parts of a running machine other than its stacks, one after the other.
+-/
+def Running.rest (state : Running) : Commitment :=
+  -- The global state.
+  state.globalState.commitment ++
+  -- The place of the next instruction, in 12 bytes.
+  number 12 state.pc.number ++
+  -- Where the main thread goes on if a cothread fails, if one is running.
+  recoveryWord state.recovery ++
+  -- The modules.
+  modulesRoot state.modules
+
+/--
 The commitment to a machine.
 -/
 def Machine.commitment : Machine → Commitment
   -- That of a running machine covers everything there is.
-  | .running state =>
-    .keccak ("Machine running:" ++
-      -- The stacks.
-      state.stackHashes ++
-      -- The global state.
-      state.globalState.commitment ++
-      -- The place of the next instruction, in 12 bytes.
-      number 12 state.pc.number ++
-      -- Where the main thread goes on if a cothread fails, if one is running.
-      (state.recovery.elim absentHash fun pc => number 32 pc.number) ++
-      -- The modules.
-      modulesRoot state.modules)
+  | .running state => .keccak ("Machine running:" ++ state.stackHashes ++ state.rest)
   -- That of a machine that has stopped covers its status and its global state.
   | .finished globalState => .keccak ("Machine finished:" ++ globalState.commitment)
   | .errored globalState => .keccak ("Machine errored:" ++ globalState.commitment)
