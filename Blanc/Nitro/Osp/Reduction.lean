@@ -76,7 +76,7 @@ def Verifier.ReturnsChecked (verifier : Verifier) : Prop :=
     check (verifier.context setting) step machine.commitment.digest proof = some checked →
     checked.Short →
     verifier.stepGas proof.length ≤ call.message.gas → call.message.gas < 2 ^ 64 →
-    3 ≤ call.message.context.depthLeft →
+    verifier.stepDepth ≤ call.message.context.depthLeft →
       ReturnsWithin (verifier.stepGas proof.length) call.message (outcome call)
         checked.after.toBytes
 
@@ -178,7 +178,8 @@ theorem complete_of_checked {verifier : Verifier} (program : verifier.ReturnsChe
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧ 3 ≤ call.message.context.depthLeft) :
+      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
+        verifier.stepDepth ≤ call.message.context.depthLeft) :
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash := by
   obtain ⟨checked, checks, same, short, questions⟩ := model (context := verifier.context setting) rfl

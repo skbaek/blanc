@@ -23,7 +23,8 @@ structure Asks (ctx : CallContext) (input : Bytes) : Prop where
 /-- What the program evaluates to when it is called. -/
 abbrev entry (setting : Setting) (bridge : Address) (W : World) (ctx : CallContext)
     (questions : List (Inbox × BitVec 64)) : End → Nat → List Act → Prop :=
-  SFunc.Eval (stepRule setting questions bridge ctx) NativePilot.Nitro.trees W ctx ⟨[], .empty, []⟩
+  SFunc.Eval (stepRule .native setting questions bridge ctx) NativePilot.Nitro.trees W ctx
+    ⟨[], .empty, []⟩
     NativePilot.Nitro.Tree.«entry»
 
 /-- What is to be proved of the program. Its first instruction costs one gas more. -/
@@ -94,10 +95,10 @@ theorem StepChecks.returnsChecked (checks : StepChecks) : Verifier.native.Return
   rw [found] at follows
   obtain ⟨size, c, H, ev, -, cost⟩ := follows
   have cost := cost short
-  have live : (stepRule setting checked.questions bridge call.message.context).LiveAt
+  have live : (stepRule .native setting checked.questions bridge call.message.context).LiveAt
       (Visited (runOf start)) call.checkpoint.world call.message.context :=
     stepRule_live asked answers (fun inbox index member => ⟨_, member, rfl, rfl⟩) starts.enters
-      asked.fork rfl (Nat.le_of_succ_le depth)
+      asked.fork rfl depth
   have empty := starts.empty
   have left := starts.gas
   have enters := starts.enters

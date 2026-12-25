@@ -76,8 +76,8 @@ private theorem historyRoot_injective {strings : List Bytes}
         (hy y List.mem_cons_self).symm)).2
 
 /--
-`confirmEdgeByOneStepProof` confirms no wrong edge: if an edge is confirmed with some proof bytes,
-whatever anyone can show at the next step of its history is the commitment that the rule gives.
+Given the two paths below, the leaf at the next step of the disputed history is one of the
+commitments allowed by the rule. This covers the inclusion check of `confirmEdgeByOneStepProof`.
 
 The first premises are those of `proveOneStep_sound`, unchanged. The others are what the challenge
 manager checks (`included`), what the reader knows of the edge's history (`shown`), that no
@@ -115,8 +115,8 @@ theorem confirmed_edge_is_right
     (List.mem_append_right _ List.mem_cons_self) (toBytes_injective hashes)
 
 /--
-`confirmEdgeByOneStepProof` can confirm the right edge: `proveOneStep` returns, within the gas of
-`Verifier.stepGas`, a hash with which the check of the edge's history succeeds.
+Within `Verifier.stepGas`, `proveOneStep` returns a hash that passes the inclusion check of
+`confirmEdgeByOneStepProof` for the supplied path.
 
 The premises are those of `proveOneStep_complete`, unchanged, and `included`: that the honest party
 has the path to the machine that the rule gives, in the history that it has committed to.
@@ -132,7 +132,8 @@ theorem right_edge_is_confirmed
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧ 3 ≤ call.message.context.depthLeft)
+      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
+        verifier.stepDepth ≤ call.message.context.depthLeft)
     {root : Bytes} {siblings : List Bytes}
     (included : inclusionRoot after.hash (step + 1) siblings = root) :
     ∃ output, ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)

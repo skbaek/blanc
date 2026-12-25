@@ -57,12 +57,6 @@ structure AsksAccumulator (asker bridge : Address) (inbox : Inbox) (index : BitV
   input : made.message.context.calldata = callData inbox.getter (wordOf index.toNat)
 
 /--
-A call to this account does not run the code of another account that it names (EIP-7702).
--/
-def DoesNotDelegate (world : World) (account : Address) : Prop :=
-  ¬ isValidDelegation (codeAt world account)
-
-/--
 Whenever the Bridge gives the verifier an accumulator in this call, it is that of the setting.
 -/
 def BridgeIsTruthful (verifier : Verifier) (setting : Setting) (bridge : Address)
@@ -94,7 +88,7 @@ def Supply.AsksAbout (supply : Supply) (inbox : Inbox) (index : Nat) : Prop :=
 /--
 Whenever the verifier asks the Bridge in this call for an accumulator that the step needs, with
 15,000 gas or more and with room for one more call inside, the Bridge gives that of the setting and
-uses no more gas than that. So it has the message that the step reads.
+uses no more gas than that. A step that asks no question needs no reply.
 -/
 def BridgeAnswers (verifier : Verifier) (setting : Setting) (bridge : Address) (supply : Supply)
     (call : Jaune.Frame) : Prop :=

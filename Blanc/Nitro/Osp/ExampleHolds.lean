@@ -433,7 +433,7 @@ theorem premises_hold (verifier : Verifier) {step : Nat} {machine after : Machin
     cases verifier <;> decide +kernel
   noCollision := noCollision first second
   resources := ⟨⟨enough_gas verifier sizes, (by decide : 10000000 < 2 ^ 64)⟩,
-    (by decide : 3 ≤ 1024)⟩
+    (by cases verifier <;> decide : verifier.stepDepth ≤ 1024)⟩
 
 /-! ## The premises hold -/
 

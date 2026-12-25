@@ -2,7 +2,7 @@ import Blanc.Nitro.Osp.Terms
 import Blanc.Nitro.Wavm.WitnessSize
 
 /-!
-# An honest step fits into a transaction
+# Gas for the verifier and its input
 
 `honest_step_fits` puts the bound on the proof bytes of an honest party next to the gas of
 `Verifier.stepGas` and to the limit of Ethereum on the gas of a transaction.
@@ -35,11 +35,13 @@ theorem length_proveOneStepInput (setting : Setting) (bridge : Address) (step : 
   omega
 
 /--
-If the step reads a preimage or a message of at most 131,072 bytes, the honest call fits: at 40 gas
-for each byte of its input, the most that Ethereum takes (EIP-7623), with the 21,000 gas that every
-transaction costs and with the gas of the step, it needs less than 9,500,000 gas. A transaction may
-have `2 ^ 24` since the fork Osaka (EIP-7825). The inboxes of Arbitrum One take no message of more
-than 117,964 bytes.
+With a supply of at most 131,072 bytes and a blob proof of at most 192 bytes, the base charge,
+40 gas per byte of verifier input and the verifier's gas budget together fit in 9,500,000 gas.
+This conservative allowance is below the Osaka transaction cap. EIP-7623 sets a floor on the
+total cost. It does not charge the floor in addition to execution.
+
+This leaves the caller's execution, gas forwarding and extra calldata to be accounted for.
+131,072 bytes is a sufficient bound here. Ethereum charges for the actual bytes in a transaction.
 -/
 theorem honest_step_fits {verifier : Verifier} {setting : Setting} {bridge : Address} {step : Nat}
     {machine : Machine} {supply : Supply} {blobProof : Bytes}

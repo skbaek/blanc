@@ -41,7 +41,7 @@ abbrev math : CallContext → End → Nat → List Act → Prop :=
 
 /-- What `OneStepProverHostIo` evaluates to in a context. -/
 abbrev host : CallContext → End → Nat → List Act → Prop :=
-  HostIo.cert.evaluates (stepRule setting questions bridge) W
+  HostIo.cert.evaluates (stepRule .deployed setting questions bridge) W
 
 /-- The calls of `OneStepProofEntry`: the four provers. -/
 def entryRule (ctx : CallContext) : CallRule :=
@@ -128,7 +128,7 @@ theorem entryLive {about : Inbox → Nat → Prop}
   · exact CallRule.contract_live fork deep place (far _ (by decide)) direct2 (fun _ =>
       Cert.calleeLive (R := fun _ => .none) Math.runs code2 place (quiet _ _)) h
   · exact CallRule.contract_live fork deep place (far _ (by decide)) direct3 (fun input =>
-      Cert.calleeLive (R := stepRule setting questions bridge) HostIo.runs code3 place
+      Cert.calleeLive (R := stepRule .deployed setting questions bridge) HostIo.runs code3 place
         (stepRule_live asked answers known entered (covers.static hostIoAddress input).fork rfl
           (by change 2 ≤ ctx.depthLeft - 1; omega))) h
 

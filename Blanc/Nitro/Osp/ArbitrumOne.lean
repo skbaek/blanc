@@ -54,7 +54,8 @@ theorem proveOneStep_complete_arbitrumOne
     (provable : machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧ 3 ≤ call.message.context.depthLeft) :
+      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
+        verifier.stepDepth ≤ call.message.context.depthLeft) :
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash :=
   proveOneStep_complete asked rule sizes

@@ -44,7 +44,7 @@ structure CompletePremises (verifier : Verifier) (call : Jaune.Frame) (setting :
   resources :
     (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤ call.message.gas ∧
         call.message.gas < 2 ^ 64) ∧
-      3 ≤ call.message.context.depthLeft
+      verifier.stepDepth ≤ call.message.context.depthLeft
 
 /--
 The premises of `proveOneStep_sound`, in its words and in its order, but for the last two:
@@ -333,9 +333,14 @@ theorem asked (verifier : Verifier) (input : Bytes) :
   entry := entryInPlace verifier
   input := rfl
   provers := proversInPlace verifier
-  precompiles := fun address listed => codeAt_other (by
-    revert address
-    decide +kernel)
+  precompiles := by
+    intro address listed
+    have other : address ∉ accounts.map Prod.fst := by
+      revert address
+      cases verifier <;> decide +kernel
+    change ¬ isValidDelegation (codeAt world address)
+    rw [codeAt_other other]
+    decide
 
 /--
 The Bridge of Arbitrum One is in place.

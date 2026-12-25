@@ -19,45 +19,54 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Chain.PlaceCarry Blanc.Lift Ch
 /-! ## The calls -/
 
 /-- The calls of the contract that reads preimages and messages. -/
-def stepRule (setting : Setting) (questions : List (Inbox × BitVec 64)) (bridge : Address)
-    (ctx : CallContext) : CallRule :=
-  ((CallRule.sha256.or (.modexp ctx.block.rules)).or .pointEvaluation).or
+def Verifier.powerRule (ctx : CallContext) : Verifier → CallRule
+  | .deployed => .modexp ctx.block.rules
+  | .native => .none
+
+def stepRule (verifier : Verifier) (setting : Setting) (questions : List (Inbox × BitVec 64))
+    (bridge : Address) (ctx : CallContext) : CallRule :=
+  ((CallRule.sha256.or (verifier.powerRule ctx)).or .pointEvaluation).or
     (bridgeRule setting questions bridge)
 
 variable {verifier : Verifier} {setting : Setting} {questions : List (Inbox × BitVec 64)}
   {bridge : Address} {call : Jaune.Frame} {start : Frame.Running} {input : Bytes} {ctx : CallContext}
 
 private theorem native (fork : ctx.block.fork ∈ verifier.forks) {account : Address}
-    (listed : account ∈ precompiles) : ctx.block.rules.isPrecompile account := by
+    (listed : account ∈ Verifier.deployed.precompiles) : ctx.block.rules.isPrecompile account := by
   change (Fork.ruleSet ctx.block.fork).isPrecompile account
   have covered : ctx.block.fork ∈ Verifier.deployed.forks := by
     cases verifier with
     | deployed => exact fork
     | native => exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ fork)
   generalize ctx.block.fork = f at covered
-  simp only [Verifier.forks, precompiles, List.mem_cons, List.not_mem_nil, or_false]
+  simp only [Verifier.forks, Verifier.precompiles, List.mem_cons, List.not_mem_nil, or_false]
     at covered listed
   rcases covered with rfl | rfl | rfl | rfl | rfl <;> rcases listed with rfl | rfl | rfl <;> decide
 
 private theorem direct (asked : verifier.AskedForStep call input) {account : Address}
-    (listed : account ∈ precompiles) :
+    (listed : account ∈ verifier.precompiles) :
     getDelegatedCodeAddress (call.checkpoint.world.state.get account).code = none :=
-  ite_eq_right (by
-    change ¬ isValidDelegation (codeAt call.checkpoint.world account)
-    rw [asked.precompiles account listed]
-    decide)
+  ite_eq_right (asked.precompiles account listed)
 
 /-- What the rule says of a call that succeeded is so. -/
 theorem stepRule_sound (asked : verifier.AskedForStep call input)
     (truthful : BridgeIsTruthful verifier setting bridge call) (entered : enter call = .run start)
     (fork : ctx.block.fork ∈ verifier.forks)
     (asker : ctx.recipient = verifier.asker call.message.context.recipient) :
-    (stepRule setting questions bridge ctx).SoundIn (SiteIn (runOf start)) (Act.In (runOf start))
-      call.checkpoint.world ctx := by
+    (stepRule verifier setting questions bridge ctx).SoundIn (SiteIn (runOf start))
+      (Act.In (runOf start)) call.checkpoint.world ctx := by
   have rules := (Verifier.walkRules fork).noStateGas
-  exact (((CallRule.sha256_sound rules (native fork (by decide)) (direct asked (by decide))).or
-    (CallRule.modexp_sound rules (native fork (by decide)) (direct asked (by decide)))).or
-    (CallRule.pointEvaluation_sound rules (native fork (by decide)) (direct asked (by decide)))).or
+  have power : (verifier.powerRule ctx).SoundIn (SiteIn (runOf start)) (Act.In (runOf start))
+      call.checkpoint.world ctx := by
+    cases verifier with
+    | deployed =>
+      exact CallRule.modexp_sound rules (native fork (by decide)) (direct asked (by decide))
+    | native => exact CallRule.none_sound
+  exact (((CallRule.sha256_sound rules (native fork (by decide))
+    (direct asked (by cases verifier <;> decide))).or
+    power).or
+    (CallRule.pointEvaluation_sound rules (native fork (by decide))
+    (direct asked (by cases verifier <;> decide)))).or
     (truthful.sound entered rules asker rfl)
 
 /-- The calls that the rule answers succeed. -/
@@ -67,17 +76,20 @@ theorem stepRule_live {about : Inbox → Nat → Prop} (asked : verifier.AskedFo
     (entered : enter call = .run start) (covered : ctx.block.fork ∈ verifier.forks)
     (asker : ctx.recipient = verifier.asker call.message.context.recipient)
     (depth : 2 ≤ ctx.depthLeft) :
-    (stepRule setting questions bridge ctx).LiveAt (Visited (runOf start)) call.checkpoint.world
-      ctx := by
+    (stepRule verifier setting questions bridge ctx).LiveAt (Visited (runOf start))
+      call.checkpoint.world ctx := by
   have fork := Verifier.walkRules covered
   have deep : ctx.depthLeft ≠ 0 := by omega
   rintro a out c H (((h | h) | h) | h)
   · exact CallRule.Live.at (CallRule.sha256_live fork deep (native covered (by decide))
-      (direct asked (by decide))) h
-  · exact CallRule.Live.at (CallRule.modexp_live fork deep (native covered (by decide))
-      (direct asked (by decide))) h
+      (direct asked (by cases verifier <;> decide))) h
+  · cases verifier with
+    | deployed =>
+      exact CallRule.Live.at (CallRule.modexp_live fork deep (native covered (by decide))
+        (direct asked (by decide))) h
+    | native => exact False.elim h
   · exact CallRule.Live.at (CallRule.pointEvaluation_live fork deep (native covered (by decide))
-      (direct asked (by decide))) h
+      (direct asked (by cases verifier <;> decide))) h
   · exact answers.live known entered fork depth asker rfl h
 
 /-! ## The step -/

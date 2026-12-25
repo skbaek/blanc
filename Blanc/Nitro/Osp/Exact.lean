@@ -181,4 +181,44 @@ theorem proveOneStep_sound_exact
   rw [Machine.next_withSenderPadding passes, rule] at right
   exact (Option.some.inj right).symm
 
+/-! ## The canonical delayed message -/
+
+/--
+Keep the first byte and all bytes from offset 13 on. Put twelve zero bytes at offsets [1, 13).
+-/
+def Supply.canonicalDelayed (index : BitVec 64) (content : Bytes) : Supply :=
+  Supply.withSenderPadding (Vector.replicate 12 0) (.message .delayed index content)
+
+/--
+Zero padding leaves the Bridge accumulator of a delayed message unchanged.
+-/
+theorem Supply.canonicalDelayed_commitment (setting : Setting) (index : BitVec 64)
+    (content : Bytes) (long : 13 ≤ content.length) :
+    (canonicalDelayed index content).commitment setting =
+      (message .delayed index content).commitment setting :=
+  accumulator_padded long
+
+/--
+For the canonical delayed message, the honest proof returns the commitment computed with zeros
+at offsets [1, 13). No blob proof or premise about a preimage is needed.
+-/
+theorem proveOneStep_complete_delayed
+    {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
+    {machine after : Machine} {index : BitVec 64} {content : Bytes}
+    (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine
+      (machine.witness step (.canonicalDelayed index content) []).bytes))
+    (rule : machine.next setting step (.canonicalDelayed index content) = some after)
+    (sizes : machine.WellFormed ∧ machine.IndicesFit)
+    (answers : BridgeAnswers verifier setting bridge (.canonicalDelayed index content) call)
+    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    (resources :
+      (verifier.stepGas (machine.witness step (.canonicalDelayed index content) []).bytes.length ≤
+          call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
+        verifier.stepDepth ≤ call.message.context.depthLeft) :
+    ReturnsWithin
+      (verifier.stepGas (machine.witness step (.canonicalDelayed index content) []).bytes.length)
+      call.message (outcome call) after.hash :=
+  proveOneStep_complete asked rule sizes
+    ⟨answers, fun _ _ _ _ _ supplied => nomatch supplied⟩ noCollision resources
+
 end Blanc.Nitro

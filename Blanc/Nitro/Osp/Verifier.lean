@@ -88,10 +88,28 @@ def Verifier.ProversInPlace (world : World) : Verifier → Prop
   | .native => True
 
 /--
-The accounts of the precompiles that the verifiers call: SHA-256, modular exponentiation and the
-evaluation of a blob at a point.
+A call to this account does not run the code of another account that it names (EIP-7702).
 -/
-def precompiles : List Address := [0x02, 0x05, 0x0A]
+def DoesNotDelegate (world : World) (account : Address) : Prop :=
+  ¬ isValidDelegation (codeAt world account)
+
+/--
+The precompiles that a verifier can call while checking a step.
+-/
+def Verifier.precompiles : Verifier → List Address
+  -- The deployed verifier uses SHA-256, modular exponentiation and point evaluation.
+  | .deployed => [0x02, 0x05, 0x0A]
+  -- The native verifier computes the power itself.
+  | .native => [0x02, 0x0A]
+
+/--
+The number of nested calls needed to reach the Bridge implementation.
+-/
+def Verifier.stepDepth : Verifier → Nat
+  -- The entry calls the host prover, which calls the proxy, which calls the implementation.
+  | .deployed => 3
+  -- The entry calls the proxy directly.
+  | .native => 2
 
 /--
 The verifier is called with this input. Whoever sends the call chooses the input and that no value
@@ -109,14 +127,13 @@ structure Verifier.Asked (verifier : Verifier) (call : Jaune.Frame) (input : Byt
 
 /--
 The verifier is called with this input and has all that it needs to take a step. This too is read
-from the chain. The code of a contract and the slots of the entry never change.
+from the chain at the block of the call. Check the entry slots and the code at each address.
 -/
 structure Verifier.AskedForStep (verifier : Verifier) (call : Jaune.Frame) (input : Bytes) : Prop
     extends verifier.Asked call input where
   /-- The contracts that the entry calls are in place. -/
   provers : verifier.ProversInPlace call.checkpoint.world
-  /-- The accounts of the precompiles have no code. With the code of EIP-7702 there, a call would
-  go to another account. -/
-  precompiles : ∀ account ∈ precompiles, codeAt call.checkpoint.world account = .empty
+  /-- The precompiles used by this verifier do not redirect its calls under EIP-7702. -/
+  precompiles : ∀ account ∈ verifier.precompiles, DoesNotDelegate call.checkpoint.world account
 
 end Blanc.Nitro
