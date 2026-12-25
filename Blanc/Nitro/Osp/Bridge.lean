@@ -5,7 +5,7 @@ import Blanc.Lift.NitroOsp.Entry.Lift
 import Blanc.Lift.StaticCallStep
 import Blanc.Lift.StaticReadTree
 import Blanc.NativePilot.Nitro.Reads
-import Blanc.Nitro.Osp.Headline
+import Blanc.Nitro.Osp.Terms
 
 /-!
 # The Bridge that is deployed on Ethereum gives its accumulators

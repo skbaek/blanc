@@ -4,7 +4,7 @@ import Blanc.Lift.PlainCall
 import Blanc.NativePilot.Nitro.Proof.Hashes
 import Blanc.NativePilot.Nitro.Proof.Program
 import Blanc.Nitro.Check.Parse
-import Blanc.Nitro.Osp.Getters
+import Blanc.Nitro.Osp.Terms
 
 /-!
 # The two hash functions of the native verifier

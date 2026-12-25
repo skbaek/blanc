@@ -2144,7 +2144,9 @@ import Blanc.Nitro.Osp.Native.Axioms
 import Blanc.Nitro.Osp.Native.Frame
 import Blanc.Nitro.Osp.Native.Getters
 import Blanc.Nitro.Osp.Outside
+import Blanc.Nitro.Osp.Programs
 import Blanc.Nitro.Osp.Reduction
+import Blanc.Nitro.Osp.Terms
 import Blanc.Nitro.Osp.Unchanging
 import Blanc.Nitro.Osp.Verifier
 import Blanc.Nitro.Wavm.Arithmetic
