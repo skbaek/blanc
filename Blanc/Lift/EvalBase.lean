@@ -65,13 +65,15 @@ def Core.callDone (a : Core) (flag : U256) (out : Bytes) : Core :=
 
 /-- **One instruction, read in both directions.** In the context `ctx` and the world `W`, `n` takes
 `a` to `b`. `forth`: with enough gas it does, at every program counter, for at most `c` besides
-memory growth. `back`: whatever gas a real step had, it went from `a` to `b`. -/
+memory growth, and hands out no gas. `back`: whatever gas a real step had, it went from `a` to
+`b`. -/
 structure Quiet (W : World) (ctx : CallContext) (a : Core) (n : NextOp) (c : Nat) (b : Core) :
     Prop where
   grows : a.memory.size ≤ b.memory.size
   forth : ∀ s, a.At W s → c + b.memGas ≤ s.machine.gasLeft + a.memGas →
     ∃ t, (∀ pc, NextOp.step ⟨pc, ctx, s⟩ n = .next (pc + n.size) t) ∧ b.At W t ∧
-      s.machine.gasLeft + a.memGas ≤ t.machine.gasLeft + b.memGas + c
+      s.machine.gasLeft + a.memGas ≤ t.machine.gasLeft + b.memGas + c ∧
+      t.machine.gasLeft ≤ s.machine.gasLeft
   back : ∀ s t, a.At W s → NextOp.Run ctx s n t → b.At W t
 
 /-- **A stretch of straight code**, instruction by instruction: from `a` to `b` for at most `c`,
@@ -157,12 +159,14 @@ structure CallRule.SoundIn (R : CallRule)
     ∃ out', (a.callDone 0 out').At W t
 
 /-- **What running forward needs of a call rule**: with enough gas both instructions run, and the
-call gives its answer. -/
+call gives its answer. The gas is below `2 ^ 256`, because `GAS` pushes it as a word, and that word
+is what the callee is given at most. -/
 def CallRule.Live (R : CallRule) (W : World) (ctx : CallContext) : Prop :=
-  ∀ {a out c H}, R.answers a out c H → ∀ {s}, a.At W s →
+  ∀ {a out c H}, R.answers a out c H → ∀ {s}, a.At W s → s.machine.gasLeft < 2 ^ 256 →
     c + (a.callDone 1 out).memGas ≤ s.machine.gasLeft + a.memGas →
     (∀ pc, NextOp.step ⟨pc, ctx, s⟩ (.plain .gas) = .next (pc + 1) (gasPushed s)) ∧
     ∃ t, NextOp.Run ctx (gasPushed s) (.message .staticcall) t ∧ (a.callDone 1 out).At W t ∧
-      s.machine.gasLeft + a.memGas ≤ t.machine.gasLeft + (a.callDone 1 out).memGas + c
+      s.machine.gasLeft + a.memGas ≤ t.machine.gasLeft + (a.callDone 1 out).memGas + c ∧
+      t.machine.gasLeft ≤ s.machine.gasLeft
 
 end Blanc.Lift

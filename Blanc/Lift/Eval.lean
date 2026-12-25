@@ -27,7 +27,8 @@ theorem SFunc.Eval.back (sound : R.SoundIn P Hashed W ctx)
 theorem Cert.eval_forth {code : ByteArray} {q : Cert} (check : Cert.check code q = true)
     (jumps : Cert.jumpsOk code q = true) (hcode : ctx.code = code) (rules : WalkRules ctx.block.fork)
     (live : R.Live W ctx) (entry : q.prog[0]? = some f) (ev : SFunc.Eval R q.prog W ctx a f e c H)
-    (at_ : a.At W s) (empty : a.stack = []) (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
+    (at_ : a.At W s) (empty : a.stack = []) (word : s.machine.gasLeft < 2 ^ 256)
+    (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
     (halts : e = .finished out size ∨ e = .reverted out size) :
     ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
       s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c
