@@ -166,15 +166,14 @@ theorem complete_of_checked {verifier : Verifier} (program : verifier.ReturnsChe
     (readable : BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
-    (gas : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64)
-    (depth : 3 ≤ call.message.context.depthLeft) :
+    (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧ 3 ≤ call.message.context.depthLeft) :
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash := by
   obtain ⟨checked, checks, same, short, questions⟩ := model (context := verifier.context setting) rfl
     rule sizes.1 sizes.2 readable.2 noCollision
-  have returned := program asked (next_step_le rule) (readable.1.mono questions) checks short gas.1
-    gas.2 depth
+  have returned := program asked (next_step_le rule) (readable.1.mono questions) checks short
+    resources.1.1 resources.1.2 resources.2
   rw [same] at returned
   exact returned
 

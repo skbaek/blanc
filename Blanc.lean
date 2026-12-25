@@ -2125,12 +2125,14 @@ import Blanc.Nitro.Osp.ArbitrumOne
 import Blanc.Nitro.Osp.Bridge
 import Blanc.Nitro.Osp.BridgeAxioms
 import Blanc.Nitro.Osp.BridgeCall
+import Blanc.Nitro.Osp.Calls
 import Blanc.Nitro.Osp.Consumer
 import Blanc.Nitro.Osp.Exact
 import Blanc.Nitro.Osp.Getters
 import Blanc.Nitro.Osp.Headline
 import Blanc.Nitro.Osp.Limits
 import Blanc.Nitro.Osp.Native.Axioms
+import Blanc.Nitro.Osp.Native.Frame
 import Blanc.Nitro.Osp.Native.Getters
 import Blanc.Nitro.Osp.Reduction
 import Blanc.Nitro.Osp.Unchanging

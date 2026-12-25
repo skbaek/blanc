@@ -131,15 +131,14 @@ theorem right_edge_is_confirmed
     (readable : BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
-    (gas : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64)
-    (depth : 3 ≤ call.message.context.depthLeft)
+    (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧ 3 ≤ call.message.context.depthLeft)
     {root : Bytes} {siblings : List Bytes}
     (included : inclusionRoot after.hash (step + 1) siblings = root) :
     ∃ output, ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
         call.message (outcome call) output ∧
       inclusionRoot output (step + 1) siblings = root :=
-  ⟨after.hash, proveOneStep_complete asked rule sizes readable noCollision gas depth, included⟩
+  ⟨after.hash, proveOneStep_complete asked rule sizes readable noCollision resources, included⟩
 
 /--
 `createLayerZeroEdge` takes from `getMachineHash` the hash of the machine that a claim starts from,
