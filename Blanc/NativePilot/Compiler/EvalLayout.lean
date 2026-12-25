@@ -27,10 +27,14 @@ def Placed (p : ProgOpt) (code : ByteArray) (i : Nat) (f : FuncOpt) (pc : Nat) :
 /-- A jump target `loc` is pushed at `pc`, and the instruction after the push is at `after`. -/
 def PushedAt (code : ByteArray) (pc loc after : Nat) : Prop :=
   ∃ (bs : Bytes) (short : bs.length ≤ 32),
-    NextOp.At code pc (.push bs short) ∧ bs.toU256.toNat = loc ∧ after = pc + (bs.length + 1)
+    NextOp.At code pc (.push bs short) ∧ bs ≠ [] ∧ bs.toU256.toNat = loc ∧ after = pc + (bs.length + 1)
 
 /-- The instruction at `pc` is the jump operation `j`. -/
 abbrev JumpAt (code : ByteArray) (pc : Nat) (j : JumpOp) : Prop := code.getOp pc = some (.jump j)
+
+/-- A jump may go to `loc`, where a `JUMPDEST` stands. -/
+abbrev TargetAt (code : ByteArray) (loc : Nat) : Prop :=
+  JumpAt code loc .jumpdest ∧ jumpable code loc = true
 
 variable {p : ProgOpt} {bs : Bytes} {code : ByteArray} {i pc : Nat}
 
@@ -58,14 +62,14 @@ private theorem pushes1 {loc : Nat} (small : loc < 256) : Pushes code [0x60, loc
   fun slice free =>
     ⟨⟨[loc.toUInt8], Nat.le_of_ble_eq_true rfl,
       getOp_of_slice_push (bs := [loc.toUInt8]) (Nat.le_of_ble_eq_true rfl)
-        (List.slice_prefix slice), toNat_toU256_push1 small, rfl⟩, noPushBefore_push1 slice free⟩
+        (List.slice_prefix slice), List.cons_ne_nil _ _, toNat_toU256_push1 small, rfl⟩, noPushBefore_push1 slice free⟩
 
 private theorem pushes2 {loc : Nat} (small : loc < 2 ^ 16) :
     Pushes code [0x61, (loc >>> 8).toUInt8, loc.toUInt8] loc :=
   fun slice free =>
     ⟨⟨[(loc >>> 8).toUInt8, loc.toUInt8], Nat.le_of_ble_eq_true rfl,
       getOp_of_slice_push (bs := [(loc >>> 8).toUInt8, loc.toUInt8]) (Nat.le_of_ble_eq_true rfl)
-        (List.slice_prefix slice), toU256_push2_loc' small, rfl⟩, noPushBefore_push2 slice free⟩
+        (List.slice_prefix slice), List.cons_ne_nil _ _, toU256_push2_loc' small, rfl⟩, noPushBefore_push2 slice free⟩
 
 private theorem pushesAddr {loc : Nat} (small : loc < 2 ^ 16) :
     Pushes code (pushAddrBytes loc) loc := by
@@ -81,6 +85,14 @@ private theorem peel {j : JumpOp} {post : Bytes} (slice : List.Slice code.toList
   obtain ⟨free', slice'⟩ := noPushBefore_peel (b := j.toUInt8) (ys := []) slice free rfl
     (Or.inr ⟨JumpOp.toUInt8_not_push j, rfl⟩)
   exact ⟨getOp_of_slice_jump (List.slice_prefix (ys := [j.toUInt8]) slice), free', slice'⟩
+
+private theorem peel_target {loc : Nat} {post : Bytes}
+    (slice : List.Slice code.toList loc (JumpOp.jumpdest.toUInt8 :: post))
+    (free : noPushBefore code loc 32 = true) :
+    TargetAt code loc ∧ noPushBefore code (loc + 1) 32 = true ∧
+      List.Slice code.toList (loc + 1) post :=
+  ⟨⟨(peel slice free).1, jumpable_of_slice_jumpdest (List.slice_prefix (ys := [_]) slice) free⟩,
+    (peel slice free).2⟩
 
 /-- An instruction, and the code after it. -/
 theorem Placed.next {n : NextOp} {f : FuncOpt} (placed : Placed p code i (.next n f) pc) :
@@ -107,12 +119,12 @@ private theorem placed_routine (hprog : p.compile = some bs)
     (hcode : code = ByteArray.mk bs.toArray) {j loc : Nat} {dest : Bool} {r : RoutineOpt}
     (lookup : p.routines[j]? = some r) (header : r.entryDest = true)
     (entry : (solveTable p.routines)[j]? = some (loc, dest)) :
-    JumpAt code loc .jumpdest ∧ Placed p code j r.body (loc + 1) := by
+    TargetAt code loc ∧ Placed p code j r.body (loc + 1) := by
   obtain ⟨loc', body, rest, entry', emit, slice, free, after⟩ :=
     emitRoutines_lookup (emitted hprog) (slice_all hcode) (noPushBefore_zero _ 32) lookup
   cases entry'.symm.trans entry
   simp only [header, ↓reduceIte, List.append_nil] at emit slice after
-  obtain ⟨here, free', slice'⟩ := peel slice free
+  obtain ⟨here, free', slice'⟩ := peel_target slice free
   refine ⟨here, _, body, rest, emit, slice', free', fun _ next lookup' => ?_⟩
   obtain ⟨tab, emit', -⟩ := after next lookup'
   rw [List.length_cons, Nat.add_comm body.length, ← Nat.add_assoc] at emit'
@@ -123,7 +135,7 @@ theorem Placed.call (hprog : p.compile = some bs) (hcode : code = ByteArray.mk b
     {j : Nat} {r : RoutineOpt} (lookup : p.routines[j]? = some r) (header : r.entryDest = true)
     (placed : Placed p code i (.call j) pc) :
     ∃ loc after, PushedAt code pc loc after ∧ JumpAt code after .jump ∧
-      JumpAt code loc .jumpdest ∧ Placed p code j r.body (loc + 1) := by
+      TargetAt code loc ∧ Placed p code j r.body (loc + 1) := by
   obtain ⟨canFall, cp, post, emit, slice, free, -⟩ := placed
   simp only [FuncOpt.emit, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
     Option.some.injEq] at emit
@@ -139,7 +151,7 @@ theorem Placed.jumpIf {j : Nat} {f : FuncOpt} (placed : Placed p code i (.jumpIf
       Placed p code i f (after + 1) ∧
       ∀ {bs : Bytes} {r : RoutineOpt}, p.compile = some bs → code = ByteArray.mk bs.toArray →
         p.routines[j]? = some r → r.entryDest = true →
-        JumpAt code loc .jumpdest ∧ Placed p code j r.body (loc + 1) := by
+        TargetAt code loc ∧ Placed p code j r.body (loc + 1) := by
   obtain ⟨canFall, cp, post, emit, slice, free, after⟩ := placed
   simp only [FuncOpt.emit, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
     Option.some.injEq] at emit
@@ -159,7 +171,7 @@ theorem Placed.jumpIf {j : Nat} {f : FuncOpt} (placed : Placed p code i (.jumpIf
 /-- A local branch: the push, the jump, the code after it, and the target. -/
 theorem Placed.branch {f g : FuncOpt} (placed : Placed p code i (.branch f g) pc) :
     ∃ loc after, PushedAt code pc loc after ∧ JumpAt code after .jumpi ∧
-      Placed p code i f (after + 1) ∧ JumpAt code loc .jumpdest ∧ Placed p code i g (loc + 1) := by
+      Placed p code i f (after + 1) ∧ TargetAt code loc ∧ Placed p code i g (loc + 1) := by
   obtain ⟨canFall, cp, post, emit, slice, free, after⟩ := placed
   -- Both widths of the push have this form.
   suffices ∃ (loc : Nat) (push fbs gbs : Bytes), Pushes code push loc ∧
@@ -173,7 +185,7 @@ theorem Placed.branch {f g : FuncOpt} (placed : Placed p code i (.branch f g) pc
     obtain ⟨here, free'', slice''⟩ := peel slice' free'
     obtain ⟨free3, slice3⟩ := noPushBefore_emitFunc emitf slice'' free''
     rw [← place] at free3 slice3
-    obtain ⟨target, free4, slice4⟩ := peel slice3 free3
+    obtain ⟨target, free4, slice4⟩ := peel_target slice3 free3
     refine ⟨loc, _, pushed, here,
       ⟨false, fbs, _, emitf, slice'', free'', fun no => (Bool.false_ne_true no).elim⟩, target,
       canFall, gbs, post, emitg, slice4, free4, ?_⟩

@@ -70,7 +70,7 @@ private theorem Comes.pushed {loc after : Nat} (here : Comes T ctx out end_ n pc
     (core : a.At W n.start.state) (at_ : PushedAt ctx.code pc loc after) :
     ∃ n' d, d.toNat = loc ∧ Comes T ctx out end_ n' after ∧
       Core.At W { a with stack := d :: a.stack } n'.start.state := by
-  obtain ⟨bs, short, at_, value, rfl⟩ := at_
+  obtain ⟨bs, short, at_, -, value, rfl⟩ := at_
   obtain ⟨n', step, here⟩ := here.next at_
   obtain ⟨_, moves⟩ := Abs.nextOp_run_push step.run
   obtain ⟨m, moves, same⟩ := liftMachine_ok moves
@@ -83,13 +83,13 @@ private theorem Comes.pushed {loc after : Nat} (here : Comes T ctx out end_ n pc
 
 private theorem Comes.jumped {loc after : Nat} (here : Comes T ctx out end_ n pc)
     (core : a.At W n.start.state) (push : PushedAt ctx.code pc loc after)
-    (jump : JumpAt ctx.code after .jump) (target : JumpAt ctx.code loc .jumpdest) :
+    (jump : JumpAt ctx.code after .jump) (target : TargetAt ctx.code loc) :
     ∃ n', Comes T ctx out end_ n' (loc + 1) ∧ a.At W n'.start.state := by
   obtain ⟨n', d, value, here, core⟩ := here.pushed core push
   obtain ⟨r', jumps, n'', same, here⟩ := here.jump_ jump
   obtain ⟨place, -, pop⟩ := jump_run (r := ⟨after, ctx, n'.start.state⟩) core.stack jumps
   rw [place, value] at here
-  exact here.dest (same ▸ core.pop1 rfl pop) target
+  exact here.dest (same ▸ core.pop1 rfl pop) target.1
 
 private theorem Comes.branched {loc after : Nat} {w : U256} (here : Comes T ctx out end_ n pc)
     (core : a.At W n.start.state) (stack : a.stack = w :: S)
@@ -145,7 +145,7 @@ private theorem back_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some b
     obtain ⟨loc, after, push, jump, -, target, placed⟩ := placed.branch
     obtain ⟨n', here, core⟩ := here.branched core stack push jump
     rw [ite_eq_right nonzero] at here
-    obtain ⟨n', here, core⟩ := here.dest core target
+    obtain ⟨n', here, core⟩ := here.dest core target.1
     exact ih placed here core
   | jumpIfZero stack _ _ ih =>
     obtain ⟨loc, after, push, jump, placed, -⟩ := placed.jumpIf
@@ -156,7 +156,7 @@ private theorem back_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some b
     obtain ⟨target, placed⟩ := taken hprog hcode lookup header
     obtain ⟨n', here, core⟩ := here.branched core stack push jump
     rw [ite_eq_right nonzero] at here
-    obtain ⟨n', here, core⟩ := here.dest core target
+    obtain ⟨n', here, core⟩ := here.dest core target.1
     exact ih placed here core
   | call_ lookup header _ _ ih =>
     obtain ⟨loc, after, push, jump, target, placed⟩ := placed.call hprog hcode lookup header
