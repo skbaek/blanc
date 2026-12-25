@@ -1081,6 +1081,43 @@ For a creation consider address collisions and the account installed at settleme
 - [`Blanc/Lift/CreationCollision.lean`](../Blanc/Lift/CreationCollision.lean)
 - [`Blanc/Lift/CreationSettle.lean`](../Blanc/Lift/CreationSettle.lean)
 
+#### C9.14. Say what a program does without gas, and carry it both ways
+
+One evaluation of a tree serves a run read back and a run built forward. The gas is one number, a
+bound that leaves out memory growth, and it matters only forward.
+
+- [`Blanc/Lift/EvalBase.lean`](../Blanc/Lift/EvalBase.lean) defines `Core` (stack, memory,
+  return data), `Act` (a hash or a call made), `Quiet` (an instruction's effect at every gas) and
+  `CallRule` (what is known of the calls, with `SoundIn` for reading back and `Live` for running
+  forward).
+- [`Blanc/Lift/Eval.lean`](../Blanc/Lift/Eval.lean) defines `SFunc.Eval` on lifted trees. Failing ends
+  may be summarised as `stuck` at no cost.
+- [`Blanc/Lift/Quiet.lean`](../Blanc/Lift/Quiet.lean) has one `Quiet` fact per instruction. Take `Quiet.word` for
+  a table row it does not name.
+- [`Blanc/Lift/EvalBack.lean`](../Blanc/Lift/EvalBack.lean) (`SFunc.Eval.back`) and
+  [`Blanc/Lift/SiteIn.lean`](../Blanc/Lift/SiteIn.lean) (`Cert.eval_back`) read a run back: the frame ends as
+  the evaluation says and every listed act is found among `everywhere (tried T.run)`.
+- [`Blanc/Lift/EvalForth.lean`](../Blanc/Lift/EvalForth.lean) (`Cert.eval_forth`) runs a certified program with
+  enough gas. Get its premise `Cert.Runs` from `Cert.runs_of_dests`.
+- [`Blanc/Lift/EvalPlace.lean`](../Blanc/Lift/EvalPlace.lean): to run forward from a premise on the
+  calls of one run `T`, take `Place.visited T` as the `V` of `CallRule.LiveAt V`; otherwise
+  `Place.anywhere`, with `CallRule.Live.at`. `Visited.call` finds a call of `T` in its activity.
+- [`Blanc/Lift/EvalCalls.lean`](../Blanc/Lift/EvalCalls.lean) gives the call rules for SHA-256, MODEXP, point
+  evaluation, a contract with an evaluation of its own (`CallRule.contract`) and one of which only
+  the replies are known (`CallRule.oracle`), all sound for reading back.
+  [`Blanc/Lift/EvalCallsForth.lean`](../Blanc/Lift/EvalCallsForth.lean) answers them forward. A premise on
+  the calls of one run becomes one on the callee by `ServedAt.of_run`. For a certified callee
+  use `Cert.calleeSound` and `Cert.calleeLive`.
+- [`Blanc/Lift/EvalTold.lean`](../Blanc/Lift/EvalTold.lean): `SFunc.EvalAll` is the evaluation that leaves
+  no act out, with `toEval` to the other. By `Cert.eval_told` every hash and call in the activity of
+  a finished frame, at any depth, is one it lists. Call rules must say the same (`CallRule.ToldIn`),
+  which the oracle rule cannot.
+- [`Blanc/Chain/StaticWorld.lean`](../Blanc/Chain/StaticWorld.lean): `WorldKept`, what static code of unknown
+  contracts keeps of the world.
+- [`Blanc/NativePilot/Compiler/Eval.lean`](../Blanc/NativePilot/Compiler/Eval.lean) states the same relation for
+  native programs, `FuncOpt.Eval`. Its header gives the two theorems planned on it.
+- The axiom checks are in [`Blanc/Lift/EvalAxioms.lean`](../Blanc/Lift/EvalAxioms.lean).
+
 ## L — concentrated liquidity
 
 ### L1. Compute the amount on one side of a position
