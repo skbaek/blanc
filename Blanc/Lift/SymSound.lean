@@ -1,0 +1,489 @@
+import Blanc.Lift.SymRun
+
+/-!
+# Symbolic execution is sound
+
+`walk_sound`: to evaluate a tree from a state, evaluate it from every place where the walk stops.
+-/
+
+namespace Blanc.Lift
+
+open Jaune
+
+namespace SFunc.Ends
+
+variable {R : CallRule} {fs : List SFunc} {W : World} {ctx : CallContext} {a b : Core} {f : SFunc}
+  {k c : Nat} {Q : End → Trace → Prop}
+
+theorem mono {Q' : End → Trace → Prop} (ends : SFunc.Ends R fs W ctx a f k Q)
+    (more : ∀ e H, Q e H → Q' e H) : SFunc.Ends R fs W ctx a f k Q' := by
+  obtain ⟨e, c, H, ev, lt, q⟩ := ends
+  exact ⟨e, c, H, ev, lt, more e H q⟩
+
+theorem next {n : NextOp} (quiet : Quiet W ctx a n c b) (rest : SFunc.Ends R fs W ctx b f (k - c) Q) :
+    SFunc.Ends R fs W ctx a (.next n f) k Q := by
+  obtain ⟨e, c', H, ev, lt, q⟩ := rest
+  exact ⟨e, _, H, .next quiet ev, by omega, q⟩
+
+theorem keccak {off size : U256} {S : List U256} (stack : a.stack = off :: size :: S)
+    (quiet : Quiet W ctx a (.plain .keccak256) c b)
+    (rest : SFunc.Ends R fs W ctx b f (k - c)
+      fun e H => Q e (.hash (a.memory.read off.toNat size.toNat).1 :: H)) :
+    SFunc.Ends R fs W ctx a (.next (.plain .keccak256) f) k Q := by
+  obtain ⟨e, c', H, ev, lt, q⟩ := rest
+  exact ⟨e, _, _, .keccak stack quiet ev, by omega, q⟩
+
+end SFunc.Ends
+
+namespace Sym
+
+variable {F : Facts} {ρ : Env} {s t : St} {m : Memory}
+
+/-! ## Memory sizes -/
+
+private theorem ceil_le {n l : Nat} (le : n ≤ l) (words : 32 ∣ l) : 32 * ceilDiv n 32 ≤ l := by
+  obtain ⟨q, rfl⟩ := words
+  simp only [ceilDiv]
+  split <;> omega
+
+theorem size_access {n i k l : Nat} (now : n ≤ l) (more : i + k ≤ l) (words : 32 ∣ l) :
+    memorySizeAfterAccess n i k ≤ l := by
+  simp only [memorySizeAfterAccess]
+  split
+  · exact now
+  · have h1 := ceil_le now words
+    have h2 := ceil_le more words
+    simp only [Nat.max_def]
+    split <;> omega
+
+theorem size_write {m : Memory} {i l : Nat} {bs : Bytes} (now : m.size ≤ l)
+    (more : i + bs.length ≤ l) (words : 32 ∣ l) : (m.write i bs).size ≤ l := by
+  cases bs with
+  | nil => exact now
+  | cons b bs =>
+    simp only [Memory.write]
+    split
+    · split <;> exact now
+    · change ceil32 (i + (b :: bs).length) ≤ l
+      obtain ⟨q, rfl⟩ := words
+      unfold ceil32
+      split <;> omega
+
+/-! ## Addresses -/
+
+/-- A capped address does not wrap around. -/
+theorem address (hold : F.Hold ρ) {x : Exp} {n : Nat} (cap : F.capped depth x.base (x.off + n) = true) :
+    (x.den ρ).toNat = (x.base.den ρ).toNat + x.off ∧
+      (x.base.den ρ).toNat + x.off + n ≤ ρ.limit := by
+  have le := Facts.capped_sound hold cap
+  have small := hold.small
+  refine ⟨?_, by omega⟩
+  rw [Exp.den_base ρ x, U256.toNat_add_toU256_of_lt (by omega)]
+
+theorem Shows.read (shows : Shows ρ s.writes m) (i n : Nat) :
+    (m.read i n).1 = range ρ s.writes i n := by
+  rw [Memory.read_eq_map]
+  apply List.map_congr_left
+  intro k _
+  exact shows.bytes _
+
+theorem Shows.extend {ws : List Wr} (shows : Shows ρ ws m) (hold : F.Hold ρ) {i n : Nat}
+    (inside : i + n ≤ ρ.limit) : Shows ρ ws (m.extend i n) :=
+  ⟨shows.bytes, size_access shows.size inside hold.words⟩
+
+theorem string_sound (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true)
+    (shows : Shows ρ s.writes m) {x str : Exp} {n : Nat} (h : s.string F x n = some str) :
+    str.str ρ = (m.read (x.den ρ).toNat n).1 ∧ (x.den ρ).toNat + n ≤ ρ.limit := by
+  rw [St.string] at h
+  cases cap : F.capped depth x.base (x.off + n) with
+  | false => rw [cap] at h; cases h
+  | true =>
+    rw [cap, Bool.cond_true] at h
+    obtain ⟨at_, inside⟩ := address hold cap
+    rw [at_, shows.read]
+    exact ⟨fetch_sound hold ok h, inside⟩
+
+/-! ## One instruction -/
+
+private theorem limb (a b : UInt64) :
+    ((a <<< 8) ||| (b >>> 56)).toNat = 256 * (a.toNat % 2 ^ 56) + b.toNat / 2 ^ 56 := by
+  have hb := UInt64.toNat_lt b
+  have low : (a <<< 8).toNat = (a.toNat % 2 ^ 56) <<< 8 := by
+    rw [UInt64.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+    change a.toNat * 2 ^ 8 % 2 ^ 64 = _
+    omega
+  have high : (b >>> 56).toNat = b.toNat / 2 ^ 56 := by
+    rw [UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]; rfl
+  rw [UInt64.toNat_or, low, high, ← Nat.shiftLeft_add_eq_or_of_lt (by omega), Nat.shiftLeft_eq]
+  omega
+
+private theorem last (a : UInt64) (b : UInt8) :
+    ((a <<< 8) ||| b.toUInt64).toNat = 256 * (a.toNat % 2 ^ 56) + b.toNat := by
+  have hb := UInt8.toNat_lt b
+  have low : (a <<< 8).toNat = (a.toNat % 2 ^ 56) <<< 8 := by
+    rw [UInt64.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+    change a.toNat * 2 ^ 8 % 2 ^ 64 = _
+    omega
+  rw [UInt64.toNat_or, low, UInt8.toNat_toUInt64, ← Nat.shiftLeft_add_eq_or_of_lt (by omega),
+    Nat.shiftLeft_eq]
+  omega
+
+private theorem limbs (a b c d : UInt64) : U256.toNat ((a, b), (c, d)) =
+    a.toNat * 2 ^ 192 + b.toNat * 2 ^ 128 + c.toNat * 2 ^ 64 + d.toNat := by
+  have hb := UInt64.toNat_lt b
+  have hc := UInt64.toNat_lt c
+  have hd := UInt64.toNat_lt d
+  change (((a.toNat <<< 64) ||| b.toNat) <<< 128) ||| ((c.toNat <<< 64) ||| d.toNat) = _
+  rw [← Nat.shiftLeft_add_eq_or_of_lt hb, ← Nat.shiftLeft_add_eq_or_of_lt hd,
+    ← Nat.shiftLeft_add_eq_or_of_lt (by rw [Nat.shiftLeft_eq]; omega)]
+  simp only [Nat.shiftLeft_eq]
+  omega
+
+private theorem shifted {a b c d n x : Nat}
+    (value : a * 2 ^ 192 + b * 2 ^ 128 + c * 2 ^ 64 + d = n % 2 ^ 256) (hb : b < 2 ^ 64)
+    (hc : c < 2 ^ 64) (hd : d < 2 ^ 64) (hx : x < 2 ^ 8) :
+    (256 * (a % 2 ^ 56) + b / 2 ^ 56) * 2 ^ 192 + (256 * (b % 2 ^ 56) + c / 2 ^ 56) * 2 ^ 128 +
+      (256 * (c % 2 ^ 56) + d / 2 ^ 56) * 2 ^ 64 + (256 * (d % 2 ^ 56) + x) =
+      (256 * n + x) % 2 ^ 256 := by
+  have low : (256 * n + x) % 2 ^ 256 = 256 * (n % 2 ^ 248) + x := by omega
+  have cut : n % 2 ^ 248 = (a % 2 ^ 56) * 2 ^ 192 + b * 2 ^ 128 + c * 2 ^ 64 + d := by
+    have : n % 2 ^ 248 = n % 2 ^ 256 % 2 ^ 248 := by omega
+    rw [this, ← value]
+    omega
+  rw [low, cut]
+  have eb := Nat.div_add_mod b (2 ^ 56)
+  have ec := Nat.div_add_mod c (2 ^ 56)
+  have ed := Nat.div_add_mod d (2 ^ 56)
+  generalize a % 2 ^ 56 = a', b / 2 ^ 56 = b1, b % 2 ^ 56 = b0, c / 2 ^ 56 = c1, c % 2 ^ 56 = c0,
+    d / 2 ^ 56 = d1, d % 2 ^ 56 = d0 at *
+  rw [← eb, ← ec, ← ed]
+  grind
+
+private theorem natOf_go : ∀ (bs : Bytes) (n : Nat) (l3 l2 l1 l0 : UInt64),
+    (⟨⟨l3, l2⟩, ⟨l1, l0⟩⟩ : U256) = n.toU256 →
+      Bytes.toU256.go l3 l2 l1 l0 bs = (natOf bs n).toU256
+  | [], _, _, _, _, _, h => h
+  | b :: bs, n, l3, l2, l1, l0, h => by
+    rw [Bytes.toU256.go, natOf]
+    refine natOf_go bs _ _ _ _ _ (U256.toNat_inj _ _ ?_)
+    have value : l3.toNat * 2 ^ 192 + l2.toNat * 2 ^ 128 + l1.toNat * 2 ^ 64 + l0.toNat =
+        n % 2 ^ 256 := by
+      rw [← limbs, ← Nat.lowBits_eq, ← U256.toNat_toU256]
+      exact congrArg U256.toNat h
+    rw [U256.toNat_toU256, Nat.lowBits_eq, limbs, limb, limb, limb, last]
+    exact shifted value (UInt64.toNat_lt l2) (UInt64.toNat_lt l1) (UInt64.toNat_lt l0)
+      (UInt8.toNat_lt b)
+
+theorem natOf_eq (bs : Bytes) : (natOf bs 0).toU256 = bs.toU256 :=
+  (natOf_go bs 0 0 0 0 0 rfl).symm
+
+private theorem swap_map (ρ : Env) {S T : List Exp} {i : Nat}
+    (h : Jaune.List.swap S i = some T) :
+    Jaune.List.swap (S.map (Exp.den ρ) ++ ρ.tail) i = some (T.map (Exp.den ρ) ++ ρ.tail) := by
+  cases S with
+  | nil => cases h
+  | cons x S =>
+    simp only [Jaune.List.swap, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+    obtain ⟨y, at_, rfl⟩ := h
+    have lt : i < S.length := (List.getElem?_eq_some_iff.mp at_).1
+    simp only [Jaune.List.swap, List.map_cons, List.cons_append, Option.bind_eq_bind]
+    rw [List.getElem?_append_left (by rw [List.length_map]; exact lt), List.getElem?_map, at_,
+      Option.map_some, Option.bind_some, List.set_append_left _ _ (by rw [List.length_map]; exact lt),
+      List.map_set]
+
+/-- What a step means: an instruction that neither calls nor reads the gas, with what it hashes. -/
+structure Steps (ρ : Env) (W : World) (n : NextOp) (s t : St) (m : Memory) : Prop where
+  run : ∃ m' c, Shows ρ t.writes m' ∧ t.cost = s.cost + c ∧
+    Quiet W ρ.ctx (s.core ρ m) n c (t.core ρ m') ∧
+    ((t.hashed = s.hashed) ∨ ∃ off size S str, n = .plain .keccak256 ∧
+      (s.core ρ m).stack = off :: size :: S ∧ t.hashed = s.hashed ++ [str] ∧
+      str.str ρ = (m.read off.toNat size.toNat).1)
+  ok : ∀ w ∈ t.writes, w.ok = true
+
+private theorem length_core (ρ : Env) (S : List Exp) :
+    (S.map (Exp.den ρ) ++ ρ.tail).length = S.length + ρ.tail.length := by
+  rw [List.length_append, List.length_map]
+
+theorem put_room (hold : F.Hold ρ) {x : Exp} {S : List Exp} {c : Nat} (h : s.put F x S c = some t) :
+    (S.map (Exp.den ρ) ++ ρ.tail).length < 1024 ∧
+      t = { s with stack := x :: S, cost := s.cost + c } := by
+  rw [St.put] at h
+  cases lt : Nat.blt S.length F.room with
+  | false => rw [lt] at h; cases h
+  | true =>
+    rw [lt, Bool.cond_true, Option.some.injEq] at h
+    rw [Nat.blt_eq] at lt
+    have := hold.room
+    exact ⟨by rw [length_core]; omega, h.symm⟩
+
+/-- An instruction that pushes `x` and leaves memory alone. -/
+private theorem put_steps (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true)
+    (shows : Shows ρ s.writes m) {W : World} {n : NextOp} {x : Exp} {S : List Exp} {c : Nat}
+    (h : s.put F x S c = some t)
+    (quiet : (S.map (Exp.den ρ) ++ ρ.tail).length < 1024 → Quiet W ρ.ctx (s.core ρ m) n c
+      ⟨x.den ρ :: (S.map (Exp.den ρ) ++ ρ.tail), m, ρ.returnData⟩) : Steps ρ W n s t m := by
+  obtain ⟨room, rfl⟩ := put_room hold h
+  exact ⟨⟨m, c, shows, rfl, quiet room, .inl rfl⟩, ok⟩
+
+private theorem binOf_quiet {op : PlainOp} {o : Bin} {c : Nat} (h : binOf op = some (o, c))
+    {W : World} {ctx : CallContext} {a : Core} {x y : U256} {S : List U256}
+    (stack : a.stack = x :: y :: S) (room : S.length < 1024) :
+    Quiet W ctx a (.plain op) c { a with stack := o.den x y :: S } := by
+  cases op <;> simp only [binOf, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;>
+    obtain ⟨rfl, rfl⟩ := h <;> exact Quiet.binary (av := fun _ => true) rfl rfl stack room
+
+private theorem shiftOf_quiet {op : PlainOp} {o : Bin} (h : shiftOf op = some o)
+    {W : World} {ctx : CallContext} (on : ctx.block.rules.opcodes.shifts = true) {a : Core}
+    {x y : U256} {S : List U256} (stack : a.stack = x :: y :: S) (room : S.length < 1024) :
+    Quiet W ctx a (.plain op) 3 { a with stack := o.den x y :: S } := by
+  cases op <;> simp only [shiftOf, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
+    exact Quiet.binary (av := OpcodeRules.shifts) rfl on stack room
+
+private theorem readOf_quiet {op : PlainOp} {x : Exp} (h : readOf op = some x) {W : World}
+    {S : List U256} (room : S.length < 1024) :
+    Quiet W ρ.ctx ⟨S, m, ρ.returnData⟩ (.plain op) 2 ⟨x.den ρ :: S, m, ρ.returnData⟩ := by
+  cases op <;> simp only [readOf, Option.some.injEq, reduceCtorEq] at h <;> subst h
+  · exact Quiet.address room
+  · exact Quiet.callvalue room
+  · exact Quiet.calldatasize room
+  · exact Quiet.returndatasize room
+
+theorem stepPlain_sound (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true)
+    (shows : Shows ρ s.writes m) (W : World) {op : PlainOp} (h : stepPlain F op s = some t) :
+    Steps ρ W (.plain op) s t m := by
+  rw [stepPlain] at h
+  split at h
+  · rename_i o c is
+    split at h
+    · rename_i x y S stack
+      refine put_steps hold ok shows h fun room => ?_
+      rw [Exp.den_op]
+      exact binOf_quiet is (by rw [St.core, stack]; rfl) room
+    · cases h
+  · split at h
+    · rename_i o is
+      split at h
+      · rename_i x y S stack
+        cases on : F.shifts with
+        | false => rw [on] at h; cases h
+        | true =>
+          rw [on, Bool.cond_true] at h
+          refine put_steps hold ok shows h fun room => ?_
+          rw [Exp.den_op]
+          exact shiftOf_quiet is (hold.shifts on) (by rw [St.core, stack]; rfl) room
+      · cases h
+    · split at h
+      · rename_i x is
+        exact put_steps hold ok shows h fun room => readOf_quiet is room
+      · cases h
+
+theorem step_sound (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true)
+    (shows : Shows ρ s.writes m) (W : World) {n : NextOp} (h : step F n s = some t) :
+    Steps ρ W n s t m := by
+  unfold step at h
+  split at h
+  · cases on : F.push0 with
+    | false => rw [on] at h; cases h
+    | true =>
+      rw [on, Bool.cond_true] at h
+      exact put_steps hold ok shows h fun room => Quiet.push0 (hold.push0 on) room
+  · refine put_steps hold ok shows h fun room => ?_
+    rw [Exp.den, natOf_eq]
+    exact Quiet.push (List.cons_ne_nil _ _) room
+  · split at h
+    · rename_i S stack
+      cases lt : Nat.blt S.length F.room with
+      | false => rw [lt] at h; cases h
+      | true =>
+        rw [lt, Bool.cond_true, Option.some.injEq] at h
+        rw [Nat.blt_eq] at lt
+        subst h
+        have := hold.room
+        exact ⟨⟨m, 2, shows, rfl, Quiet.pop (by rw [St.core, stack]; rfl)
+          (by rw [length_core]; change S.length + _ < 1024; omega), .inl rfl⟩, ok⟩
+    · cases h
+  · split at h
+    · rename_i x at_
+      refine put_steps hold ok shows h fun room => Quiet.dup ?_ room
+      have lt := (List.getElem?_eq_some_iff.mp at_).1
+      change (s.stack.map (Exp.den ρ) ++ ρ.tail)[_]? = _
+      rw [List.getElem?_append_left (by rw [List.length_map]; exact lt), List.getElem?_map, at_]
+      rfl
+    · cases h
+  · split at h
+    · rename_i S swapped
+      cases h
+      exact ⟨⟨m, 3, shows, rfl, Quiet.swap (swap_map ρ swapped), .inl rfl⟩, ok⟩
+    · cases h
+  · split at h
+    · rename_i x S stack
+      refine put_steps hold ok shows h fun room => ?_
+      rw [Exp.den_isz]
+      exact Quiet.unary (av := fun _ => true) (f := (U256.eqCheck · 0)) rfl rfl
+        (by rw [St.core, stack]; rfl) room
+    · cases h
+  · split at h
+    · rename_i x S stack
+      refine put_steps hold ok shows h fun room => ?_
+      rw [Exp.den_inv]
+      exact Quiet.unary (av := fun _ => true) (f := (~~~ ·)) rfl rfl
+        (by rw [St.core, stack]; rfl) room
+    · cases h
+  · split at h
+    · rename_i x S stack
+      split at h
+      · rename_i v read
+        obtain ⟨same, inside⟩ := string_sound hold ok shows read
+        obtain ⟨room, rfl⟩ := put_room hold h
+        refine ⟨⟨m.extend (x.den ρ).toNat 32, 3, shows.extend hold inside, rfl, ?_, .inl rfl⟩, ok⟩
+        have quiet := Quiet.mload (W := W) (ctx := ρ.ctx) (a := s.core ρ m) (i := x.den ρ)
+          (by rw [St.core, stack]; rfl) room
+        have den : v.joinS.den ρ = Bytes.toU256 (m.read (x.den ρ).toNat 32).1 := by
+          rw [Exp.den_joinS, same]
+        simp only [St.core, List.map_cons, den]
+        exact quiet
+      · cases h
+    · cases h
+  · split at h
+    · rename_i x v S stack
+      rw [St.store] at h
+      cases cap : F.capped depth x.base (x.off + 32) with
+      | false => rw [cap] at h; cases h
+      | true =>
+        rw [cap, Bool.cond_true, Option.some.injEq] at h
+        subst h
+        obtain ⟨at_, inside⟩ := address hold cap
+        have word : ((Exp.seg v 0 32 .nil).str ρ) = (v.den ρ).toBytes := by
+          rw [Exp.str_seg, Exp.str_nil, List.append_nil, List.drop_zero,
+            List.take_of_length_le (Nat.le_refl 32)]
+        refine ⟨⟨m.write (x.den ρ).toNat (v.den ρ).toBytes, 3, ⟨?_, ?_⟩, rfl, ?_, .inl rfl⟩, ?_⟩
+        · intro j
+          rw [Memory.byteAt_write, overlay, word, at_, U256.length_toBytes, shows.bytes]
+        · exact size_write shows.size (by rw [at_, U256.length_toBytes]; exact inside) hold.words
+        · exact Quiet.mstore (by rw [St.core, stack]; rfl)
+        · intro w member
+          rcases List.mem_cons.mp member with rfl | member
+          · rfl
+          · exact ok w member
+    · cases h
+  · split at h
+    · rename_i x n S stack
+      rw [St.hash] at h
+      split at h
+      · rename_i str read
+        obtain ⟨same, inside⟩ := string_sound hold ok shows read
+        obtain ⟨room, rfl⟩ := put_room hold h
+        have len : n % wordSize = (n.toU256).toNat := by
+          rw [U256.toNat_toU256, Nat.lowBits_eq]; rfl
+        rw [len] at same inside ⊢
+        refine ⟨⟨m.extend (x.den ρ).toNat n.toU256.toNat, _, shows.extend hold inside, rfl, ?_,
+          .inr ⟨x.den ρ, n.toU256, _, str, rfl, by rw [St.core, stack]; rfl, rfl, same⟩⟩, ok⟩
+        have quiet := Quiet.keccak256 (W := W) (ctx := ρ.ctx) (a := s.core ρ m) (off := x.den ρ)
+          (size := n.toU256) (by rw [St.core, stack]; rfl) room
+        have den : (Exp.keccak str).den ρ = (m.read (x.den ρ).toNat n.toU256.toNat).1.keccak := by
+          rw [Exp.den, same]
+        simp only [St.core, List.map_cons, den]
+        exact quiet
+      · cases h
+    · cases h
+  · split at h
+    · rename_i x S stack
+      exact put_steps hold ok shows h fun room =>
+        Quiet.calldataload (by rw [St.core, stack]; rfl) room
+    · cases h
+  · exact stepPlain_sound hold ok shows W h
+  · cases h
+
+/-! ## The walk -/
+
+private theorem traceOf_append (ρ : Env) (hs : List Exp) (x : Exp) :
+    traceOf ρ (hs ++ [x]) = traceOf ρ hs ++ [.hash (x.str ρ)] := by
+  induction hs with
+  | nil => rfl
+  | cons h hs ih => rw [List.cons_append, traceOf, traceOf, ih, List.cons_append]
+
+/-- **The walk is sound.** The code ends as `Q` wants if it does from every place the walk
+stopped at. -/
+theorem walk_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : World} {k : Nat}
+    {Q : End → Trace → Prop} {f : SFunc} : ∀ {s : St} {m : Memory},
+    (∀ w ∈ s.writes, w.ok = true) → Shows ρ s.writes m → (walk F f s).Goals R fs W ρ k Q →
+      SFunc.Ends R fs W ρ.ctx (s.core ρ m) f (k - s.cost) fun e H => Q e (traceOf ρ s.hashed ++ H) := by
+  have fork : ∀ {c : Exp} {x y : Out}, (branchOn c x y).Goals R fs W ρ k Q →
+      (c.den ρ = 0 → x.Goals R fs W ρ k Q) ∧ (c.den ρ ≠ 0 → y.Goals R fs W ρ k Q) := by
+    intro c x y goals
+    rw [branchOn] at goals
+    split at goals
+    · rename_i known
+      refine ⟨fun _ => goals, fun no => (no ?_).elim⟩
+      exact (Exp.known_sound ρ known).mp rfl
+    · rename_i known
+      exact ⟨fun zero => (Bool.false_ne_true ((Exp.known_sound ρ known).mpr zero)).elim,
+        fun _ => goals⟩
+    · exact ⟨fun h => goals.1 ((c.cond ρ).2.mpr h), fun h => goals.2 ((c.cond ρ).1.mpr h)⟩
+  induction f with
+  | next n f ih =>
+    intro s m ok shows goals
+    rw [walk] at goals
+    split at goals
+    · rename_i t is
+      obtain ⟨⟨m', c, shows', cost, quiet, hashed⟩, ok'⟩ := step_sound hold ok shows W is
+      have rest := ih ok' shows' goals
+      rw [cost, ← Nat.sub_sub] at rest
+      rcases hashed with same | ⟨off, size, S, str, rfl, stack, more, bytes⟩
+      · rw [same] at rest
+        exact .next quiet rest
+      · refine .keccak stack quiet (rest.mono fun e H q => ?_)
+        rw [more, traceOf_append, List.append_assoc, bytes] at q
+        exact q
+    · exact goals m shows
+  | dest f ih =>
+    intro s m ok shows goals
+    obtain ⟨e, c, H, ev, lt, q⟩ := ih (s := { s with cost := s.cost + 1 }) ok shows goals
+    exact ⟨e, _, H, .dest ev, by change c < k - (s.cost + 1) at lt; omega, q⟩
+  | branch f g ihf ihg =>
+    intro s m ok shows goals
+    rw [walk] at goals
+    split at goals
+    · rename_i d c S stack
+      have at_ : (s.core ρ m).stack = d.den ρ :: c.den ρ :: (S.map (Exp.den ρ) ++ ρ.tail) := by
+        rw [St.core, stack]; rfl
+      obtain ⟨zero, succ⟩ := fork goals
+      by_cases h : c.den ρ = 0
+      · obtain ⟨e, c', H, ev, lt, q⟩ :=
+          ihf (s := { s with stack := S, cost := s.cost + 10 }) ok shows (zero h)
+        exact ⟨e, _, H, .zero (h ▸ at_) ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
+      · obtain ⟨e, c', H, ev, lt, q⟩ :=
+          ihg (s := { s with stack := S, cost := s.cost + 10 }) ok shows (succ h)
+        exact ⟨e, _, H, .succ h at_ ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
+    · exact goals m shows
+  | branchTo f i ihf =>
+    intro s m ok shows goals
+    rw [walk] at goals
+    split at goals
+    · rename_i d c S stack
+      have at_ : (s.core ρ m).stack = d.den ρ :: c.den ρ :: (S.map (Exp.den ρ) ++ ρ.tail) := by
+        rw [St.core, stack]; rfl
+      obtain ⟨zero, succ⟩ := fork goals
+      by_cases h : c.den ρ = 0
+      · obtain ⟨e, c', H, ev, lt, q⟩ :=
+          ihf (s := { s with stack := S, cost := s.cost + 10 }) ok shows (zero h)
+        exact ⟨e, _, H, .toZero (h ▸ at_) ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
+      · obtain ⟨g, look, e, c', H, ev, lt, q⟩ := succ h m shows
+        exact ⟨e, _, H, .toSucc h look at_ ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
+    · exact goals m shows
+  | jump i =>
+    intro s m ok shows goals
+    rw [walk] at goals
+    split at goals
+    · rename_i d S stack
+      obtain ⟨g, look, e, c', H, ev, lt, q⟩ := goals m shows
+      have at_ : (s.core ρ m).stack = d.den ρ :: (S.map (Exp.den ρ) ++ ρ.tail) := by
+        rw [St.core, stack]; rfl
+      exact ⟨e, _, H, .jump look at_ ev, by change c' < k - (s.cost + 8) at lt; omega, q⟩
+    · exact goals m shows
+  | _ => intro s m _ shows goals; exact goals m shows
+
+end Sym
+
+end Blanc.Lift
