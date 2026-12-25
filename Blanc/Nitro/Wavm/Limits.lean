@@ -29,4 +29,13 @@ structure Module.WithinLimits (module : Module) : Prop where
   /-- The number of functions, and of instructions in each. -/
   functions : module.functions.length < 2 ^ 32 ∧ ∀ code ∈ module.functions, code.length < 2 ^ 32
 
+/--
+Every module is within the limits, and there are no more modules than 32 bits can number.
+-/
+def Machine.WithinLimits : Machine → Prop
+  | .running state =>
+    state.modules.length ≤ 2 ^ 32 ∧ ∀ module ∈ state.modules, module.WithinLimits
+  -- A machine that has stopped has no modules.
+  | .finished _ | .errored _ => True
+
 end Blanc.Nitro
