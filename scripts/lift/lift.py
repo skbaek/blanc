@@ -40,6 +40,11 @@ which `checkNode` does not check (`AVal.jumps?`); off by default.
 eight folds and `--decide-jumpi`, keeps the constant zero at entries and joins, and follows
 `DUP1; ISZERO; PUSH t; JUMPI` with the copied word known to be zero on the taken side and
 nonzero on the fallthrough, as `nextFrames` in `Blanc/Lift/Check.lean` lets the checker do.  solc's legacy `try`/`catch` needs it; off by default.
+`--split-control` (registry option `"split_control": true`, regular mode) keeps control states with
+different jump destinations apart: a join whose incoming frames hold different destinations at one
+position is not merged, and a revisit of a pc under other destinations is not a loop.  Code that
+jumps through a solc internal function pointer needs it, with `fold` (the pointer is masked with
+0xffffffff before the JUMP); off by default.
 `--fold-div-or` (registry option `"fold_div_or": true`, requiring `"fold": true`)
 also folds unsigned DIV (including a zero divisor) and bitwise OR.  This separate
 opt-in preserves the historical eight-operation fold path for existing rows.
@@ -355,7 +360,7 @@ def run_registry(args: argparse.Namespace) -> int:
         for row in rows:
             ident = row["id"]
             opts = row.get("options", {})
-            not_bool = [o for o in ("fold_div_or", "zero_tests") if not isinstance(opts.get(o, False), bool)]
+            not_bool = [o for o in ("fold_div_or", "zero_tests", "split_control") if not isinstance(opts.get(o, False), bool)]
             if not_bool:
                 print(f"FAIL {ident}: {not_bool[0]} registry option must be a boolean")
                 failures += 1
@@ -423,6 +428,8 @@ def run_registry(args: argparse.Namespace) -> int:
                 argv.append("--decide-jumpi")
             if opts.get("zero_tests") is True:
                 argv.append("--zero-tests")
+            if opts.get("split_control") is True:
+                argv.append("--split-control")
             if opts.get("qualified_refs") is True:
                 argv.append("--qualified-refs")
             if "memret" in opts:
@@ -642,6 +649,9 @@ parser.add_argument("--decide-jumpi", action="store_true",
 parser.add_argument("--zero-tests", action="store_true",
                     help="the taken side of DUP1; ISZERO; PUSH t; JUMPI knows the copied word is zero "
                          "(legacy solc try/catch; implies --fold and --decide-jumpi)")
+parser.add_argument("--split-control", action="store_true",
+                    help="regular mode: keep control states with different jump destinations apart, at joins and "
+                         "in the loop test (solc internal function pointers; registry option split_control)")
 parser.add_argument("--pc", action="store_true", default=True,
                     help="accepted for older commands: PC is always lifted, as SFunc.pcAt")
 parser.add_argument("--fold", action="store_true",
@@ -678,6 +688,8 @@ if args.zero_tests:
         parser.error("--zero-tests is supported only in regular mode (--memret off)")
     args.fold = True
     args.decide_jumpi = True
+if args.split_control and args.memret != "off":
+    parser.error("--split-control is supported only in regular mode (--memret off)")
 if args.fold_div_or and not args.fold:
     parser.error("--fold-div-or needs --fold")
 error = code_reference_error(args.code_import, args.code_ref)
@@ -698,7 +710,8 @@ CONST_MEM = MEMRET and args.const_mem
 if CONST_MEM:
     args.fold = True   # exactly foldConst's eight ops (Blanc/Lift/Check.lean)
 ENTRY_CAP = args.entry_cap
-JOIN_EXEMPT = args.memret == "inline" and not args.no_callee_join_exempt
+SPLIT_CONTROL = args.split_control
+JOIN_EXEMPT = SPLIT_CONTROL or (args.memret == "inline" and not args.no_callee_join_exempt)
 FRAME_LOOPS = CONST_MEM and args.frame_loops
 # --mem-calls: mirror absMem's GAS and constant-window STATICCALL arms (off: the producer forgets
 # memory there, a coarser map the checker still accepts).
@@ -1057,12 +1070,22 @@ callee_memo: Dict[Tuple[int, Tuple[Tuple[Any, ...], ...]], Tuple[bool, Optional[
 
 explore_budget = [400000]
 
-def on_path(pc, path, height=None):
+def same_control(pc, st, path):
+    """--split-control: `pc` is on `path` under the same stack height, jump destinations and return tag as `st`."""
+    control = generalize_frame(st)
+    return any(p == pc and generalize_frame(q) == control for (p, q, *_r) in path)
+
+
+def on_path(pc, path, st):
     """Canonical: a back edge is any revisit of a pc on the path.  PROBE (--const-mem): a pc may
     recur with distinct constant states up to --entry-cap times (bounded unrolling).
     --frame-loops: only revisits at the same stack height `height` count toward the cap; a
-    stack-height-changing revisit unrolls, up to FRAME_UNROLL_MAX visits of the pc."""
-    if FRAME_LOOPS and height is not None:
+    stack-height-changing revisit unrolls, up to FRAME_UNROLL_MAX visits of the pc.
+    --split-control: a revisit under other jump destinations is not a back edge."""
+    height = len(st)
+    if SPLIT_CONTROL:
+        return same_control(pc, st, path)
+    if FRAME_LOOPS:
         # callee exploration only: constant loop counters run to their decided exit
         same = sum(1 for (p, st, *_r) in path if p == pc and len(st) == height)
         return same >= CALLEE_LOOP_CAP or sum(1 for (p, *_r) in path if p == pc) >= CALLEE_LOOP_CAP + FRAME_UNROLL_MAX
@@ -1070,18 +1093,25 @@ def on_path(pc, path, height=None):
     return n >= (ENTRY_CAP if CONST_MEM else 1)
 
 
-def is_back_tree(tgt, height, path):
+def is_back_tree(tgt, st, path):
     """build_tree: the jump to `tgt` closes a loop (canonical: `tgt` is on the path).
-    --frame-loops: `tgt` is on the path at the same stack height, or visited FRAME_UNROLL_MAX times."""
+    --frame-loops: `tgt` is on the path at the same stack height, or visited FRAME_UNROLL_MAX times.
+    --split-control: `tgt` is on the path under the same jump destinations."""
+    height = len(st)
+    if SPLIT_CONTROL:
+        return same_control(tgt, st, path)
     if FRAME_LOOPS:
         return (any(p == tgt and len(st) == height for (p, st, *_r) in path)
                 or sum(1 for (p, *_r) in path if p == tgt) >= FRAME_UNROLL_MAX)
     return any(p == tgt for (p, *_r) in path)
 
 
-def in_pre_path(tgt, height, path):
-    """Pre-pass: the jump to `tgt` closes a loop.  The path holds pcs (canonical) or
-    (pc, stack height) pairs (--frame-loops)."""
+def in_pre_path(tgt, st, path):
+    """Pre-pass: the jump to `tgt` closes a loop.  The path holds pcs (canonical),
+    (pc, stack height) pairs (--frame-loops) or (pc, control frame) pairs (--split-control)."""
+    height = len(st)
+    if SPLIT_CONTROL:
+        return (tgt, generalize_frame(st)) in path
     if FRAME_LOOPS:
         return (tgt, height) in path or sum(1 for (p, _h) in path if p == tgt) >= FRAME_UNROLL_MAX
     return tgt in path
@@ -1128,7 +1158,7 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
                     if decided is False:
                         explore(cur_pc + 1, rem, new_path, cur_mem)
                     elif tgt[0] == 'const':
-                        if not on_path(tgt[1], new_path, len(rem)):
+                        if not on_path(tgt[1], new_path, rem):
                             explore(tgt[1], rem, new_path, cur_mem)
                     else:
                         failed = True
@@ -1136,7 +1166,7 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
                 fall_rem, taken_rem = jumpi_frames(cur_pc, rem)
                 explore(cur_pc + 1, fall_rem, new_path, cur_mem)
                 if tgt[0] == 'const':
-                    if not on_path(tgt[1], new_path, len(rem)):
+                    if not on_path(tgt[1], new_path, rem):
                         explore(tgt[1], taken_rem, new_path, cur_mem)
                 else:
                     failed = True
@@ -1151,7 +1181,7 @@ def check_callee(t: int, callee_frame: Tuple[Tuple[Any, ...], ...]) -> Tuple[boo
                     returns.add(len(rem))
                     return
                 elif tgt[0] == 'const':
-                    if on_path(tgt[1], new_path, len(rem)):
+                    if on_path(tgt[1], new_path, rem):
                         return # Loop back-edge encountered in callee, cycle terminates
                     sub_call = None
                     for i, v in enumerate(rem):
@@ -1363,7 +1393,11 @@ while func_queue:
         while True:
             if pc not in inst_map:
                 return
-            path = path | {(pc, len(st)) if FRAME_LOOPS else pc}
+            if SPLIT_CONTROL:
+                if pc in jumpdests:
+                    path = path | {(pc, generalize_frame(st))}
+            else:
+                path = path | {(pc, len(st)) if FRAME_LOOPS else pc}
             op, sz, d = inst_map[pc]
             if op in (0x00, 0xf3, 0xfd, 0xff):
                 return
@@ -1400,7 +1434,7 @@ while func_queue:
                         target_pc = tgt[1]
                         if target_pc in jumpdests:
                             pre_incoming_edges.setdefault(target_pc, []).append((pc, 'jump', (list(rem), mem)))
-                            if in_pre_path(target_pc, len(rem), path):
+                            if in_pre_path(target_pc, rem, path):
                                 pre_back_edges.add((pc, target_pc))
                             else:
                                 explore_func(target_pc, rem, path, mem)
@@ -1416,7 +1450,7 @@ while func_queue:
                 # --frame-loops: a constant condition decides the JUMPI here as build_tree does,
                 # so a frame loop's exit is explored once, at its real stack height; a decided
                 # jump that closes a loop still explores the fall-through (the loop's exit)
-                closes = tgt[0] == 'const' and in_pre_path(tgt[1], len(rem), path)
+                closes = tgt[0] == 'const' and in_pre_path(tgt[1], rem, path)
                 decided = jumps(cond) if FRAME_LOOPS or args.zero_tests else None
                 live_fall = decided is not True or closes
                 live_taken = decided is not False
@@ -1429,7 +1463,7 @@ while func_queue:
                     target_pc = tgt[1]
                     if target_pc in jumpdests:
                         pre_incoming_edges.setdefault(target_pc, []).append((pc, 'jumpi_taken', (list(taken_rem), mem)))
-                        if in_pre_path(target_pc, len(rem), path):
+                        if in_pre_path(target_pc, rem, path):
                             pre_back_edges.add((pc, target_pc))
                         else:
                             explore_func(target_pc, taken_rem, path, mem)
@@ -1538,7 +1572,7 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
                 return ('jumpiF', fall, cur_pc)
             if tgt[0] != 'const':
                 raise RuntimeError(f"Non-const decided JUMPI target {tgt} at 0x{cur_pc:04x}")
-            if is_back_tree(tgt[1], len(rem), new_path) or ((cur_pc, tgt[1]) in pre_back_edges):
+            if is_back_tree(tgt[1], rem, new_path) or ((cur_pc, tgt[1]) in pre_back_edges):
                 k = get_or_create_entry(tgt[1], gf(rem), cur_rets, role="loop", emem=gm(M))
                 back_edges.append({"kind": "jumpiTo", "pc": cur_pc, "target_entry": k, "target_pc": tgt[1],
                                    "target_frame": entries[k][1], "caller_entry": entry_idx})
@@ -1561,7 +1595,7 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
                 return ('undefined', cur_pc + 1)
             return build_tree(cur_pc + 1, fall_rem, cur_rets, new_path, entry_idx, M)
         if tgt[0] == 'const' and not decided_false:
-            if is_back_tree(tgt[1], len(rem), new_path) or ((cur_pc, tgt[1]) in pre_back_edges):
+            if is_back_tree(tgt[1], rem, new_path) or ((cur_pc, tgt[1]) in pre_back_edges):
                 k = get_or_create_entry(tgt[1], gf(taken_rem), cur_rets, role="loop", emem=gm(M))
                 back_edges.append({
                     "kind": "branchTo",
@@ -1613,7 +1647,7 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
             jsite(cur_pc, "ret")
             return ('ret', cur_pc)
         elif tgt[0] == 'const':
-            is_back = is_back_tree(tgt[1], len(rem), new_path) or ((cur_pc, tgt[1]) in pre_back_edges)
+            is_back = is_back_tree(tgt[1], rem, new_path) or ((cur_pc, tgt[1]) in pre_back_edges)
             call_info = None
             if not is_back:
                 for i, v in enumerate(rem):

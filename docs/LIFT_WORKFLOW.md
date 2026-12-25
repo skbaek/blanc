@@ -65,6 +65,12 @@ All are off by default, so every row that omits them regenerates byte-identicall
   frame cannot say that a word is nonzero, so that fact ends at a join; another constant that must survive a join needs
   `retain_constants`. The free-pointer analysis (`Blanc/Lift/FreePtr.lean`) does not follow zero tests, so it can refuse
   a certificate that `Cert.check` accepts.
+- `split_control` (`--split-control`, regular mode; needs `fold`): keeps control states with different jump destinations
+  apart. A join whose incoming frames hold different destinations at one position is not merged, so the code after it is
+  lifted once per destination, and a revisit of a pc under other destinations is not taken for a loop. solc's internal
+  function pointers need it: `impl = f` on several branches, then `impl(...)`, which masks the pointer with `0xffffffff`
+  (folded by `fold`) and jumps. Each value of the pointer becomes a `callNext` of its function. In use: the four Nitro
+  one-step provers.
 - `max_run` (`--max-run N`): name the rest of a straight-line `.next` run after N nodes; a long run of unoptimised code
   otherwise exceeds the elaborator's recursion depth (USDC V1 rows use 128).
 - `join_entries: false` (`--no-join-entries`) and `wrapper_order: "fall-first"`: solc-w3 exploration switches, kept
@@ -132,6 +138,10 @@ boundary and carries no general performance guarantee.
 
 `check.path`/`check.header` name the generated `Check.lean`. Options of the generated checker:
 
+- `batch_nodes: N`: the form in use since the kernel rebase. Each entry is one decision on the trie-reading `checkNodeD`,
+  and the entries are grouped in order into `CheckBatch<i>.lean` modules of at most N checked nodes (join references
+  expanded), beside `CheckTrie.lean`. The current rows use 4000. The producer refuses `ranges`, `parts`, `split_nodes`,
+  `literal_tries`, generated `jumps` and the memory-tracking Check described below: they are not rebased.
 - `split_nodes: N`: decide an entry above N nodes block by block (at unknown-condition branches). The producer's piece size
   is `CHECK_SPLIT_NODE_BUDGET` = 1000 nodes, the size a `decide +kernel` peaks under about 4 GiB at.
 - `parts: N` (N ≥ 2): split into `CheckTries`, `CheckPart0..N-1` and an assembling `Check`.
@@ -206,6 +216,9 @@ or a `Code.lean`; change the row or the producer and regenerate.
 
 `python3 -B scripts/lift/test-zero-tests.py` runs the controls of `zero_tests` on a 22-byte program that lifts only with
 it (no Lean); `Blanc/Lift/LiftControls.lean` checks that program's certificate.
+
+`python3 -B scripts/lift/test-split-control.py` runs the controls of `split_control` on two small programs, a call
+through a pointer and a block shared under two continuations (no Lean).
 
 python3 -B scripts/lift/test-retain-constants.py exercises real regular-mode
 output, omitted/empty default identity, numeric/schema and mode refusals,

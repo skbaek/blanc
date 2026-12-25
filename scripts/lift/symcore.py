@@ -359,7 +359,7 @@ def load_cert(row: Dict[str, Any]):
     and return (entries, trees, effects, lean_reg, step_inst)."""
     hex_file = ROOT / row["input"]["hex"]
     opts = row.get("options", {})
-    for option in ("fold_div_or", "zero_tests"):
+    for option in ("fold_div_or", "zero_tests", "split_control"):
         if not isinstance(opts.get(option, False), bool):
             raise Reject(f"{option} registry option must be a boolean")
     if opts.get("fold_div_or") is True and not (opts.get("fold") is True or opts.get("zero_tests") is True):
@@ -390,6 +390,8 @@ def load_cert(row: Dict[str, Any]):
             argv.append("--decide-jumpi")
         if opts.get("zero_tests") is True:
             argv.append("--zero-tests")
+        if opts.get("split_control") is True:
+            argv.append("--split-control")
         for option in ("code_import", "code_ref"):
             if opts.get(option) is not None:
                 argv += ["--" + option.replace("_", "-"), opts[option]]

@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-452 shared modules, 445 with a module summary.
+453 shared modules, 446 with a module summary.
 
 ## `Blanc/`
 
@@ -464,6 +464,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`StaticCallRoute.lean`](../Blanc/Lift/StaticCallRoute.lean) | Static calls before delegated code routing | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticCallStep.lean`](../Blanc/Lift/StaticCallStep.lean) | **A STATICCALL in a forward gas walk, any gas word, memory window or outcome.** `Sh.staticcall_step` gives the whole child message and the caller's checkpoint from the six operands: the child gets the smaller of the gas word and all but one sixty-fourth of what the access and … | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`StaticCallStorage.lean`](../Blanc/Lift/StaticCallStorage.lean) | **Storage across one STATICCALL without a history premise.** A direct STATICCALL transfers no value. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
+| [`StaticReadCert.lean`](../Blanc/Lift/StaticReadCert.lean) | **Read-only frames from a certificate.** A certificate whose trees name no `SSTORE`, `TSTORE`, `LOG` or `SELFDESTRUCT` and no message operation but `STATICCALL` bounds every instruction its bytes execute, whatever way the frame ends. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticReadDelegate.lean`](../Blanc/Lift/StaticReadDelegate.lean) | **Delegation to code that reads storage and makes only static calls.** The target operand selects code at the current world. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticReadFrame.lean`](../Blanc/Lift/StaticReadFrame.lean) | **Frames with static calls and no persistent writes.** A successful frame whose only external messages are STATICCALL and which neither stores nor self-destructs preserves every storage word and the code of every account holding code. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticStepStorage.lean`](../Blanc/Lift/StaticStepStorage.lean) | **Storage across static calls on a frame's spine.** A step that spawns only static children keeps the storage of a coded account if any `SSTORE` belongs to another account. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |

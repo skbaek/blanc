@@ -303,6 +303,10 @@ Distinguish storage and transient state. `ReadOnlySpine` characterizes a quiet s
   [`Blanc/Chain/WordBytes.lean`](../Blanc/Chain/WordBytes.lean) reads and writes
   numbers in 32-byte windows.
 - [`Blanc/Lift/StaticCallStorage.lean`](../Blanc/Lift/StaticCallStorage.lean)
+- [`Blanc/Lift/StaticReadCert.lean`](../Blanc/Lift/StaticReadCert.lean) reads the operations of a
+  frame off its certificate. `lift_spine_admitted` takes any opcode test decided by `entriesOpsOk`
+  and covers every exit of the frame. With `staticReadOp` and `StaticRead.of_op` it gives the
+  premise of `reads_of_static_frame`.
 - [`Blanc/Lift/StaticReadDelegate.lean`](../Blanc/Lift/StaticReadDelegate.lean) lifts a
   `StaticReadCode` proof to the caller with `reads_of_delegate_next`.
   Supply the current target code, the operand and a proof that the
