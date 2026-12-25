@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-479 shared modules, 472 with a module summary.
+480 shared modules, 473 with a module summary.
 
 ## `Blanc/`
 
@@ -428,6 +428,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`NextTrace.lean`](../Blanc/Lift/NextTrace.lean) | **Straight-line traces on a frame spine.** Recover the actual next-operation runs along a checked list of predecessor positions. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean) | **Which operations call out or finish a frame.** Contract-neutral facts relating a spine node's kind (`Blanc.Chain.IsCallNode`, `Blanc.Chain.IsFinishNode`) to the operation its bytes hold at its program counter. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`PackedAddress.lean`](../Blanc/Lift/PackedAddress.lean) | Updating the low address in a packed storage word | [S3](COMMON_API.md#s3-relate-a-stored-word-to-its-signed-or-address-interpretation) |
+| [`PlainCall.lean`](../Blanc/Lift/PlainCall.lean) | **From a plain call to a run of its code, and back.** `IsPlain.enters`: a plain call runs the code of the account from an empty machine, with the gas of the message and in the world of the call. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
 | [`PrecompileCall.lean`](../Blanc/Lift/PrecompileCall.lean) | **A STATICCALL to a precompile, as one step of the caller.** Two directions. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame), [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`PrecompileCallAxioms.lean`](../Blanc/Lift/PrecompileCallAxioms.lean) | Axiom checks for static calls to SHA2-256, MODEXP and point evaluation. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`PrefixExponent.lean`](../Blanc/Lift/PrefixExponent.lean) | Exponentiation in a prefix walk | [C9.12](COMMON_API.md#c912-identify-a-compiler-idiom) |

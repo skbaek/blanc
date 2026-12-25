@@ -395,6 +395,13 @@ private theorem question_in_call (asked : verifier.Asked call input) {made : Cal
       (asked.readTree entered).tried_call rules.noStateGas member
     exact ⟨r, f, p, pc, hs, by rw [block]; exact rules, kept, message, kind, ran⟩
 
+private theorem Bridge.InPlace.runsItsCode (inPlace : Bridge.InPlace call.checkpoint.world) :
+    BridgeRunsItsCode Bridge.address call := by
+  unfold BridgeRunsItsCode
+  rw [inPlace.proxy]
+  exact fun valid =>
+    absurd (Lift.NitroOsp.Bridge.Proxy.code_size.symm.trans valid.1) (by decide)
+
 /--
 In a call of either verifier the Bridge of Arbitrum One tells the truth, if it is in place when the
 verifier is called and the accumulators of the setting are those that it has.
@@ -404,6 +411,7 @@ theorem Bridge.isTruthful {setting : Setting}
     (inPlace : Bridge.InPlace call.checkpoint.world)
     (accumulators : Bridge.Has setting call.checkpoint.world) :
     BridgeIsTruthful setting Bridge.address call := by
+  refine ⟨inPlace.runsItsCode, ?_⟩
   intro made inside after member inbox index question output reply
   obtain ⟨r, f, p, pc, hs, rules, kept, message, kind, ran⟩ := question_in_call asked member
   rw [AsksAccumulator, message] at question
@@ -422,6 +430,7 @@ theorem Bridge.answers {setting : Setting}
     (accumulators : Bridge.Has setting call.checkpoint.world)
     (askedWell : Bridge.AskedWell call.checkpoint.world call) :
     BridgeAnswers setting Bridge.address call := by
+  refine ⟨inPlace.runsItsCode, ?_⟩
   intro made inside after member inbox index question resources
   obtain ⟨there, value, caller⟩ := askedWell made inside after member inbox index question
   obtain ⟨r, f, p, pc, hs, rules, kept, message, kind, ran⟩ := question_in_call asked member

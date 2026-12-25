@@ -58,28 +58,39 @@ def AsksAccumulator (bridge : Address) (inbox : Inbox) (index : BitVec 64) (made
     made.message.context.calldata = callData inbox.getter (wordOf index.toNat)
 
 /--
-Whenever the Bridge gives an accumulator in this call, it is that of the setting.
+A call to the Bridge runs the Bridge's own code, and not that of another account (EIP-7702).
 -/
-def BridgeIsTruthful (setting : Setting) (bridge : Address) (call : Jaune.Frame) : Prop :=
-  -- Any call that is made, with what is done inside it and the state after it.
-  ∀ made inside after, .call made inside after ∈ activity call →
-    ∀ inbox index, AsksAccumulator bridge inbox index made →
-      ∀ output, replyBytes? made.result = some output →
-        output = (setting.accumulator inbox index.toNat).toBytes
+def BridgeRunsItsCode (bridge : Address) (call : Jaune.Frame) : Prop :=
+  ¬ isValidDelegation (codeAt call.checkpoint.world bridge)
 
 /--
-Whenever the Bridge is asked for an accumulator in this call, with 15,000 gas or more and with room
-for one more call inside, it gives that of the setting and uses no more gas than that. So every
-message that the step has to do with is there.
+The Bridge runs its own code, and whenever it gives an accumulator in this call, it is that of the
+setting.
+-/
+def BridgeIsTruthful (setting : Setting) (bridge : Address) (call : Jaune.Frame) : Prop :=
+  -- What is called at its address is its own code.
+  BridgeRunsItsCode bridge call ∧
+    -- Any call that is made, with what is done inside it and the state after it.
+    ∀ made inside after, .call made inside after ∈ activity call →
+      ∀ inbox index, AsksAccumulator bridge inbox index made →
+        ∀ output, replyBytes? made.result = some output →
+          output = (setting.accumulator inbox index.toNat).toBytes
+
+/--
+The Bridge runs its own code. Whenever it is asked for an accumulator in this call, with 15,000 gas
+or more and with room for one more call inside, it gives that of the setting and uses no more gas
+than that. So every message that the step has to do with is there.
 -/
 def BridgeAnswers (setting : Setting) (bridge : Address) (call : Jaune.Frame) : Prop :=
-  -- Any call that is made, with what is done inside it and the state after it.
-  ∀ made inside after, .call made inside after ∈ activity call →
-    ∀ inbox index, AsksAccumulator bridge inbox index made →
-      -- The Bridge is a proxy, which calls its implementation.
-      15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
-        ReturnsWithin 15000 made.message made.result
-          (setting.accumulator inbox index.toNat).toBytes
+  -- What is called at its address is its own code.
+  BridgeRunsItsCode bridge call ∧
+    -- Any call that is made, with what is done inside it and the state after it.
+    ∀ made inside after, .call made inside after ∈ activity call →
+      ∀ inbox index, AsksAccumulator bridge inbox index made →
+        -- The Bridge is a proxy, which calls its implementation.
+        15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
+          ReturnsWithin 15000 made.message made.result
+            (setting.accumulator inbox index.toNat).toBytes
 
 /-! ## What the verifiers rely on cryptography for -/
 
@@ -249,7 +260,7 @@ def Verifier.stepGas (proofSize : Nat) (verifier : Verifier) : Nat :=
   -- What the dearest step needs if the proof is short.
   let short := match verifier with
     | .deployed => 3500000
-    | .native => 120000
+    | .native => 150000
   -- Every byte is read and copied. The price of memory grows with the square of its size.
   short + proofSize + proofSize ^ 2 / 200000
 

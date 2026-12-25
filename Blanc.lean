@@ -1503,6 +1503,7 @@ import Blanc.Lift.NitroOsp.Prover0.Lift
 import Blanc.Lift.NitroOsp.Prover0.ValueHash
 import Blanc.Lift.NodeKinds
 import Blanc.Lift.PackedAddress
+import Blanc.Lift.PlainCall
 import Blanc.Lift.PrecompileCall
 import Blanc.Lift.PrecompileCallAxioms
 import Blanc.Lift.PrefixExponent
@@ -2095,6 +2096,7 @@ import Blanc.Nitro.Check.View
 import Blanc.Nitro.Osp.ArbitrumOne
 import Blanc.Nitro.Osp.Bridge
 import Blanc.Nitro.Osp.BridgeAxioms
+import Blanc.Nitro.Osp.BridgeCall
 import Blanc.Nitro.Osp.Consumer
 import Blanc.Nitro.Osp.Getters
 import Blanc.Nitro.Osp.Headline

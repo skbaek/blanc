@@ -138,7 +138,7 @@ def PreimageKind.admits (setting : Setting) (hash content : Bytes) : PreimageKin
   | .versionedHash => content = setting.blob hash.toU256 ∧ content.length = 4096 * 32
 
 /--
-The thread that is running. A machine that runs a cothread has one (`Running.next`), and otherwise
+The thread that is running. A machine that runs a cothread has one (`Machine.next`), and otherwise
 the main thread stands in for it here.
 -/
 def Running.active (state : Running) : Thread :=
@@ -596,8 +596,6 @@ def Running.afterFailure (state : Running) : Machine :=
 The machine after a running machine has carried out one instruction.
 -/
 def Running.next (setting : Setting) (supply : Supply) (state : Running) : Option Machine := do
-  -- A cothread can only be running if there is one.
-  guard (state.recovery.isSome → state.cothreads ≠ [])
   -- No step is defined if there is no next instruction.
   let instruction ← state.instruction
   -- By default the machine goes on with the instruction after this one.
@@ -644,9 +642,11 @@ def Machine.next (setting : Setting) (step : Nat) (supply : Supply) (machine : M
       else some (.finished globalState)
     -- A program that has failed stays so.
     | .errored globalState => some (.errored globalState)
-    -- A running program carries out an instruction. At the last step it fails instead, also inside
-    -- a cothread, since it has run for too long.
-    | .running state =>
+    | .running state => do
+      -- A cothread can only be running if there is one.
+      guard (state.recovery.isSome → state.cothreads ≠ [])
+      -- A running program carries out an instruction. At the last step it fails instead, also
+      -- inside a cothread, since it has run for too long.
       if step = lastStep then some (.errored state.globalState) else state.next setting supply
 
 end Blanc.Nitro

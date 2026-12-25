@@ -32,7 +32,7 @@ structure Found (call : Jaune.Frame) (checked : Checked) : Prop where
 /-- What is counted is within the bounds of an honest proof. -/
 structure Check.Checked.Short (checked : Checked) : Prop where
   taken : checked.taken ≤ 9200
-  folds : checked.folds ≤ 256
+  folds : checked.folds ≤ 330
   values : checked.values ≤ 4
 
 /-! ## What is to be proved about each program -/
