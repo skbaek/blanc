@@ -13,7 +13,8 @@ branches. It reads what it may use off the local context:
 * `T.length + r ≤ 1024`: the room above the unnamed rest `T` of the stack.
 
 It leaves one goal for each place where the walk stops, with the new memory `m'`, its size, every
-word known of it (`m'.wordAt (x.toNat + c) = v`) and its frame: outside the ranges written, `m'` is
+word known of it (`m'.wordAt (x.toNat + c) = v`), the strings written that are no such words
+(`(m'.read (x.toNat + c) n).1 = s`) and its frame: outside the ranges written, `m'` is
 `m`. A goal after a branch has the condition as a hypothesis.
 -/
 
@@ -60,7 +61,8 @@ theorem cells_cons {x v : Exp} {k : Nat} {ts : List (Exp × Nat × Exp)}
     ∀ t ∈ (x, k, v) :: ts, ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ :=
   List.forall_mem_cons.mpr ⟨h, hs⟩
 
-theorem shows_nil (size : ρ.memory.size ≤ ρ.limit) : Shows ρ [] ρ.memory := ⟨fun _ => rfl, size⟩
+theorem shows_nil (size : ρ.memory.size ≤ ρ.limit) : Shows ρ [] ρ.memory :=
+  ⟨fun _ => rfl, size, Nat.le_refl _, fun _ h => (List.not_mem_nil h).elim⟩
 
 /-! ## What is known at the end -/
 
@@ -76,6 +78,33 @@ theorem Shows.word {ws : List Wr} (shows : Shows ρ ws m) (hold : F.Hold ρ)
   rw [Exp.den_joinS, fetch_sound hold ok read, Memory.wordAt, Memory.read_eq_map]
   congr 1
   exact List.map_congr_left fun _ _ => shows.bytes _
+
+theorem Shows.text {ws : List Wr} (shows : Shows ρ ws m) (hold : F.Hold ρ)
+    (ok : ∀ w ∈ ws, w.ok = true) {x s : Exp} {k n : Nat} (h : fetch F ws x k n = some s) :
+    (m.read ((x.den ρ).toNat + k) n).1 = s.str ρ := by
+  rw [fetch_sound hold ok h, Memory.read_eq_map]
+  exact List.map_congr_left fun _ _ => shows.bytes _
+
+/-- Where the writes at fixed places end. -/
+def top (ws : List Wr) : Nat :=
+  ws.foldr (init := 0) fun w n =>
+    bif w.base.isZero && Nat.blt 0 w.len then max (w.off + w.len) n else n
+
+theorem Shows.top_le {ws : List Wr} (shows : Shows ρ ws m) : top ws ≤ m.size := by
+  have holds := shows.holds
+  clear shows
+  induction ws with
+  | nil => exact Nat.zero_le _
+  | cons w ws ih =>
+    have rest := ih fun w h => holds w (List.mem_cons_of_mem _ h)
+    change (bif _ then max (w.off + w.len) (top ws) else top ws) ≤ _
+    cases fixed : w.base.isZero && Nat.blt 0 w.len with
+    | false => exact rest
+    | true =>
+      rw [Bool.and_eq_true, Nat.blt_eq] at fixed
+      have := holds w List.mem_cons_self
+      rw [Bool.cond_true]
+      omega
 
 /-- The ranges cover the writes. -/
 def covers (hull : List (Exp × Nat × Nat)) (ws : List Wr) : Bool :=
@@ -181,6 +210,23 @@ def reach (fs : List SFunc) (stop : List Nat) : Nat → List Nat → List Nat �
   | n + 1, found, i :: todo =>
     if found.contains i || !tame fs stop 12 i then reach fs stop n found todo
     else reach fs stop n (i :: found) (((fs[i]?.map calls).getD []).eraseDups ++ todo)
+
+/-- The entries where a walk waits. -/
+def Out.gotos : Out → List Nat
+  | .goto _ i _ => [i]
+  | .fork _ x y => x.gotos ++ y.gotos
+  | _ => []
+
+/-- The entries that the walk from `s` through `f` asks for, but for `stop`; `n` bounds the search. A
+walk that decides its branches meets few of the entries that `reach` finds. -/
+def asked (F : Facts) (fs : List SFunc) (stop : List Nat) (gs : List SFunc) (f : SFunc) (s : St) :
+    Nat → List Nat → List Nat
+  | 0, found => found
+  | n + 1, found =>
+    let es := found.filterMap fun i => fs[i]?.map (i, ·)
+    match ((walk F es 64 gs f s).gotos.filter fun i => !found.contains i && !stop.contains i).eraseDups with
+    | [] => found
+    | new => asked F fs stop gs f s n (new ++ found)
 
 open Lean Meta Elab Tactic
 
@@ -395,6 +441,15 @@ def hullOf (ws : List Wr) : List (Exp × Nat × Nat) :=
         (r.1, min r.2.1 w.off, max r.2.2 (w.off + w.len)) else r
     else hull ++ [(w.base, w.off, w.off + w.len)]
 
+/-- The ranges written, adjacent ones as one, but for those that the words `cells` tell. -/
+def textsOf (ws : List Wr) (cells : List (Exp × Nat)) : List (Exp × Nat × Nat) :=
+  let runs := ws.foldl (init := []) fun (runs : List (Exp × Nat × Nat)) w =>
+    let (near, far) := runs.partition fun r =>
+      r.1.beq w.base && r.2.1 ≤ w.off + w.len && w.off ≤ r.2.2
+    (w.base, near.foldl (min · ·.2.1) w.off, near.foldl (max · ·.2.2) (w.off + w.len)) :: far
+  let told (x : Exp) (j : Nat) := cells.any fun (y, k) => y.beq x && k ≤ j && j < k + 32
+  runs.filter fun (x, a, b) => (List.range' a (b - a)).any fun j => !told x j
+
 /-- What is fixed during a run. -/
 structure Run where
   facts : Facts
@@ -411,6 +466,8 @@ structure Run where
   Q : Expr
   lctx : LocalContext
   insts : LocalInstances
+  warn : Bool
+  sizes : Bool
 
 def trace (r : Run) (hs : List Exp) (H : Expr) : MetaM Expr :=
   hs.foldrM (init := H) fun s H => do
@@ -446,12 +503,27 @@ def leaf (r : Run) (conds : Array Expr) (s : St) (claim : Expr → Expr → Meta
     let ok := mkApp2 (mkConst ``ok_all) wsE (← mkEqRefl (mkConst ``Bool.true))
     let mut types := #[(`size, ← mkAppM ``LE.le #[← mkAppM ``Memory.size #[m'], r.limit])]
     let mut proofs := #[mkApp4 (mkConst ``Shows.size) r.ρ wsE m' shows]
+    if r.sizes then
+      types := types.push (`grown, ← mkAppM ``LE.le
+        #[← mkAppM ``Memory.size #[r.frame.memory], ← mkAppM ``Memory.size #[m']])
+      proofs := proofs.push (mkApp4 (mkConst ``Shows.grown) r.ρ wsE m' shows)
+      let n := top s.writes
+      unless n == 0 do
+        types := types.push (`least, ← mkAppM ``LE.le #[mkNatLit n, ← mkAppM ``Memory.size #[m']])
+        proofs := proofs.push (mkApp4 (mkConst ``Shows.top_le) r.ρ m' wsE shows)
     for (x, k, v) in cells do
       types := types.push (`cell, ← mkEq (← mkAppM ``Memory.wordAt #[m', ← addr r.frame x k])
         (← den r.frame v))
       let peeked ← mkEqRefl (← mkAppOptM ``Option.some #[mkConst ``Exp, toExpr v])
       proofs := proofs.push (mkAppN (mkConst ``Shows.word) #[r.F, r.ρ, m', wsE, shows, r.hold, ok,
         toExpr x, toExpr v, mkNatLit k, peeked])
+    for (x, a, b) in textsOf s.writes (cells.map fun (x, k, _) => (x, k)) do
+      if let some str' := fetch r.facts s.writes x a (b - a) then
+        let read ← mkAppM ``Memory.read #[m', ← addr r.frame x a, mkNatLit (b - a)]
+        types := types.push (`text, ← mkEq (← mkAppM ``Prod.fst #[read]) (← str r.frame str'))
+        let read ← mkEqRefl (← mkAppOptM ``Option.some #[mkConst ``Exp, toExpr str'])
+        proofs := proofs.push (mkAppN (mkConst ``Shows.text) #[r.F, r.ρ, m', wsE, shows, r.hold, ok,
+          toExpr x, toExpr str', mkNatLit a, mkNatLit (b - a), read])
     let hull := hullOf s.writes
     let frameType ← withLocalDeclD `j (mkConst ``Nat) fun j => do
       let out ← hull.mapM fun (x, a, b) => do
@@ -520,7 +592,7 @@ partial def finish (r : Run) (conds : Array Expr) (e : Expr) :
     let #[_, f, gs] := (← head e).getAppArgs | throwError "sym_run: the walk has no leaf here"
     let f ← whnfR f
     let gs ← callers gs
-    explain r s f
+    if r.warn then explain r s f
     return (mkApp3 (mkConst ``Out.leaf) (toExpr s) f (← mkListLit (mkConst ``SFunc) gs),
       ← leaf r conds s fun core _ => going r s gs f core)
   | .goto s i => do
@@ -577,10 +649,20 @@ unsafe def evalReachUnsafe (fs f : Expr) (stop : List Nat) : MetaM (List Nat) :=
     (mkApp (mkConst ``calls) f))
 @[implemented_by evalReachUnsafe] opaque evalReach (fs f : Expr) (stop : List Nat) : MetaM (List Nat)
 
-/-- The entries the walk goes into, with their place in the program. -/
-def entries (r : Run) (fs' : List Expr) (stop : List Nat) : MetaM (Expr × Expr) := do
+unsafe def evalAskedUnsafe (F fs gs f s : Expr) (stop : List Nat) : MetaM (List Nat) := do
+  let nats ← mkAppM ``List #[mkConst ``Nat]
+  evalExpr (List Nat) nats (mkAppN (mkConst ``asked)
+    #[F, fs, toExpr stop, gs, f, s, mkNatLit 64, toExpr ([] : List Nat)])
+@[implemented_by evalAskedUnsafe]
+opaque evalAsked (F fs gs f s : Expr) (stop : List Nat) : MetaM (List Nat)
+
+/-- The entries the walk goes into, with their place in the program: those that it asks for, or those
+that `fs'` leads to without loops. -/
+def entries (r : Run) (fs' : List Expr) (stop : List Nat) (asks : Option (MetaM (List Nat))) :
+    MetaM (Expr × Expr) := do
   let mut is : List Nat := []
-  unless r.fs.hasFVar do
+  if let some asks := asks then is ← asks
+  else unless r.fs.hasFVar do
     for f in fs' do is := is ++ (← evalReach r.fs f stop).filter (!is.contains ·)
   let mut es ← mkAppOptM ``List.nil #[← mkAppM ``Prod #[mkConst ``Nat, mkConst ``SFunc]]
   let mut proof := mkApp (mkConst ``look_nil) r.fs
@@ -600,7 +682,11 @@ def binders : Expr → List Name
   | .forallE n _ b _ => n :: binders b
   | _ => []
 
-def run (stop : List Nat) (goal : MVarId) : MetaM (List MVarId) := goal.withContext do
+/-- The tactic. With `ask`, the walk goes into every entry that it comes to, but for `stop`, so
+loops must be in `stop`; without `warn`, it is silent about an instruction that it cannot do. With `sizes`, a goal also has the lower bounds
+of the new memory's size. -/
+def run (stop : List Nat) (goal : MVarId) (ask := false) (warn := true)
+    (sizes := false) : MetaM (List MVarId) := goal.withContext do
   let target ← instantiateMVars (← whnfR (← goal.getType))
   let (R, fs, W, ctx, gs, a, f, k, Q) ← match target.getAppFnArgs with
     | (``SFunc.Ends, #[R, fs, W, ctx, a, f, k, Q]) =>
@@ -665,8 +751,9 @@ def run (stop : List Nat) (goal : MVarId) : MetaM (List MVarId) := goal.withCont
   let hold := mkAppN (mkConst ``Facts.Hold.mk) (#[F, ρ, order, caps, cells, roomy, words, small] ++ flags)
   -- the walk
   let r : Run := { facts, F, ρ, hold, limit, tail, R, fs, W, k, Q,
-                   frame := ⟨atoms, m, rd, ctx⟩, lctx := ← getLCtx, insts := ← getLocalInstances }
-  let (es, look) ← entries r (f :: (← callers gs)) stop
+                   frame := ⟨atoms, m, rd, ctx⟩, lctx := ← getLCtx, insts := ← getLocalInstances, warn, sizes }
+  let (es, look) ← entries r (f :: (← callers gs)) stop <|
+    if ask then some (evalAsked F fs gs f (toExpr (St.mk stack [] 0 [])) stop) else none
   let fuel := mkNatLit 64
   let walked := mkAppN (mkConst ``walk) #[F, es, fuel, gs, f, toExpr (St.mk stack [] 0 [])]
   let shape ← evalShape walked
@@ -678,7 +765,7 @@ def run (stop : List Nat) (goal : MVarId) : MetaM (List MVarId) := goal.withCont
   List.flatten <$> goals.toList.mapM fun g => do
     let type ← g.getType
     let names ← (binders type).mapM fun n => do
-      if n == `cell || n == `size then return n else
+      if n == `cell || n == `size || n == `text || n == `grown || n == `least then return n else
         return (← getLCtx).getUnusedName n
     let g := (← g.introN names.length names).2
     unless (← g.getType).isAppOf ``And do return [g]

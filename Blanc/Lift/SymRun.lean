@@ -52,6 +52,8 @@ structure St where
 structure Shows (ρ : Env) (ws : List Wr) (m : Memory) : Prop where
   bytes : ∀ j, m.byteAt j = overlay ρ ws j
   size : m.size ≤ ρ.limit
+  grown : ρ.memory.size ≤ m.size
+  holds : ∀ w ∈ ws, w.len = 0 ∨ (w.base.den ρ).toNat + w.off + w.len ≤ m.size
 
 def St.core (ρ : Env) (s : St) (m : Memory) : Core :=
   ⟨s.stack.map (Exp.den ρ) ++ ρ.tail, m, ρ.returnData⟩

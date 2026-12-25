@@ -5,7 +5,13 @@ import Blanc.NativePilot.Nitro.CodeCheck
 # The routines of the native Nitro verifier, by name
 
 `Code.«x»` is the code of the block `x` after linking, `At.«x»` its index and `Lookup.«x»` the fact
-that it is there (`Blanc/NativePilot/Compiler/EvalTable.lean`).
+that it is there; `Tree.«x»` is the same code as a lifted tree and `Back.«x»` the part of it that
+goes back to the callers (`Blanc/NativePilot/Compiler/EvalTable.lean`).
+
+Nothing here is a generated file that could go stale. The command links the program anew, and the
+kernel checks the literals against the program itself: `linked_routines` says that `table` is the
+program that `compile_linked` ties to the published bytes, `trees_fit` that the trees do what the
+table does.
 -/
 
 namespace Blanc.NativePilot.Nitro
