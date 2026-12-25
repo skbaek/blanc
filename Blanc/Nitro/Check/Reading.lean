@@ -36,6 +36,10 @@ structure Proof where
   sha256 : List Bytes := []
   /-- The inputs that the point evaluation precompile accepted. -/
   points : List Bytes := []
+  /-- How many bytes `take` has read. Every layer of a path takes 32 bytes, every value 33 and every
+  instruction 34, so this bounds what a program repeats. The bytes read by `remaining`, the
+  content of a preimage or a message, are not counted. -/
+  taken : Nat := 0
 
 /-- A part of the check that reads the proof. -/
 abbrev Reading := StateT Proof Option
@@ -57,7 +61,7 @@ def orRefuse {α : Type} : (x : Option α) → Reading α
 /-- The next `size` bytes. Deployed: the bound check of `proof[offset]`. Native: `bounds`. -/
 def take (size : Nat) : Reading Bytes := fun proof =>
   if size ≤ proof.rest.length then
-    some (proof.rest.take size, { proof with rest := proof.rest.drop size })
+    some (proof.rest.take size, { proof with rest := proof.rest.drop size, taken := proof.taken + size })
   else none
 
 /-- All bytes that are left. Deployed: `proof[proofOffset:]`. Native: the copy in `input.body`. -/

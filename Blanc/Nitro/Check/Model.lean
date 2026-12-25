@@ -18,6 +18,8 @@ structure Checked where
   sha256 : List Bytes
   /-- The inputs that the point evaluation precompile accepted. -/
   points : List Bytes
+  /-- How many bytes of the proof were read, besides the content of a preimage or a message. -/
+  taken : Nat
 
 /-- The machine that starts a program. Deployed: `getStartMachineHash`. Native: `restart`. -/
 def startView (globalState modules : Hash32) : View where
@@ -87,7 +89,7 @@ def running (context : Context) (step : Nat) (view : View) : Reading Hash32 := d
 def halted (context : Context) (step : Nat) (finished : Bool) (globalState : Hash32) :
     Reading Hash32 := do
   let state ← Reading.globalState globalState
-  if finished ∧ step = 0 ∧ state.inboxPosition.toNat < context.setting.maxInboxMessages then
+  if finished ∧ step = 0 ∧ state.inboxPosition.toNat < context.setting.maxInboxMessages.toNat then
     return (← orRefuse (startView globalState context.start).commitment).digest
   return (stoppedHash finished globalState).digest
 where
@@ -117,6 +119,7 @@ end Reading
 the machine before it. -/
 def check (context : Context) (step : Nat) (before : Hash32) (proof : Bytes) : Option Checked := do
   let (after, read) ← (Reading.step context step before).run { rest := proof }
-  return { after, opened := read.opened, sha256 := read.sha256, points := read.points }
+  return { after, opened := read.opened, sha256 := read.sha256, points := read.points,
+           taken := read.taken }
 
 end Blanc.Nitro.Check
