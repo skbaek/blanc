@@ -598,6 +598,7 @@ The machine after a running machine has carried out one instruction.
 def Running.next (setting : Setting) (supply : Supply) (state : Running) : Option Machine := do
   -- A cothread can only be running if there is one.
   guard (state.recovery.isSome → state.cothreads ≠ [])
+  -- No step is defined if there is no next instruction.
   let instruction ← state.instruction
   -- By default the machine goes on with the instruction after this one.
   let following : Execution Unit := do

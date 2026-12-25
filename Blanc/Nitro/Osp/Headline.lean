@@ -209,7 +209,9 @@ def Machine.preimageRead? (step : Nat) : Machine → Option (PreimageKind × Byt
   | .running state => do
     -- At the last step the program fails whatever its instruction is.
     guard (step ≠ lastStep)
+    -- Another instruction reads no preimage.
     let .read_preimage kind ← state.instruction | none
+    -- The module that is running.
     let module ← state.modules[state.pc.module.toNat]?
     -- The instruction fails, and reads no preimage, unless the offset is that of a word and there
     -- is a whole word of memory at the address, which lies below the offset on the stack.
