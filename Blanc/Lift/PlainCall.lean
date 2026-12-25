@@ -137,4 +137,28 @@ theorem Cert.returns (runs : Cert.Runs code q) (plain : IsPlain call)
   rw [starts.gas] at spent
   omega
 
+/-- `Cert.returns` where the program makes no call. It takes any gas. -/
+theorem Cert.returns_alone (runs : Cert.Runs code q) (plain : IsPlain call)
+    (hcode : call.message.context.code = code) {output : Bytes} {size limit : Nat}
+    (ev : q.evaluates (fun _ => .none) call.checkpoint.world call.message.context
+      (.finished output size) c H)
+    (cost : c + calculateMemoryGasCost size ≤ limit) (gas : limit ≤ call.message.gas) :
+    ReturnsWithin limit call.message (outcome call) output := by
+  obtain ⟨start, starts⟩ := plain.enters
+  have entered := starts.enters
+  rcases start with ⟨pc, ctx, state⟩
+  cases starts.pc
+  cases starts.context
+  obtain ⟨f, entry, ev⟩ := ev
+  have left := starts.gas
+  change state.machine.gasLeft = _ at left
+  have none : (⟨[], .empty, []⟩ : Core).memGas = 0 := rfl
+  have memory : (End.finished output size).memGas = calculateMemoryGasCost size := rfl
+  have enough : c + (End.finished output size).memGas ≤
+      state.machine.gasLeft + (⟨[], .empty, []⟩ : Core).memGas := by omega
+  obtain ⟨last, ran, exits, spent⟩ := Cert.eval_forth_alone runs hcode entry ev starts.empty enough
+    (.inl ⟨_, _, rfl⟩)
+  change state.machine.gasLeft + _ ≤ _ at spent
+  exact returnsWithin_of_exit plain.kind entered ran exits (by omega)
+
 end Blanc.Lift

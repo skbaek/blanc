@@ -4,8 +4,8 @@ import Blanc.Nitro.Osp.Headline
 /-!
 # The verifiers with the Bridge of Arbitrum One
 
-Internal: the premise of `proveOneStep_sound` about the Bridge, settled by the theorem about the
-Bridge's own code.
+The premises of `proveOneStep_sound` and `proveOneStep_complete` about the Bridge, settled by the
+theorems about the code of the Bridge of Arbitrum One. What is left of them is read on the chain.
 -/
 
 namespace Blanc.Nitro
@@ -33,5 +33,31 @@ theorem proveOneStep_sound_arbitrumOne
         some output :=
   proveOneStep_sound asked defined wellFormed (Bridge.isTruthful asked.toAsked inPlace accumulators)
     cryptographyHolds returned
+
+/--
+An honest party can always make a verifier return the commitment of the machine after the step when
+it asks the Bridge of Arbitrum One. Of the Bridge the party reads that its two contracts are in
+place, and that it has the message that the step reads.
+-/
+theorem proveOneStep_complete_arbitrumOne
+    {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {step : Nat} {machine : Machine}
+    {supply : Supply} {after : Machine} {blobProof : Bytes}
+    (asked : verifier.AskedForStep call (proveOneStepInput setting Bridge.address step machine
+      (machine.witness step supply blobProof).bytes))
+    (rule : machine.next setting step supply = some after)
+    (sizes : machine.WellFormed ∧ machine.IndicesFit)
+    (inPlace : Bridge.InPlace call.checkpoint.world)
+    (accumulators : Bridge.Has setting call.checkpoint.world)
+    (messages : supply.OnBridge call.checkpoint.world)
+    (other : call.message.context.recipient ≠ Bridge.adminAddress)
+    (provable : machine.PreimageIsProvable step supply blobProof)
+    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64) ∧ 3 ≤ call.message.context.depthLeft) :
+    ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
+      call.message (outcome call) after.hash :=
+  proveOneStep_complete asked rule sizes
+    ⟨Bridge.answers asked.toAsked inPlace accumulators messages other, provable⟩ noCollision
+    resources
 
 end Blanc.Nitro

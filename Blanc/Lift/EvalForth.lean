@@ -375,13 +375,14 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     (jumpsAll : ∀ (k : Nat) (e : Entry) (f : SFunc), q.entries[k]? = some e → q.prog[k]? = some f →
       jumpsNode ok q.entries e.frame f = true)
     (okJumps : ∀ k, ok k = true → jumpable ctx.code k = true) {V : Frame.Running → Prop}
-    (placed : Place V) (live : R.LiveAt V W ctx)
+    (placed : Place V) (live : R.LiveAt V W ctx) {B : Nat}
+    (fits : ∀ {a out c H}, R.answers a out c H → B ≤ 2 ^ 256)
     {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
     (ev : SFunc.Eval R q.prog W ctx a f e c H) :
     ∀ {pc m : Nat} {A : List AVal} {ρ : U256} {S base : List U256} {s : Frame.State},
       checkNode ctx.code q.entries m pc A f = true → jumpsNode ok q.entries A f = true →
       a.stack = S ++ base → FrameMatches ρ A S → (AVal.ret ∈ A → ok ρ.toNat = true) →
-      a.At W s → s.machine.gasLeft < 2 ^ 256 → c + e.memGas ≤ s.machine.gasLeft + a.memGas →
+      a.At W s → s.machine.gasLeft < B → c + e.memGas ≤ s.machine.gasLeft + a.memGas →
       V ⟨pc, ctx, s⟩ →
       Forth W ctx ρ m base A ⟨pc, ctx, s⟩ a.memGas c e := by
   induction ev with
@@ -411,7 +412,8 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     · subst stuck; trivial
     have grows := rest.grows stuck
     obtain ⟨here, there⟩ := call_places check
-    obtain ⟨step, t, run, at', paid, less⟩ := live answer on (getOp_of_nextAt here) (getOp_of_nextAt there) at_ word (by omega)
+    obtain ⟨step, t, run, at', paid, less⟩ := live answer on (getOp_of_nextAt here)
+      (getOp_of_nextAt there) at_ (Nat.lt_of_lt_of_le word (fits answer)) (by omega)
     obtain ⟨⟨p₁⟩, A₁, S₁, rets₁, check₁, jumps₁, stack₁, frame₁⟩ :=
       forth_node check jumps (at_.stack.trans stack) frame (.next pc step)
     obtain ⟨⟨p₂⟩, A₂, S₂, rets₂, check₂, jumps₂, stack₂, frame₂⟩ :=
@@ -744,15 +746,14 @@ theorem Cert.runs_of_dests {code : ByteArray} {q : Cert} {ds : List Nat}
     (jumps : q.jumpsBy ds.contains = true) : Cert.Runs code q :=
   ⟨check, _, jumps, fun _ => jumpable_of_destsOk dests⟩
 
-/-- **Running a certified program forward from its evaluation.** The gas is below `2 ^ 256`, as in
-every real frame, because `GAS` pushes a word. The exit has at least the gas the bound leaves. The
-calls need to answer only where `V` holds: take `Place.anywhere`, `trivial` and `live.at` if they
-answer everywhere, and `Place.visited T` for what is known of the calls of one run. -/
-theorem Cert.eval_forth {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
+/-- `Cert.eval_forth` and `Cert.eval_forth_alone` together: the gas is below a bound that every call
+can take. -/
+private theorem forth_within {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
     (hcode : ctx.code = code) {V : Frame.Running → Prop} (place : Place V)
-    (live : R.LiveAt V W ctx) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
+    (live : R.LiveAt V W ctx) {B : Nat} (fits : ∀ {a out c H}, R.answers a out c H → B ≤ 2 ^ 256)
+    {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
     (entry : q.prog[0]? = some f) (ev : SFunc.Eval R q.prog W ctx a f e c H) {s : Frame.State}
-    (on : V ⟨0, ctx, s⟩) (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
+    (on : V ⟨0, ctx, s⟩) (at_ : a.At W s) (word : s.machine.gasLeft < B)
     (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
     (halts : (∃ out size, e = .finished out size) ∨ ∃ out size, e = .reverted out size) :
     ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
@@ -777,11 +778,37 @@ theorem Cert.eval_forth {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
     have jumps₀ := jumpsAll 0 en f' rfl rfl
     rw [start.1, start.2] at check₀
     rw [start.2] at jumps₀
-    have done := forth_claim checked jumpsAll okJumps place live ev (ρ := 0) (S := []) check₀ jumps₀ rfl
+    have done := forth_claim checked jumpsAll okJumps place live fits ev (ρ := 0) (S := []) check₀ jumps₀ rfl
       .nil (fun h => (List.not_mem_nil h).elim) at_ word gas on
     rcases halts with ⟨out, size, rfl⟩ | ⟨out, size, rfl⟩
     all_goals
       obtain ⟨x, ran, exits, left⟩ := done
       exact ⟨x, (Frame.run_iff _ _).mp ran, exits, left⟩
+
+/-- **Running a certified program forward from its evaluation.** The gas is below `2 ^ 256`, as in
+every real frame, because `GAS` pushes a word. The exit has at least the gas the bound leaves. The
+calls need to answer only where `V` holds: take `Place.anywhere`, `trivial` and `live.at` if they
+answer everywhere, and `Place.visited T` for what is known of the calls of one run. -/
+theorem Cert.eval_forth {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
+    (hcode : ctx.code = code) {V : Frame.Running → Prop} (place : Place V)
+    (live : R.LiveAt V W ctx) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
+    (entry : q.prog[0]? = some f) (ev : SFunc.Eval R q.prog W ctx a f e c H) {s : Frame.State}
+    (on : V ⟨0, ctx, s⟩) (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
+    (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
+    (halts : (∃ out size, e = .finished out size) ∨ ∃ out size, e = .reverted out size) :
+    ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
+      s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c := by
+  exact forth_within runs hcode place live (fun _ => Nat.le_refl _) entry ev on at_ word gas halts
+
+/-- `Cert.eval_forth` where the program makes no call. It takes any gas. -/
+theorem Cert.eval_forth_alone {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
+    (hcode : ctx.code = code) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
+    (entry : q.prog[0]? = some f) (ev : SFunc.Eval .none q.prog W ctx a f e c H) {s : Frame.State}
+    (at_ : a.At W s) (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
+    (halts : (∃ out size, e = .finished out size) ∨ ∃ out size, e = .reverted out size) :
+    ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
+      s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c :=
+  forth_within (R := .none) runs hcode Place.anywhere (fun no => False.elim no) False.elim entry ev
+    trivial at_ (Nat.lt_succ_self _) gas halts
 
 end Blanc.Lift
