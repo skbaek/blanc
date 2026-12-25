@@ -645,11 +645,12 @@ def Machine.next (setting : Setting) (step : Nat) (supply : Supply) (machine : M
       else some (.finished globalState)
     -- A program that has failed stays so.
     | .errored globalState => some (.errored globalState)
+    -- A running program carries out an instruction.
     | .running state => do
-      -- A cothread can only be running if there is one.
+      -- No step is defined if a cothread is said to run and there is none.
       guard (state.recovery.isSome → state.cothreads ≠ [])
-      -- A running program carries out an instruction. At the last step it fails instead, also
-      -- inside a cothread, since it has run for too long.
+      -- At the last step the program fails instead, also inside a cothread, since it has run for
+      -- too long.
       if step = lastStep then some (.errored state.globalState) else state.next setting supply
 
 end Blanc.Nitro
