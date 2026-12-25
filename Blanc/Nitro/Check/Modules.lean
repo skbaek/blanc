@@ -43,7 +43,9 @@ theorem opened_empty {strings : Bytes → Prop} (apart : NoCollision strings)
       content.bytes.length ≠ (Chain.asciiBytes tag).length + 64)
     (tree : (merkleRoot tag items).Within strings) {top : Commitment} {index : Nat}
     {path : List Hash32} (folded : fold tag index zeroHash path = some top)
-    (within : top.Within strings) (same : top.bytes = (merkleRoot tag items).bytes) :
+    (within : top.Within strings) (same : top.bytes = (merkleRoot tag items).bytes)
+    (nodeTag : tag ∈ zeroTags) (leaf : ∀ content, Commitment.keccak content ∈ items →
+      ZeroInput content.bytes) :
     items.length ≤ index ∧ path = beside tag (leafAt items) (Nat.clog 2 items.length) 0 index := by
   have held : ∀ {index item}, items[index]? = some item →
       leafAt items index = item ∧ item.Within strings := fun {index item} h => by
@@ -60,19 +62,20 @@ theorem opened_empty {strings : Bytes → Prop} (apart : NoCollision strings)
     cases h : items[index]? with
     | none =>
       rw [leafAt_ge (List.getElem?_eq_none_iff.mp h)]
-      exact noNode_zeroHash clear
+      exact noNode_zeroHash clear nodeTag
     | some item =>
       obtain ⟨eq, within⟩ := held h
       obtain ⟨content, rfl, kind⟩ := kinds item (List.mem_of_getElem? h)
       rw [eq]
-      exact noNode_keccak apart within kind) folded within rfl (noNode_zeroHash clear) same
+      exact noNode_keccak apart within kind) folded within rfl (noNode_zeroHash clear nodeTag) same
   refine ⟨Nat.le_of_not_lt fun small => ?_, eq⟩
   have there := List.getElem?_eq_getElem small
   obtain ⟨eq, within⟩ := held there
   obtain ⟨content, isHash, -⟩ := kinds _ (List.mem_of_getElem? there)
   rw [eq, isHash] at here
   rw [isHash] at within
-  exact clear.ne_zero within (here.symm.trans zeroHash_bytes)
+  have marker := leaf content (isHash ▸ List.mem_of_getElem? there)
+  exact clear.ne_zero within marker (here.symm.trans zeroHash_bytes)
 
 /-- The hashes next to the path to a module. -/
 def modulePath (modules : List Module) (index : Nat) : List Hash32 :=
@@ -166,6 +169,7 @@ theorem yields_last {root : Hash32} (within : (modulesRoot modules).Within mode.
           (module_kinds modules) within folded
           (fair.within mine fun _ h => grown.opened (among h)) (equal.trans same)
           (by rw [length_module, length_merkleTag]; decide)
+          (by decide) (.tagged (tag := "Module:") (by decide))
         have small := (List.getElem?_eq_some_iff.mp found).1
         rw [List.length_map] at small eq
         exact ⟨small, eq⟩
@@ -190,7 +194,11 @@ theorem yields_last {root : Hash32} (within : (modulesRoot modules).Within mode.
         obtain ⟨small, rfl⟩ := conclude (Reading.Grows.openLeaf _ _ _ opened')
         obtain ⟨top', folded', equal', among'⟩ := openLeaf_eq opened'
         obtain ⟨big, eq⟩ := opened_empty (mode.apart mine) (mode.clear mine) (module_kinds modules) within
-          folded' (fair.within mine among') (equal'.trans same)
+          folded' (fair.within mine among') (equal'.trans same) (by decide) (by
+            intro content mem
+            obtain ⟨module, _, same⟩ := List.mem_map.mp mem
+            cases same
+            exact .tagged (tag := "Module:") (by decide))
         rw [List.length_map] at big eq
         obtain rfl : last = modules.length - 1 := by omega
         rw [Nat.sub_add_cancel there] at power eq

@@ -189,7 +189,8 @@ theorem opened_item {strings : Bytes → Prop} (apart : NoCollision strings)
     (tree : (merkleRoot tag items).Within strings) {content top : Commitment} {index : Nat}
     {path : List Hash32} (folded : fold tag index content.keccak path = some top)
     (within : top.Within strings) (same : top.bytes = (merkleRoot tag items).bytes)
-    (kind : content.bytes.length ≠ (Chain.asciiBytes tag).length + 64) :
+    (kind : content.bytes.length ≠ (Chain.asciiBytes tag).length + 64)
+    (nodeTag : tag ∈ zeroTags) (leaf : ZeroInput content.bytes) :
     ∃ item, items[index]? = some item ∧ content.keccak.bytes = item.bytes ∧
       content.keccak.Within strings ∧ item.Within strings ∧
       path = beside tag (leafAt items) (Nat.clog 2 items.length) 0 index := by
@@ -209,7 +210,7 @@ theorem opened_item {strings : Bytes → Prop} (apart : NoCollision strings)
         rw [leafAt, List.getD_eq_getElem?_getD, h]
         rfl
       rw [this]
-      exact noNode_zeroHash clear
+      exact noNode_zeroHash clear nodeTag
     | some item =>
       have eq : leafAt items index = item := by
         rw [leafAt, List.getD_eq_getElem?_getD, h]
@@ -228,7 +229,7 @@ theorem opened_item {strings : Bytes → Prop} (apart : NoCollision strings)
       rw [leafAt, List.getD_eq_getElem?_getD, h]
       rfl
     rw [none] at here
-    exact absurd (here.trans zeroHash_bytes) (clear.ne_zero contentWithin)
+    exact absurd (here.trans zeroHash_bytes) (clear.ne_zero contentWithin leaf)
   | some item =>
     have eq' : leafAt items index = item := by
       rw [leafAt, List.getD_eq_getElem?_getD, h]
@@ -308,6 +309,7 @@ theorem yields_variable {mode : Mode} {values : List Value} {root : Hash32} {ind
       obtain ⟨item, found, bytes, held, held', eq⟩ := opened_item (mode.apart mine) (mode.clear mine)
         (value_kinds values) within folded (fair.within mine among) (equal.trans same)
         (by rw [length_value]; decide +kernel)
+        (by decide) (.tagged (tag := "Value:") (by decide))
       rw [List.getElem?_map, here] at found
       cases found
       refine ⟨?_, fun h => absurd h mine⟩

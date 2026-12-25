@@ -185,7 +185,7 @@ theorem yields_table {tables : List Table} {number : Index} {type : FunctionType
         (table_kinds tables) within folded (fair.within mine among') (equal'.trans same) (by
           simp only [Commitment.length_append, length_number, length_word, kindLength,
             length_tableTag, length_tableTree]
-          decide)
+          decide) (by decide) (.tagged (tag := "Table:") (by decide))
       rw [List.getElem?_map, here] at found
       cases found
       have parts := (append_split (apart.open held held' bytes) rfl).2
@@ -266,7 +266,7 @@ theorem yields_element {table : Table} {index : Nat} {element : TableElement} {r
         (entry_kinds table) within folded (fair.within mine among) (equal.trans same) (by
           simp only [Commitment.length_append, length_word, valueLength, length_entryTag,
             length_entryTree]
-          decide)
+          decide) (by decide) (.pair (tag := "Table element:") (by decide))
       rw [List.getElem?_map, here] at found
       cases found
       obtain ⟨front, valueSame⟩ := append_split' (apart.open held held' bytes)

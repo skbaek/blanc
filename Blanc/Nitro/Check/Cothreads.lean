@@ -216,14 +216,17 @@ theorem yields_popOther {items : List Commitment} {others : Others} {proof : Pro
           | nil => rw [none, both.1, List.tail_nil, stackHash, zeroHash_digest]; rfl
           | cons item items =>
             rw [both.2] at rest
-            exact absurd rest.symm ((mode.clear mine).ne_zero within)
+            exact absurd rest.symm ((mode.clear mine).ne_zero within
+              (.pair (tag := "cothread:") (by decide)))
         · cases required
       · obtain ⟨⟨_, proof3⟩, compared, ran⟩ := Option.bind_eq_some_iff.mp ran
         cases ran
         obtain ⟨equal, among⟩ := compare_eq compared
         have held := fair.within mine among
         cases items with
-        | nil => exact absurd ((equal.trans rest).trans zeroHash_bytes) ((mode.clear mine).ne_zero held)
+        | nil =>
+          exact absurd ((equal.trans rest).trans zeroHash_bytes)
+            ((mode.clear mine).ne_zero held (.pair (tag := "cothread:") (by decide)))
         | cons item items =>
           obtain ⟨front, back⟩ := append_split' ((mode.apart mine).open held within
             (equal.trans rest)) ((length_word _).trans tailLength.symm)
@@ -281,7 +284,8 @@ theorem Carried.pop_cothread (standing : Standing mode state)
   refine follows_read (fact := (· = shown.view)) (left := []) _ (fun proof honest => yields_popOther
     (length_map_commitment fun _ => length_framesHash _)
     (fun mine => below_present (hash := Thread.framesHash) (items := state.cothreads.tail)
-      fun t mem => ((present main).2 mine t mem).2) frames shows.otherFrames.rest fun mine => (honest mine).trans ?_) ?_ fun _ => .modifyView
+      fun t mem => ((present main).2 mine t mem).2) frames shows.otherFrames.rest fun mine =>
+        (honest mine).trans ?_) ?_ fun _ => .modifyView
   · rw [List.append_nil, shownBelow, List.map_tail (l := state.cothreads.tail)]
     rfl
   refine .set fun shown' _ h => ?_
