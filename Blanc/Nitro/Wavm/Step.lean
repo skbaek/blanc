@@ -40,7 +40,7 @@ structure Setting where
   /-- The modules that the program starts with. -/
   program : List Module
   /-- How many of the sequencer's batches the program may read. -/
-  maxInboxMessages : Nat
+  maxInboxMessages : BitVec 64
   /-- The Bridge's record for each message of an inbox, by its number: a hash that covers the
   message and all those before it. -/
   record : Inbox → Nat → Hash32
@@ -497,7 +497,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let address ← popInteger .w32
     let index ← popInteger .w64
     -- It fails for a batch that the program may not read.
-    if inbox = .sequencer ∧ setting.maxInboxMessages ≤ index.toNat then fail
+    if inbox = .sequencer ∧ setting.maxInboxMessages.toNat ≤ index.toNat then fail
     let _ ← orFail ((← module).memory.readWord address.toNat)
     match supply with
     | .message suppliedInbox suppliedIndex content =>
@@ -593,25 +593,29 @@ def Setting.start (setting : Setting) (globalState : GlobalState) : Machine :=
       recovery := none }
 
 /--
-The step at which a program that is still running fails: a program may take `2 ^ 43` steps less one.
+The number of the last step of a dispute. The first is number zero, so there are `2 ^ 43` steps.
 -/
 def lastStep : Nat := 2 ^ 43 - 1
 
 /--
 The machine after step number `step` of a dispute, or nothing where no step is defined.
 -/
-def Machine.next (setting : Setting) (step : Nat) (supply : Supply) : Machine → Option Machine
-  -- A program that has ended is started again at step zero if there is a batch left to read.
-  -- Otherwise the machine stays as it is.
-  | .finished globalState =>
-    if step = 0 ∧ globalState.inboxPosition.toNat < setting.maxInboxMessages then
-      some (setting.start globalState)
-    else some (.finished globalState)
-  -- A program that has failed stays so.
-  | .errored globalState => some (.errored globalState)
-  -- A running program carries out an instruction, unless it has run for too long. It then fails,
-  -- also inside a cothread.
-  | .running state =>
-    if step = lastStep then some (.errored state.globalState) else state.next setting supply
+def Machine.next (setting : Setting) (step : Nat) (supply : Supply) (machine : Machine) :
+    Option Machine :=
+  -- A dispute has no step after the last one.
+  if lastStep < step then none
+  else match machine with
+    -- A program that has ended is started again at step zero if there is a batch left to read.
+    -- Otherwise the machine stays as it is.
+    | .finished globalState =>
+      if step = 0 ∧ globalState.inboxPosition.toNat < setting.maxInboxMessages.toNat then
+        some (setting.start globalState)
+      else some (.finished globalState)
+    -- A program that has failed stays so.
+    | .errored globalState => some (.errored globalState)
+    -- A running program carries out an instruction. At the last step it fails instead, also inside
+    -- a cothread, since it has run for too long.
+    | .running state =>
+      if step = lastStep then some (.errored state.globalState) else state.next setting supply
 
 end Blanc.Nitro

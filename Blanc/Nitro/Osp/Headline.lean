@@ -28,7 +28,7 @@ def proveOneStepInput (setting : Setting) (bridge : Address) (step : Nat) (befor
     (proof : Bytes) : Bytes :=
   callData "proveOneStep((uint256,address,bytes32),uint256,bytes32,bytes)" <|
     -- The number of batches that may be read, the Bridge, and the root of the program's modules.
-    abiWord setting.maxInboxMessages ++ abiWord bridge.toNat ++
+    abiWord setting.maxInboxMessages.toNat ++ abiWord bridge.toNat ++
       (modulesRoot setting.program).bytes ++
     -- The number of the step, and the machine before it.
     abiWord step ++ before.hash ++
@@ -48,7 +48,8 @@ def Inbox.getter : Inbox → String
 A call asks the Bridge for its record of message number `index` of an inbox.
 -/
 def AsksRecord (bridge : Address) (inbox : Inbox) (index : BitVec 64) (made : Call) : Prop :=
-  made.message.codeAddress = some bridge ∧
+  -- It runs the Bridge's code on the Bridge's storage.
+  (made.message.codeAddress = some bridge ∧ made.message.context.recipient = bridge) ∧
     made.message.context.calldata = callData inbox.getter (abiWord index.toNat)
 
 /--
@@ -62,15 +63,16 @@ def BridgeIsTruthful (setting : Setting) (bridge : Address) (call : Jaune.Frame)
         output = (setting.record inbox index.toNat).toBytes
 
 /--
-Whenever the Bridge is asked for a record in this call, with 100,000 gas or more and with room for
-one more call inside, it gives the record of the setting.
+Whenever the Bridge is asked for a record in this call, with 15,000 gas or more and with room for
+one more call inside, it gives the record of the setting. So every message that the step has to
+do with is there.
 -/
 def BridgeAnswers (setting : Setting) (bridge : Address) (call : Jaune.Frame) : Prop :=
   -- Any call that is made, with what is done inside it and the state after it.
   ∀ made inside after, .call made inside after ∈ activity call →
     ∀ inbox index, AsksRecord bridge inbox index made →
       -- The Bridge is a proxy, which calls its implementation.
-      100000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
+      15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
         replyBytes? made.result = some (setting.record inbox index.toNat).toBytes
 
 /-! ## Coincidences of hashes -/
@@ -162,8 +164,8 @@ theorem proveOneStep_sound
     (asked : verifier.Asked call (proveOneStepInput setting bridge step machine proof))
     -- With this supply the rule gives a next machine.
     (defined : (machine.next setting step supply).isSome)
-    -- The machine is no larger than a program can make it.
-    (limits : machine.WithinLimits)
+    -- The machine is one that a program can come to.
+    (wellFormed : machine.WellFormed)
     -- The Bridge tells the truth.
     (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
     -- No one has found a coincidence of hashes to use here.
@@ -252,8 +254,8 @@ theorem proveOneStep_complete
       (machine.witness step supply blobProof).bytes))
     -- The rule gives this next machine.
     (rule : machine.next setting step supply = some after)
-    -- The machine is no larger than a program can make it, and its proof can be checked.
-    (showable : machine.WithinLimits ∧ machine.CanShow step supply blobProof)
+    -- The machine is one that a program can come to, and its proof can be checked.
+    (showable : machine.WellFormed ∧ machine.CanShow step supply blobProof)
     -- The Bridge gives its records.
     (bridgeAnswers : BridgeAnswers setting bridge call)
     -- No hash that commits to one of the two machines is a reserved value.
