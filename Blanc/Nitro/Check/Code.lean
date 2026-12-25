@@ -297,6 +297,7 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
           obtain ⟨code, -, rfl⟩ := List.mem_map.mp h
           exact ⟨_, rfl, length_function (length_codeRoot code)⟩)
         within functionFolded (fair.within mine among) (equal.trans same) (length_function codeLength)
+        (by decide) (.tagged (tag := "Function:") (by decide))
       rw [List.getElem?_map, here] at itemHere
       cases itemHere
       have codeSame := (append_split (apart.open held held' bytes) rfl).2
@@ -317,6 +318,7 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
           omega)
         held'.content.right codeFolded held.content.right codeSame
         (by rw [chunkLength, length_instructionTag]; omega)
+        (by decide) (.tagged (tag := "Instructions:") (by decide))
       rw [chunkHere] at itemHere
       cases itemHere
       have whole := apart.open held held' bytes

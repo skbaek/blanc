@@ -73,7 +73,7 @@ variable {mode : Mode} {context : Context} {supply : Supply} {blobProof : Bytes}
 /-- The programs read the bytes of the preimage that the rule is given. -/
 theorem gives_preimage {setting : Setting} {kind : PreimageKind} {offset : Nat}
     {hash content : Bytes} (admitted : kind.admits setting hash content = true)
-    (known : ¬ mode.honest → (Commitment.keccak (.raw content)).Within mode.strings)
+    (known : ¬ mode.honest → (Commitment.keccak (.raw content)).Within mode.supplied)
     (sha256 : ∀ input, mode.sha256 input → Bytes.sha256 input = Bytes.sha256 content →
       input = content)
     (points : ∀ input, mode.points input → ∀ index < 4096,
@@ -98,8 +98,9 @@ theorem gives_preimage {setting : Setting} {kind : PreimageKind} {offset : Nat}
         exact hashes
       · by_cases mine : mode.honest
         · exact honest mine
-        · exact (mode.apart mine).open (a := .raw proof.rest) (b := .raw content)
-            (fair.within mine (List.subset_append_right _ _)) (known mine) (equal.trans hashes.symm)
+        · exact (mode.binding mine).open (a := .raw proof.rest) (b := .raw content)
+            ((fair.within mine (List.subset_append_right _ _)).mono fun _ h => .inl h)
+            ((known mine).mono fun _ h => .inr h) (equal.trans hashes.symm)
     · refine Gives.ask (fun mine => ?_) fun _ _ => ⟨?_, fun _ => h.2⟩
       · rw [h.1]
         exact provable mine
@@ -268,7 +269,7 @@ theorem follows_preimageFront (standing : Standing mode state)
 /-- What the premises say of the preimage in the supply, as far as this instruction needs it. -/
 theorem Carried.read_preimage (standing : Standing mode state)
     (here : state.modules[state.pc.module.toNat]? = some module) {kind : PreimageKind}
-    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.strings)
+    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.supplied)
     (sha256 : ∀ content, supply = .preimage content → ∀ input, mode.sha256 input →
       Bytes.sha256 input = Bytes.sha256 content → input = content)
     (points : ∀ input, mode.points input → ∀ index < 4096,

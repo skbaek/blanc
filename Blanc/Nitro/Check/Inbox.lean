@@ -116,7 +116,7 @@ theorem gives_message {setting : Setting} {inbox : Inbox} {index offset : Nat} {
     (long : inbox.headerSize ≤ content.length)
     (recorded : (setting.messageAccumulator index content inbox).bytes =
       (setting.accumulator inbox index).toBytes)
-    (known : ¬ mode.honest → (setting.messageAccumulator index content inbox).Within mode.strings)
+    (known : ¬ mode.honest → (setting.messageAccumulator index content inbox).Within mode.supplied)
     {proof : Proof} (honest : mode.honest → proof.rest = content) :
     Gives mode (fun piece proof' => piece = proof.rest.extract offset (offset + 32) ∧
       (mode.honest → proof'.rest = []) ∧ ReadMessage setting inbox index content proof.rest)
@@ -140,8 +140,9 @@ theorem gives_message {setting : Setting} {inbox : Inbox} {index offset : Nat} {
     by_cases mine : mode.honest
     · rw [honest mine]
       exact .refl long
-    · exact sameMessage (mode.apart mine) (fair.within mine (List.subset_append_right _ _))
-        (known mine) fits (equal.trans recorded.symm)
+    · exact sameMessage (mode.binding mine)
+        ((fair.within mine (List.subset_append_right _ _)).mono fun _ h => .inl h)
+        ((known mine).mono fun _ h => .inr h) fits (equal.trans recorded.symm)
 
 /-! ## The instruction in two parts
 
@@ -279,7 +280,7 @@ theorem follows_messageBack {β : Type} {setting : Setting} {inbox : Inbox} {off
     (recorded : (setting.messageAccumulator index.toNat content inbox).bytes =
       (setting.accumulator inbox index.toNat).toBytes)
     (known : ¬ mode.honest →
-      (setting.messageAccumulator index.toNat content inbox).Within mode.strings)
+      (setting.messageAccumulator index.toNat content inbox).Within mode.supplied)
     (rest : ReadMessage setting inbox index.toNat content bytes →
       Follows mode (Popped mode state [] 3)
         (deliver address.toNat word (bytes.extract offset.toNat (offset.toNat + 32)) path) rule good) :
@@ -371,7 +372,7 @@ theorem deliver_defined {address : Nat} {piece : Bytes}
 one in the supply. They accept an honest proof, and then the message is that of the supply. -/
 theorem Carried.read_inbox_message (standing : Standing mode state)
     (here : state.modules[state.pc.module.toNat]? = some module) {inbox : Inbox}
-    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.strings)
+    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.supplied)
     {result : Except Halt Unit} {after : Running}
     (ran : ((Instruction.read_inbox_message inbox).execute context.setting supply).run.run state =
       some (result, after)) :

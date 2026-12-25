@@ -93,7 +93,7 @@ theorem carriedBy (standing : Standing mode state)
     (mainPresent : Present state.main) (waiting : Waiting mode.honest state instruction)
     (here : state.modules[state.pc.module.toNat]? = some module)
     (inModule : code ∈ module.functions) (inCode : instruction ∈ code)
-    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.strings)
+    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.supplied)
     (sha256 : ∀ content, supply = .preimage content → ∀ input, mode.sha256 input →
       Bytes.sha256 input = Bytes.sha256 content → input = content)
     (points : ∀ input, mode.points input → ∀ index < 4096,
@@ -207,7 +207,7 @@ theorem gives_step {machine : Machine}
     (present : mode.honest → StacksPresent machine)
     (present' : mode.honest → ∀ after, machine.next context.setting step supply = some after →
       StacksPresent after)
-    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.strings)
+    (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.supplied)
     (sha256 : ∀ content, supply = .preimage content → ∀ input, mode.sha256 input →
       Bytes.sha256 input = Bytes.sha256 content → input = content)
     (points : ∀ input, mode.points input → ∀ index < 4096,
@@ -262,7 +262,7 @@ theorem gives_step {machine : Machine}
 
 theorem noZero {strings : List Bytes} (none : NoKeccakCollision strings) :
     NoZero (· ∈ strings) := by
-  intro string mem zero
+  intro string mem _ zero
   apply none.unreserved string mem
   rw [zero]
   decide +kernel
@@ -328,12 +328,13 @@ theorem isSound : IsSound := by
     List.mem_append_left _ (List.mem_append_right _ h)
   let mode : Mode := {
     honest := False
-    strings := (· ∈ proof.opened ++ machine.commitment.hashed ++
-      (supply.commitment context.setting).hashed)
-    clear := fun _ => noZero none
-    apart := fun _ first second h h' => none.distinct first h second h'
+    strings := (· ∈ proof.opened ++ machine.commitment.hashed)
+    clear := fun _ => noZero (none.mono fun _ h => List.mem_append_left _ h)
+    supplied := (· ∈ (supply.commitment context.setting).hashed)
+    binding := fun _ first second h h' =>
+      none.distinct first (List.mem_append.mpr h) second (List.mem_append.mpr h')
     own := (· ∈ machine.commitment.hashed)
-    own_le := fun _ h => List.mem_append_left _ (List.mem_append_right _ h)
+    own_le := fun _ h => List.mem_append_right _ h
     own_apart := fun first second h h' => own.distinct first h.1 second h'.1
     sha256 := (· ∈ proof.sha256)
     points := (· ∈ proof.points) }
@@ -341,12 +342,12 @@ theorem isSound : IsSound := by
     wellFormed (fun no => no.elim) (fun _ h => h)
     (((noAbsent own).presence (machine := machine) (fun _ h => h)).2 False step)
     (fun no => no.elim) (fun no => no.elim)
-    (fun _ _ h => List.mem_append_right _ h) (fun content eq input h => sha256 content eq input h)
+    (fun _ _ h => h) (fun content eq input h => sha256 content eq input h)
     (fun input h => points_of_blobPoint (points input h))
     (fun no => no.elim) fun no => no.elim
   rw [show Reading.step context step machine.commitment.digest { rest := read } = _ from one] at gives
   obtain ⟨other, among, after, rule, same⟩ := gives fun _ =>
-    ⟨fun _ h => List.mem_append_left _ (List.mem_append_left _ h), fun _ h => h, fun _ h => h⟩
+    ⟨fun _ h => List.mem_append_left _ h, fun _ h => h, fun _ h => h⟩
   obtain ⟨padding, rfl⟩ := (among.2 id).withSenderPadding
   exact ⟨padding, after, rule, same⟩
 
@@ -502,7 +503,8 @@ theorem isComplete : IsComplete := by
     honest := True
     strings := (· ∈ machine.commitment.hashed)
     clear := fun no => absurd trivial no
-    apart := fun no => absurd trivial no
+    supplied := fun _ => False
+    binding := fun no => absurd trivial no
     own := (· ∈ machine.commitment.hashed)
     own_le := fun _ h => h
     own_apart := fun first second h h' => own.distinct first h.1 second h'.1

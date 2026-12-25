@@ -96,9 +96,29 @@ theorem absentHash_bytes : absentHash.bytes = absent.toBytes := absent_toBytes.s
 
 /-! ## Coincidences -/
 
+/-- Domains compared to zero at an empty stack or an unoccupied Merkle position. The
+fixed-height memory tree uses its own leaf encoding at every position. -/
+def zeroTags : List String :=
+  ["Value stack:", "Stack frame stack:", "cothread:",
+    "Value:", "Module:", "Function:", "Instructions:", "Table:", "Table element:",
+    "Value merkle tree:", "Module merkle tree:", "Function merkle tree:",
+    "Instruction merkle tree:", "Table merkle tree:", "Table element merkle tree:"]
+
+/-- The input starts with one of the tags whose hash is compared with the zero marker. -/
+def ZeroInput (input : Bytes) : Prop :=
+  ∃ tag ∈ zeroTags, ∃ rest, input = Chain.asciiBytes tag ++ rest
+
+theorem ZeroInput.tagged {tag : String} {rest : Commitment} (mem : tag ∈ zeroTags) :
+    ZeroInput (tag ++ rest : Commitment).bytes :=
+  ⟨tag, mem, rest.bytes, rfl⟩
+
+theorem ZeroInput.pair {tag : String} {a b : Commitment} (mem : tag ∈ zeroTags) :
+    ZeroInput (tag ++ a ++ b : Commitment).bytes :=
+  ⟨tag, mem, a.bytes ++ b.bytes, List.append_assoc _ _ _⟩
+
 /-- A hash checked when opening a commitment cannot stand for an empty stack or leaf. -/
 def NoZero (strings : Bytes → Prop) : Prop :=
-  ∀ string, strings string → Bytes.keccak string ≠ 0
+  ∀ string, strings string → ZeroInput string → Bytes.keccak string ≠ 0
 
 /-- A sufficient condition for the stack hashes at hand to differ from the absent marker. -/
 def NoAbsent (strings : Bytes → Prop) : Prop :=
@@ -161,8 +181,9 @@ theorem NoCollision.open (apart : NoCollision strings) {a b : Commitment}
   apart _ _ ha.self hb.self (toBytes_inj same)
 
 theorem NoZero.ne_zero (clear : NoZero strings) {a : Commitment}
-    (ha : a.keccak.Within strings) : a.keccak.bytes ≠ (0 : Hash32).toBytes :=
-  fun h => clear _ ha.self (toBytes_inj h)
+    (ha : a.keccak.Within strings) (opening : ZeroInput a.bytes) :
+    a.keccak.bytes ≠ (0 : Hash32).toBytes :=
+  fun h => clear _ ha.self opening (toBytes_inj h)
 
 theorem NoAbsent.ne_absent (clear : NoAbsent strings) {a : Commitment}
     (ha : a.keccak.Within strings) : a.keccak.bytes ≠ absent.toBytes :=

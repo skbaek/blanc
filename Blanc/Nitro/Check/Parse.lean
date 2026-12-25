@@ -385,6 +385,7 @@ theorem gives_module {mode : Mode} {state : Running} {root : Hash32} {index : Na
           decide)
         within folded (fair.within mine among) (equal.trans same)
         (by rw [length_module, length_merkleTag]; decide)
+        (by decide) (.tagged (tag := "Module:") (by decide))
       rw [List.getElem?_map, here] at found
       cases found
       refine ⟨ModuleView.shows (mode.apart mine) size held held' bytes, ?_, fun h => absurd h mine⟩

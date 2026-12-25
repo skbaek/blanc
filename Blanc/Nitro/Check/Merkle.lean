@@ -85,8 +85,9 @@ def NoNode (strings : Bytes → Prop) (tag : String) (shown : Commitment) : Prop
   ∀ a b : Commitment, a.bytes.length = 32 → b.bytes.length = 32 → (node tag a b).Within strings →
     shown.bytes ≠ (node tag a b).bytes
 
-theorem noNode_zeroHash (clear : NoZero strings) : NoNode strings tag zeroHash :=
-  fun _ _ _ _ within same => clear.ne_zero within (same.symm.trans zeroHash_bytes)
+theorem noNode_zeroHash (clear : NoZero strings) (mem : tag ∈ zeroTags) :
+    NoNode strings tag zeroHash :=
+  fun _ _ _ _ within same => clear.ne_zero within (.pair mem) (same.symm.trans zeroHash_bytes)
 
 theorem noNode_keccak (apart : NoCollision strings) {content : Commitment}
     (within : content.keccak.Within strings)

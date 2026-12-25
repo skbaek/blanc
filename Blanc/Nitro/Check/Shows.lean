@@ -126,7 +126,9 @@ theorem Window.shows (apart : NoCollision strings) (clear : NoZero strings) {win
   | nil => exact ⟨[], values, rfl, rfl, same⟩
   | cons value shown ih =>
     cases values with
-    | nil => exact absurd (same.trans zeroHash_bytes) (clear.ne_zero h)
+    | nil =>
+      exact absurd (same.trans zeroHash_bytes)
+        (clear.ne_zero h (.pair (tag := "Value stack:") (by decide)))
     | cons first values =>
       obtain ⟨one, two⟩ := append_split (apart.open h h' same)
         (by
@@ -199,7 +201,9 @@ theorem Frames.shows (apart : NoCollision strings) (clear : NoZero strings) {sho
   obtain ⟨_ | top, below⟩ := shown
   · exact same
   · cases frames with
-    | nil => exact absurd (same.trans zeroHash_bytes) (clear.ne_zero h)
+    | nil =>
+      exact absurd (same.trans zeroHash_bytes)
+        (clear.ne_zero h (.pair (tag := "Stack frame stack:") (by decide)))
     | cons innermost outer =>
       obtain ⟨one, two⟩ := append_split' (apart.open h h' same)
         ((length_word _).trans (length_framesHash outer).symm)

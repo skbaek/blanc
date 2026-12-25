@@ -16,12 +16,13 @@ open Jaune
 structure Mode where
   /-- The proof is that of an honest party. -/
   honest : Prop
-  /-- The strings that are known to have no coincidences. -/
+  /-- The strings of the starting machine and the openings that the proof compares. -/
   strings : Bytes → Prop
   /-- Only the converse direction must rule out openings of empty stacks and leaves. -/
   clear : ¬ honest → NoZero strings
-  /-- Unless the proof is honest, no two of them have the same hash. -/
-  apart : ¬ honest → NoCollision strings
+  /-- The supplied hashes are compared with openings, never with an empty stack or leaf. -/
+  supplied : Bytes → Prop
+  binding : ¬ honest → NoCollision (fun s => strings s ∨ supplied s)
   /-- Those of them that the machine itself is hashed from. -/
   own : Bytes → Prop
   own_le : ∀ string, own string → strings string
@@ -31,6 +32,10 @@ structure Mode where
   sha256 : Bytes → Prop
   /-- What is known of an input that the point evaluation precompile accepted. -/
   points : Bytes → Prop
+
+/-- Opening the machine needs only the part of binding that concerns the machine and proof. -/
+theorem Mode.apart (mode : Mode) (notHonest : ¬ mode.honest) : NoCollision mode.strings :=
+  fun a b ha hb => mode.binding notHonest a b (.inl ha) (.inl hb)
 
 /-- What the premises say of the strings that a proof has compared so far. -/
 structure Mode.Knows (mode : Mode) (proof : Proof) : Prop where
