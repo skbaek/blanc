@@ -1,3 +1,4 @@
+import Blanc.Nitro.Check.Inbox
 import Blanc.Nitro.Check.Preimage
 import Blanc.Nitro.Osp.Headline
 
@@ -100,5 +101,19 @@ theorem questions_asksAbout {inbox : Inbox} {index : BitVec 64} {content : Bytes
       obtain ⟨same, next⟩ := before small batch
       exact .inr ⟨rfl, same, next⟩
     | delayed => cases batch
+
+/-- The supplies that the programs cannot tell from this one are those that the headline leaves
+open. -/
+theorem SameSupply.withSenderPadding {supply other : Supply} (h : SameSupply supply other) :
+    ∃ padding, other = supply.withSenderPadding padding := by
+  cases supply with
+  | message inbox index content =>
+    obtain ⟨bytes, rfl, same⟩ := h
+    cases inbox with
+    | sequencer => exact ⟨Vector.replicate 12 0, congrArg _ same⟩
+    | delayed =>
+      obtain ⟨padding, rfl⟩ := same
+      exact ⟨padding, rfl⟩
+  | _ => exact ⟨Vector.replicate 12 0, h⟩
 
 end Blanc.Nitro
