@@ -112,4 +112,69 @@ theorem confirmed_edge_is_right
   exact distinct _ (List.mem_append_left _ List.mem_cons_self) _
     (List.mem_append_right _ List.mem_cons_self) (toBytes_injective hashes)
 
+/--
+`confirmEdgeByOneStepProof` can confirm the right edge: `proveOneStep` returns the hash that the
+honest history has at the next step, with less gas than `Verifier.stepGas`.
+
+The premises are those of `proveOneStep_complete`, unchanged, and `included`: that the honest party
+has the path to the machine that the rule gives, in the history that it has committed to.
+-/
+theorem right_edge_is_confirmed
+    {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
+    {machine : Machine} {supply : Supply} {after : Machine} {blobProof : Bytes}
+    (asked : verifier.Asked call (proveOneStepInput setting bridge step machine
+      (machine.witness step supply blobProof).bytes))
+    (rule : machine.next setting step supply = some after)
+    (showable : machine.WellFormed ∧ machine.CanShow step supply blobProof)
+    (bridgeAnswers : BridgeAnswers setting bridge call)
+    (noReservedHash : NoReservedHash (machine.commitment.hashed ++ after.commitment.hashed))
+    (resources : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64 ∧ 3 ≤ call.message.context.depthLeft)
+    {root : Bytes} {siblings : List Bytes}
+    (included : inclusionRoot after.hash (step + 1) siblings = root) :
+    ∃ output, replyBytes? (outcome call) = some output ∧
+      inclusionRoot output (step + 1) siblings = root := by
+  obtain ⟨_, _, _, _, _, returned, -⟩ :=
+    proveOneStep_complete asked rule showable bridgeAnswers noReservedHash resources
+  exact ⟨after.hash, by rw [returned]; rfl, included⟩
+
+/--
+`createLayerZeroEdge` takes from `getMachineHash` the hash of the machine that a claim starts from,
+and of the one that it ends with. If it gets one, it is the hash of that machine, so an honest
+history has it at its first or last place.
+-/
+theorem layer_zero_end_is_right
+    {verifier : Verifier} {call : Jaune.Frame} {globalState : GlobalState} {failed : Bool}
+    (asked : verifier.Asked call (getMachineHashInput (if failed then 2 else 1) globalState))
+    {output : Bytes} (returned : replyBytes? (outcome call) = some output) :
+    output = (if failed then Machine.errored globalState else .finished globalState).hash :=
+  (getMachineHash_correct asked).1 output returned
+
+/-! ## One result -/
+
+/--
+Unless the supply is a delayed message, a verifier returns nothing but the hash of the next
+machine.
+-/
+theorem proveOneStep_sound_exact
+    {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
+    {machine after : Machine} {supply : Supply} {proof output : Bytes}
+    (asked : verifier.Asked call (proveOneStepInput setting bridge step machine proof))
+    (rule : machine.next setting step supply = some after)
+    (wellFormed : machine.WellFormed)
+    (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
+    (noCoincidence : NoCoincidence setting machine supply call)
+    (returned : replyBytes? (outcome call) = some output)
+    (other : ∀ index content, supply ≠ .message .delayed index content) :
+    output = after.hash := by
+  obtain ⟨padding, right⟩ := proveOneStep_sound asked (by rw [rule]; rfl) wellFormed
+    bridgeIsTruthful noCoincidence returned
+  have same : supply.withSenderPadding padding = supply := by
+    unfold Supply.withSenderPadding
+    split
+    · exact absurd rfl (other _ _)
+    · rfl
+  rw [same, rule] at right
+  exact (Option.some.inj right).symm
+
 end Blanc.Nitro
