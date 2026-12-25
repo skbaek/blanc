@@ -1301,6 +1301,7 @@ import Blanc.Composition.Uniswap.V4.Usdc.V2TransferFrameAxioms
 import Blanc.Composition.Uniswap.V4.Usdc.WindowAssembly
 import Blanc.Composition.Uniswap.V4.Usdc.WindowAssemblyAxioms
 import Blanc.Composition.Uniswap.V4.Withdrawal
+import Blanc.LeadingZeros
 import Blanc.Lift.Abs
 import Blanc.Lift.AbsSound
 import Blanc.Lift.AddressMask
@@ -1344,6 +1345,7 @@ import Blanc.Lift.CalldataSelectorWord
 import Blanc.Lift.Check
 import Blanc.Lift.CheckFast
 import Blanc.Lift.ClaimReturn
+import Blanc.Lift.ClzStep
 import Blanc.Lift.CodeStarts
 import Blanc.Lift.CreationCollision
 import Blanc.Lift.CreationSettle
@@ -1413,7 +1415,9 @@ import Blanc.Lift.LocatedPrefix
 import Blanc.Lift.LocatedReturn
 import Blanc.Lift.LocatedWordStore
 import Blanc.Lift.LogStep
+import Blanc.Lift.McopyStep
 import Blanc.Lift.MemFacts
+import Blanc.Lift.MemoryCopy
 import Blanc.Lift.MemoryWindows
 import Blanc.Lift.NextTrace
 import Blanc.Lift.NodeKinds

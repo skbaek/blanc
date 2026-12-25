@@ -10,13 +10,14 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-440 shared modules, 433 with a module summary.
+444 shared modules, 437 with a module summary.
 
 ## `Blanc/`
 
 | module | summary | cited in |
 |---|---|---|
 | [`CodeTrie.lean`](../Blanc/CodeTrie.lean) | **Balanced tries over code bytes.** `LTrie` is a complete binary tree over list positions: a lookup costs `O(log n)` kernel steps, where `code.data.toList[pc]?` (and Jaune's `ByteArray.getOp`, which indexes the byte array) costs `O(pc)` under kernel evaluation. | [M1](COMMON_API.md#m1-join-decoded-bytes-or-look-up-a-byte-of-code) |
+| [`LeadingZeros.lean`](../Blanc/LeadingZeros.lean) | **What `CLZ` computes.** Jaune evaluates `U256.leadingZeros` limb by limb. | [S3](COMMON_API.md#s3-relate-a-stored-word-to-its-signed-or-address-interpretation) |
 | [`ProofRecipeTactic.lean`](../Blanc/ProofRecipeTactic.lean) | Goal-sensitive advice for the shared lifting library | exempt: the need-first registry's own machinery |
 | [`ProofRecipesGenerated.lean`](../Blanc/ProofRecipesGenerated.lean) | goal-shape recipe data for Blanc tactics. | exempt: generated artifact |
 | [`Tactics.lean`](../Blanc/Tactics.lean) | **Syntactic checks for proof recipe discovery.** Use raw names so looking up advice never imports the target's implementation or unfolds a concrete machine state. | [Root](COMMON_API.md#where-can-i-get-a-goal-specific-suggestion) |
@@ -371,6 +372,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`Check.lean`](../Blanc/Lift/Check.lean) | **Lift certificates and their checker.** A certificate is a list of entries, each a program counter, the abstract frame the code there runs with, the number of words its function leaves when it returns, and the synthetic tree for the code from that program counter. | [C9.1](COMMON_API.md#c91-i-need-the-lifted-language-and-a-checked-certificate), [C9.3](COMMON_API.md#c93-check-message-stack-laws) |
 | [`CheckFast.lean`](../Blanc/Lift/CheckFast.lean) | **Kernel-economical certificate checking.** `checkNode` decodes through Jaune's `ByteArray.getOp`, which indexes the code's byte array: under `decide +kernel` each read is linear in the code size and the kernel keeps every intermediate term, so a 6,358-byte certificate does not … | [C9.1](COMMON_API.md#c91-i-need-the-lifted-language-and-a-checked-certificate) |
 | [`ClaimReturn.lean`](../Blanc/Lift/ClaimReturn.lean) | A successful claim can depend on the caller's return data | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
+| [`ClzStep.lean`](../Blanc/Lift/ClzStep.lean) | **`CLZ`.** Contract-neutral: the count of leading zeros (EIP-7939), five gas, on the forks that have it. | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`CodeStarts.lean`](../Blanc/Lift/CodeStarts.lean) | **Every node of a frame runs at an instruction start.** Contract-neutral. | [C9.2](COMMON_API.md#c92-connect-code-and-its-abstract-interpretation) |
 | [`CreationCollision.lean`](../Blanc/Lift/CreationCollision.lean) | **A creator does not run as the account it creates (forks without state gas).** Jaune's legacy creation (`prepareCreate.step`) increments the creator's nonce before the collision test on the new address, and only spawns when the new address has nonce zero and no code; the … | [C9.13](COMMON_API.md#c913-identify-a-creation-failure) |
 | [`CreationSettle.lean`](../Blanc/Lift/CreationSettle.lean) | **A creation frame's boundary: entry, settlement, resumption.** Facts over Jaune's frame boundary used by the creation lemma (`Creation.lean`), stated for any creation: what a `callRan` head carries (`head_callRan`), the point `History.points` gives its return boundary … | [C9.13](COMMON_API.md#c913-identify-a-creation-failure) |
@@ -401,7 +403,9 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`LocatedReturn.lean`](../Blanc/Lift/LocatedReturn.lean) | **Returning helpers with observed mapping keys.** Keep the root spine in scope while following a returning helper. | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
 | [`LocatedWordStore.lean`](../Blanc/Lift/LocatedWordStore.lean) | The word effect and the instruction that produced it | [C9.10](COMMON_API.md#c910-locate-a-successful-return-or-finish) |
 | [`LogStep.lean`](../Blanc/Lift/LogStep.lean) | **The logs along a spine walk.** Contract-neutral. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
+| [`McopyStep.lean`](../Blanc/Lift/McopyStep.lean) | **`MCOPY` of any length.** Contract-neutral: the step in each form a proof meets it, with the exact charge `mcopyCost` and the memory `Memory.copyWithin` (`Blanc/Lift/MemoryCopy.lean` reads windows of it). | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`MemFacts.lean`](../Blanc/Lift/MemFacts.lean) | **Generic EVM memory byte and word facts.** Reusable helpers over Jaune's `Memory` (`Memory.read`, `Memory.write`, `Memory.extend`, `Memory.extends`): exact byte-level read/write equations, disjointness, agreement-on-range congruence, 32-byte word reads (`Memory.wordAt`), and … | [M2](COMMON_API.md#m2-read-a-window-across-a-memory-write) |
+| [`MemoryCopy.lean`](../Blanc/Lift/MemoryCopy.lean) | **Memory after an `MCOPY`.** `Memory.copyWithin m d s n` is the memory an `MCOPY` leaves: the `n` bytes at `s`, all read before any is written, now stand at `d`. | [M2](COMMON_API.md#m2-read-a-window-across-a-memory-write) |
 | [`MemoryWindows.lean`](../Blanc/Lift/MemoryWindows.lean) | Memory bounds for writes and the STATICCALL output window | [M2](COMMON_API.md#m2-read-a-window-across-a-memory-write), [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |
 | [`NextTrace.lean`](../Blanc/Lift/NextTrace.lean) | **Straight-line traces on a frame spine.** Recover the actual next-operation runs along a checked list of predecessor positions. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean) | **Which operations call out or finish a frame.** Contract-neutral facts relating a spine node's kind (`Blanc.Chain.IsCallNode`, `Blanc.Chain.IsFinishNode`) to the operation its bytes hold at its program counter. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
