@@ -1469,6 +1469,8 @@ CONTRACTS = {
         "Nitro.Check.Parse",
         "Nitro.Check.Reading",
         "Nitro.Check.Right",
+        "Nitro.Check.Rules",
+        "Nitro.Check.Cothreads",
         "Nitro.Check.Shows",
         "Nitro.Check.Strings",
         "Nitro.Check.View",
