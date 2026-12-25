@@ -1,11 +1,13 @@
 import Blanc.Lift.CheckFast
 import Blanc.Lift.LogStep
+import Blanc.Lift.SpineCall
 
 /-! # Small lifted programs
 
 `example`s only, so this module declares nothing. Each exercises a rule that no registered
-certificate needs: the zero test of `checkNode` (`nextFrames`), and a walk that carries the logs
-from a frame's start through a `LOG1` to its `RETURN`. -/
+certificate needs: the zero test of `checkNode` (`nextFrames`), and two walks that carry the logs
+from a frame's start to its end, one through a `LOG1` to a `RETURN` and one through a `STATICCALL`
+and a `LOG0` to a `STOP`. -/
 
 namespace Blanc.Lift
 
@@ -66,5 +68,38 @@ example {c : Cert} {F : Frame.Run.Node} {mem : Memory}
   iterate 2 step_spine
   intro hl
   exact Ends.returned hs hst hm hw fun st hx _ hsub => ⟨_, st, hx, by rw [hsub, hl]⟩
+
+/-- A frame that makes a static call, logs an entry with no topic and stops: once it finishes, its
+logs are the ones it started with and that entry. Nothing is assumed of the code it calls. -/
+example {c : Cert} {F : Frame.Run.Node} {gas target ii size oi os : U256}
+    (hs : SFunc.RunPrefix c F (.next (.message .staticcall) (.next (.push [0x20] (by decide))
+      (.next (.push [0x00] (by decide)) (.next (.plain (.log 0)) (.last .stop))))) none)
+    (hst : F.start.state.stack = [gas, target, ii, size, oi, os])
+    (rules : F.start.context.block.rules.stateGas = none)
+    (fin : Frame.rawFinished F.exit = true) :
+    ∃ data st, F.exit = .ok (.finished [] st) ∧ st.substate.logs = F.start.state.substate.logs ++
+      [⟨F.start.context.recipient, [], data⟩] := by
+  cases hs with
+  | cut hop last =>
+    exact Ends.last (F := F) (e := none) last
+      (not_finish_of_op hop fun _ h => by cases h) List.suffix_rfl fin
+  | @next _ nx _ _ _ hop _ next _ hs =>
+    obtain ⟨flag, hst⟩ : ∃ flag, nx.start.state.stack = [flag] := by
+      rcases staticCallNode_effects hop next rules hst with ⟨h, -⟩ | ⟨_, -, -, -, -, -, -, -, h, -⟩
+      · exact ⟨_, h⟩
+      · exact ⟨_, h⟩
+    suffices walk : ∀ x, SFunc.RunPrefix c x _ none → x.start.context = F.start.context →
+        x.start.state.stack = [flag] →
+        WithLogs F.start.state.substate.logs (Ends F _) x none from
+      WithLogs.staticcall hop rules next (Ends.cons next)
+        (walk nx hs (parentNext_context next).1 hst) rfl List.suffix_rfl fin
+    clear hs hst
+    intro x hs hc hst
+    have hm : x.start.state.memory.ByteEq x.start.state.memory := fun _ => rfl
+    have hw : x.start.state.world = x.start.state.world := rfl
+    iterate 2 step_spine
+    refine cpsPre_log_entry (topics := []) hs hc hst rfl hm hw ?_
+    intro nx hs _ _ _ _ hl
+    exact Ends.stopped hs fun hx => ⟨_, _, hx, hl⟩
 
 end Blanc.Lift

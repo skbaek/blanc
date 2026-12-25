@@ -1,5 +1,6 @@
 import Blanc.Chain.CodeHistoryBody
 import Blanc.Chain.HistoryInProgress
+import Blanc.Chain.StepRecords
 
 /-!
 # Nonempty, non-designator code persists, under the forks after Cancun
@@ -30,340 +31,6 @@ open Jaune
 
 /-! ## 1. A step keeps the pending deletions and the created accounts -/
 
-private def CPSame (before after : Frame.State) : Prop :=
-  (after.selfDestructs, after.createdAccounts) = (before.selfDestructs, before.createdAccounts)
-
-private theorem cp_liftMachine {ε : Type} {before s : Frame.State}
-    (h : CPSame before s) (f : Machine → Except (ε × Machine) Machine) :
-    Walk (CPSame before) (CPSame before) (s.liftMachine f) := by
-  unfold Frame.State.liftMachine
-  split <;> exact h
-
-private theorem cp_liftValue {ε α : Type} {before s : Frame.State}
-    (h : CPSame before s) (f : Machine → Except (ε × Machine) (α × Machine)) :
-    Walk (CPSame before) (fun p => CPSame before p.2) (s.liftMachineValue f) := by
-  unfold Frame.State.liftMachineValue
-  split <;> exact h
-
-private theorem cp_accessDelegation (rules : ForkRules) (s : Frame.State) (a : Address) :
-    CPSame s (rules.accessDelegation s a).2.2.2.2 := by
-  unfold ForkRules.accessDelegation GasSchedule.accessDelegation
-  split
-  · dsimp only
-    split <;> rfl
-  · rfl
-
-private theorem cp_recordRead (rules : ForkRules) (s : Frame.State) (a : Address) :
-    CPSame s (s.recordAccountRead rules a) := by
-  unfold Frame.State.recordAccountRead
-  split <;> rfl
-
-private theorem cp_nonce (s : Frame.State) (a : Address) :
-    CPSame s (s.incrementNonce a) := by
-  rfl
-
-private theorem cp_subBalance {s : Frame.State} {a : Address} {v : U256} {t : Frame.State}
-    (h : s.subtractBalance a v = some t) : CPSame s t := by
-  unfold Frame.State.subtractBalance at h
-  cases he : s.world.subtractBalance a v <;> rw [he] at h <;> cases h
-  rfl
-
-private theorem cp_credit (rules : ForkRules) (s : Frame.State) (a : Address) (v : U256) :
-    CPSame s (s.creditBeneficiary rules a v) := by
-  unfold Frame.State.creditBeneficiary
-  split <;> rfl
-
-private theorem cp_requireDynamic {before s : Frame.State} (h : CPSame before s)
-    (ctx : CallContext) : Walk (CPSame before) (fun _ => True) (s.assertDynamic ctx) := by
-  unfold Frame.State.assertDynamic
-  exact Walk.assert h
-
-private theorem cp_family (f : Family) (r : Frame.Running) :
-    Walk (CPSame r.state) (CPSame r.state) (f.step r) := by
-  cases f with
-  | word | shuffle | memory => exact cp_liftMachine rfl _
-  | log row =>
-    change Walk _ _ (r.state.liftLog (row.step r.context r.state.machine))
-    rw [Frame.State.liftLog_eq]
-    split <;> rfl
-  | read row =>
-    have hk := Frame.State.liftRead_keeps r.context.block.rules
-      (row.step r.context.block.rules r.context r.state.readView) r.state
-    have h := And.intro hk.2.2.2.1 hk.2.2.2.2.2
-    change Walk _ _ (r.state.liftRead r.context.block.rules
-      (row.step r.context.block.rules r.context r.state.readView))
-    generalize he : r.state.liftRead r.context.block.rules (row.step r.context.block.rules r.context r.state.readView) = x
-    rw [he] at h
-    cases x <;> exact Prod.ext h.1 h.2
-  | store kind =>
-    cases kind <;>
-      (change Walk _ _ (r.state.liftStore _ _ _)
-       unfold Frame.State.liftStore
-       split <;> exact Prod.ext (Frame.State.applyStoreTouch_selfDestructs _ _ _ _)
-         (Frame.State.applyStoreTouch_createdAccounts _ _ _ _))
-
-private def OutcomeCPSame (s : Frame.State) : MessageOp.Outcome → Prop
-  | .done x => Walk (CPSame s) (CPSame s) x
-  | .spawn f _ => CPSame s f.checkpoint
-
-private theorem cp_outcome_ofExcept {s : Frame.State}
-    {x : Except (ExceptionalHalt × Frame.State) MessageOp.Outcome}
-    (h : Walk (CPSame s) (OutcomeCPSame s) x) :
-    OutcomeCPSame s (MessageOp.Outcome.ofExcept x) := by
-  cases x <;> exact h
-
-/-- Discharge a field equality by reducing the explicitly listed field setters. -/
-local macro "cp_leaf" : tactic => `(tactic| first
-  | assumption
-  | rfl
-  | (solve | exact (cp_accessDelegation ..).trans (by assumption))
-  | (solve | exact (cp_recordRead ..).trans (by assumption))
-  | (solve | exact (cp_nonce ..).trans (by assumption))
-  | exact True.intro)
-
-private theorem cp_pop {base s : Frame.State} (h : CPSame base s) :
-    Walk (CPSame base) (fun p => CPSame base p.2) s.pop :=
-  cp_liftValue h _
-private theorem cp_popToNat {base s : Frame.State} (h : CPSame base s) :
-    Walk (CPSame base) (fun p => CPSame base p.2) s.popToNat :=
-  cp_liftValue h _
-private theorem cp_popToAddress {base s : Frame.State} (h : CPSame base s) :
-    Walk (CPSame base) (fun p => CPSame base p.2) s.popToAddress :=
-  cp_liftValue h _
-private theorem cp_push {base s : Frame.State} (value : U256) (h : CPSame base s) :
-    Walk (CPSame base) (CPSame base) (s.push value) :=
-  cp_liftMachine h _
-private theorem cp_chargeGas {base s : Frame.State} (cost : Nat) (h : CPSame base s) :
-    Walk (CPSame base) (CPSame base) (s.chargeGas cost) :=
-  cp_liftMachine h _
-
-open Lean Elab Tactic Meta in
-local elab "cp_bind" : tactic => withMainContext do
-  let target ← instantiateMVars (← getMainTarget)
-  unless target.isAppOf ``Walk do throwError "expected a deletion walk"
-  let x := target.appArg!.headBeta
-  unless x.isAppOf ``Bind.bind do throwError "expected a bind"
-  let some head := (x.getArg! 4).headBeta.getAppFn.constName?
-    | throwError "expected a frame operation"
-  let some (rule, arity, pair) :=
-    if head == ``Frame.State.pop then some (``cp_pop, 0, true)
-    else if head == ``Frame.State.popToNat then some (``cp_popToNat, 0, true)
-    else if head == ``Frame.State.popToAddress then some (``cp_popToAddress, 0, true)
-    else if head == ``Frame.State.push then some (``cp_push, 1, false)
-    else if head == ``Frame.State.chargeGas then some (``cp_chargeGas, 1, false)
-    else if head == ``Frame.State.assertDynamic then some (``cp_requireDynamic, 1, false)
-    else if head == ``Except.assert then some (``Walk.assert, 0, false)
-    else none
-    | throwError "expected a frame operation"
-  let rule := mkIdent rule
-  let fact ← if arity == 0 then `($rule (by cp_leaf))
-    else if head == ``Frame.State.assertDynamic then `($rule (by cp_leaf) _)
-    else `($rule _ (by cp_leaf))
-  if pair then
-    evalTactic (← `(tactic| (refine Walk.bind $fact ?_; intro ⟨_, _⟩ _; try dsimp only at *)))
-  else
-    evalTactic (← `(tactic| (refine Walk.bind $fact ?_; intro _ _; try dsimp only at *)))
-
-local macro "cp_walk" : tactic => `(tactic| repeat' first
-  | cp_leaf
-  | cp_bind
-  | simp only [pure, Except.pure, Walk.ok_iff, Walk.error_iff, bind_ok']
-  | dsimp only [OutcomeCPSame]
-  | split)
-
-private theorem cp_legacyCall (ctx : CallContext) (s : Frame.State) (gas : Nat) (value : U256)
-    (caller target codeAddress : Address) (transfer static : Bool) (i n j k : Nat) (code : ByteArray)
-    (disable : Bool) :
-    OutcomeCPSame s
-      (prepareCall.step ctx s gas value caller target codeAddress transfer static i n j k code disable) := by
-  unfold prepareCall.step
-  split
-  · apply cp_outcome_ofExcept
-    cp_walk
-  · rfl
-
-private theorem cp_legacyCreate (ctx : CallContext) (s : Frame.State) (value : U256)
-    (target : Address) (i n : Nat) :
-    OutcomeCPSame s (prepareCreate.step ctx s value target i n) := by
-  unfold prepareCreate.step
-  apply cp_outcome_ofExcept
-  cp_walk
-
-private theorem cp_outcome_transport {s t : Frame.State} {o : MessageOp.Outcome}
-    (h : CPSame s t) (ho : OutcomeCPSame t o) : OutcomeCPSame s o := by
-  rcases o with x | ⟨f, p⟩
-  · cases x with
-    | error x => exact ho.trans h
-    | ok x => exact ho.trans h
-  · exact ho.trans h
-
-local macro "cp_message" name:ident " for " op:term : command =>
-  `(private theorem $name (ctx : CallContext) (s : Frame.State)
-      (hn : ctx.block.rules.stateGas = none) : OutcomeCPSame s (MessageOp.step ctx s $op) := by
-    simp only [MessageOp.step, hn]
-    repeat' first
-      | cp_bind
-      | simp only [pure, Except.pure, Walk.ok_iff, Walk.error_iff, bind_ok']
-      | (with_reducible apply cp_outcome_ofExcept)
-      | (solve | cp_leaf)
-      | dsimp only
-      | split
-    all_goals first
-      | exact cp_outcome_transport (by cp_leaf) (cp_legacyCall ..)
-      | exact cp_outcome_transport (by cp_leaf) (cp_legacyCreate ..))
-
-cp_message cp_call for .call
-cp_message cp_callcode for .callcode
-cp_message cp_delegatecall for .delegatecall
-cp_message cp_staticcall for .staticcall
-cp_message cp_create for .create
-cp_message cp_create2 for .create2
-
-private theorem cp_messageStep (ctx : CallContext) (s : Frame.State) (op : MessageOp)
-    (hn : ctx.block.rules.stateGas = none) : OutcomeCPSame s (MessageOp.step ctx s op) := by
-  cases op with
-  | create => exact cp_create ctx s hn
-  | create2 => exact cp_create2 ctx s hn
-  | call => exact cp_call ctx s hn
-  | callcode => exact cp_callcode ctx s hn
-  | delegatecall => exact cp_delegatecall ctx s hn
-  | staticcall => exact cp_staticcall ctx s hn
-
-private def StepCPSame (s : Frame.State) : Step → Prop
-  | .next _ t => CPSame s t
-  | .exit e => CPSame s e.state
-  | .spawn f _ _ => CPSame s f.checkpoint
-
-private theorem cp_ofHalt {s : Frame.State} {pc : Nat} {x}
-    (h : Walk (CPSame s) (CPSame s) x) : StepCPSame s (Step.ofHalt pc x) := by
-  cases x with
-  | error p => rcases p with ⟨_, _⟩; exact h
-  | ok t => exact h
-
-private theorem cp_next (r : Frame.Running) (op : NextOp)
-    (hn : r.context.block.rules.stateGas = none) : StepCPSame r.state (NextOp.step r op) := by
-  cases op with
-  | plain p => exact cp_ofHalt (cp_family (PlainOp.family p) r)
-  | push | dupn | swapn | exchange => exact cp_ofHalt (cp_family _ r)
-  | message op =>
-    have h := cp_messageStep r.context r.state op hn
-    change StepCPSame r.state
-      ((MessageOp.step r.context r.state op).toStep (r.pc + (.message op : NextOp).size))
-    generalize he : MessageOp.step r.context r.state op = x
-    rw [he] at h
-    cases x with
-    | done _ => exact cp_ofHalt h
-    | spawn _ _ => exact h
-
-private theorem cp_jump (r : Frame.Running) (op : JumpOp) :
-    StepCPSame r.state (Step.ofJump (JumpOp.step r op)) := by
-  have h : Walk (CPSame r.state) (fun p => CPSame r.state p.2)
-      (JumpOp.stepCore r.pc r.context r.state op) := by
-    cases op <;> unfold JumpOp.stepCore <;> cp_walk
-  unfold JumpOp.step
-  generalize he : JumpOp.stepCore r.pc r.context r.state op = x
-  rw [he] at h
-  cases x with
-  | error p => rcases p with ⟨_, _⟩; exact h
-  | ok p => rcases p with ⟨_, _⟩; exact h
-
-
-private theorem cpsd {s t : Frame.State} (h : CPSame s t) : t.selfDestructs = s.selfDestructs :=
-  congrArg Prod.fst h
-
-private theorem cpca {s t : Frame.State} (h : CPSame s t) : t.createdAccounts = s.createdAccounts :=
-  congrArg Prod.snd h
-
-/-- What a halt keeps: the created accounts, and `a` off the pending deletions. -/
-private def CPExit (a : Address) (s : Frame.State) : Except Fault Frame.Exit → Prop
-  | .error _ => True
-  | .ok e => e.state.createdAccounts = s.createdAccounts ∧ a ∉ e.state.selfDestructs
-
-private theorem cp_catchHalt {a : Address} {s : Frame.State} {x}
-    (hs : a ∉ s.selfDestructs)
-    (h : Walk (CPSame s) (CPExit a s) x) :
-    CPExit a s (Frame.Exit.catchHalt x) := by
-  cases x with
-  | error p =>
-    rcases p with ⟨_, t⟩
-    have h' : CPSame s t := h
-    exact ⟨cpca h', fun ha => hs (cpsd h' ▸ ha)⟩
-  | ok r => exact h
-
-/-- The end of `SELFDESTRUCT`, from any state `w` the beneficiary's credit leaves. -/
-private theorem cp_selfDestruct_finish {a : Address} {ctx : CallContext} {s w : Frame.State}
-    (honly : ctx.block.rules.settlement.selfdestructOnlyCreated = true)
-    (hs : a ∉ s.selfDestructs) (hc : ctx.recipient = a → a ∉ s.createdAccounts)
-    (hw : CPSame s w) :
-    Walk (ε := ExceptionalHalt) (CPSame s) (CPExit a s)
-      (if ctx.recipient ∈ w.createdAccounts ∨
-          ctx.block.rules.settlement.selfdestructOnlyCreated = false then
-        pure (.ok (.finished [] (((w.setBalance ctx.recipient 0).addSelfDestruct
-          ctx.recipient).creditSelfdestructRefund ctx.block.rules
-            (ctx.recipient ∈ w.selfDestructs))))
-      else pure (.ok (.finished [] w))) := by
-  have hca := cpca hw
-  have hsd := cpsd hw
-  split
-  · rename_i hif
-    refine ⟨?_, ?_⟩
-    · unfold Frame.State.creditSelfdestructRefund
-      split <;> exact hca
-    · unfold Frame.State.creditSelfdestructRefund
-      split <;>
-        (intro ha
-         rcases Std.HashSet.mem_insert.mp ha with ha | ha
-         · have hra : ctx.recipient = a := LawfulBEq.eq_of_beq ha
-           rcases hif with hif | hif
-           · exact hc hra (hra ▸ (hca ▸ hif))
-           · rw [honly] at hif; cases hif
-         · exact hs (hsd ▸ ha))
-  · exact ⟨hca, fun ha => hs (hsd ▸ ha)⟩
-
-private theorem cp_selfDestruct {a : Address} {ctx : CallContext} {s : Frame.State}
-    (hn : ctx.block.rules.stateGas = none)
-    (honly : ctx.block.rules.settlement.selfdestructOnlyCreated = true)
-    (hs : a ∉ s.selfDestructs) (hc : ctx.recipient = a → a ∉ s.createdAccounts) :
-    CPExit a s (HaltOp.step ctx s .selfdestruct) := by
-  simp only [HaltOp.step, hn]
-  apply cp_catchHalt hs
-  refine Walk.bind (cp_liftValue (by rfl) _) ?_
-  rintro ⟨donee, t⟩ ht
-  have hr : CPSame s ((t.recordAccountRead ctx.block.rules donee).recordAccountRead
-      ctx.block.rules ctx.recipient) :=
-    (cp_recordRead ..).trans ((cp_recordRead ..).trans ht)
-  cases ctx.block.rules.access <;> dsimp only
-  all_goals repeat' split
-  all_goals
-    refine Walk.bind (cp_liftMachine (by exact hr) _) ?_
-    intro u hu
-    refine Walk.bind (cp_requireDynamic hu _) ?_
-    intro _ _
-    split
-    · exact True.intro
-    · rename_i v hv
-      exact cp_selfDestruct_finish honly hs hc
-        ((cp_credit ctx.block.rules v donee _).trans ((cp_subBalance hv).trans hu))
-
-private theorem cp_halt {a : Address} {r : Frame.Running} {op : HaltOp}
-    (hn : r.context.block.rules.stateGas = none)
-    (honly : r.context.block.rules.settlement.selfdestructOnlyCreated = true)
-    (hs : a ∉ r.state.selfDestructs) (hc : r.context.recipient = a → a ∉ r.state.createdAccounts) :
-    CPExit a r.state (HaltOp.step r.context r.state op) := by
-  cases op with
-  | stop => exact ⟨rfl, hs⟩
-  | selfdestruct => exact cp_selfDestruct hn honly hs hc
-  | return_ | revert =>
-    apply cp_catchHalt hs
-    refine Walk.bind (cp_liftValue (by rfl) _) ?_
-    rintro ⟨offset, t⟩ ht
-    refine Walk.bind (cp_liftValue ht _) ?_
-    rintro ⟨size, u⟩ hu
-    refine Walk.bind (cp_liftMachine hu _) ?_
-    intro v hv
-    cases v.machine.readMemory offset size
-    exact ⟨cpca hv, fun ha => hs (cpsd hv ▸ ha)⟩
-
 /-- What a step keeps under the forks after Cancun: the created accounts, and `a` off the pending
 deletions (a spawn's checkpoint, the next state, an exit's state). -/
 def StepCP (a : Address) (s : Frame.State) : Step → Prop
@@ -379,22 +46,15 @@ theorem step_cp {a : Address} {r : Frame.Running} {out : Step}
     (honly : r.context.block.rules.settlement.selfdestructOnlyCreated = true)
     (hs : a ∉ r.state.selfDestructs) (hc : r.context.recipient = a → a ∉ r.state.createdAccounts)
     (h : step r = .ok out) : StepCP a r.state out := by
-  have keep (o : Step) : StepCPSame r.state o → StepCP a r.state o := by
-    cases o <;> exact fun (he : CPSame _ _) =>
-      ⟨cpca he, fun ha => hs (cpsd he ▸ ha)⟩
-  unfold step at h
-  split at h
-  · cases h
-    exact ⟨rfl, hs⟩
-  · cases h
-    exact keep _ (cp_next r _ hn)
-  · cases h
-    exact keep _ (cp_jump r _)
-  · rename_i op hop'
-    have he := cp_halt hn honly hs hc (r := r) (op := op)
-    cases hh : HaltOp.step r.context r.state op with
-    | error fault => rw [hh] at h; cases h
-    | ok exit => rw [hh] at h he; cases h; exact he
+  rcases step_records hn h with same | ⟨-, ⟨-, _, _, rfl, same, created⟩ | ⟨-, w, same, only, rfl⟩⟩
+  · cases out <;> exact ⟨same.createdAccounts, fun ha => hs (same.selfDestructs ▸ ha)⟩
+  · exact ⟨created, fun ha => hs (same ▸ ha)⟩
+  · refine ⟨(scheduled_createdAccounts _ _).trans same.createdAccounts, fun ha => ?_⟩
+    rcases mem_scheduled ha with rfl | ha
+    · rcases only with only | only
+      · exact hc rfl (same.createdAccounts ▸ only)
+      · rw [honly] at only; cases only
+    · exact hs (same.selfDestructs ▸ ha)
 
 /-! ## 2. A frame run neither creates nor schedules an account that holds code -/
 
@@ -540,7 +200,7 @@ theorem resumeCaller_exit_cp {rules : ForkRules} {f : Frame} {p : Pending}
     · rename_i reason st hr
       cases h
       have ht := congrArg Trail.createdAccounts (resume_trail hr)
-      exact ⟨result, rfl, ht, resume_selfDestructs hr⟩
+      exact ⟨result, rfl, ht, (resume_records hr).1⟩
     · cases h
 
 private theorem cp_resumed {a : Address} {saved : Frame.State} {result : Frame.Result}
@@ -552,11 +212,6 @@ private theorem cp_resumed {a : Address} {saved : Frame.State} {result : Frame.R
     intro ha
     exact (Std.HashSet.mem_union_iff.mp ha).elim hc (hres _ _ _ _ _ _ rfl)
   | revert | halt => exact hc
-
-private theorem cp_spawn_block {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
-    (h : step r = .ok (.spawn f p pc)) : f.message.context.block = r.context.block := by
-  obtain ⟨_, hm⟩ := step_spawn_message h
-  exact (MessageOp.step_spawn_context hm).1
 
 private theorem cp_size {s : State} {a : Address} {C : ByteArray} (h : s.getCode a = C)
     (hc : C.size ≠ 0) : (s.get a).code.size ≠ 0 := by
@@ -592,7 +247,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
   | @callDone _ child _ _ _ _ _ hstep he hres rest =>
     obtain ⟨hca, hsd⟩ := step_cp hn honly hs (fun _ => hc) hstep
     have hbn : child.message.context.block.rules.stateGas = none := by
-      rw [cp_spawn_block hstep]; exact hn
+      rw [step_spawn_block hstep]; exact hn
     have hsd' := resumeCaller_noDelete hres hsd (fun _ _ _ _ _ _ hh => by
       rw [hh] at he
       rw [enterWith_done_success_deletions hbn he]
@@ -619,7 +274,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
     have hraw := frame_raw_cancun run (by rw [hctx]; exact hn) (by rw [hctx]; exact honly)
       (by rw [hcrcode]; exact hcode) hcrsd hcrca
     have hbn : child.message.context.block.rules.stateGas = none := by
-      rw [cp_spawn_block hstep]; exact hn
+      rw [step_spawn_block hstep]; exact hn
     have hsd' := resumeCaller_noDelete hres hsd (fun _ _ _ _ _ _ hh => by
       obtain ⟨e, he', hsettle⟩ := Except.bind_eq_ok hh
       rw [settle_success_deletions hbn hsettle]
@@ -639,7 +294,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
   | @callDoneEnd _ child _ _ _ _ hstep he hres =>
     obtain ⟨hca, hsd⟩ := step_cp hn honly hs (fun _ => hc) hstep
     have hbn : child.message.context.block.rules.stateGas = none := by
-      rw [cp_spawn_block hstep]; exact hn
+      rw [step_spawn_block hstep]; exact hn
     cases out with
     | error => trivial
     | ok e =>
@@ -667,7 +322,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
     have hraw := frame_raw_cancun run (by rw [hctx]; exact hn) (by rw [hctx]; exact honly)
       (by rw [hcrcode]; exact hcode) hcrsd hcrca
     have hbn : child.message.context.block.rules.stateGas = none := by
-      rw [cp_spawn_block hstep]; exact hn
+      rw [step_spawn_block hstep]; exact hn
     cases out with
     | error => trivial
     | ok e =>

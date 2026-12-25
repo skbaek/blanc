@@ -85,7 +85,7 @@ theorem enterWith_done_code {f : Frame} {s : Frame.State} {a : Address} {code : 
         obtain ⟨e, he, hsettle⟩ := Except.bind_eq_ok hr
         have hcode := ((settle_world hsettle).2 a hdeposit).code
         change world.state.getCode a = e.state.world.state.getCode a at hcode
-        rw [(precompile_world_deletions he).1] at hcode
+        rw [(precompile_world_substate he).1] at hcode
         exact hcode.trans ((hSetup.trans (transfer_kept (hSetup.prot hprot) ht)).code.trans hc)
       · cases h
 

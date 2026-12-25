@@ -84,11 +84,6 @@ section
 
 variable {a b : Address} {k v : U256}
 
-private theorem spawn_block {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
-    (h : step r = .ok (.spawn f p pc)) : f.message.context.block = r.context.block := by
-  obtain ⟨_, hm⟩ := step_spawn_message h
-  exact (MessageOp.step_spawn_context hm).1
-
 private theorem enterWith_run_context {f : Frame} {start : Frame.State} {cr : Frame.Running}
     (h : enterWith f start = .run cr) : cr.context = f.message.context := by
   unfold enterWith at h
@@ -182,7 +177,7 @@ theorem frame_raw_deletion_word {r : Frame.Running} {out : Except Fault Frame.Ex
         by_contra hck
         refine resumeCaller_noDelete hres hck (fun _ _ _ _ _ _ hh => ?_) ha
         rw [hh] at he
-        have hdel := enterWith_done_success_deletions (by rw [spawn_block hstep]; exact hn) he
+        have hdel := enterWith_done_success_deletions (by rw [step_spawn_block hstep]; exact hn) he
         exact fun h => start_noDeletion hck (hdel ▸ h)
       have w0 := pre_word hn hs (sd _ hv) hstep (fun h => h hck)
       have keptB := parentNext_done_keeps (n := ⟨r, _, .callDone hstep he hres rest⟩) rfl rfl
@@ -210,7 +205,7 @@ theorem frame_raw_deletion_word {r : Frame.Running} {out : Except Fault Frame.Ex
       exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ hw))
     have coded := hcode _ hv
     have hnf : f.message.context.block.rules.stateGas = none := by
-      rw [spawn_block hstep]
+      rw [step_spawn_block hstep]
       exact hn
     have hn' : cr.context.block.rules.stateGas = none := (step_spawn_enter_context hstep he).1 ▸ hn
     -- the word where the child starts is the call site's

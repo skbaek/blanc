@@ -162,15 +162,8 @@ theorem stopAfter {cert : Cert} {F nd : Frame.Run.Node} {Q : World → Prop}
   refine ⟨?_, StoresToReturn.halt hs⟩
   apply FinishAhead.last hs
   intro _ w out
-  have hop : nx.start.getOp = some (.halt .stop) := hs.headOp_eq
-  rcases nx with ⟨r, outcome, t⟩
-  have stepEq : step r = (HaltOp.step r.context r.state .stop).map Step.exit := by
-    unfold step
-    rw [show r.getOp = some (.halt .stop) from hop]
-  have endEq : outcome = .ok (.finished [] r.state) := (prefix_of_halt t stepEq).2
-  change exitWorld? outcome = some w at out
-  rw [endEq] at out
-  change some r.state.world = some w at out
+  rw [exit_of_halt hs] at out
+  change some nx.start.state.world = some w at out
   exact (hw.symm.trans (Option.some.inj out)) ▸ effect
 
 /-- A V1 internal call with two arguments and a single boolean result. -/

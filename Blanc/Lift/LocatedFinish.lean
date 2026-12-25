@@ -24,23 +24,25 @@ def LocatedFinish (F : Frame.Run.Node) (Q : World → Prop)
 variable {F x : Frame.Run.Node} {Q : World → Prop} {c : Cert} {w : World}
   {e : Option Frame.Run.Node} {f g : SFunc} {C : Frame.Run.Node → Spawn → Prop}
 
+/-- **A run at a halt** exits with what the halt instruction gives there. -/
+theorem exit_of_halt {l : HaltOp} (hs : SFunc.RunPrefix c x (.last l) e) :
+    x.exit = HaltOp.step x.start.context x.start.state l := by
+  have hop : x.start.getOp = some (.halt l) := hs.headOp_eq
+  rcases x with ⟨r, outcome, t⟩
+  refine (prefix_of_halt t ?_).2
+  unfold step
+  rw [show r.getOp = some (.halt l) from hop]
+
 theorem FinishAhead.returnWorld (hs : SFunc.RunPrefix c x (.last .return_) e)
     (keeps : ∀ data s, HaltOp.step x.start.context x.start.state .return_ = .ok (.finished data s) →
       s.world = x.start.state.world) (effect : Q x.start.state.world) :
     FinishAhead (ExitEffect Q) C x e := by
   apply FinishAhead.last hs
   intro fin post out
-  have hop : x.start.getOp = some (.halt .return_) := hs.headOp_eq
   obtain ⟨bytes, st, finished⟩ := isFinishNode_exit fin
-  rcases x with ⟨r, outcome, t⟩
-  have stepEq : step r = (HaltOp.step r.context r.state .return_).map Step.exit := by
-    unfold step
-    rw [show r.getOp = some (.halt .return_) from hop]
-  have stepOut := (prefix_of_halt t stepEq).2
-  change exitWorld? outcome = some post at out
-  rw [show outcome = .ok (.finished bytes st) from finished] at stepOut out
+  rw [finished] at out
   change some st.world = some post at out
-  exact (Option.some.inj out) ▸ ((keeps bytes st stepOut.symm).symm ▸ effect)
+  exact (Option.some.inj out) ▸ ((keeps bytes st ((exit_of_halt hs).symm.trans finished)).symm ▸ effect)
 
 theorem FinishAhead.committed (route : FinishAhead (ExitEffect Q) C F none)
     (finished : Frame.rawFinished F.exit = true) (exit : exitWorld? F.exit = some w) : Q w := by

@@ -12,10 +12,9 @@ namespace Blanc.Chain
 
 open Jaune
 
-/-- An interpreter entry carries the start state's pending deletions. -/
-theorem enterWith_selfDestructs {f : Frame} {start : Frame.State} {r : Frame.Running}
-    (he : enterWith f start = .run r) :
-    r.state.substate.selfDestructs = start.substate.selfDestructs := by
+/-- An interpreter entry carries the start state's substate. -/
+theorem enterWith_substate {f : Frame} {start : Frame.State} {r : Frame.Running}
+    (he : enterWith f start = .run r) : r.state.substate = start.substate := by
   unfold enterWith at he
   rcases ht : f.message.transfer f.enteredWorld with fault | world <;> simp only [ht] at he
   · cases he
@@ -26,6 +25,12 @@ theorem enterWith_selfDestructs {f : Frame} {start : Frame.State} {r : Frame.Run
       · cases he
       · cases he
         rfl
+
+/-- An interpreter entry carries the start state's pending deletions. -/
+theorem enterWith_selfDestructs {f : Frame} {start : Frame.State} {r : Frame.Running}
+    (he : enterWith f start = .run r) :
+    r.state.substate.selfDestructs = start.substate.selfDestructs :=
+  congrArg Substate.selfDestructs (enterWith_substate he)
 
 /-- A nested interpreter entry carries no pending deletion of an address absent from its
 checkpoint's deletion set. -/
@@ -44,18 +49,24 @@ def resumedSelfDestructs (saved : Frame.State) : Frame.Result → AddressSet
   | .success _ _ _ _ sub _ => saved.substate.selfDestructs.union sub.selfDestructs
   | _ => saved.substate.selfDestructs
 
-/-- On either state-bearing outcome of resumption, pending deletions come from the saved caller
-and, on success, the child. -/
-theorem resume_selfDestructs {rules : ForkRules} {p : Pending} {saved : Frame.State}
+/-- The logs a caller gets from its child's result. -/
+def resumedLogs (saved : Frame.State) : Frame.Result → List Log
+  | .success _ _ _ _ sub _ => saved.substate.logs ++ sub.logs
+  | _ => saved.substate.logs
+
+/-- On either state-bearing outcome of resumption, the pending deletions and the logs come from the
+saved caller and, on success, the child. -/
+theorem resume_records {rules : ForkRules} {p : Pending} {saved : Frame.State}
     {r : Frame.Result} {x} (h : resume rules p saved r = .ok x) :
-    Walk (fun s => s.substate.selfDestructs = resumedSelfDestructs saved r)
-      (fun s => s.substate.selfDestructs = resumedSelfDestructs saved r) x := by
+    let kept := fun s : Frame.State => s.substate.selfDestructs = resumedSelfDestructs saved r ∧
+      s.substate.logs = resumedLogs saved r
+    Walk kept kept x := by
   cases r <;>
   · unfold resume at h
     simp only [bind, Except.bind, pure, Except.pure] at h
     repeat' split at h
     all_goals cases h
-    all_goals rfl
+    all_goals exact ⟨rfl, rfl⟩
 
 /-- A resumed call keeps an address off the deletion list if the checkpoint and every successful
 child result leave it off. -/
@@ -72,8 +83,7 @@ theorem resumeCaller_noDelete {rules : ForkRules} {f : Frame} {p : Pending}
     · cases h
     · cases h
     · rename_i next hr
-      have hn := resume_selfDestructs hr
-      change next.substate.selfDestructs = resumedSelfDestructs f.checkpoint result at hn
+      have hn : next.substate.selfDestructs = _ := (resume_records hr).1
       cases h
       rw [hn]
       cases result with

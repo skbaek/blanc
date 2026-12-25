@@ -1,53 +1,51 @@
 import Blanc.Chain.CodeHistorySchedule
 
-/-! Pending deletions through nested execution, precompiles, and frame settlement. -/
+/-! Pending deletions through nested execution, precompiles, and frame settlement. A precompile and
+a settlement keep the whole substate but for the touched accounts, so the logs too. -/
 
 namespace Blanc.Chain
 
 open Jaune
 
-private theorem chargeGas_deletions {s t : Frame.State} {gas : Nat}
-    (h : s.chargeGas gas = .ok t) : t.selfDestructs = s.selfDestructs := by
+private theorem chargeGas_substate {s t : Frame.State} {gas : Nat}
+    (h : s.chargeGas gas = .ok t) : t.substate = s.substate := by
   unfold Frame.State.chargeGas Frame.State.liftMachine at h
   split at h <;> cases h
   rfl
 
-private theorem chargeDeposit_deletions {rules : ForkRules} {code : Bytes} {s t : Frame.State}
+private theorem chargeDeposit_substate {rules : ForkRules} {code : Bytes} {s t : Frame.State}
     (hn : rules.stateGas = none) (h : chargeDeposit rules code s = .ok t) :
-    t.selfDestructs = s.selfDestructs := by
+    t.substate = s.substate := by
   simp only [chargeDeposit, hn] at h
   have chargeThenSize
       (hh : (do
         let u ← s.chargeGas (code.length * Gas.codeDeposit)
         if rules.code.maxCodeSize < code.length then .error (.outOfGas .none, u) else .ok u) = .ok t) :
-      t.selfDestructs = s.selfDestructs := by
+      t.substate = s.substate := by
     obtain ⟨u, hu, hh⟩ := Except.bind_eq_ok hh
     split at hh <;> cases hh
-    exact chargeGas_deletions hu
+    exact chargeGas_substate hu
   split at h
   · split at h
     · cases h
     · exact chargeThenSize h
   · exact chargeThenSize h
 
-/-- A successful settlement carries the raw exit's deletion set, including when it deposits code. -/
-theorem settle_success_deletions {f : Frame} {e : Frame.Exit} {out gas meter world sub trail}
+/-- A successful settlement carries the raw exit's substate, touching the frame's own account,
+including when it deposits code. -/
+theorem settle_success_substate {f : Frame} {e : Frame.Exit} {out gas meter world sub trail}
     (hn : f.message.context.block.rules.stateGas = none)
     (h : settle f e = .ok (.success out gas meter world sub trail)) :
-    sub.selfDestructs = e.state.selfDestructs := by
+    sub = (e.state.recordTouch f.message.context.block.rules true
+      f.message.context.recipient).substate := by
   cases e with
   | halted | reverted => simp only [settle] at h; cases h
   | finished bytes s =>
-    have touch : (s.recordTouch f.message.context.block.rules true f.message.context.recipient).selfDestructs =
-        s.selfDestructs := by
-      unfold Frame.State.recordTouch
-      split <;> rfl
     simp only [settle] at h
     split at h
     · cases h
-      exact touch
-    · rename_i hkind
-      split at h
+      rfl
+    · split at h
       · rename_i _ t hd
         unfold depositCode at hd
         generalize hh : chargeDeposit f.message.context.block.rules bytes
@@ -57,24 +55,44 @@ theorem settle_success_deletions {f : Frame} {e : Frame.Exit} {out gas meter wor
         | ok u =>
           cases hd
           cases h
-          exact (chargeDeposit_deletions hn hh).trans touch
+          have kept := chargeDeposit_substate hn hh
+          exact kept
       · cases h
 
+/-- A successful settlement carries the raw exit's deletion set. -/
+theorem settle_success_deletions {f : Frame} {e : Frame.Exit} {out gas meter world sub trail}
+    (hn : f.message.context.block.rules.stateGas = none)
+    (h : settle f e = .ok (.success out gas meter world sub trail)) :
+    sub.selfDestructs = e.state.selfDestructs := by
+  rw [settle_success_substate hn h]
+  unfold Frame.State.recordTouch
+  split <;> rfl
+
+/-- A successful settlement carries the raw exit's logs. -/
+theorem settle_success_logs {f : Frame} {e : Frame.Exit} {out gas meter world sub trail}
+    (hn : f.message.context.block.rules.stateGas = none)
+    (h : settle f e = .ok (.success out gas meter world sub trail)) :
+    sub.logs = e.state.substate.logs := by
+  rw [settle_success_substate hn h]
+  unfold Frame.State.recordTouch
+  split <;> rfl
+
 /-- A precompile only updates its entry state's machine on the exit channels. -/
-theorem precompile_world_deletions {r : Frame.Running} {tar : Address} {e : Frame.Exit}
+theorem precompile_world_substate {r : Frame.Running} {tar : Address} {e : Frame.Exit}
     (h : runPrecompile r tar = .ok e) :
-    e.state.world = r.state.world ∧ e.state.selfDestructs = r.state.selfDestructs := by
+    e.state.world = r.state.world ∧ e.state.substate = r.state.substate := by
   unfold runPrecompile Frame.Exit.ofPrecompileResult at h
   split at h
   · cases h
     exact ⟨rfl, rfl⟩
   · split at h <;> cases h <;> exact ⟨rfl, rfl⟩
 
-/-- A precompile that succeeds at entry carries the starting deletion set. -/
-theorem enterWith_done_success_deletions {f : Frame} {s : Frame.State} {out gas meter world sub trail}
-    (hn : f.message.context.block.rules.stateGas = none)
+/-- A frame that succeeds at entry ran a precompile: it settles an exit with the starting
+substate. -/
+theorem enterWith_done_success {f : Frame} {s : Frame.State} {out gas meter world sub trail}
     (h : enterWith f s = .done (.ok (.success out gas meter world sub trail))) :
-    sub.selfDestructs = s.selfDestructs := by
+    ∃ e, settle f e = .ok (.success out gas meter world sub trail) ∧
+      e.state.substate = s.substate := by
   unfold enterWith at h
   rcases ht : f.message.transfer f.enteredWorld with fault | entered <;> simp only [ht] at h
   · cases h
@@ -83,8 +101,16 @@ theorem enterWith_done_success_deletions {f : Frame} {s : Frame.State} {out gas 
     · split at h
       · injection h with hr
         obtain ⟨e, he, hsettle⟩ := Except.bind_eq_ok hr
-        exact (settle_success_deletions hn hsettle).trans (precompile_world_deletions he).2
+        exact ⟨e, hsettle, (precompile_world_substate he).2⟩
       · cases h
+
+/-- A precompile that succeeds at entry carries the starting deletion set. -/
+theorem enterWith_done_success_deletions {f : Frame} {s : Frame.State} {out gas meter world sub trail}
+    (hn : f.message.context.block.rules.stateGas = none)
+    (h : enterWith f s = .done (.ok (.success out gas meter world sub trail))) :
+    sub.selfDestructs = s.selfDestructs := by
+  obtain ⟨e, hsettle, same⟩ := enterWith_done_success h
+  exact (settle_success_deletions hn hsettle).trans (congrArg Substate.selfDestructs same)
 
 /-- A frame's start state records no self-destruct its checkpoint does not. -/
 theorem start_noDeletion {f : Frame} {a : Address}
@@ -107,8 +133,7 @@ private theorem resumeCaller_exit_noDeletion {rules : ForkRules} {f : Frame} {p 
     split at h
     · cases h
     · rename_i reason s hr
-      have hn := resume_selfDestructs hr
-      change s.selfDestructs = resumedSelfDestructs f.checkpoint result at hn
+      have hn : s.selfDestructs = _ := (resume_records hr).1
       cases h
       change a ∉ s.selfDestructs
       rw [hn]
@@ -118,11 +143,6 @@ private theorem resumeCaller_exit_noDeletion {rules : ForkRules} {f : Frame} {p 
         exact (Std.HashSet.mem_union_iff.mp ha).elim hc (hres _ _ _ _ _ _ rfl)
       | revert | halt => exact hc
     · cases h
-
-private theorem step_spawn_block {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
-    (h : step r = .ok (.spawn f p pc)) : f.message.context.block = r.context.block := by
-  obtain ⟨_, hm⟩ := step_spawn_message h
-  exact (MessageOp.step_spawn_context hm).1
 
 /-- Every raw exit of a run keeps the address off the deletion list, provided no visit at that
 storage recipient executed `SELFDESTRUCT`. This quantifies over rolled-back visits too. -/

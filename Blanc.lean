@@ -270,7 +270,9 @@ import Blanc.Chain.SpinePrefixEdges
 import Blanc.Chain.SpineStep
 import Blanc.Chain.SpineVisitBounds
 import Blanc.Chain.StaticCallFacts
+import Blanc.Chain.StaticCallLogs
 import Blanc.Chain.StaticSubtree
+import Blanc.Chain.StepRecords
 import Blanc.Chain.StorageCarry
 import Blanc.Chain.StorageCarryAxioms
 import Blanc.Chain.StorageCarryQuiet

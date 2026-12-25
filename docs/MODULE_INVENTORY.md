@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-438 shared modules, 431 with a module summary.
+440 shared modules, 433 with a module summary.
 
 ## `Blanc/`
 
@@ -285,7 +285,9 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`SpineStep.lean`](../Blanc/Chain/SpineStep.lean) | **A frame's step to its next spine node, at the places of a history.** Contract-neutral (goal `blanc-uniswap-line-v1`, unit hist-d5, row 2's world facts). | [E1](COMMON_API.md#e1-locate-an-instruction-or-an-entered-frame) |
 | [`SpineVisitBounds.lean`](../Blanc/Chain/SpineVisitBounds.lean) | Memory bounds on an entered frame, including calls that revert | [E2](COMMON_API.md#e2-relate-two-points-on-one-execution), [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |
 | [`StaticCallFacts.lean`](../Blanc/Chain/StaticCallFacts.lean) | **A static call keeps every protected account, at the call site.** General facts about Jaune's calls (goal `blanc-uniswap-line-v1`, episode mac-uni-owed-a-20261128), stated for any frame step, not for a contract: | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
+| [`StaticCallLogs.lean`](../Blanc/Chain/StaticCallLogs.lean) | **A static call emits no log.** Contract-neutral, on forks without state gas. | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
 | [`StaticSubtree.lean`](../Blanc/Chain/StaticSubtree.lean) | **A static subtree keeps every account's storage, in a history.** General facts about Jaune's runs (goal `blanc-uniswap-line-v1`, episode mac-uni-owed-b-20261128), stated for any frame, not for a contract. | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
+| [`StepRecords.lean`](../Blanc/Chain/StepRecords.lean) | **What one step does to a frame's records.** A frame's state records the accounts scheduled for deletion, the accounts created, and the logs. | [I1](COMMON_API.md#i1-carry-a-predicate-over-consecutive-instructions) |
 | [`StorageCarry.lean`](../Blanc/Chain/StorageCarry.lean) | **A member's storage changes only through its own committed frames.** Contract-neutral (goal `blanc-uniswap-line-v1`, the USDC pre-Cancun history, part 2 (c)). | [I4](COMMON_API.md#i4-carry-storage-from-a-call-into-the-enclosing-block) |
 | [`StorageCarryAxioms.lean`](../Blanc/Chain/StorageCarryAxioms.lean) | Exact axiom audit for a member's storage carried through a history | [I4](COMMON_API.md#i4-carry-storage-from-a-call-into-the-enclosing-block) |
 | [`StorageCarryQuiet.lean`](../Blanc/Chain/StorageCarryQuiet.lean) | **Storage preservation through nested calls.** A frame that makes no persistent writes can still call children that do. | [I4](COMMON_API.md#i4-carry-storage-from-a-call-into-the-enclosing-block) |

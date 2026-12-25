@@ -233,6 +233,10 @@ Exact axiom checks for this topic
 
 Use the step relation for one edge, then a spine invariant for a complete frame.
 
+- [`Blanc/Chain/StepRecords.lean`](../Blanc/Chain/StepRecords.lean) says what one step does to a
+  frame's pending deletions, created accounts and logs. `step_records` gives `SameRecords` for every
+  step but a `LOG` and a `SELFDESTRUCT` that schedules its own account, and shows that neither
+  happens in a static frame. `step_spawn_records` is the case of a spawned child's checkpoint.
 - [`Blanc/Chain/SpineInvariant.lean`](../Blanc/Chain/SpineInvariant.lean) supplies `spine_all_of_edges`
   for carrying a world predicate from entry to every node of a frame.
   [`Blanc/Lift/SpineTransient.lean`](../Blanc/Lift/SpineTransient.lean) gives `quiet_parentNext_transient`
@@ -255,6 +259,9 @@ Exact axiom checks for this topic
 The static subtree covers children. For an ordinary frame, `storage_of_local_frame` addresses one key omitted by its stores.
 
 - [`Blanc/Chain/StaticCallFacts.lean`](../Blanc/Chain/StaticCallFacts.lean)
+- [`Blanc/Chain/StaticCallLogs.lean`](../Blanc/Chain/StaticCallLogs.lean) proves that a static frame
+  emits no log (`static_run_logs`) and that a caller resumes from a static call with the logs it had
+  (`static_call_logs`), without state gas and with no premise on the code called.
 - [`Blanc/Chain/StaticSubtree.lean`](../Blanc/Chain/StaticSubtree.lean)
 - [`Blanc/Chain/SystemCallsQuiet.lean`](../Blanc/Chain/SystemCallsQuiet.lean)
 - [`Blanc/Lift/LocalFrameStorage.lean`](../Blanc/Lift/LocalFrameStorage.lean) proves
@@ -801,9 +808,10 @@ For individual edges see StepFacts. Prefix, straight-line execution and jump pro
 - [`Blanc/Lift/LogStep.lean`](../Blanc/Lift/LogStep.lean) carries the frame's logs along a prefix walk, so a
   theorem can say exactly which events a finished frame emitted. Walk in `WithLogs L R`; `cpsPre_log_entry`
   passes a `LOG n` and appends its entry (address, topics, data) to `L`, `WithLogs.pass` carries `L` over a step
-  with its own lemma, such as an `SSTORE`, and `Ends.returned` reads the substate at the `RETURN`.
-  `logs_of_quiet` is the underlying fact. [`Blanc/Lift/LiftControls.lean`](../Blanc/Lift/LiftControls.lean)
-  has a worked example.
+  with its own lemma, such as an `SSTORE`, and `WithLogs.staticcall` carries it over a `STATICCALL` with no
+  premise on the callee. `Ends.returned` reads the substate at a `RETURN` and `Ends.stopped` at a `STOP`.
+  `logs_of_quiet` and `logs_of_staticcall_next` are the underlying facts. [`Blanc/Lift/LiftControls.lean`](../Blanc/Lift/LiftControls.lean)
+  has worked examples.
 - [`Blanc/Lift/SpineJumpIn.lean`](../Blanc/Lift/SpineJumpIn.lean)
 
 #### C9.7. Locate a lifted instruction relative to a frame

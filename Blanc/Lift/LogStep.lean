@@ -1,3 +1,5 @@
+import Blanc.Chain.CodeHistoryRoute
+import Blanc.Chain.StaticCallLogs
 import Blanc.Lift.ClaimReturn
 import Blanc.Lift.ReturnDataStep
 import Blanc.Lift.SpineEnds
@@ -9,12 +11,14 @@ them. This file carries the log list along a walk, so a theorem about a finished
 exactly which events it emitted:
 
 * `logs_of_quiet`: a quiet step other than a `LOG` keeps the logs, `SSTORE` included.
+* `logs_of_staticcall_next`: a `STATICCALL` keeps the logs, whatever the callee does.
 * `step_log_logs`: the entry a `LOG n` appends.
 * `WithLogs L R`: `R`, given that the logs are `L`. It is a `LoglessStep` and a `SpineCut`, so
-  every contract-neutral `cpsPre_*` lemma and `step_spine` carry it; `cpsPre_log_entry` passes a `LOG n` and
-  appends its entry to `L`; `WithLogs.pass` passes any other step, such as an `SSTORE`.
+  every contract-neutral `cpsPre_*` lemma and `step_spine` carry it; `cpsPre_log_entry` passes a
+  `LOG n` and appends its entry to `L`; `WithLogs.staticcall` passes a `STATICCALL`; `WithLogs.pass` passes any
+  other step, such as an `SSTORE`.
 * `Ends.returned`: a `RETURN` keeps the world and the substate (`HaltOp.run_return_state`), so the
-  finished frame's logs are the ones the walk carried to it.
+  finished frame's logs are the ones the walk carried to it. `Ends.stopped` is the same for a `STOP`.
 -/
 
 namespace Blanc.Lift
@@ -107,6 +111,36 @@ theorem logs_of_quiet {nd nx : Frame.Run.Node} {op : Op} (hop : nd.start.getOp =
       obtain ⟨f, -, heq⟩ := NextOp.step_family hn ⟨pc, nd.start.context, nd.start.state⟩
       rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
 
+/-- **A `STATICCALL` keeps the caller's logs**, whatever code the callee runs and however the call
+ends: no premise on the callee. `staticCallNode_effects` gives the stack, memory and world. -/
+theorem logs_of_staticcall_next {nd nx : Frame.Run.Node}
+    (hop : nd.start.getOp = some (.next (.message .staticcall)))
+    (rules : nd.start.context.block.rules.stateGas = none) (next : nd.parentNext = some nx) :
+    nx.start.state.substate.logs = nd.start.state.substate.logs := by
+  rcases nd with ⟨r, e, t⟩
+  change r.getOp = _ at hop
+  have static {child : Frame} {p pc} (hs : step r = .ok (.spawn child p pc)) :
+      child.message.context.isStatic = true := by
+    obtain ⟨_, eq, spawn⟩ := spawn_opcode hs
+    rw [hop] at eq
+    cases eq
+    obtain ⟨_, _, _, _, _, _, _, args⟩ := staticcall_spawn_stack rules spawn
+    exact staticcall_spawn_static args rules spawn
+  cases t with
+  | next hs =>
+    cases Option.some.inj next
+    rcases step_records rules hs with same | ⟨-, ⟨⟨_, _, eq, -⟩, -⟩ | ⟨eq, -⟩⟩
+    · exact same.logs
+    · rw [hop] at eq; cases eq
+    · rw [hop] at eq; cases eq
+  | callDone hs he hr =>
+    cases Option.some.inj next
+    exact static_call_logs hs (static hs) rules (.inl he) hr
+  | callRan hs he run hr =>
+    cases Option.some.inj next
+    exact static_call_logs hs (static hs) rules (.inr ⟨_, _, ⟨run⟩, he, rfl⟩) hr
+  | halt | callDoneEnd | callRanEnd => cases next
+
 /-- **`LOG n` appends one entry**: the frame's address, the topics, and the named slice of memory. -/
 theorem step_log_logs {ctx : CallContext} {s s' : Frame.State} {n : Fin 5} {off sz : U256}
     {topics rest : List U256} (hs : s.stack = off :: sz :: topics ++ rest)
@@ -147,6 +181,12 @@ theorem WithLogs.pass {op : Op} (hop : nd.start.getOp = some op) (quiet : OpQuie
     (noLog : ∀ n, op ≠ .next (.plain (.log n))) (next : nd.parentNext = some nx)
     (step : R nx endN → R nd endN) (k : WithLogs L R nx endN) : WithLogs L R nd endN :=
   fun hl => step (k ((logs_of_quiet hop quiet noLog next).trans hl))
+
+/-- Pass a `STATICCALL`, given how `R` passes it. -/
+theorem WithLogs.staticcall (hop : nd.start.getOp = some (.next (.message .staticcall)))
+    (rules : nd.start.context.block.rules.stateGas = none) (next : nd.parentNext = some nx)
+    (step : R nx endN → R nd endN) (k : WithLogs L R nx endN) : WithLogs L R nd endN :=
+  fun hl => step (k ((logs_of_staticcall_next hop rules next).trans hl))
 
 instance [walk : LoglessStep R] : LoglessStep (WithLogs L R) where
   step hop quiet noStore noLog next k :=
@@ -196,5 +236,12 @@ theorem Ends.returned {F x : Frame.Run.Node} {Q : Prop} {c : Cert} {e : Option F
       rw [Memory.read_eq_of_agreeOn (hm.agreeOn _ _)] at hexit
       exact k st hexit (hw'.trans hw) hsub
   exact (claim (fun _ h => by cases Option.some.inj h; exact loc) n hn).1 hf
+
+/-- **A `STOP` in `Ends`**: the frame finishes with no output, in the state of the stopping node:
+its world and its substate, logs included. -/
+theorem Ends.stopped {F x : Frame.Run.Node} {Q : Prop} {c : Cert} {e : Option Frame.Run.Node}
+    (hs : SFunc.RunPrefix c x (.last .stop) e)
+    (k : F.exit = .ok (.finished [] x.start.state) → Q) : Ends F Q x e := fun loc _ =>
+  k ((CallView.spine_exit_eq (F := F) (loc.subset (spine_self_mem x))).symm.trans (exit_of_halt hs))
 
 end Blanc.Lift
