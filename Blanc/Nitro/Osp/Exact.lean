@@ -4,8 +4,9 @@ import Blanc.Nitro.Osp.Headline
 # Where a verifier returns only one hash
 
 `proveOneStep_sound` leaves open which 12 bytes are in front of the sender's address of a delayed
-message. `proveOneStep_sound_exact` says that this matters only to a step that reads such a message
-from an offset below 13: for all others the verifier returns the hash of the next machine or nothing.
+message. `proveOneStep_sound_exact` says that this can matter only if the supply is such a message
+and the number on top of the stack is below 13, which is the offset of a step that reads a message.
+In every other case the verifier returns the hash of the next machine or nothing.
 -/
 
 namespace Blanc.Nitro
@@ -81,8 +82,8 @@ private theorem accumulator_padded {setting : Setting} {padding : Vector UInt8 1
     setting.messageAccumulator index (padded padding content) .delayed =
       setting.messageAccumulator index content .delayed := by
   have first : (padded padding content).extract 0 1 = content.extract 0 1 := by
-    rw [List.extract_eq_take_drop, List.extract_eq_take_drop, List.drop_zero, List.drop_zero, padded,
-      List.append_assoc, List.take_append_of_le_length (by rw [List.length_take]; omega),
+    rw [List.extract_eq_take_drop, List.extract_eq_take_drop, List.drop_zero, List.drop_zero,
+      padded, List.append_assoc, List.take_append_of_le_length (by rw [List.length_take]; omega),
       List.take_take]
     rfl
   unfold Setting.messageAccumulator

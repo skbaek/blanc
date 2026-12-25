@@ -104,7 +104,7 @@ theorem entrySound (truthful : BridgeIsTruthful .deployed setting bridge call)
         (stepRule_sound asked truthful entered (covers.static hostIoAddress input).fork rfl))
 
 theorem entryLive {about : Inbox → Nat → Prop}
-    (answers : BridgeAnswers .deployed setting bridge about call)
+    (answers : BridgeAnswersAbout .deployed setting bridge about call)
     (known : ∀ inbox index, (inbox, index) ∈ questions → about inbox index.toNat)
     (entered : enter call = .run start) {ctx : CallContext} (covers : Covers call ctx)
     (depth : 3 ≤ ctx.depthLeft) :

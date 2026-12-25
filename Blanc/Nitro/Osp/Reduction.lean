@@ -39,6 +39,17 @@ structure Check.Checked.Short (checked : Checked) : Prop where
   folds : checked.folds ≤ 330
   values : checked.values ≤ 4
 
+/-- `BridgeAnswers` for the accumulators that `about` holds of. -/
+def BridgeAnswersAbout (verifier : Verifier) (setting : Setting) (bridge : Address)
+    (about : Inbox → Nat → Prop) (call : Jaune.Frame) : Prop :=
+  DoesNotDelegate call.checkpoint.world bridge ∧
+    ∀ made inside after, .call made inside after ∈ activity call →
+      ∀ inbox index, about inbox index.toNat →
+        AsksAccumulator (verifier.asker call.message.context.recipient) bridge inbox index made →
+          15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
+            ReturnsWithin 15000 made.message made.result
+              (setting.accumulator inbox index.toNat).toBytes
+
 /-! ## What is to be proved about each program -/
 
 /-- A program returns only what the check gives for some proof bytes. These are those of the call,
@@ -61,7 +72,7 @@ def Verifier.ReturnsChecked (verifier : Verifier) : Prop :=
     {proof : Bytes} {checked : Checked},
     verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof) →
     step ≤ lastStep →
-    BridgeAnswers verifier setting bridge checked.AsksAbout call →
+    BridgeAnswersAbout verifier setting bridge checked.AsksAbout call →
     check (verifier.context setting) step machine.commitment.digest proof = some checked →
     checked.Short →
     verifier.stepGas proof.length ≤ call.message.gas → call.message.gas < 2 ^ 64 →
@@ -119,13 +130,13 @@ theorem NoKeccakCollision.mono {some all : List Bytes} (sub : some ⊆ all)
   distinct first hf second hs := h.distinct first (sub hf) second (sub hs)
   unreserved string mem := h.unreserved string (sub mem)
 
-theorem BridgeAnswers.mono {verifier : Verifier} {setting : Setting} {bridge : Address}
-    {some all : Inbox → Nat → Prop} {call : Jaune.Frame}
-    (sub : ∀ inbox index, some inbox index → all inbox index)
-    (h : BridgeAnswers verifier setting bridge all call) :
-    BridgeAnswers verifier setting bridge some call :=
-  ⟨h.1, fun made inside after listed inbox index about =>
-    h.2 made inside after listed inbox index (sub _ _ about)⟩
+theorem BridgeAnswers.about {verifier : Verifier} {setting : Setting} {bridge : Address}
+    {supply : Supply} {about : Inbox → Nat → Prop} {call : Jaune.Frame}
+    (answers : BridgeAnswers verifier setting bridge supply call)
+    (needed : ∀ inbox index, about inbox index → supply.AsksAbout inbox index) :
+    BridgeAnswersAbout verifier setting bridge about call :=
+  ⟨answers.1, fun made inside after listed inbox index about =>
+    answers.2 made inside after listed inbox index (needed _ _ about)⟩
 
 /-- `proveOneStep_sound`, from the program and the model. -/
 theorem sound_of_checked {verifier : Verifier} (program : verifier.OnlyChecked)
@@ -163,7 +174,7 @@ theorem complete_of_checked {verifier : Verifier} (program : verifier.ReturnsChe
       (machine.witness step supply blobProof).bytes))
     (rule : machine.next setting step supply = some after)
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
-    (readable : BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
+    (readable : BridgeAnswers verifier setting bridge supply call ∧
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
@@ -172,7 +183,7 @@ theorem complete_of_checked {verifier : Verifier} (program : verifier.ReturnsChe
       call.message (outcome call) after.hash := by
   obtain ⟨checked, checks, same, short, questions⟩ := model (context := verifier.context setting) rfl
     rule sizes.1 sizes.2 readable.2 noCollision
-  have returned := program asked (next_step_le rule) (readable.1.mono questions) checks short
+  have returned := program asked (next_step_le rule) (readable.1.about questions) checks short
     resources.1.1 resources.1.2 resources.2
   rw [same] at returned
   exact returned

@@ -51,21 +51,21 @@ private theorem direct (asked : verifier.AskedForStep call input) {account : Add
 theorem stepRule_sound (asked : verifier.AskedForStep call input)
     (truthful : BridgeIsTruthful verifier setting bridge call) (entered : enter call = .run start)
     (fork : ctx.block.fork ∈ verifier.forks)
-    (reader : ctx.recipient = verifier.reader call.message.context.recipient) :
+    (asker : ctx.recipient = verifier.asker call.message.context.recipient) :
     (stepRule setting questions bridge ctx).SoundIn (SiteIn (runOf start)) (Act.In (runOf start))
       call.checkpoint.world ctx := by
   have rules := (Verifier.walkRules fork).noStateGas
   exact (((CallRule.sha256_sound rules (native fork (by decide)) (direct asked (by decide))).or
     (CallRule.modexp_sound rules (native fork (by decide)) (direct asked (by decide)))).or
     (CallRule.pointEvaluation_sound rules (native fork (by decide)) (direct asked (by decide)))).or
-    (truthful.sound entered rules reader rfl)
+    (truthful.sound entered rules asker rfl)
 
 /-- The calls that the rule answers succeed. -/
 theorem stepRule_live {about : Inbox → Nat → Prop} (asked : verifier.AskedForStep call input)
-    (answers : BridgeAnswers verifier setting bridge about call)
+    (answers : BridgeAnswersAbout verifier setting bridge about call)
     (known : ∀ inbox index, (inbox, index) ∈ questions → about inbox index.toNat)
     (entered : enter call = .run start) (covered : ctx.block.fork ∈ verifier.forks)
-    (reader : ctx.recipient = verifier.reader call.message.context.recipient)
+    (asker : ctx.recipient = verifier.asker call.message.context.recipient)
     (depth : 2 ≤ ctx.depthLeft) :
     (stepRule setting questions bridge ctx).LiveAt (Visited (runOf start)) call.checkpoint.world
       ctx := by
@@ -78,7 +78,7 @@ theorem stepRule_live {about : Inbox → Nat → Prop} (asked : verifier.AskedFo
       (direct asked (by decide))) h
   · exact CallRule.Live.at (CallRule.pointEvaluation_live fork deep (native covered (by decide))
       (direct asked (by decide))) h
-  · exact answers.live known entered fork depth reader rfl h
+  · exact answers.live known entered fork depth asker rfl h
 
 /-! ## The step -/
 

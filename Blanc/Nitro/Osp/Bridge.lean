@@ -31,11 +31,6 @@ The contract whose code the proxy runs.
 def Bridge.implementationAddress : Address := 0xfE4749061Fb052c354aaC65b9Fb0cCD7e20D2418
 
 /--
-The admin of the proxy. The proxy does not hand on what its admin asks.
--/
-def Bridge.adminAddress : Address := 0x554723262467F125Ac9e1cDFa9Ce15cc53822dbD
-
-/--
 How many accumulators the Bridge has for an inbox: the length of its array `delayedInboxAccs` or
 `sequencerInboxAccs`.
 -/
@@ -50,8 +45,8 @@ def bridgeAccumulator (world : World) (bridge : Address) (inbox : Inbox) (index 
   Lift.NitroOsp.Bridge.recordAt world bridge inbox index.toU256
 
 /--
-The Bridge of Arbitrum One is in place. This is read at the block of the call, since the admin of the
-proxy, a contract that Arbitrum's governance controls, can put another implementation there.
+The Bridge of Arbitrum One is in place. This is read at the block of the call, since the admin of
+the proxy, a contract that Arbitrum's governance controls, can put another implementation there.
 -/
 structure Bridge.InPlace (world : World) : Prop where
   /-- The proxy has its code. -/
@@ -60,8 +55,6 @@ structure Bridge.InPlace (world : World) : Prop where
   implementation : Lift.NitroOsp.Bridge.implementation world address = implementationAddress
   /-- The implementation has its code. -/
   code : codeAt world implementationAddress = Lift.NitroOsp.Bridge.Impl.code
-  /-- Its storage names the admin. -/
-  admin : Lift.NitroOsp.Bridge.admin world address = adminAddress
 
 /--
 The accumulators of the setting are those that the Bridge has. Nothing is asked about messages that
@@ -91,6 +84,10 @@ private theorem recordCount_kept (kept : ReadsKept before after) (account : Addr
     (inbox : Inbox) : recordCount after account inbox = recordCount before account inbox :=
   word_kept kept _ _
 
+private theorem admin_kept (kept : ReadsKept before after) (account : Address) :
+    admin after account = admin before account :=
+  congrArg U256.toAddress (word_kept kept _ _)
+
 private theorem codeAt_kept (kept : ReadsKept before after) {account : Address} {code : ByteArray}
     (here : codeAt before account = code) (size : code.size ≠ 0) : codeAt after account = code :=
   (kept.code account (by
@@ -102,7 +99,6 @@ theorem Bridge.InPlace.kept (place : Bridge.InPlace before) (kept : ReadsKept be
   proxy := codeAt_kept kept place.proxy (by rw [Proxy.code_size]; decide)
   implementation := (congrArg U256.toAddress (word_kept kept _ _)).trans place.implementation
   code := codeAt_kept kept place.code (by rw [Impl.code_size]; decide)
-  admin := (congrArg U256.toAddress (word_kept kept _ _)).trans place.admin
 
 end Reads
 
@@ -285,7 +281,7 @@ theorem Bridge.replies (hs : step r = .ok (.spawn f p pc))
     (ran : enter f = .done result ∨ ∃ cr, enter f = .run cr ∧ ReadsKept world cr.state.world ∧
       result = Frame.run cr >>= settle f)
     (gas : 12000 ≤ f.message.gas) (depth : 1 ≤ f.message.context.depthLeft)
-    (value : f.message.context.value = 0) (caller : f.message.context.caller ≠ adminAddress)
+    (value : f.message.context.value = 0) (caller : f.message.context.caller ≠ admin world address)
     (inside : index.toNat < bridgeCount world address inbox) :
     ReturnsWithin 11952 f.message result
       (bridgeAccumulator world address inbox index.toNat).toBytes := by
@@ -297,7 +293,7 @@ theorem Bridge.replies (hs : step r = .ok (.spawn f p pc))
   have asked := asked_of_question (place.kept there) rules' recipient code question
   obtain ⟨o, ended, spent⟩ := Proxy.finishes asked shape gas
     (spawn_gas_lt hs rules.noStateGas kind value) (Nat.pos_iff_ne_zero.mp depth) value
-    (by rw [recipient, (place.kept there).admin]; exact caller)
+    (by rw [recipient, admin_kept there]; exact caller)
     (by
       rw [recipient, recordCount_kept there, U256.lt_iff_toNat_lt_toNat,
         U256.toNat_toU256_of_lt (Nat.lt_trans index.isLt (by decide))]
@@ -386,8 +382,8 @@ private theorem question_in_call (asked : verifier.Asked call input) {made : Cal
     exact ⟨r, f, p, pc, hs, by rw [block]; exact rules, kept, message, kind, ran⟩
 
 private theorem Bridge.InPlace.runsItsCode (inPlace : Bridge.InPlace call.checkpoint.world) :
-    BridgeRunsItsCode Bridge.address call := by
-  unfold BridgeRunsItsCode
+    DoesNotDelegate call.checkpoint.world Bridge.address := by
+  unfold DoesNotDelegate
   rw [inPlace.proxy]
   exact fun valid =>
     absurd (Lift.NitroOsp.Bridge.Proxy.code_size.symm.trans valid.1) (by decide)
@@ -426,16 +422,17 @@ def Supply.OnBridge (supply : Supply) (world : World) : Prop :=
 /--
 In a call of either verifier the Bridge of Arbitrum One answers what a step asks it, if it is in
 place when the verifier is called, the accumulators of the setting are those that it has, and it has
-the message that the step reads. `other` is only a question for the native verifier, which may be
-anywhere: the proxy gives its admin other answers.
+the message that the step reads. The proxy gives its admin other answers, so the admin must not be
+the one that asks (`other`).
 -/
 theorem Bridge.answers {setting : Setting} {supply : Supply}
     (asked : verifier.Asked call input)
     (inPlace : Bridge.InPlace call.checkpoint.world)
     (accumulators : Bridge.Has setting call.checkpoint.world)
     (messages : supply.OnBridge call.checkpoint.world)
-    (other : call.message.context.recipient ≠ Bridge.adminAddress) :
-    BridgeAnswers verifier setting Bridge.address supply.AsksAbout call := by
+    (other : verifier.asker call.message.context.recipient ≠
+      Lift.NitroOsp.Bridge.admin call.checkpoint.world Bridge.address) :
+    BridgeAnswers verifier setting Bridge.address supply call := by
   refine ⟨inPlace.runsItsCode, ?_⟩
   intro made inside after member inbox index about question resources
   have there : index.toNat < bridgeCount call.checkpoint.world Bridge.address inbox := by
@@ -449,11 +446,10 @@ theorem Bridge.answers {setting : Setting} {supply : Supply}
         omega
     | nothing | preimage | module => exact about.elim
   obtain ⟨⟨target, recipient⟩, caller, value, asks⟩ := question
-  have stranger : made.message.context.caller ≠ Bridge.adminAddress := by
+  have stranger : made.message.context.caller ≠
+      Lift.NitroOsp.Bridge.admin call.checkpoint.world Bridge.address := by
     rw [caller]
-    cases verifier with
-    | deployed => exact (by decide : hostIoAddress ≠ Bridge.adminAddress)
-    | native => exact other
+    exact other
   obtain ⟨r, f, p, pc, hs, rules, kept, message, kind, ran⟩ := question_in_call asked member
   rw [message] at resources target recipient value stranger asks ⊢
   rw [accumulators _ _ there]

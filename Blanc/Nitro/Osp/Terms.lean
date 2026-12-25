@@ -43,36 +43,36 @@ def Inbox.getter : Inbox → String
   | .delayed => "delayedInboxAccs(uint256)"
 
 /--
-The verifier asks the Bridge for its accumulator for message number `index` of an inbox.
+A contract, `asker`, asks the Bridge for its accumulator for message number `index` of an inbox.
 -/
-structure AsksAccumulator (verifier : Verifier) (call : Jaune.Frame) (bridge : Address)
-    (inbox : Inbox) (index : BitVec 64) (made : Call) : Prop where
+structure AsksAccumulator (asker bridge : Address) (inbox : Inbox) (index : BitVec 64)
+    (made : Call) : Prop where
   /-- This runs the Bridge's code on the Bridge's storage. -/
   target : made.message.codeAddress = some bridge ∧ made.message.context.recipient = bridge
-  /-- It is the verifier that asks. -/
-  caller : made.message.context.caller = verifier.reader call.message.context.recipient
+  /-- It is this contract that asks. -/
+  caller : made.message.context.caller = asker
   /-- It sends no value. -/
   value : made.message.context.value = 0
   /-- This is what it asks. -/
   input : made.message.context.calldata = callData inbox.getter (wordOf index.toNat)
 
 /--
-A call to the Bridge runs the Bridge's own code, and not that of another account (EIP-7702).
+A call to this account does not run the code of another account that it names (EIP-7702).
 -/
-def BridgeRunsItsCode (bridge : Address) (call : Jaune.Frame) : Prop :=
-  ¬ isValidDelegation (codeAt call.checkpoint.world bridge)
+def DoesNotDelegate (world : World) (account : Address) : Prop :=
+  ¬ isValidDelegation (codeAt world account)
 
 /--
-The Bridge runs its own code, and whenever it gives the verifier an accumulator in this call, it is
-that of the setting.
+Whenever the Bridge gives the verifier an accumulator in this call, it is that of the setting.
 -/
 def BridgeIsTruthful (verifier : Verifier) (setting : Setting) (bridge : Address)
     (call : Jaune.Frame) : Prop :=
   -- What is called at its address is its own code.
-  BridgeRunsItsCode bridge call ∧
+  DoesNotDelegate call.checkpoint.world bridge ∧
     -- Any call that is made, with what is done inside it and the state after it.
     ∀ made inside after, .call made inside after ∈ activity call →
-      ∀ inbox index, AsksAccumulator verifier call bridge inbox index made →
+      ∀ inbox index,
+        AsksAccumulator (verifier.asker call.message.context.recipient) bridge inbox index made →
         ∀ output, replyBytes? made.result = some output →
           output = (setting.accumulator inbox index.toNat).toBytes
 
@@ -92,18 +92,18 @@ def Supply.AsksAbout (supply : Supply) (inbox : Inbox) (index : Nat) : Prop :=
   | _ => False
 
 /--
-The Bridge runs its own code. Whenever the verifier asks it in this call for an accumulator that
-`about` holds of, with 15,000 gas or more and with room for one more call inside, it gives that of
-the setting and uses no more gas than that. So it has the message.
+Whenever the verifier asks the Bridge in this call for an accumulator that the step needs, with
+15,000 gas or more and with room for one more call inside, the Bridge gives that of the setting and
+uses no more gas than that. So it has the message that the step reads.
 -/
-def BridgeAnswers (verifier : Verifier) (setting : Setting) (bridge : Address)
-    (about : Inbox → Nat → Prop) (call : Jaune.Frame) : Prop :=
+def BridgeAnswers (verifier : Verifier) (setting : Setting) (bridge : Address) (supply : Supply)
+    (call : Jaune.Frame) : Prop :=
   -- What is called at its address is its own code.
-  BridgeRunsItsCode bridge call ∧
+  DoesNotDelegate call.checkpoint.world bridge ∧
     -- Any call that is made, with what is done inside it and the state after it.
     ∀ made inside after, .call made inside after ∈ activity call →
-      ∀ inbox index, about inbox index.toNat →
-        AsksAccumulator verifier call bridge inbox index made →
+      ∀ inbox index, supply.AsksAbout inbox index.toNat →
+        AsksAccumulator (verifier.asker call.message.context.recipient) bridge inbox index made →
           -- The Bridge is a proxy, which calls its implementation.
           15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
             ReturnsWithin 15000 made.message made.result

@@ -1,12 +1,12 @@
 import Blanc.Lift.PlainCall
-import Blanc.Nitro.Osp.Terms
+import Blanc.Nitro.Osp.Reduction
 
 /-!
 # A verifier's call to the Bridge
 
 Internal. The two premises of the headlines about the Bridge, in the form in which the evaluation of
 a program takes them: `bridgeRule` is what `GAS; STATICCALL` to the Bridge answers.
-`BridgeIsTruthful.sound` serves to read a run back, `BridgeAnswers.live` to run a program forward.
+`BridgeIsTruthful.sound` serves to read a run back, `BridgeAnswersAbout.live` to run a program forward.
 Both programs use them.
 -/
 
@@ -86,7 +86,7 @@ def bridgeRule (setting : Setting) (questions : List (Inbox × BitVec 64)) (brid
 variable {verifier : Verifier} {bridge : Address} {call : Jaune.Frame} {start : Frame.Running}
   {W : World} {ctx : CallContext}
 
-private theorem direct (runs : BridgeRunsItsCode bridge call)
+private theorem direct (runs : DoesNotDelegate call.checkpoint.world bridge)
     (code : codeAt W bridge = codeAt call.checkpoint.world bridge) :
     getDelegatedCodeAddress (W.state.get bridge).code = none := by
   change getDelegatedCodeAddress (codeAt W bridge) = none
@@ -96,7 +96,7 @@ private theorem direct (runs : BridgeRunsItsCode bridge call)
 /-- What a call to the Bridge returned is the accumulator. -/
 theorem BridgeIsTruthful.sound (truthful : BridgeIsTruthful verifier setting bridge call)
     (entered : enter call = .run start) (rules : ctx.block.rules.stateGas = none)
-    (reader : ctx.recipient = verifier.reader call.message.context.recipient)
+    (asker : ctx.recipient = verifier.asker call.message.context.recipient)
     (code : codeAt W bridge = codeAt call.checkpoint.world bridge) :
     (bridgeRule setting questions bridge).SoundIn (SiteIn (runOf start)) (Act.In (runOf start))
       W ctx := by
@@ -104,15 +104,15 @@ theorem BridgeIsTruthful.sound (truthful : BridgeIsTruthful verifier setting bri
   intro made inside after listed target asks output known output' returned
   obtain ⟨inbox, index, _, question, rfl⟩ := bridgeReply_eq known
   exact truthful.2 made inside after (by rw [activity_eq entered]; exact listed) inbox index
-    ⟨target, asks.1.trans reader, asks.2, question⟩ output' returned
+    ⟨target, asks.1.trans asker, asks.2, question⟩ output' returned
 
 /-- A call to the Bridge gets the accumulator. -/
-theorem BridgeAnswers.live {about : Inbox → Nat → Prop}
-    (answers : BridgeAnswers verifier setting bridge about call)
+theorem BridgeAnswersAbout.live {about : Inbox → Nat → Prop}
+    (answers : BridgeAnswersAbout verifier setting bridge about call)
     (known : ∀ inbox index, (inbox, index) ∈ questions → about inbox index.toNat)
     (entered : enter call = .run start) (fork : WalkRules ctx.block.fork)
     (depth : 2 ≤ ctx.depthLeft)
-    (reader : ctx.recipient = verifier.reader call.message.context.recipient)
+    (asker : ctx.recipient = verifier.asker call.message.context.recipient)
     (code : codeAt W bridge = codeAt call.checkpoint.world bridge) :
     (bridgeRule setting questions bridge).LiveAt (Visited (runOf start)) W ctx := by
   refine CallRule.oracle_live fork (by omega) (Place.visited (runOf start))
@@ -120,10 +120,11 @@ theorem BridgeAnswers.live {about : Inbox → Nat → Prop}
   intro input output reply
   obtain ⟨inbox, index, member, rfl, rfl⟩ := bridgeReply_eq reply
   refine ServedAt.of_run fun made inside after listed message enough => ?_
-  have question : AsksAccumulator verifier call bridge inbox index made := by
+  have question : AsksAccumulator (verifier.asker call.message.context.recipient) bridge inbox
+      index made := by
     constructor <;> rw [message]
     · exact ⟨rfl, rfl⟩
-    · exact reader
+    · exact asker
     · rfl
     · rfl
   have deep : 1 ≤ made.message.context.depthLeft := by

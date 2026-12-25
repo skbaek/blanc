@@ -37,7 +37,7 @@ theorem proveOneStep_sound_arbitrumOne
 /--
 An honest party can always make a verifier return the commitment of the machine after the step when
 it asks the Bridge of Arbitrum One. Of the Bridge the party reads that its two contracts are in
-place, and that it has the message that the step reads.
+place, that it has the message that the step reads, and that its admin is not the one that asks.
 -/
 theorem proveOneStep_complete_arbitrumOne
     {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {step : Nat} {machine : Machine}
@@ -49,7 +49,8 @@ theorem proveOneStep_complete_arbitrumOne
     (inPlace : Bridge.InPlace call.checkpoint.world)
     (accumulators : Bridge.Has setting call.checkpoint.world)
     (messages : supply.OnBridge call.checkpoint.world)
-    (other : call.message.context.recipient ≠ Bridge.adminAddress)
+    (other : verifier.asker call.message.context.recipient ≠
+      Lift.NitroOsp.Bridge.admin call.checkpoint.world Bridge.address)
     (provable : machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤

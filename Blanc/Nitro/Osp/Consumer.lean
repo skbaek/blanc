@@ -128,7 +128,7 @@ theorem right_edge_is_confirmed
       (machine.witness step supply blobProof).bytes))
     (rule : machine.next setting step supply = some after)
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
-    (readable : BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
+    (readable : BridgeAnswers verifier setting bridge supply call ∧
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤

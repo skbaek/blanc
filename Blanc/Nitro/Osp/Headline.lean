@@ -76,8 +76,8 @@ theorem proveOneStep_sound
     ∃ padding,
       (machine.next setting step (supply.withSenderPadding padding)).map Machine.hash =
         some output := by
-  exact sound_of_checked verifier.onlyChecked Check.isSound asked defined wellFormed bridgeIsTruthful
-    cryptographyHolds returned
+  exact sound_of_checked verifier.onlyChecked Check.isSound asked defined wellFormed
+    bridgeIsTruthful cryptographyHolds returned
 
 /-! ## The right result for the right proof -/
 
@@ -120,9 +120,10 @@ theorem proveOneStep_complete
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
     -- What the step reads can be proved.
     (readable :
-      -- The Bridge gives its accumulators. **Proved** for the Bridge of Arbitrum One if it has the
-      -- message, which is **read** (`Bridge.answers`).
-      BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
+      -- The Bridge gives its accumulators. **Proved** for the Bridge of Arbitrum One
+      -- (`Bridge.answers`), if its contracts are in place and have the accumulators of the setting
+      -- and the message, and its admin is not the one that asks. All this is **read**.
+      BridgeAnswers verifier setting bridge supply call ∧
         -- So can the preimage. **Worked out** from the machine and the preimage.
         machine.PreimageIsProvable step supply blobProof)
     -- Keccak-256 has no collision among the strings that are hashed for the two commitments.
@@ -130,7 +131,7 @@ theorem proveOneStep_complete
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
     -- The call has the resources for the step. They are **chosen** with the call.
     (resources :
-      -- It has enough gas, though no more than 64 bits can count.
+      -- It has enough gas. Ethereum counts gas in 64 bits, so no call has more than that.
       (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤ call.message.gas ∧
           call.message.gas < 2 ^ 64) ∧
         -- It has room for the calls inside it: to a prover, to the Bridge, and to the

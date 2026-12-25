@@ -52,7 +52,7 @@ def provers : List (Address × ByteArray) :=
 /--
 The contract of a verifier that asks the Bridge about messages, if the one at `entry` is called.
 -/
-def Verifier.reader (entry : Address) : Verifier → Address
+def Verifier.asker (entry : Address) : Verifier → Address
   | .deployed => hostIoAddress
   -- The native verifier is a single contract.
   | .native => entry
