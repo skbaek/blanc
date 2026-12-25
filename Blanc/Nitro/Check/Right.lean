@@ -24,6 +24,7 @@ theorem Gives.require {α : Type} {mode : Mode} {holds : Prop} [Decidable holds]
 /-- A view shows a machine, and as much of it as an honest party shows if the proof is honest. -/
 structure Opened (mode : Mode) (view : View) (state : Running) : Prop where
   shows : view.Shows state
+  mainPresent : Present state.main
   enough : mode.honest → min 3 state.active.values.length ≤ view.values.shown.length
   frame : mode.honest → view.frames.top = none → state.active.frames = []
   internal : mode.honest → min 1 state.internalStack.length ≤ view.internal.shown.length
@@ -179,7 +180,7 @@ theorem View.Shows.switched {view : View} {state : Running} (h : view.Shows stat
 /-- A view that shows a machine has the commitment of the machine, if one of its hashes is not the
 value for an empty place. -/
 theorem View.Shows.gives {mode : Mode} {view : View} {state : Running} (h : view.Shows state)
-    (within : mode.honest → (Machine.running state).commitment.Within mode.strings) :
+    (present : mode.honest → StacksPresent (.running state)) :
     match view.commitment with
     | none => ¬ mode.honest
     | some whole => whole.bytes = (Machine.running state).commitment.bytes := by
@@ -187,16 +188,11 @@ theorem View.Shows.gives {mode : Mode} {view : View} {state : Running} (h : view
   | some whole => exact h.commitment made
   | none =>
     intro honest
-    have within := (within honest).content.left.right
+    obtain ⟨active, main⟩ := present honest
     have := h.commitment_isSome fun thread which => by
       rcases which with rfl | rfl
-      · exact ⟨valuesHash_ne_absent mode.clear
-            (active_within (hash := Thread.valuesHash) h.thread within.left.left),
-          framesHash_ne_absent mode.clear
-            (active_within (hash := Thread.framesHash) h.thread within.right)⟩
-      · exact ⟨valuesHash_ne_absent mode.clear
-            (main_within (hash := Thread.valuesHash) within.left.left),
-          framesHash_ne_absent mode.clear (main_within (hash := Thread.framesHash) within.right)⟩
+      · exact active
+      · exact main
     rw [made] at this
     cases this
 
@@ -217,7 +213,7 @@ theorem afterFailure_cothread {view switched : View} {pc : ProgramCounter}
 
 theorem View.Shows.afterFailure {mode : Mode} {view : View} {state : Running}
     (h : view.Shows state)
-    (within : mode.honest → state.afterFailure.commitment.Within mode.strings) :
+    (present : mode.honest → StacksPresent state.afterFailure) :
     match view.afterFailure with
     | none => ¬ mode.honest
     | some whole => whole.bytes = state.afterFailure.commitment.bytes := by
@@ -237,8 +233,8 @@ theorem View.Shows.afterFailure {mode : Mode} {view : View} {state : Running}
       unfold Running.afterFailure
       rw [recovery]
     rw [afterFailure_cothread word same]
-    rw [eq] at within ⊢
-    exact shows.gives within
+    rw [eq] at present ⊢
+    exact shows.gives (mode := mode) present
 
 /-! ## A step of a running machine -/
 
@@ -263,8 +259,8 @@ def Next (context : Context) (supplies : Supply → Prop) (state : Running) (has
 
 /-- The last part: the instruction is carried out and the machine is hashed. -/
 theorem gives_execute
-    (within' : mode.honest → ∀ supply after, supplies supply →
-      state.next context.setting supply = some after → after.commitment.Within mode.strings)
+    (present' : mode.honest → ∀ supply after, supplies supply →
+      state.next context.setting supply = some after → StacksPresent after)
     (here : state.instruction = some instruction)
     (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
     (carried : CarriedBy mode context supplies extra (advanced state) instruction)
@@ -329,7 +325,7 @@ theorem gives_execute
       have rule := next_of here small ran
       cases result with
       | ok _ => exact ⟨supply, among, _, rule, View.Shows.gives same fun honest =>
-          within' honest _ _ among rule⟩
+          present' honest _ _ among rule⟩
       | error _ => exact same.elim
     | error halt =>
       cases halt with
@@ -352,13 +348,13 @@ theorem gives_execute
         | error _ =>
           obtain ⟨rfl, shows⟩ := same
           exact ⟨supply, among, _, rule, shows.afterFailure fun honest =>
-            within' honest _ _ among rule⟩
+            present' honest _ _ among rule⟩
 
 /-- A step of a running machine, from its view on. -/
 theorem gives_running {step : Nat} (early : step ≠ lastStep) (bounded : step + 1 < 2 ^ 256)
     (within : (Machine.running state).commitment.Within mode.strings)
-    (within' : mode.honest → ∀ supply after, supplies supply →
-      state.next context.setting supply = some after → after.commitment.Within mode.strings)
+    (present' : mode.honest → ∀ supply after, supplies supply →
+      state.next context.setting supply = some after → StacksPresent after)
     (moduleHere : state.modules[state.pc.module.toNat]? = some module)
     (codeHere : module.functions[state.pc.function.toNat]? = some code)
     (next : code[state.pc.instruction.toNat]? = some instruction) (sized : Sized mode state module code)
@@ -417,10 +413,11 @@ theorem gives_running {step : Nat} (early : step ≠ lastStep) (bounded : step +
       fun _ => .bind .require fun _ => .execute
   obtain ⟨rfl, rest⟩ := got
   refine Gives.require (by rw [opened.shows.pc]; exact small) ?_
-  exact gives_execute within' here small carried opened moduleHere shows path_eq rest
+  exact gives_execute present' here small carried opened moduleHere shows path_eq rest
 
 /-- The view of a running machine that a proof gives. -/
 theorem gives_view (within : (Machine.running state).commitment.Within mode.strings)
+    (present : mode.honest → StacksPresent (.running state))
     (thread : state.recovery.isSome → state.cothreads ≠ []) {before : Hash32}
     (same : before.toBytes = (Machine.running state).commitment.bytes) {proof : Proof}
     {left : Bytes} (honest : mode.honest → proof.rest = (shownValues 3 state.active.values ++
@@ -431,12 +428,10 @@ theorem gives_view (within : (Machine.running state).commitment.Within mode.stri
         let view ← Reading.view
         Reading.compare (← Reading.orRefuse view.commitment) before.toBytes
         return view : Reading View) proof) := by
-  have parts := within.content.left.right
   by_cases mine : mode.honest
-  · have shows := honestView_shows thread fun _ =>
-      ⟨valuesHash_ne_absent mode.clear (main_within (hash := Thread.valuesHash) parts.left.left),
-        framesHash_ne_absent mode.clear (main_within (hash := Thread.framesHash) parts.right)⟩
-    have made := shows.gives fun _ => within
+  · have main : Present state.main := (present mine).2
+    have shows := honestView_shows thread fun _ => main
+    have made := shows.gives (mode := mode) present
     cases whole : (honestView state).commitment with
     | none =>
       rw [whole] at made
@@ -451,7 +446,7 @@ theorem gives_view (within : (Machine.running state).commitment.Within mode.stri
       rw [List.append_nil] at reads
       obtain ⟨proof', ran, rest⟩ := reads proof left (honest mine)
       rw [ran]
-      refine fun _ => ⟨⟨shows, fun _ => ?_, fun _ => ?_, fun _ => ?_⟩, fun _ => rest⟩
+      refine fun _ => ⟨⟨shows, main, fun _ => ?_, fun _ => ?_, fun _ => ?_⟩, fun _ => rest⟩
       · show _ ≤ ((state.active.values.take 3).map raw).length
         rw [List.length_map, List.length_take]
       · show (honestFrames state.active.frames).top = none → _
@@ -465,15 +460,15 @@ theorem gives_view (within : (Machine.running state).commitment.Within mode.stri
     · exact mine
     · rename_i view proof' ran
       intro fair
-      refine ⟨⟨?_, fun h => absurd h mine, fun h => absurd h mine, fun h => absurd h mine⟩,
-        fun h => absurd h mine⟩
       obtain ⟨⟨view, proof1⟩, -, ran⟩ := Option.bind_eq_some_iff.mp ran
       obtain ⟨⟨whole, proof2⟩, made, ran⟩ := Option.bind_eq_some_iff.mp ran
       obtain ⟨⟨_, proof3⟩, compared, ran⟩ := Option.bind_eq_some_iff.mp ran
       cases ran
       obtain ⟨made, -⟩ := orRefuse_eq made
       obtain ⟨equal, among⟩ := compare_eq compared
-      exact View.shows (mode.apart mine) mode.clear thread made (fair.within mine among) within
-        (equal.trans same)
+      obtain ⟨shows, main⟩ := View.shows (mode.apart mine) (mode.clear mine) thread made
+        (fair.within mine among) within (equal.trans same)
+      exact ⟨⟨shows, main, fun h => absurd h mine, fun h => absurd h mine, fun h => absurd h mine⟩,
+        fun h => absurd h mine⟩
 
 end Blanc.Nitro.Check

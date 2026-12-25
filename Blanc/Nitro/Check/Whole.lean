@@ -246,8 +246,8 @@ theorem gives_halted {step : Nat} (early : step ≤ lastStep) {supplies : Supply
       (modulesRoot context.setting.program).bytes) {finished : Bool} {state : GlobalState}
     {machine : Machine} (kind : machine = if finished then .finished state else .errored state)
     (within : ¬ mode.honest → state.commitment.Within mode.strings)
-    (within' : mode.honest → ∀ supply after, supplies supply →
-      machine.next context.setting step supply = some after → after.commitment.Within mode.strings)
+    (present' : mode.honest → ∀ supply after, supplies supply →
+      machine.next context.setting step supply = some after → StacksPresent after)
     {hash : Hash32} (same : hash.toBytes = state.commitment.bytes) {proof : Proof}
     (honest : mode.honest → proof.rest = state.encoding.bytes) :
     Gives mode (Right context step supplies machine)
@@ -271,7 +271,7 @@ theorem gives_halted {step : Nat} (early : step ≤ lastStep) {supplies : Supply
     have made := shows.gives (mode := mode) fun mine => by
       obtain ⟨supply, among⟩ := given
       rw [← eq]
-      exact within' mine supply _ among (rule supply)
+      exact present' mine supply _ among (rule supply)
     cases whole : (startView hash context.start).commitment with
     | none =>
       rw [whole] at made

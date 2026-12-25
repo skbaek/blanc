@@ -117,7 +117,7 @@ theorem length_valuesHash (values : List Value) : (valuesHash values).bytes.leng
   | nil => rfl
   | cons _ _ => exact Commitment.length_keccak _
 
-theorem Window.shows (apart : NoCollision strings) (clear : NoReserved strings) {window : Window}
+theorem Window.shows (apart : NoCollision strings) (clear : NoZero strings) {window : Window}
     {values : List Value} (h : window.commitment.Within strings)
     (h' : (valuesHash values).Within strings)
     (same : window.commitment.bytes = (valuesHash values).bytes) : window.Shows values := by
@@ -192,7 +192,7 @@ theorem length_framesHash (frames : List Frame) : (framesHash frames).bytes.leng
   | nil => rfl
   | cons _ _ => exact Commitment.length_keccak _
 
-theorem Frames.shows (apart : NoCollision strings) (clear : NoReserved strings) {shown : Frames}
+theorem Frames.shows (apart : NoCollision strings) (clear : NoZero strings) {shown : Frames}
     {frames : List Frame} (h : shown.commitment.Within strings)
     (h' : (framesHash frames).Within strings)
     (same : shown.commitment.bytes = (framesHash frames).bytes) : shown.Shows frames := by
@@ -275,6 +275,29 @@ theorem Others.Shows.commitment_isSome {others : Others} {state : Running}
       | none => rw [h] at inside; cases inside
       | some _ => rw [h] at this; exact present _ (.inr rfl) this.symm
 
+/-- A successful opening rules out the absent marker for the main thread. When it runs,
+the active commitment is checked. When a cothread runs, the inactive word is checked. -/
+theorem Others.Shows.main_present {others : Others} {state : Running}
+    {hash : Thread → Commitment} (h : others.Shows state hash) {active whole : Commitment}
+    (runs : active.bytes = (hash state.active).bytes)
+    (made : others.commitment active state.recovery.isSome = some whole) :
+    (hash state.main).bytes ≠ absent.toBytes := by
+  unfold Others.commitment at made
+  split at made
+  · cases made
+  rename_i present
+  intro eq
+  apply present
+  cases recovery : state.recovery with
+  | none =>
+    left
+    rw [runs, Running.active, recovery]
+    exact eq
+  | some _ =>
+    have same := h.inactive
+    rw [idle, recovery] at same
+    exact .inr ⟨rfl, toBytes_inj (same.trans eq)⟩
+
 /-- What a hash for all threads fixes. -/
 theorem Others.shows (apart : NoCollision strings) {others : Others} {state : Running}
     {hash : Thread → Commitment} (thread : state.recovery.isSome → state.cothreads ≠ [])
@@ -344,6 +367,15 @@ theorem recoveryHash_ne_absent (recovery : Option ProgramCounter) :
   cases recovery with
   | none => exact iff_of_false (fun h => h rfl) Bool.false_ne_true
   | some pc => exact iff_of_true (recovery_ne_absent pc) rfl
+
+/-- Both stack hashes distinguish this thread from the absent marker. -/
+def Present (thread : Thread) : Prop :=
+  thread.valuesHash.bytes ≠ absent.toBytes ∧ thread.framesHash.bytes ≠ absent.toBytes
+
+/-- The two threads checked when forming the commitment of a running view. -/
+def StacksPresent : Machine → Prop
+  | .running state => Present state.active ∧ Present state.main
+  | _ => True
 
 /-- A view shows a running machine, whatever part of each stack it shows. -/
 structure View.Shows (view : View) (state : Running) : Prop where
@@ -428,13 +460,13 @@ theorem pc_of_number {a b : ProgramCounter} (same : a.number = b.number) : a = b
 
 theorem zero_ne_absent : zeroHash.bytes ≠ absent.toBytes := by decide +kernel
 
-theorem valuesHash_ne_absent (clear : NoReserved strings) {values : List Value}
+theorem valuesHash_ne_absent (clear : NoAbsent strings) {values : List Value}
     (h : (valuesHash values).Within strings) : (valuesHash values).bytes ≠ absent.toBytes := by
   cases values with
   | nil => exact zero_ne_absent
   | cons _ _ => exact clear.ne_absent h
 
-theorem framesHash_ne_absent (clear : NoReserved strings) {frames : List Frame}
+theorem framesHash_ne_absent (clear : NoAbsent strings) {frames : List Frame}
     (h : (framesHash frames).Within strings) : (framesHash frames).bytes ≠ absent.toBytes := by
   cases frames with
   | nil => exact zero_ne_absent
@@ -455,11 +487,12 @@ theorem active_within {state : Running} {hash : Thread → Commitment}
   · exact h.content.left.left.right
 
 /-- A view with the commitment of a machine shows the machine. -/
-theorem View.shows (apart : NoCollision strings) (clear : NoReserved strings) {view : View}
+theorem View.shows (apart : NoCollision strings) (clear : NoZero strings) {view : View}
     {state : Running} (thread : state.recovery.isSome → state.cothreads ≠ []) {whole : Commitment}
     (made : view.commitment = some whole) (h : whole.Within strings)
     (h' : (Machine.running state).commitment.Within strings)
-    (same : whole.bytes = (Machine.running state).commitment.bytes) : view.Shows state := by
+    (same : whole.bytes = (Machine.running state).commitment.bytes) :
+    view.Shows state ∧ Present state.main := by
   unfold View.commitment at made
   obtain ⟨values, valuesMade, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨frames, framesMade, made⟩ := Option.bind_eq_some_iff.mp made
@@ -509,11 +542,12 @@ theorem View.shows (apart : NoCollision strings) (clear : NoReserved strings) {v
   obtain ⟨otherFrames, runs', shown', held'⟩ := Others.shows apart (hash := Thread.framesHash) thread
     (fun _ => length_framesHash _) framesMade within.right within'.right
     (Frames.length_commitment _) framesSame
+  have main : Present state.main :=
+    ⟨otherValues.main_present runs valuesMade, otherFrames.main_present runs' framesMade⟩
+  refine ⟨?_, main⟩
   exact
     { thread
-      main := fun _ => ⟨valuesHash_ne_absent clear
-          (main_within (hash := Thread.valuesHash) within'.left.left),
-        framesHash_ne_absent clear (main_within (hash := Thread.framesHash) within'.right)⟩
+      main := fun _ => main
       values := Window.shows apart clear shown held runs
       otherValues
       internal := Window.shows apart clear within.left.right within'.left.right internalSame

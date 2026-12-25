@@ -422,6 +422,7 @@ theorem short_running (mine : mode.honest) (thread : state.recovery.isSome → s
     (wellFormed : (Machine.running state).WellFormed)
     (indices : (Machine.running state).IndicesFit)
     (within : (Machine.running state).commitment.Within mode.strings)
+    (present : StacksPresent (.running state))
     (parts : step ≠ lastStep → state.modules[state.pc.module.toNat]? = some module ∧
       module.functions[state.pc.function.toNat]? = some code ∧
       code[state.pc.instruction.toNat]? = some instruction ∧
@@ -433,8 +434,8 @@ theorem short_running (mine : mode.honest) (thread : state.recovery.isSome → s
     proof'.Short supply := by
   rw [step_opening] at ran
   obtain ⟨⟨r, proof1⟩, one, two⟩ := Option.bind_eq_some_iff.mp ran
-  have opened := gives_opening_running (mode := mode) thread within same (proof := { rest := read })
-    fun _ => honest
+  have opened := gives_opening_running (mode := mode) thread within (fun _ => present) same
+    (proof := { rest := read }) fun _ => honest
   rw [one] at opened
   obtain ⟨⟨-, opened⟩, -⟩ := opened fun no => absurd mine no
   obtain ⟨rfl, rest1, plain⟩ := opening_counts (status := 0)

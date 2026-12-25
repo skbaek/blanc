@@ -183,7 +183,7 @@ theorem Mode.Fair.within {mode : Mode} {proof : Proof} (fair : mode.Fair proof) 
 /-- An opening in the tree over a list shows an item of the list. The lengths tell a leaf from an
 inner node. -/
 theorem opened_item {strings : Bytes → Prop} (apart : NoCollision strings)
-    (clear : NoReserved strings) {tag : String} {items : List Commitment}
+    (clear : NoZero strings) {tag : String} {items : List Commitment}
     (kinds : ∀ item ∈ items, ∃ content, item = .keccak content ∧
       content.bytes.length ≠ (Chain.asciiBytes tag).length + 64)
     (tree : (merkleRoot tag items).Within strings) {content top : Commitment} {index : Nat}
@@ -305,7 +305,7 @@ theorem yields_variable {mode : Mode} {values : List Value} {root : Hash32} {ind
       obtain ⟨⟨path', proof2⟩, opened, ran⟩ := Option.bind_eq_some_iff.mp ran
       cases ran
       obtain ⟨top, folded, equal, among⟩ := openLeaf_eq opened
-      obtain ⟨item, found, bytes, held, held', eq⟩ := opened_item (mode.apart mine) mode.clear
+      obtain ⟨item, found, bytes, held, held', eq⟩ := opened_item (mode.apart mine) (mode.clear mine)
         (value_kinds values) within folded (fair.within mine among) (equal.trans same)
         (by rw [length_value]; decide +kernel)
       rw [List.getElem?_map, here] at found
