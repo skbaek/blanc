@@ -567,12 +567,11 @@ theorem Machine.fits_next {setting : Setting} {step : Nat} {supply : Supply}
     exact ⟨trivial, trivial⟩
   | running state =>
     have fits := Running.fits_iff.mpr fits
-    dsimp only at rule
+    obtain ⟨-, -, rule⟩ := Option.bind_eq_some_iff.mp rule
     split at rule
     · cases rule
       exact ⟨trivial, trivial⟩
     · unfold Running.next at rule
-      obtain ⟨-, -, rule⟩ := Option.bind_eq_some_iff.mp rule
       obtain ⟨instruction, next, rule⟩ := Option.bind_eq_some_iff.mp rule
       have locals : ∀ types, instruction = .init_frame types → types.length < 2 ^ 32 := by
         rintro types rfl

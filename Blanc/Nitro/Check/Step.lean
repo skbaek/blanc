@@ -17,7 +17,7 @@ variable {mode : Mode} {context : Context} {supplies : Supply → Prop} {step : 
 /-- Where the rule is defined, there is a module, a function and an instruction. -/
 theorem defined_parts {setting : Setting} {supply : Supply} {state : Running} {after : Machine}
     (rule : state.next setting supply = some after) :
-    (state.recovery.isSome → state.cothreads ≠ []) ∧ ∃ module code instruction,
+    ∃ module code instruction,
       state.modules[state.pc.module.toNat]? = some module ∧
       module.functions[state.pc.function.toNat]? = some code ∧
       code[state.pc.instruction.toNat]? = some instruction ∧
@@ -26,12 +26,36 @@ theorem defined_parts {setting : Setting} {supply : Supply} {state : Running} {a
         some (result, last) := by
   have found := rule
   unfold Running.next at found
-  obtain ⟨_, -, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨instruction, here, -⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨module, moduleHere, there⟩ := Option.bind_eq_some_iff.mp here
   obtain ⟨code, codeHere, next⟩ := Option.bind_eq_some_iff.mp there
-  obtain ⟨thread, small, result, last, ran, -⟩ := next_eq here rule
-  exact ⟨thread, module, code, instruction, moduleHere, codeHere, next, small, result, last, ran⟩
+  obtain ⟨small, result, last, ran, -⟩ := next_eq here rule
+  exact ⟨module, code, instruction, moduleHere, codeHere, next, small, result, last, ran⟩
+
+/-- A machine that the rule gives a next one for has the thread that runs. -/
+theorem next_running {setting : Setting} {supply : Supply} {state : Running} {after : Machine}
+    (rule : (Machine.running state).next setting step supply = some after) :
+    state.recovery.isSome → state.cothreads ≠ [] := by
+  unfold Machine.next at rule
+  split at rule
+  · cases rule
+  · obtain ⟨_, guarded, -⟩ := Option.bind_eq_some_iff.mp rule
+    unfold guard at guarded
+    split at guarded
+    · assumption
+    · cases guarded
+
+/-- The rule for a running machine that has the thread that runs. -/
+theorem next_running_eq {setting : Setting} {supply : Supply} {state : Running}
+    (thread : state.recovery.isSome → state.cothreads ≠ []) (early : step ≤ lastStep) :
+    (Machine.running state).next setting step supply =
+      if step = lastStep then some (.errored state.globalState) else state.next setting supply := by
+  unfold Machine.next
+  rw [ite_eq_right (Nat.not_lt_of_le early)]
+  dsimp only
+  unfold guard
+  rw [ite_eq_left thread]
+  rfl
 
 /-- The machines that are asked about are standing. -/
 theorem standing_of {state : Running} (thread : state.recovery.isSome → state.cothreads ≠ [])
@@ -242,16 +266,14 @@ theorem gives_step_running {state : Running} {extra : Bytes}
       rw [ite_eq_left last]
     rw [eq]
     refine fun _ => right_stopped (after := .errored state.globalState) given (fun supply => ?_) ?_
-    · unfold Machine.next
-      rw [ite_eq_right (Nat.not_lt_of_le early)]
+    · rw [next_running_eq thread early]
       exact ite_eq_left last
     · exact (Commitment.toBytes_digest (Commitment.length_keccak _)).trans
         (keccak_congr (append_congr rfl opened.shows.globalState))
   · obtain ⟨module, code, instruction, moduleHere, codeHere, next, small, carried⟩ := carried last
     have rule : ∀ supply, (Machine.running state).next context.setting step supply =
         state.next context.setting supply := fun supply => by
-      unfold Machine.next
-      rw [ite_eq_right (Nat.not_lt_of_le early)]
+      rw [next_running_eq thread early]
       exact ite_eq_right last
     have good := wellFormed _ (List.mem_of_getElem? moduleHere)
     have right := gives_running (step := step) last (Nat.lt_of_le_of_lt (Nat.succ_le_succ early)

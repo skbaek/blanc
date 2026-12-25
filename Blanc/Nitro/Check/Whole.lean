@@ -1,4 +1,5 @@
 import Blanc.Nitro.Check.Cells
+import Blanc.Nitro.Check.Grow
 import Blanc.Nitro.Check.Right
 import Blanc.Nitro.Check.State
 
@@ -196,7 +197,7 @@ theorem grows_running {step : Nat} {view : View} :
 
 theorem grows_halted {step : Nat} {finished : Bool} {globalState : Hash32} :
     Reading.Grows (Reading.halted context step finished globalState) :=
-  .bind grows_globalState fun _ => .ite (.bind .orRefuse fun _ => .pure) .pure
+  .bind .globalState fun _ => .ite (.bind .orRefuse fun _ => .pure) .pure
 
 /-- What comes after the hash of the machine before the step. -/
 def afterwards (context : Context) (step : Nat) (view : View) : (status : Nat) → Reading Hash32
