@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-485 shared modules, 478 with a module summary.
+491 shared modules, 484 with a module summary.
 
 ## `Blanc/`
 
@@ -497,6 +497,12 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`StorePrefix.lean`](../Blanc/Lift/StorePrefix.lean) | A continuation for stores executed by a prefix run, including an aborted internal call. | [C9.8](COMMON_API.md#c98-count-stores-or-locate-the-first-write) |
 | [`StorePrefixStack.lean`](../Blanc/Lift/StorePrefixStack.lean) | Stack-aware steps for prefix storage walks | [C9.8](COMMON_API.md#c98-count-stores-or-locate-the-first-write) |
 | [`StoresFirst.lean`](../Blanc/Lift/StoresFirst.lean) | **Persistent stores before the first external call.** A kernel-checkable tree class whose runs make every `SSTORE` before every external call on the spine: `SFunc.storesFirst` lets a tree store freely until it reaches a message instruction or an internal callee that may make … | [C9.8](COMMON_API.md#c98-count-stores-or-locate-the-first-write) |
+| [`SymCall.lean`](../Blanc/Lift/SymCall.lean) | **Routines and ends.** The rules for `SFunc.Ends` where a symbolic walk stops: a call of a routine that has a summary (itself an `SFunc.Ends`), a return, and the ends of a frame. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`SymExp.lean`](../Blanc/Lift/SymExp.lean) | **Symbolic words, byte strings and memory.** The data a symbolic execution of a straight block computes with (`Blanc/Lift/SymRun.lean`), and what it means. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`SymMem.lean`](../Blanc/Lift/SymMem.lean) | **Symbolic memory.** A memory is described by the writes since the block began, newest first, over the memory at the beginning (`overlay`). | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`SymRun.lean`](../Blanc/Lift/SymRun.lean) | **Symbolic execution of lifted code.** `walk F f s` runs the tree `f` from the symbolic state `s` until it needs a person: a routine call, a jump to another entry, a return, a message call, or an instruction whose addresses the facts `F` do not settle. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`SymSound.lean`](../Blanc/Lift/SymSound.lean) | **Symbolic execution is sound.** `walk_sound`: to evaluate a tree from a state, evaluate it from every place where the walk stops. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`SymTactic.lean`](../Blanc/Lift/SymTactic.lean) | **`sym_run`.** `sym_run` moves an evaluation goal `SFunc.Ends R fs W ctx ⟨S, m, rd⟩ f k Q` over straight code and branches. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
 | [`Transfer.lean`](../Blanc/Lift/Transfer.lean) | **Instruction stack transfer for lifted bytecode.** The lift checker (`Blanc/Lift/Check.lean`) tracks a frame-relative abstract stack. | [C9](COMMON_API.md#c9-i-need-to-verify-deployed-bytecode-blanc-did-not-compile), [C9.3](COMMON_API.md#c93-check-message-stack-laws) |
 | [`WordBits.lean`](../Blanc/Lift/WordBits.lean) | **What Jaune's word facts leave out: the `BitVec` reading of bit operations, and word laws.** Jaune states the numeric reading of word `\|\|\|`, `&&&`, `^^^`, `~~~`, `>>>` and `<<<` (`Jaune.WordBits`: `U256.toNat_or`, ..., `U256.toNat_shiftRight`) and of the signed operations … | [S3](COMMON_API.md#s3-relate-a-stored-word-to-its-signed-or-address-interpretation) |
 | [`WordInputs.lean`](../Blanc/Lift/WordInputs.lean) | Inputs of successful word operations | [M5](COMMON_API.md#m5-find-a-return-word-or-decode-an-argument) |

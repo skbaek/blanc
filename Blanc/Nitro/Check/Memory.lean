@@ -180,7 +180,7 @@ theorem length_littleEndian (size value : Nat) : (littleEndian size value).lengt
 /-- What a write puts into memory. -/
 theorem store_bytes {operation : Store} {value : Value} {bytes : Bytes}
     (h : operation.bytes value = some bytes) :
-    (raw value).type.toNat = (storeType operation).number ∧
+    (raw value).type.toNat = operation.type.number ∧
       bytes = littleEndian (storeSize operation) (raw value).content.toNat := by
   rw [raw_content]
   cases operation <;> cases value <;> cases h <;> exact ⟨rfl, rfl⟩

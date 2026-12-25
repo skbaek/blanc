@@ -1,5 +1,4 @@
 import Blanc.Nitro.Deployed.Calls
-import Blanc.Nitro.Osp.Acts
 
 /-!
 # From the code of the entry to the deployed verifier
@@ -14,9 +13,6 @@ namespace Blanc.Nitro.Deployed
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.NitroOsp Check
 
-/-- An evaluation that does not finish. -/
-def _root_.Blanc.Lift.End.Refuses (e : End) : Prop := ∀ out size, e ≠ .finished out size
-
 /-- The entry is called with this input. -/
 structure Asks (W : World) (ctx : CallContext) (input : Bytes) : Prop where
   fork : ctx.block.fork ∈ Verifier.deployed.forks
@@ -25,23 +21,15 @@ structure Asks (W : World) (ctx : CallContext) (input : Bytes) : Prop where
   value : ctx.value = 0
   input : ctx.calldata = input
 
-/-- What the entry evaluates to is what the check gives, for the proof bytes `read`. -/
-def Follows (setting : Setting) (bridge : Address) (W : World) (ctx : CallContext) (step : Nat)
-    (before : Hash32) (read : Bytes) : Prop :=
-  match check (Verifier.deployed.context setting) step before read with
-  | some checked => ∃ size c H,
-      entry setting checked.questions bridge W ctx (.finished checked.after.toBytes size) c H ∧
-      Lists H checked ∧
-        (checked.Short → c + calculateMemoryGasCost size ≤ Verifier.deployed.stepGas read.length)
-  | none => ∃ questions e c H, entry setting questions bridge W ctx e c H ∧ e.Refuses
-
 /-- What is to be proved of the code of the five contracts. -/
 def EntryChecks : Prop :=
   ∀ {W : World} {ctx : CallContext} {setting : Setting} {bridge : Address} {step : Nat}
     {machine : Machine} {proof : Bytes},
     Asks W ctx (proveOneStepInput setting bridge step machine proof) → step ≤ lastStep →
       ∃ read, (proof.length < 2 ^ 64 → read = proof) ∧
-        Follows setting bridge W ctx step machine.commitment.digest read
+        Follows (fun questions => entry setting questions bridge W ctx)
+          (Verifier.deployed.context setting) (Verifier.deployed.stepGas read.length) step
+          machine.commitment.digest read
 
 variable {call : Jaune.Frame} {input : Bytes}
 

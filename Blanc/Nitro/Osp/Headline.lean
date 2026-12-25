@@ -340,12 +340,14 @@ theorem proveOneStep_complete
     -- Keccak-256 has no collision among the strings that are hashed for the two commitments.
     -- **Virtually certain**, and **worked out** by whoever has both machines.
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
-    -- The call has enough gas, though no more than 64 bits can count. **Chosen**.
-    (gas : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64)
-    -- It has room for the calls inside it: to a prover, to the Bridge, and to the implementation of
-    -- the Bridge. **Chosen**.
-    (depth : 3 ≤ call.message.context.depthLeft) :
+    -- The call has the resources for the step. They are **chosen** with the call.
+    (resources :
+      -- It has enough gas, though no more than 64 bits can count.
+      (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤ call.message.gas ∧
+          call.message.gas < 2 ^ 64) ∧
+        -- It has room for the calls inside it: to a prover, to the Bridge, and to the
+        -- implementation of the Bridge.
+        3 ≤ call.message.context.depthLeft) :
     -- The verifier returns the commitment of this machine, and uses no more gas than that.
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash := by

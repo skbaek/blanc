@@ -116,7 +116,7 @@ theorem follows_push_view {before : Shown → Running → Prop} (start : ∀ sho
     by dsimp only; rw [same, shows]; rfl, rest⟩ h.frames
 
 /-- A sum that the rule takes too. -/
-theorem follows_addIndex {α β : Type} {before : Shown → Running → Prop} {a b : Index}
+theorem follows_sum {α β : Type} {before : Shown → Running → Prop} {a b : Index}
     {next : Index → Run α} {next' : Index → Execution β} {good : α → β → Shown → Running → Prop}
     (rest : a.toNat + b.toNat < 2 ^ 32 → Follows mode before (next (a + b)) (next' (a + b)) good) :
     Follows mode before (addIndex a b >>= next) (Execution.addIndex a b >>= next') good := by
@@ -126,5 +126,31 @@ theorem follows_addIndex {α β : Type} {before : Shown → Running → Prop} {a
     exact rest small
   · rw [ite_eq_right small, ite_eq_right small]
     exact .invalid
+
+/-! ## Reads whose value the rule does not have -/
+
+/-- A read asks for something. -/
+theorem Gives.ask {β : Type} {holds : Prop} [Decidable holds] {next : Unit → Reading β}
+    {good : β → Proof → Prop} {proof : Proof} (true : mode.honest → holds)
+    (rest : holds → Gives mode good (next () proof)) :
+    Gives mode good ((Reading.require holds >>= next) proof) := by
+  unfold Reading.require
+  split
+  · exact rest ‹_›
+  · exact fun honest => ‹¬ holds› (true honest)
+
+/-- The byte in front of a preimage or a message is zero in an honest proof. -/
+theorem gives_zero {body : Bytes} {proof : Proof}
+    (honest : mode.honest → proof.rest = (number 1 0).bytes ++ body) :
+    Gives mode (fun byte proof' => mode.honest → byte = 0 ∧ proof'.rest = body)
+      (Reading.number 1 proof) := by
+  by_cases mine : mode.honest
+  · obtain ⟨proof', ran, rest⟩ := Reads.number (size := 1) (value := 0) (by decide) proof body
+      (honest mine)
+    rw [ran]
+    exact fun _ _ => ⟨rfl, rest⟩
+  · cases Reading.number 1 proof with
+    | none => exact mine
+    | some _ => exact fun _ h => absurd h mine
 
 end Blanc.Nitro.Check
