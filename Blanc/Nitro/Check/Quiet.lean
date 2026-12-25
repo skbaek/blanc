@@ -4,7 +4,8 @@ import Blanc.Nitro.Check.Execute
 # What asks the Bridge nothing
 
 Only `Reading.message` notes accumulators that a program asks the Bridge for. A part of the programs
-is `Quiet` if it leaves these notes as they were.
+is `Quiet` if it leaves these notes as they were. These are the parts that go with such a read; the
+other instructions are not here.
 -/
 
 namespace Blanc.Nitro.Check
@@ -60,10 +61,6 @@ theorem take {size : Nat} : Quiet (take size) := by
   intro proof value proof' ran
   unfold Reading.take at ran
   split at ran <;> cases ran
-  rfl
-
-theorem remaining : Quiet remaining := by
-  rintro _ _ _ ⟨⟩
   rfl
 
 theorem number {size : Nat} : Quiet (number size) := take.bind fun _ => pure
@@ -152,7 +149,6 @@ theorem modifyView {change : View → View} : Quiet (modifyView change) := by
   rfl
 
 theorem push {value : RawValue} : Quiet (push value) := modifyView
-theorem goTo {pc : ProgramCounter} : Quiet (goTo pc) := modifyView
 
 theorem pop : Quiet pop := by
   refine get.bind fun shown => ?_
@@ -162,7 +158,6 @@ theorem pop : Quiet pop := by
   · exact modifyView.bind fun _ => pure
 
 theorem popInteger {width : Width} : Quiet (popInteger width) := pop.bind fun _ => orRefuse
-theorem frame : Quiet frame := get.bind fun _ => orRefuse
 theorem module : Quiet module := get.bind fun _ => pure
 
 theorem setModule {changed : ModuleView} : Quiet (setModule changed) := by
