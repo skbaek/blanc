@@ -486,6 +486,9 @@ The packed address and mask facts handle projections. For distinct offsets use `
 - [`Blanc/Lift/PackedAddress.lean`](../Blanc/Lift/PackedAddress.lean)
 - [`Blanc/Lift/WordBits.lean`](../Blanc/Lift/WordBits.lean)
 - [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean)
+- To find the highest set bit from a count of leading zeros, use `U256.leadingZeros_eq`,
+  `U256.leadingZeros_bounds` or, at a power of two, `U256.leadingZeros_of_eq_two_pow` in
+  [`Blanc/LeadingZeros.lean`](../Blanc/LeadingZeros.lean).
 - [`Blanc/Lift/FullMathWord.lean`](../Blanc/Lift/FullMathWord.lean)
 - [`Blanc/Uniswap/V4/Proof/WordsDistinct.lean`](../Blanc/Uniswap/V4/Proof/WordsDistinct.lean)
 
@@ -505,6 +508,10 @@ Use `Memory.read_append` for adjacent reads and `Memory.read_positionKey_58` for
 
 - [`Blanc/Lift/MemFacts.lean`](../Blanc/Lift/MemFacts.lean)
 - [`Blanc/Lift/MemoryWindows.lean`](../Blanc/Lift/MemoryWindows.lean)
+- After an `MCOPY`, also when its ranges overlap: `Memory.byteAt_copyWithin` for a byte and
+  `Memory.read_copyWithin_inside`, `_disjoint`, `_start`, `_end` and `_cover` for a window inside,
+  away from, across or around the destination, in
+  [`Blanc/Lift/MemoryCopy.lean`](../Blanc/Lift/MemoryCopy.lean).
 - [`Blanc/Lift/AllocatedMemory.lean`](../Blanc/Lift/AllocatedMemory.lean)
 - [`Blanc/Lift/SelectorMemory.lean`](../Blanc/Lift/SelectorMemory.lean) gives
   `calldataSelector_lt` for the four-byte bound and `calldataSelector_of_word`
@@ -963,6 +970,10 @@ Check the correspondence between reached instructions and charges. Copy, delegat
 - Account for `CODECOPY`, `SELFBALANCE`, `RETURNDATASIZE` or `EXTCODESIZE` in a forward gas
   calculation.
   [`Blanc/Lift/GasWalkCopy.lean`](../Blanc/Lift/GasWalkCopy.lean).
+- `MCOPY` of any length: `Sh.mcopy` in a gas walk, `Forward.step_mcopy` for one step,
+  `mcopy_opStep` at any program counter and `step_mcopy` from a run back to its effect, all in
+  [`Blanc/Lift/McopyStep.lean`](../Blanc/Lift/McopyStep.lean). `CLZ` has the same four forms in
+  [`Blanc/Lift/ClzStep.lean`](../Blanc/Lift/ClzStep.lean).
 - [`Blanc/Lift/GasWalkPriced.lean`](../Blanc/Lift/GasWalkPriced.lean)
 - [`Blanc/Lift/GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean)
 
