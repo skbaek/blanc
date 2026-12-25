@@ -35,7 +35,10 @@ macro "reading_grows" : tactic => `(tactic| repeat' first
   | with_reducible exact Reading.Grows.path
   | with_reducible exact Reading.Grows.openLeaf
   | with_reducible exact Reading.Grows.value
-  | with_reducible exact Reading.Grows.modify fun _ => List.Subset.refl _
+  | exact Reading.Grows.modify fun _ =>
+      ⟨List.Subset.refl _, List.subset_cons_self _ _, List.Subset.refl _⟩
+  | exact Reading.Grows.modify fun _ =>
+      ⟨List.Subset.refl _, List.Subset.refl _, List.subset_cons_self _ _⟩
   | with_reducible apply Reading.Grows.ite
   | with_reducible refine Reading.Grows.bind ?_ fun _ => ?_
   | split)
@@ -118,7 +121,7 @@ theorem setModule {changed : ModuleView} : Grows (setModule changed) := by
   | some _ =>
     rw [h] at ran
     cases ran
-    exact List.Subset.refl _
+    exact ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
 
 theorem goToValue {value : RawValue} : Grows (goToValue value) := ite goTo trap
 

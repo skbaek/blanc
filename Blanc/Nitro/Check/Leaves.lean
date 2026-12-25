@@ -178,7 +178,7 @@ theorem openLeaf_eq {tag : String} {index : Nat} {shown : Commitment} {root : Ha
 
 theorem Mode.Fair.within {mode : Mode} {proof : Proof} (fair : mode.Fair proof) (no : ¬ mode.honest)
     {shown : Commitment} (among : shown.hashed ⊆ proof.opened) : shown.Within mode.strings :=
-  fun _ h => fair no _ (among h)
+  fun _ h => (fair no).opened _ (among h)
 
 /-- An opening in the tree over a list shows an item of the list. The lengths tell a leaf from an
 inner node. -/
@@ -265,7 +265,7 @@ def variablePath (values : List Value) (index : Nat) : List Hash32 :=
 theorem yields_variable {mode : Mode} {values : List Value} {root : Hash32} {index : Nat}
     {value : Value} (within : (variablesRoot values).Within mode.strings)
     (same : root.toBytes = (variablesRoot values).bytes) (here : values[index]? = some value)
-    (few : values.length < 2 ^ 32) {proof : Proof} {left : Bytes}
+    (few : mode.honest → values.length < 2 ^ 32) {proof : Proof} {left : Bytes}
     (honest : mode.honest → proof.rest = (shownVariable values index).bytes ++ left) :
     Yields mode (raw value, variablePath values index) left (Reading.variable root index proof) := by
   have lengths : ∀ item ∈ values.map Value.commitment, item.bytes.length = 32 :=
@@ -277,7 +277,7 @@ theorem yields_variable {mode : Mode} {values : List Value} {root : Hash32} {ind
       rw [leafAt, List.getD_eq_getElem?_getD, List.getElem?_map, here]
       rfl
     have low : Nat.clog 2 values.length < 256 := by
-      have := Nat.clog_le_of_le_pow (b := 2) few.le
+      have := Nat.clog_le_of_le_pow (b := 2) (few mine).le
       omega
     have small := lt_pow_clog (List.getElem?_eq_some_iff.mp here).1
     have reads := (Reads.value value).bind (text' := _) (next := fun old => do

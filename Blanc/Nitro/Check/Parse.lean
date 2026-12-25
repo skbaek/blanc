@@ -16,6 +16,34 @@ def Gives {α : Type} (mode : Mode) (good : α → Proof → Prop) : Option (α 
   | none => ¬ mode.honest
   | some (a, proof) => mode.Fair proof → good a proof
 
+/-- One read after another. -/
+theorem Gives.bind {α β : Type} {mode : Mode} {part : Reading α} {next : α → Reading β}
+    {good : α → Proof → Prop} {good' : β → Proof → Prop} {proof : Proof}
+    (first : Gives mode good (part proof))
+    (rest : ∀ a proof', good a proof' → Gives mode good' (next a proof'))
+    (grows : ∀ a, Reading.Grows (next a)) : Gives mode good' ((part >>= next) proof) := by
+  change Gives mode good' (Option.bind (part proof) fun r => next r.1 r.2)
+  cases h : part proof with
+  | none =>
+    rw [h] at first
+    exact first
+  | some r =>
+    obtain ⟨a, proof'⟩ := r
+    rw [h] at first
+    change Gives mode good' (next a proof')
+    cases h' : next a proof' with
+    | none =>
+      intro honest
+      have := rest a proof' (first fun no => absurd honest no)
+      rw [h'] at this
+      exact this honest
+    | some r =>
+      obtain ⟨b, proof''⟩ := r
+      intro fair
+      have := rest a proof' (first (fair.before (grows _ _ _ _ h')))
+      rw [h'] at this
+      exact this fair
+
 /-! ## The honest machine -/
 
 /-- What an honest proof shows of a stack. -/
