@@ -1121,8 +1121,17 @@ bound that leaves out memory growth, and it matters only forward.
 - [`Blanc/Chain/StaticWorld.lean`](../Blanc/Chain/StaticWorld.lean): `WorldKept`, what static code of unknown
   contracts keeps of the world.
 - [`Blanc/NativePilot/Compiler/Eval.lean`](../Blanc/NativePilot/Compiler/Eval.lean) states the same relation for
-  native programs, `FuncOpt.Eval`. Its header gives the two theorems planned on it.
+  native programs, `FuncOpt.Eval`.
 - The axiom checks are in [`Blanc/Lift/EvalAxioms.lean`](../Blanc/Lift/EvalAxioms.lean).
+- For a native program, [`Blanc/NativePilot/Compiler/EvalBack.lean`](../Blanc/NativePilot/Compiler/EvalBack.lean)
+  (`ProgOpt.eval_back`) and [`Blanc/NativePilot/Compiler/EvalForth.lean`](../Blanc/NativePilot/Compiler/EvalForth.lean)
+  (`ProgOpt.eval_forth`) are the two ways between an evaluation and a run of the compiled bytes. Both
+  read the layout of the bytes from [`Blanc/NativePilot/Compiler/EvalLayout.lean`](../Blanc/NativePilot/Compiler/EvalLayout.lean).
+- To walk native code with `sym_run`, use its routines as trees:
+  [`Blanc/NativePilot/Compiler/EvalLift.lean`](../Blanc/NativePilot/Compiler/EvalLift.lean) turns an
+  `SFunc.Eval` of the trees into a `FuncOpt.Eval` of the program (`FitsAll.evaluates`).
+  `routine_table` of [`Blanc/NativePilot/Compiler/EvalTable.lean`](../Blanc/NativePilot/Compiler/EvalTable.lean) declares the code and
+  the trees of a linked program under the names of its blocks, with the kernel's check of both.
 
 ## L — concentrated liquidity
 

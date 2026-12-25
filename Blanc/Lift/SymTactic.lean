@@ -1,0 +1,789 @@
+import Lean.Elab.Deriving.ToExpr
+import Blanc.Lift.SymSound
+
+/-!
+# `sym_run`
+
+`sym_run` moves an evaluation goal `SFunc.Ends R fs W ctx ⟨S, m, rd⟩ f k Q` over straight code and
+branches. It reads what it may use off the local context:
+
+* `m.size ≤ L`, with `32 ∣ L` and `L < 2 ^ 256`: the bound on the memory (needed);
+* `x.toNat + c ≤ y.toNat` and `x.toNat + c ≤ L`: where heap objects lie;
+* `m.wordAt (x.toNat + c) = v` and `m.wordAt c = v`: words that are known;
+* `T.length + r ≤ 1024`: the room above the unnamed rest `T` of the stack.
+
+It leaves one goal for each place where the walk stops, with the new memory `m'`, its size, every
+word known of it (`m'.wordAt (x.toNat + c) = v`), the strings written that are no such words
+(`(m'.read (x.toNat + c) n).1 = s`) and its frame: outside the ranges written, `m'` is
+`m`. A goal after a branch has the condition as a hypothesis.
+-/
+
+namespace Blanc.Lift.Sym
+
+open Jaune
+
+variable {F : Facts} {ρ : Env} {m : Memory}
+
+/-! ## The premises, one at a time -/
+
+theorem order_nil : ∀ t ∈ ([] : List (Exp × Nat × Exp)),
+    (t.1.den ρ).toNat + t.2.1 ≤ (t.2.2.den ρ).toNat := fun _ h => (List.not_mem_nil h).elim
+
+theorem order_cons {x y : Exp} {c : Nat} {ts : List (Exp × Nat × Exp)}
+    (h : (x.den ρ).toNat + c ≤ (y.den ρ).toNat)
+    (hs : ∀ t ∈ ts, (t.1.den ρ).toNat + t.2.1 ≤ (t.2.2.den ρ).toNat) :
+    ∀ t ∈ (x, c, y) :: ts, (t.1.den ρ).toNat + t.2.1 ≤ (t.2.2.den ρ).toNat :=
+  List.forall_mem_cons.mpr ⟨h, hs⟩
+
+theorem order_const {y : Exp} {c : Nat} (h : c ≤ (y.den ρ).toNat) :
+    ((Exp.lit 0).den ρ).toNat + c ≤ (y.den ρ).toNat := by
+  have : ((Exp.lit 0).den ρ).toNat = 0 := by rw [Exp.den]; rfl
+  omega
+
+theorem caps_nil : ∀ t ∈ ([] : List (Exp × Nat)), (t.1.den ρ).toNat + t.2 ≤ ρ.limit :=
+  fun _ h => (List.not_mem_nil h).elim
+
+theorem caps_cons {x : Exp} {c : Nat} {ts : List (Exp × Nat)} (h : (x.den ρ).toNat + c ≤ ρ.limit)
+    (hs : ∀ t ∈ ts, (t.1.den ρ).toNat + t.2 ≤ ρ.limit) :
+    ∀ t ∈ (x, c) :: ts, (t.1.den ρ).toNat + t.2 ≤ ρ.limit :=
+  List.forall_mem_cons.mpr ⟨h, hs⟩
+
+theorem caps_const {c : Nat} (h : c ≤ ρ.limit) : ((Exp.lit 0).den ρ).toNat + c ≤ ρ.limit := by
+  have : ((Exp.lit 0).den ρ).toNat = 0 := by rw [Exp.den]; rfl
+  omega
+
+theorem cells_nil : ∀ t ∈ ([] : List (Exp × Nat × Exp)),
+    ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ := fun _ h => (List.not_mem_nil h).elim
+
+theorem cells_cons {x v : Exp} {k : Nat} {ts : List (Exp × Nat × Exp)}
+    (h : ρ.memory.wordAt ((x.den ρ).toNat + k) = v.den ρ)
+    (hs : ∀ t ∈ ts, ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ) :
+    ∀ t ∈ (x, k, v) :: ts, ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ :=
+  List.forall_mem_cons.mpr ⟨h, hs⟩
+
+theorem shows_nil (size : ρ.memory.size ≤ ρ.limit) : Shows ρ [] ρ.memory :=
+  ⟨fun _ => rfl, size, Nat.le_refl _, fun _ h => (List.not_mem_nil h).elim⟩
+
+/-! ## What is known at the end -/
+
+/-- The word at `x + k`, when it can be read. -/
+def peek (F : Facts) (ws : List Wr) (x : Exp) (k : Nat) : Option Exp :=
+  (fetch F ws x k 32).map Exp.joinS
+
+theorem Shows.word {ws : List Wr} (shows : Shows ρ ws m) (hold : F.Hold ρ)
+    (ok : ∀ w ∈ ws, w.ok = true) {x v : Exp} {k : Nat} (h : peek F ws x k = some v) :
+    m.wordAt ((x.den ρ).toNat + k) = v.den ρ := by
+  rw [peek, Option.map_eq_some_iff] at h
+  obtain ⟨s, read, rfl⟩ := h
+  rw [Exp.den_joinS, fetch_sound hold ok read, Memory.wordAt, Memory.read_eq_map]
+  congr 1
+  exact List.map_congr_left fun _ _ => shows.bytes _
+
+theorem Shows.text {ws : List Wr} (shows : Shows ρ ws m) (hold : F.Hold ρ)
+    (ok : ∀ w ∈ ws, w.ok = true) {x s : Exp} {k n : Nat} (h : fetch F ws x k n = some s) :
+    (m.read ((x.den ρ).toNat + k) n).1 = s.str ρ := by
+  rw [fetch_sound hold ok h, Memory.read_eq_map]
+  exact List.map_congr_left fun _ _ => shows.bytes _
+
+/-- Where the writes at fixed places end. -/
+def top (ws : List Wr) : Nat :=
+  ws.foldr (init := 0) fun w n =>
+    bif w.base.isZero && Nat.blt 0 w.len then max (w.off + w.len) n else n
+
+theorem Shows.top_le {ws : List Wr} (shows : Shows ρ ws m) : top ws ≤ m.size := by
+  have holds := shows.holds
+  clear shows
+  induction ws with
+  | nil => exact Nat.zero_le _
+  | cons w ws ih =>
+    have rest := ih fun w h => holds w (List.mem_cons_of_mem _ h)
+    change (bif _ then max (w.off + w.len) (top ws) else top ws) ≤ _
+    cases fixed : w.base.isZero && Nat.blt 0 w.len with
+    | false => exact rest
+    | true =>
+      rw [Bool.and_eq_true, Nat.blt_eq] at fixed
+      have := holds w List.mem_cons_self
+      rw [Bool.cond_true]
+      omega
+
+/-- The ranges cover the writes. -/
+def covers (hull : List (Exp × Nat × Nat)) (ws : List Wr) : Bool :=
+  ws.all fun w => hull.any fun r => r.1.beq w.base &&
+    (Nat.ble r.2.1 w.off && Nat.ble (w.off + w.len) r.2.2)
+
+/-- `j` lies in none of the ranges. -/
+def Outside (ρ : Env) (j : Nat) : List (Exp × Nat × Nat) → Prop
+  | [] => True
+  | [r] => j < (r.1.den ρ).toNat + r.2.1 ∨ (r.1.den ρ).toNat + r.2.2 ≤ j
+  | r :: rs => (j < (r.1.den ρ).toNat + r.2.1 ∨ (r.1.den ρ).toNat + r.2.2 ≤ j) ∧ Outside ρ j rs
+
+private theorem Outside.apart {j : Nat} {hull : List (Exp × Nat × Nat)} (out : Outside ρ j hull) :
+    ∀ r ∈ hull, j < (r.1.den ρ).toNat + r.2.1 ∨ (r.1.den ρ).toNat + r.2.2 ≤ j := by
+  induction hull with
+  | nil => intro r h; exact (List.not_mem_nil h).elim
+  | cons r rs ih =>
+    cases rs with
+    | nil => exact List.forall_mem_cons.mpr ⟨out, fun _ h => (List.not_mem_nil h).elim⟩
+    | cons => exact List.forall_mem_cons.mpr ⟨out.1, ih out.2⟩
+
+/-- What the block did not write is as it was. -/
+theorem Shows.frame {ws : List Wr} (after : Shows ρ ws m) (hull : List (Exp × Nat × Nat))
+    (h : covers hull ws = true) : ∀ j, Outside ρ j hull → m.byteAt j = ρ.memory.byteAt j := by
+  intro j out
+  rw [after.bytes]
+  rw [covers, List.all_eq_true] at h
+  clear after
+  induction ws with
+  | nil => rfl
+  | cons w ws ih =>
+    obtain ⟨r, member, found⟩ := List.any_eq_true.mp (h w List.mem_cons_self)
+    rw [Bool.and_eq_true, Bool.and_eq_true] at found
+    have low := Nat.le_of_ble_eq_true found.2.1
+    have high := Nat.le_of_ble_eq_true found.2.2
+    have apart := out.apart r member
+    rw [Exp.eq_of_beq found.1] at apart
+    rw [overlay, ite_eq_right (by omega)]
+    exact ih fun w member => h w (List.mem_cons_of_mem _ member)
+
+theorem ok_all {ws : List Wr} (h : ws.all Wr.ok = true) : ∀ w ∈ ws, w.ok = true :=
+  List.all_eq_true.mp h
+
+theorem look_nil {fs : List SFunc} : ∀ p ∈ ([] : Entries), fs[p.1]? = some p.2 :=
+  fun _ h => (List.not_mem_nil h).elim
+
+theorem look_cons {fs : List SFunc} {i : Nat} {g : SFunc} {es : Entries} (h : fs[i]? = some g)
+    (hs : ∀ p ∈ es, fs[p.1]? = some p.2) : ∀ p ∈ ((i, g) :: es : Entries), fs[p.1]? = some p.2 :=
+  List.forall_mem_cons.mpr ⟨h, hs⟩
+
+/-- `walk_sound` for a walk whose result `o` is written out. -/
+theorem walk_run (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : World} {k : Nat}
+    {Q : End → Trace → Prop} {es : Entries} (look : ∀ p ∈ es, fs[p.1]? = some p.2)
+    {gs : List SFunc} {f : SFunc} {S : List Exp} {ws : List Wr} {o : Out} (n : Nat)
+    (ok : ws.all Wr.ok = true) (shows : Shows ρ ws m) (run : walk F es n gs f ⟨S, ws, 0, []⟩ = o)
+    (goals : o.Goals R fs W ρ k Q) :
+    SFunc.Under R fs W ρ.ctx gs ⟨S.map (Exp.den ρ) ++ ρ.tail, m, ρ.returnData⟩ f k Q :=
+  walk_sound hold look n gs f (s := ⟨S, ws, 0, []⟩) (ok_all ok) shows (run ▸ goals)
+
+/-! ## The tactic -/
+
+deriving instance Lean.ToExpr for Bin
+deriving instance Lean.ToExpr for Exp
+deriving instance Lean.ToExpr for Wr
+deriving instance Lean.ToExpr for St
+deriving instance Lean.ToExpr for Facts
+
+/-- What a walk found, without the code that is left. -/
+inductive Shape
+  | leaf (s : St)
+  | goto (s : St) (i : Nat)
+  | returned (s : St)
+  | stuck (s : St)
+  | fork (c : Exp) (zero succ : Shape)
+
+def Out.shape : Out → Shape
+  | .leaf s _ _ => .leaf s
+  | .goto s i _ => .goto s i
+  | .returned s => .returned s
+  | .stuck s => .stuck s
+  | .fork c x y => .fork c x.shape y.shape
+
+/-- The entries a tree jumps to or calls. -/
+def calls : SFunc → List Nat
+  | .branch f g => calls f ++ calls g
+  | .branchTo f i => i :: calls f
+  | .next _ f | .dest f | .pcAt _ f => calls f
+  | .jump i => [i]
+  | .callNext i f => i :: calls f
+  | _ => []
+
+/-- No way from the entry `i` is longer than `n` entries, so none is a loop. -/
+def tame (fs : List SFunc) (stop : List Nat) : Nat → Nat → Bool
+  | 0, _ => false
+  | n + 1, i => !stop.contains i && match fs[i]? with
+    | some g => (calls g).eraseDups.all (tame fs stop n)
+    | none => false
+
+/-- The entries without loops that `todo` leads to. -/
+def reach (fs : List SFunc) (stop : List Nat) : Nat → List Nat → List Nat → List Nat
+  | 0, found, _ => found
+  | _, found, [] => found
+  | n + 1, found, i :: todo =>
+    if found.contains i || !tame fs stop 12 i then reach fs stop n found todo
+    else reach fs stop n (i :: found) (((fs[i]?.map calls).getD []).eraseDups ++ todo)
+
+/-- The entries where a walk waits. -/
+def Out.gotos : Out → List Nat
+  | .goto _ i _ => [i]
+  | .fork _ x y => x.gotos ++ y.gotos
+  | _ => []
+
+/-- The entries that the walk from `s` through `f` asks for, but for `stop`; `n` bounds the search. A
+walk that decides its branches meets few of the entries that `reach` finds. -/
+def asked (F : Facts) (fs : List SFunc) (stop : List Nat) (gs : List SFunc) (f : SFunc) (s : St) :
+    Nat → List Nat → List Nat
+  | 0, found => found
+  | n + 1, found =>
+    let es := found.filterMap fun i => fs[i]?.map (i, ·)
+    match ((walk F es 64 gs f s).gotos.filter fun i => !found.contains i && !stop.contains i).eraseDups with
+    | [] => found
+    | new => asked F fs stop gs f s n (new ++ found)
+
+open Lean Meta Elab Tactic
+
+namespace Tac
+
+/-- The atoms met so far. -/
+abbrev AtomM := StateRefT (Array Expr) MetaM
+
+def atom (e : Expr) : AtomM Exp := do
+  let atoms ← get
+  match atoms.findIdx? (· == e) with
+  | some i => return .var i
+  | none => modify (·.push e); return .var atoms.size
+
+def binNames : List (Name × Bin) :=
+  [(``U256.eqCheck, .eq), (``U256.ltCheck, .lt), (``U256.gtCheck, .gt), (``U256.sltCheck, .slt),
+   (``U256.sgtCheck, .sgt), (``U256.and, .and), (``U256.or, .or), (``U256.xor, .xor),
+   (``U256.signextend, .signextend), (``HAdd.hAdd, .add), (``HSub.hSub, .sub), (``HMul.hMul, .mul),
+   (``HDiv.hDiv, .div), (``U256.sdiv, .sdiv), (``HMod.hMod, .mod), (``U256.smod, .smod)]
+
+/-- A closed natural number. -/
+def nat? (e : Expr) : Option Nat :=
+  match e.nat? with
+  | some n => some n
+  | none => match e with
+    | .lit (.natVal n) => some n
+    | _ => none
+
+def word? (e : Expr) : Option Nat :=
+  match e.getAppFnArgs with
+  | (``Nat.toU256, #[n]) => nat? n
+  | (``OfNat.ofNat, #[_, .lit (.natVal n), _]) => some n
+  | _ => none
+
+mutual
+/-- A word as an expression over the atoms, `m` being the memory now. -/
+partial def reify (m : Expr) (e : Expr) : AtomM Exp := do
+  if let some n := word? e then return .lit n
+  let (f, args) := e.getAppFnArgs
+  if f == ``Memory.wordAt && args.size == 2 && args[0]! == m then
+    if let some (x, k) ← place m args[1]! then return .word x k
+  if f == ``HAdd.hAdd && args.size == 6 then
+    if let some n := word? args[5]! then return .plus (← reify m args[4]!) n
+  if args.size ≥ 2 then
+    if let some o := binNames.lookup f then
+      let x ← reify m args[args.size - 2]!
+      let y := args[args.size - 1]!
+      if o matches .eq then if let some 0 := word? y then return .iszero x
+      return .bin o x (← reify m y)
+  atom e
+/-- An address `x.toNat + k`, or a constant. -/
+partial def place (m : Expr) (e : Expr) : AtomM (Option (Exp × Nat)) := do
+  if let some n := nat? e then return some (.lit 0, n)
+  match e.getAppFnArgs with
+  | (``U256.toNat, #[x]) => return some (← reify m x, 0)
+  | (``HAdd.hAdd, #[_, _, _, _, x, k]) =>
+    match x.getAppFnArgs, nat? k with
+    | (``U256.toNat, #[x]), some k => return some (← reify m x, k)
+    | _, _ => return none
+  | _ => return none
+end
+
+/-! ### Printing -/
+
+structure Frame where
+  atoms : Array Expr
+  memory : Expr
+  returnData : Expr
+  ctx : Expr
+
+def hex (n : Nat) : Expr := mkNatLit n
+
+def toNat (x : Expr) : Expr := mkApp (mkConst ``U256.toNat) x
+
+mutual
+partial def den (F : Frame) : Exp → MetaM Expr
+  | .lit n => return mkApp (mkConst ``Nat.toU256) (hex n)
+  | .var i => return F.atoms[i]!
+  | .plus x k => do mkAppM ``HAdd.hAdd #[← den F x, mkApp (mkConst ``Nat.toU256) (hex k)]
+  | .iszero x => do mkAppM ``U256.eqCheck #[← den F x, ← mkNumeral (mkConst ``U256) 0]
+  | .not x => do mkAppM ``Complement.complement #[← den F x]
+  | .clz x => do mkAppM ``Nat.toU256 #[← mkAppM ``U256.leadingZeros #[← den F x]]
+  | .bin o x y => do
+    let x ← den F x
+    let y ← den F y
+    match o with
+    | .shl => mkAppM ``HShiftLeft.hShiftLeft #[y, toNat x]
+    | .shr => mkAppM ``HShiftRight.hShiftRight #[y, toNat x]
+    | .sar => mkAppM ``U256.arithmeticShiftRight #[y, toNat x]
+    | .byte => return (mkApp3 (mkConst ``Bin.den) (toExpr Bin.byte) x y)
+    | o => match binNames.find? (·.2.code == o.code) with
+      | some (f, _) => mkAppM f #[x, y]
+      | none => throwError "sym_run: no name for an operation"
+  | .word x k => do mkAppM ``Memory.wordAt #[F.memory, ← addr F x k]
+  | .join s => do mkAppM ``Bytes.toU256 #[← str F s]
+  | .keccak s => do mkAppM ``Bytes.keccak #[← str F s]
+  | .calldata x => do mkAppM ``Bytes.toU256 #[← calldata F (toNat (← den F x)) 32]
+  | .calldatasize => do
+    mkAppM ``Nat.toU256 #[← mkAppM ``List.length #[← mkAppM ``CallContext.calldata #[F.ctx]]]
+  | .callvalue => mkAppM ``CallContext.value #[F.ctx]
+  | .address => do mkAppM ``Address.toU256 #[← mkAppM ``CallContext.recipient #[F.ctx]]
+  | .returndatasize => do mkAppM ``Nat.toU256 #[← mkAppM ``List.length #[F.returnData]]
+  | _ => return mkApp (mkConst ``Nat.toU256) (hex 0)
+partial def str (F : Frame) : Exp → MetaM Expr
+  | .seg x i n t => do
+    let bytes ← mkAppM ``U256.toBytes #[← den F x]
+    let a ← if i == 0 && n == 32 then pure bytes else
+      mkAppM ``List.take #[hex n, ← mkAppM ``List.drop #[hex i, bytes]]
+    if t.isNil then return a else mkAppM ``HAppend.hAppend #[a, ← str F t]
+  | .mem x k n t => do
+    let a ← mkAppM ``Prod.fst #[← mkAppM ``Memory.read #[F.memory, ← addr F x k, hex n]]
+    if t.isNil then return a else mkAppM ``HAppend.hAppend #[a, ← str F t]
+  | .data x k n t => do
+    let a ← calldata F (← addr F x k) n
+    if t.isNil then return a else mkAppM ``HAppend.hAppend #[a, ← str F t]
+  | _ => mkAppOptM ``List.nil #[mkConst ``UInt8]
+partial def calldata (F : Frame) (i : Expr) (n : Nat) : MetaM Expr := do
+  let zero ← mkAppOptM ``OfNat.ofNat #[mkConst ``UInt8, mkRawNatLit 0, none]
+  mkAppM ``List.sliceD #[← mkAppM ``CallContext.calldata #[F.ctx], i, hex n, zero]
+partial def addr (F : Frame) (x : Exp) (k : Nat) : MetaM Expr := do
+  if x.isZero then return hex k
+  let x := toNat (← den F x)
+  if k == 0 then return x else mkAppM ``HAdd.hAdd #[x, hex k]
+end
+
+/-- A condition, as `Exp.Cond` says it. -/
+partial def cond (F : Frame) : Exp → Bool → MetaM Expr
+  | .iszero x, b => cond F x !b
+  | .bin .eq x y, b => do sameness (← den F x) (← den F y) b
+  | .bin .sub x y, b => do sameness (← den F x) (← den F y) !b
+  | .bin .lt x y, true => do mkAppM ``LT.lt #[toNat (← den F x), toNat (← den F y)]
+  | .bin .lt x y, false => do mkAppM ``LE.le #[toNat (← den F y), toNat (← den F x)]
+  | .bin .gt x y, true => do mkAppM ``LT.lt #[toNat (← den F y), toNat (← den F x)]
+  | .bin .gt x y, false => do mkAppM ``LE.le #[toNat (← den F x), toNat (← den F y)]
+  | x, b => do sameness (← den F x) (← mkNumeral (mkConst ``U256) 0) !b
+where sameness (x y : Expr) (b : Bool) : MetaM Expr := do
+  if b then mkEq x y else mkAppM ``Ne #[x, y]
+
+/-! ### Reading the context -/
+
+/-- The premises of a run, with their proofs. -/
+structure Ctx where
+  order : List ((Exp × Nat × Exp) × Expr) := []
+  caps : List ((Exp × Nat) × Expr) := []
+  cells : List ((Exp × Nat × Exp) × Expr) := []
+  room : Option (Nat × Expr) := none
+  flags : List (String × Expr) := []
+
+def flagNames : List String := ["push0", "shifts", "mcopy", "clz"]
+
+def readHyp (m limit tail ctx : Expr) (h : Expr) (c : Ctx) : AtomM Ctx := do
+  let type ← instantiateMVars (← inferType h)
+  match type.getAppFnArgs with
+  | (``LE.le, #[nat, _, a, b]) =>
+    unless nat.isConstOf ``Nat do return c
+    if nat? b == some 1024 then
+      match a.getAppFnArgs with
+      | (``HAdd.hAdd, #[_, _, _, _, t, r]) =>
+        if let some r := nat? r then
+          if t.getAppFnArgs == (``List.length, #[mkConst ``U256, tail]) then
+            return { c with room := some (r, h) }
+      | _ => pure ()
+    -- atoms are entered only for facts that are used
+    let saved ← get
+    if let some (x, k) ← place m a then
+      if b == limit then return { c with caps := ((x, k), h) :: c.caps }
+      if let some (y, 0) ← place m b then
+        unless y.isZero do return { c with order := ((x, k, y), h) :: c.order }
+    set saved
+    return c
+  | (``Eq, #[type, a, v]) =>
+    if type.isConstOf ``U256 then
+      match a.getAppFnArgs with
+      | (``Memory.wordAt, #[m', i]) =>
+        if m' == m then
+          if let some (x, k) ← place m i then
+            return { c with cells := ((x, k, ← reify m v), h) :: c.cells }
+      | _ => pure ()
+    else if type.isConstOf ``Bool && v.isConstOf ``Bool.true then
+      if let .str _ n := a.getAppFn.constName then
+        if n ∈ flagNames && (a.find? (· == ctx)).isSome then
+          return { c with flags := (n, h) :: c.flags }
+    return c
+  | _ => return c
+
+/-- The stack as named words and the rest. -/
+partial def splitStack (e : Expr) : MetaM (List Expr × Expr) := do
+  let e ← whnfR e
+  match e.getAppFnArgs with
+  | (``List.cons, #[_, x, xs]) =>
+    let (ys, t) ← splitStack xs
+    return (x :: ys, t)
+  | (``HAppend.hAppend, #[_, _, _, _, xs, t]) =>
+    let (ys, u) ← splitStack xs
+    unless u.isAppOf ``List.nil do return ([], e)
+    let (zs, t) ← splitStack t
+    return (ys ++ zs, t)
+  | _ => return ([], e)
+
+/-- The words of the old memory in an expression. -/
+partial def oldWords : Exp → List (Exp × Nat)
+  | .word x k => (x, k) :: oldWords x
+  | .plus x _ | .iszero x | .not x | .clz x | .join x | .keccak x | .calldata x => oldWords x
+  | .bin _ x y | .seg x _ _ y | .mem x _ _ y | .data x _ _ y => oldWords x ++ oldWords y
+  | _ => []
+
+/-- The ranges written, one for each base. -/
+def hullOf (ws : List Wr) : List (Exp × Nat × Nat) :=
+  ws.foldl (init := []) fun hull w =>
+    if hull.any (·.1.beq w.base) then
+      hull.map fun r => if r.1.beq w.base then
+        (r.1, min r.2.1 w.off, max r.2.2 (w.off + w.len)) else r
+    else hull ++ [(w.base, w.off, w.off + w.len)]
+
+/-- The ranges written, adjacent ones as one, but for those that the words `cells` tell. -/
+def textsOf (ws : List Wr) (cells : List (Exp × Nat)) : List (Exp × Nat × Nat) :=
+  let runs := ws.foldl (init := []) fun (runs : List (Exp × Nat × Nat)) w =>
+    let (near, far) := runs.partition fun r =>
+      r.1.beq w.base && r.2.1 ≤ w.off + w.len && w.off ≤ r.2.2
+    (w.base, near.foldl (min · ·.2.1) w.off, near.foldl (max · ·.2.2) (w.off + w.len)) :: far
+  let told (x : Exp) (j : Nat) := cells.any fun (y, k) => y.beq x && k ≤ j && j < k + 32
+  runs.filter fun (x, a, b) => (List.range' a (b - a)).any fun j => !told x j
+
+/-- What is fixed during a run. -/
+structure Run where
+  facts : Facts
+  F : Expr
+  ρ : Expr
+  hold : Expr
+  frame : Frame
+  limit : Expr
+  tail : Expr
+  R : Expr
+  fs : Expr
+  W : Expr
+  k : Expr
+  Q : Expr
+  lctx : LocalContext
+  insts : LocalInstances
+  warn : Bool
+  sizes : Bool
+
+def trace (r : Run) (hs : List Exp) (H : Expr) : MetaM Expr :=
+  hs.foldrM (init := H) fun s H => do
+    mkAppM ``List.cons #[← mkAppM ``Act.hash #[← str r.frame s], H]
+
+/-- The entry `i` of the program, with the proof. -/
+def entry (r : Run) (i : Nat) : MetaM (Expr × Expr) := do
+  let lhs ← mkAppM ``GetElem?.getElem? #[r.fs, mkNatLit i]
+  for d in ← getLCtx do
+    if let some (_, a, b) := (← instantiateMVars d.type).eq? then
+      if a == lhs then if let (``Option.some, #[_, g]) := b.getAppFnArgs then
+        return (g, d.toExpr)
+  let .ok e := Kernel.whnf (← getEnv) (← getLCtx) lhs | throwError "sym_run: no entry {i}"
+  let (``Option.some, #[ty, g]) := e.getAppFnArgs | throwError "sym_run: no entry {i}"
+  let g ← whnfR g
+  return (g, ← mkEqRefl (mkApp2 (mkConst ``Option.some [.zero]) ty g))
+
+/-- The goal at the end of a path, and the proof of `Goals` there from it. `claim` is what is to be
+shown of the state and the memory. -/
+def leaf (r : Run) (conds : Array Expr) (s : St) (claim : Expr → Expr → MetaM Expr) :
+    StateRefT (Array MVarId) MetaM Expr := do
+  let wsE := toExpr s.writes
+  let mut places : List (Exp × Nat) := []
+  for (x, k) in (s.writes.filter (·.len == 32)).map (fun w => (w.base, w.off)) ++
+      r.facts.cells.map (fun t => (t.1, t.2.1)) ++ s.stack.flatMap oldWords do
+    unless places.any fun p => p.1.beq x && p.2 == k do places := places ++ [(x, k)]
+  let cells := places.filterMap fun (x, k) => match peek r.facts s.writes x k with
+    | none | some (.join _) => none
+    | some v => some (x, k, v)
+  withLocalDeclD `m (mkConst ``Memory) fun m' => do
+  let showsType := mkApp3 (mkConst ``Shows) r.ρ wsE m'
+  withLocalDeclD `shows showsType fun shows => do
+    let ok := mkApp2 (mkConst ``ok_all) wsE (← mkEqRefl (mkConst ``Bool.true))
+    let mut types := #[(`size, ← mkAppM ``LE.le #[← mkAppM ``Memory.size #[m'], r.limit])]
+    let mut proofs := #[mkApp4 (mkConst ``Shows.size) r.ρ wsE m' shows]
+    if r.sizes then
+      types := types.push (`grown, ← mkAppM ``LE.le
+        #[← mkAppM ``Memory.size #[r.frame.memory], ← mkAppM ``Memory.size #[m']])
+      proofs := proofs.push (mkApp4 (mkConst ``Shows.grown) r.ρ wsE m' shows)
+      let n := top s.writes
+      unless n == 0 do
+        types := types.push (`least, ← mkAppM ``LE.le #[mkNatLit n, ← mkAppM ``Memory.size #[m']])
+        proofs := proofs.push (mkApp4 (mkConst ``Shows.top_le) r.ρ m' wsE shows)
+    for (x, k, v) in cells do
+      types := types.push (`cell, ← mkEq (← mkAppM ``Memory.wordAt #[m', ← addr r.frame x k])
+        (← den r.frame v))
+      let peeked ← mkEqRefl (← mkAppOptM ``Option.some #[mkConst ``Exp, toExpr v])
+      proofs := proofs.push (mkAppN (mkConst ``Shows.word) #[r.F, r.ρ, m', wsE, shows, r.hold, ok,
+        toExpr x, toExpr v, mkNatLit k, peeked])
+    for (x, a, b) in textsOf s.writes (cells.map fun (x, k, _) => (x, k)) do
+      if let some str' := fetch r.facts s.writes x a (b - a) then
+        let read ← mkAppM ``Memory.read #[m', ← addr r.frame x a, mkNatLit (b - a)]
+        types := types.push (`text, ← mkEq (← mkAppM ``Prod.fst #[read]) (← str r.frame str'))
+        let read ← mkEqRefl (← mkAppOptM ``Option.some #[mkConst ``Exp, toExpr str'])
+        proofs := proofs.push (mkAppN (mkConst ``Shows.text) #[r.F, r.ρ, m', wsE, shows, r.hold, ok,
+          toExpr x, toExpr str', mkNatLit a, mkNatLit (b - a), read])
+    let hull := hullOf s.writes
+    let frameType ← withLocalDeclD `j (mkConst ``Nat) fun j => do
+      let out ← hull.mapM fun (x, a, b) => do
+        mkAppM ``Or #[← mkAppM ``LT.lt #[j, ← addr r.frame x a],
+          ← mkAppM ``LE.le #[← addr r.frame x b, j]]
+      let same ← mkEq (← mkAppM ``Memory.byteAt #[m', j]) (← mkAppM ``Memory.byteAt #[r.frame.memory, j])
+      let body ← match out.reverse with
+        | [] => pure same
+        | c :: cs => mkArrow (cs.foldl (fun c d => mkApp2 (mkConst ``And) d c) c) same
+      mkForallFVars #[j] body
+    types := types.push (`frame, frameType)
+    let framed := mkAppN (mkConst ``Shows.frame) #[r.ρ, m', wsE, shows, toExpr hull,
+      ← mkEqRefl (mkConst ``Bool.true)]
+    proofs := proofs.push (if hull.isEmpty then .lam `j (mkConst ``Nat)
+      (mkApp2 framed (.bvar 0) (mkConst ``True.intro)) .default else framed)
+    let stack ← s.stack.foldrM (init := r.tail) fun x S => do mkAppM ``List.cons #[← den r.frame x, S]
+    let mut goalType ← claim (mkApp3 (mkConst ``Core.mk) stack m' r.frame.returnData) m'
+    for (n, t) in types.reverse do goalType := .forallE n t goalType .default
+    let type ← mkForallFVars (conds.push m') goalType
+    let g ← withLCtx r.lctx r.insts (mkFreshExprSyntheticOpaqueMVar type)
+    modify (·.push g.mvarId!)
+    let proof := mkAppN (mkAppN g (conds.push m')) proofs
+    mkLambdaFVars #[m', shows] proof
+
+/-- `SFunc.Ends`, or `SFunc.Under` in a routine with callers. -/
+def going (r : Run) (s : St) (gs : List Expr) (f : Expr) (core : Expr) : MetaM Expr := do
+  let Q ← if s.hashed.isEmpty then pure r.Q else
+    withLocalDeclD `e (mkConst ``End) fun e =>
+    withLocalDeclD `H (mkConst ``Trace) fun H => do
+      mkLambdaFVars #[e, H] (mkApp2 r.Q e (← trace r s.hashed H)).headBeta
+  let k ← mkAppM ``HSub.hSub #[r.k, mkNatLit s.cost]
+  if gs.isEmpty then
+    return mkAppN (mkConst ``SFunc.Ends) #[r.R, r.fs, r.W, r.frame.ctx, core, f, k, Q]
+  return mkAppN (mkConst ``SFunc.Under) #[r.R, r.fs, r.W, r.frame.ctx,
+    ← mkListLit (mkConst ``SFunc) gs, core, f, k, Q]
+
+/-- The code ends with `e`. -/
+def ended (r : Run) (s : St) (e : Expr) : MetaM Expr := do
+  return mkApp2 (mkConst ``And) (← mkAppM ``LT.lt #[mkNatLit s.cost, r.k])
+    (mkApp2 r.Q e (← trace r s.hashed (← mkAppOptM ``List.nil #[mkConst ``Act]))).headBeta
+
+def head (e : Expr) : MetaM Expr := do
+  let .ok e := Kernel.whnf (← getEnv) (← getLCtx) e | throwError "sym_run: the walk is stuck"
+  return e
+
+/-- The code of the callers. -/
+partial def callers (e : Expr) : MetaM (List Expr) := do
+  match (← head e).getAppFnArgs with
+  | (``List.cons, #[_, g, gs]) => return (← whnfR g) :: (← callers gs)
+  | _ => return []
+
+/-- Says why the walk stopped inside straight code. -/
+def explain (r : Run) (s : St) (f : Expr) : MetaM Unit := do
+  if let (``SFunc.next, #[n, _]) := f.getAppFnArgs then
+    if let (``NextOp.plain, #[op]) := n.getAppFnArgs then
+      if op.isConstOf ``PlainOp.gas then return
+    let top ← (s.stack.take 3).mapM (den r.frame ·)
+    logWarning m!"sym_run stopped at `{n}` on {top}: an address not known to be within the limit, \
+      a length that is not a constant, or an instruction without a rule"
+
+/-- The result of the walk with the code that is left, read off the walk itself; and the proof of
+`Goals` from one goal at the end of each path. -/
+partial def finish (r : Run) (conds : Array Expr) (e : Expr) :
+    Shape → StateRefT (Array MVarId) MetaM (Expr × Expr)
+  | .leaf s => do
+    let #[_, f, gs] := (← head e).getAppArgs | throwError "sym_run: the walk has no leaf here"
+    let f ← whnfR f
+    let gs ← callers gs
+    if r.warn then explain r s f
+    return (mkApp3 (mkConst ``Out.leaf) (toExpr s) f (← mkListLit (mkConst ``SFunc) gs),
+      ← leaf r conds s fun core _ => going r s gs f core)
+  | .goto s i => do
+    let #[_, _, gs] := (← head e).getAppArgs | throwError "sym_run: the walk has no jump here"
+    let gs ← callers gs
+    let gsE ← mkListLit (mkConst ``SFunc) gs
+    let (g, there) ← entry r i
+    let get ← mkAppM ``GetElem?.getElem? #[r.fs, mkNatLit i]
+    let sE := toExpr s
+    let Q ← withLocalDeclD `e (mkConst ``End) fun e =>
+      withLocalDeclD `H (mkConst ``Trace) fun H => do
+        mkLambdaFVars #[e, H] (mkApp2 r.Q e (← mkAppM ``HAppend.hAppend
+          #[← mkAppM ``traceOf #[r.ρ, toExpr s.hashed], H]))
+    let k ← mkAppM ``HSub.hSub #[r.k, mkNatLit s.cost]
+    let proof ← leaf r conds s fun core _ => going r s gs g core
+    let proof ← lambdaTelescope proof fun xs p => do
+      let P ← withLocalDeclD `g (mkConst ``SFunc) fun x => do
+        mkLambdaFVars #[x] (mkApp2 (mkConst ``And) (← mkEq get (← mkAppM ``Option.some #[x]))
+          (mkAppN (mkConst ``SFunc.Under) #[r.R, r.fs, r.W, r.frame.ctx, gsE,
+            mkApp3 (mkConst ``St.core) r.ρ sE xs[0]!, x, k, Q]))
+      let (``And, #[A, B]) := (mkApp P g).headBeta.getAppFnArgs | throwError "sym_run: internal"
+      mkLambdaFVars xs (mkApp4 (mkConst ``Exists.intro [1]) (mkConst ``SFunc) P g
+        (mkApp4 (mkConst ``And.intro) A B there p))
+    return (mkApp3 (mkConst ``Out.goto) sE (mkNatLit i) gsE, proof)
+  | .returned s => do
+    return (mkApp (mkConst ``Out.returned) (toExpr s),
+      ← leaf r conds s fun core _ => ended r s (mkApp (mkConst ``End.returned) core))
+  | .stuck s => do
+    let type ← mkForallFVars conds (← ended r s (mkConst ``End.stuck))
+    let g ← withLCtx r.lctx r.insts (mkFreshExprSyntheticOpaqueMVar type)
+    modify (·.push g.mvarId!)
+    return (mkApp (mkConst ``Out.stuck) (toExpr s), mkAppN g conds)
+  | .fork c x y => do
+    let #[_, zero, succ] := (← head e).getAppArgs | throwError "sym_run: the walk has no fork here"
+    let side (e : Expr) (o : Shape) (b : Bool) := do
+      withLocalDeclD `h (← cond r.frame c b) fun h => do
+        let (o, p) ← finish r (conds.push h) e o
+        return (o, ← mkLambdaFVars #[h] p)
+    let (o, p) ← side zero x false
+    let (o', p') ← side succ y true
+    let goals (o : Expr) := mkAppN (mkConst ``Out.Goals) #[r.R, r.fs, r.W, r.ρ, r.k, r.Q, o]
+    let cE := toExpr c
+    let condE (b : Bool) := mkApp3 (mkConst ``Exp.Cond) r.ρ cE (toExpr b)
+    return (mkApp3 (mkConst ``Out.fork) cE o o', mkApp4 (mkConst ``And.intro)
+      (← mkArrow (condE false) (goals o)) (← mkArrow (condE true) (goals o')) p p')
+
+unsafe def evalShapeUnsafe (e : Expr) : MetaM Shape :=
+  evalExpr Shape (mkConst ``Shape) (mkApp (mkConst ``Out.shape) e)
+@[implemented_by evalShapeUnsafe] opaque evalShape (e : Expr) : MetaM Shape
+
+unsafe def evalReachUnsafe (fs f : Expr) (stop : List Nat) : MetaM (List Nat) := do
+  let nats ← mkAppM ``List #[mkConst ``Nat]
+  evalExpr (List Nat) nats (mkApp5 (mkConst ``reach) fs (toExpr stop) (mkNatLit 1000) (toExpr ([] : List Nat))
+    (mkApp (mkConst ``calls) f))
+@[implemented_by evalReachUnsafe] opaque evalReach (fs f : Expr) (stop : List Nat) : MetaM (List Nat)
+
+unsafe def evalAskedUnsafe (F fs gs f s : Expr) (stop : List Nat) : MetaM (List Nat) := do
+  let nats ← mkAppM ``List #[mkConst ``Nat]
+  evalExpr (List Nat) nats (mkAppN (mkConst ``asked)
+    #[F, fs, toExpr stop, gs, f, s, mkNatLit 64, toExpr ([] : List Nat)])
+@[implemented_by evalAskedUnsafe]
+opaque evalAsked (F fs gs f s : Expr) (stop : List Nat) : MetaM (List Nat)
+
+/-- The entries the walk goes into, with their place in the program: those that it asks for, or those
+that `fs'` leads to without loops. -/
+def entries (r : Run) (fs' : List Expr) (stop : List Nat) (asks : Option (MetaM (List Nat))) :
+    MetaM (Expr × Expr) := do
+  let mut is : List Nat := []
+  if let some asks := asks then is ← asks
+  else unless r.fs.hasFVar do
+    for f in fs' do is := is ++ (← evalReach r.fs f stop).filter (!is.contains ·)
+  let mut es ← mkAppOptM ``List.nil #[← mkAppM ``Prod #[mkConst ``Nat, mkConst ``SFunc]]
+  let mut proof := mkApp (mkConst ``look_nil) r.fs
+  for i in is do
+    let (g, h) ← entry r i
+    proof := mkAppN (mkConst ``look_cons) #[r.fs, mkNatLit i, g, es, h, proof]
+    es ← mkAppM ``List.cons #[← mkAppM ``Prod.mk #[mkNatLit i, g], es]
+  return (es, proof)
+
+/-- A side condition on the bound of the memory: a hypothesis, or by evaluation. -/
+def side (p : Expr) : MetaM Expr := do
+  for d in ← getLCtx do
+    if (← instantiateMVars d.type) == p then return d.toExpr
+  try mkDecideProof p catch _ => throwError "sym_run: no hypothesis{indentExpr p}"
+
+def binders : Expr → List Name
+  | .forallE n _ b _ => n :: binders b
+  | _ => []
+
+/-- The tactic. With `ask`, the walk goes into every entry that it comes to, but for `stop`, so
+loops must be in `stop`; without `warn`, it is silent about an instruction that it cannot do. With `sizes`, a goal also has the lower bounds
+of the new memory's size. -/
+def run (stop : List Nat) (goal : MVarId) (ask := false) (warn := true)
+    (sizes := false) : MetaM (List MVarId) := goal.withContext do
+  let target ← instantiateMVars (← whnfR (← goal.getType))
+  let (R, fs, W, ctx, gs, a, f, k, Q) ← match target.getAppFnArgs with
+    | (``SFunc.Ends, #[R, fs, W, ctx, a, f, k, Q]) =>
+      pure (R, fs, W, ctx, ← mkListLit (mkConst ``SFunc) [], a, f, k, Q)
+    | (``SFunc.Under, #[R, fs, W, ctx, gs, a, f, k, Q]) => pure (R, fs, W, ctx, gs, a, f, k, Q)
+    | _ => throwError "sym_run: the goal is not `SFunc.Ends`{indentExpr target}"
+  let (``Core.mk, #[S, m, rd]) := (← whnfR a).getAppFnArgs
+    | throwError "sym_run: the state is not written out{indentExpr a}"
+  let (words, tail) ← splitStack S
+  let mut bound := none
+  for d in ← getLCtx do
+    if let (``LE.le, #[_, _, s, l]) := (← instantiateMVars d.type).getAppFnArgs then
+      if s.getAppFnArgs == (``Memory.size, #[m]) then bound := some (l, d.toExpr)
+  let some (limit, size) := bound | throwError "sym_run: no hypothesis `{m}.size ≤ _`"
+  let ((stack, c), atoms) ← StateRefT'.run (s := #[]) do
+    let stack ← words.mapM (reify m)
+    let mut c : Ctx := {}
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do c ← readHyp m limit tail ctx d.toExpr c
+    return (stack, c)
+  let (room, roomy) ← match c.room with
+    | some r => pure r
+    | none => do
+      unless tail.isAppOf ``List.nil do throwError "sym_run: no hypothesis `{tail}.length + _ ≤ 1024`"
+      pure (1024, ← mkAppM ``Nat.le_refl #[mkNatLit 1024])
+  let flag (n : String) := (c.flags.lookup n).isSome
+  let facts : Facts := ⟨c.order.map (·.1), c.caps.map (·.1), c.cells.map (·.1), room, flag "push0", flag "shifts",
+    flag "mcopy", flag "clz"⟩
+  let F := toExpr facts
+  let word := mkConst ``U256
+  let vars ← mkListLit word atoms.toList
+  let ρ := mkAppN (mkConst ``Env.mk) #[vars, tail, m, rd, ctx, limit]
+  -- the facts hold
+  let mut order := mkApp (mkConst ``order_nil) ρ
+  let mut ts : List (Exp × Nat × Exp) := []
+  for ((x, k, y), h) in c.order.reverse do
+    order := mkAppN (mkConst ``order_cons) #[ρ, toExpr x, toExpr y, mkNatLit k, toExpr ts, h, order]
+    ts := (x, k, y) :: ts
+  let mut caps := mkApp (mkConst ``caps_nil) ρ
+  let mut us : List (Exp × Nat) := []
+  for ((x, k), h) in c.caps.reverse do
+    caps := mkAppN (mkConst ``caps_cons) #[ρ, toExpr x, mkNatLit k, toExpr us, h, caps]
+    us := (x, k) :: us
+  let mut cells := mkApp (mkConst ``cells_nil) ρ
+  let mut vs : List (Exp × Nat × Exp) := []
+  for ((x, k, v), h) in c.cells.reverse do
+    cells := mkAppN (mkConst ``cells_cons) #[ρ, toExpr x, toExpr v, mkNatLit k, toExpr vs, h, cells]
+    vs := (x, k, v) :: vs
+  let words ← side (← mkAppM ``Dvd.dvd #[mkNatLit 32, limit])
+  let small ← side (← mkAppM ``LT.lt #[limit, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 256]])
+  let opcodes := mkApp (mkConst ``Jaune.ForkRules.opcodes) (← mkAppM ``BlockContext.rules
+    #[← mkAppM ``CallContext.block #[ctx]])
+  let flags ← flagNames.mapM fun n => do
+    let on := toExpr (flag n)
+    let want ← mkEq (← mkProjection opcodes (.mkSimple n)) (mkConst ``Bool.true)
+    let given ← mkEq on (mkConst ``Bool.true)
+    match c.flags.lookup n with
+    | some h => return Expr.lam `h given h .default
+    | none => withLocalDeclD `h given fun h => do
+      mkLambdaFVars #[h] (mkApp2 (mkConst ``False.elim [.zero]) want
+        (mkApp (mkConst ``Bool.false_ne_true) h))
+  let hold := mkAppN (mkConst ``Facts.Hold.mk) (#[F, ρ, order, caps, cells, roomy, words, small] ++ flags)
+  -- the walk
+  let r : Run := { facts, F, ρ, hold, limit, tail, R, fs, W, k, Q,
+                   frame := ⟨atoms, m, rd, ctx⟩, lctx := ← getLCtx, insts := ← getLocalInstances, warn, sizes }
+  let (es, look) ← entries r (f :: (← callers gs)) stop <|
+    if ask then some (evalAsked F fs gs f (toExpr (St.mk stack [] 0 [])) stop) else none
+  let fuel := mkNatLit 64
+  let walked := mkAppN (mkConst ``walk) #[F, es, fuel, gs, f, toExpr (St.mk stack [] 0 [])]
+  let shape ← evalShape walked
+  let ((o, proof), goals) ← (finish r #[] walked shape).run #[]
+  let runs ← mkAuxLemma [] (← mkEq walked o) (← mkEqRefl o)
+  goal.assign (mkAppN (mkConst ``walk_run) #[F, ρ, m, hold, R, fs, W, k, Q, es, look, gs, f,
+    toExpr stack, toExpr ([] : List Wr), o, fuel, ← mkEqRefl (mkConst ``Bool.true),
+    mkApp2 (mkConst ``shows_nil) ρ size, mkConst runs, proof])
+  List.flatten <$> goals.toList.mapM fun g => do
+    let type ← g.getType
+    let names ← (binders type).mapM fun n => do
+      if n == `cell || n == `size || n == `text || n == `grown || n == `least then return n else
+        return (← getLCtx).getUnusedName n
+    let g := (← g.introN names.length names).2
+    unless (← g.getType).isAppOf ``And do return [g]
+    g.constructor
+
+end Tac
+
+/-- Runs straight code and branches of a goal `SFunc.Ends ..`; see the head of this module. -/
+syntax "sym_run" (" -[" num,* "]")? : tactic
+elab_rules : tactic
+  | `(tactic| sym_run $[-[$is,*]]?) => do
+    let stop := (is.map fun is => is.getElems.toList.map (·.getNat)).getD []
+    let goals ← Tac.run stop (← getMainGoal)
+    -- the budgets
+    let left ← goals.filterM fun g => do
+      unless (← g.getType).isAppOf ``LT.lt do return true
+      let rest ← try Tactic.run g (evalTactic (← `(tactic| omega))) catch _ => pure [g]
+      return !rest.isEmpty
+    replaceMainGoal left
+
+end Blanc.Lift.Sym

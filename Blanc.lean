@@ -2055,6 +2055,11 @@ import Blanc.Lift.WordStore
 import Blanc.Lift.ZeroResult
 import Blanc.NativePilot.Compiler.Blocks
 import Blanc.NativePilot.Compiler.Eval
+import Blanc.NativePilot.Compiler.EvalBack
+import Blanc.NativePilot.Compiler.EvalForth
+import Blanc.NativePilot.Compiler.EvalLayout
+import Blanc.NativePilot.Compiler.EvalLift
+import Blanc.NativePilot.Compiler.EvalTable
 import Blanc.NativePilot.Compiler.OptSoundness
 import Blanc.NativePilot.Compiler.Optimize
 import Blanc.NativePilot.Compiler.Soundness
@@ -2072,8 +2077,14 @@ import Blanc.NativePilot.Nitro.Math
 import Blanc.NativePilot.Nitro.Memory
 import Blanc.NativePilot.Nitro.Modules
 import Blanc.NativePilot.Nitro.Native
+import Blanc.NativePilot.Nitro.Proof.Fold
+import Blanc.NativePilot.Nitro.Proof.FoldCalls
+import Blanc.NativePilot.Nitro.Proof.Hashes
+import Blanc.NativePilot.Nitro.Proof.Program
+import Blanc.NativePilot.Nitro.Proof.Walk
 import Blanc.NativePilot.Nitro.Reads
 import Blanc.NativePilot.Nitro.State
+import Blanc.NativePilot.Nitro.Table
 import Blanc.Nitro.Check.Cells
 import Blanc.Nitro.Check.Code
 import Blanc.Nitro.Check.Control
@@ -2113,6 +2124,8 @@ import Blanc.Nitro.Osp.Exact
 import Blanc.Nitro.Osp.Getters
 import Blanc.Nitro.Osp.Headline
 import Blanc.Nitro.Osp.Limits
+import Blanc.Nitro.Osp.Native.Axioms
+import Blanc.Nitro.Osp.Native.Getters
 import Blanc.Nitro.Osp.Reduction
 import Blanc.Nitro.Osp.Unchanging
 import Blanc.Nitro.Osp.Verifier

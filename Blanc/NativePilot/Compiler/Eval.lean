@@ -11,26 +11,11 @@ bound `c`, doing at least the acts of `H`. A jump here is the push, the jump and
 `returned`: a routine that returns by a jump is summarised with the evaluation of what follows it as
 a hypothesis.
 
-The theorems on it:
+The theorems on it, on the compiled bytes of a whole program:
 
-```
--- running forward; ProgOpt.compile_run_eq then gives Jaune's Frame.run on the bytes
-theorem FuncOpt.Eval.forth (live : R.Live W ctx) (rules : WalkRules ctx.block.fork)
-    (ev : FuncOpt.Eval R rs W ctx i a f e c H) (at_ : a.At W s)
-    (word : s.machine.gasLeft < 2 ^ 256)
-    (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
-    (halts : e = .finished out size ∨ e = .reverted out size) :
-    ∃ x, FuncOpt.RunExact rs ctx i s f (.exit (.ok x)) ∧ e.Exits W x ∧
-      s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c
-
--- reading a run back; the layout premises are those of FuncOpt.compile_sound
-theorem FuncOpt.Eval.back {p : ProgOpt} (hprog : p.compile = some bs)
-    (hcode : ctx.code = ByteArray.mk bs.toArray) (sound : R.SoundIn (SiteIn T) (Act.In T) W ctx)
-    (ev : FuncOpt.Eval R p.routines W ctx i a f e c H) (at_ : a.At W s)
-    (emitted : f.emit (solveTable p.routines) canFall pc = some cp) (... slice, noPushBefore, next)
-    (run : Frame.Run ⟨pc, ctx, s⟩ (.exit (.ok (.finished out t)))) (here : VisitOf T ⟨_, _, run⟩) :
-    e.Exits W (.finished out t) ∧ ∀ x ∈ H, Act.In T x
-```
+* `ProgOpt.eval_forth` (`EvalForth.lean`): with the gas of the bound, `Frame.run` ends as `e` says;
+* `ProgOpt.eval_back` (`EvalBack.lean`): a finished run, at any gas, ends as `e` says and did the
+  acts of `H`.
 -/
 
 namespace Blanc.NativePilot.Compiler

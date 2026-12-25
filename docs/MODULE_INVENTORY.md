@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-480 shared modules, 473 with a module summary.
+485 shared modules, 478 with a module summary.
 
 ## `Blanc/`
 
@@ -520,6 +520,11 @@ documentation (its title and first sentence), or its leading `--` comment.
 |---|---|---|
 | [`Blocks.lean`](../Blanc/NativePilot/Compiler/Blocks.lean) | **Named blocks for the native compiler.** A block is a list of instruction runs and conditional exits ending in one transfer. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
 | [`Eval.lean`](../Blanc/NativePilot/Compiler/Eval.lean) | **Gas-blind evaluation of native programs.** `FuncOpt.Eval R rs W ctx i a f e c H` is `SFunc.Eval` (`Blanc/Lift/Eval.lean`) on the compiler's syntax: the code `f`, inside routine `i` of `rs`, started from the core `a`, ends as `e`, for a gas bound `c`, doing at least the acts of … | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`EvalBack.lean`](../Blanc/NativePilot/Compiler/EvalBack.lean) | **Reading a run of native bytes back into the evaluation.** `ProgOpt.eval_back`: a run of the compiled bytes that finishes, whatever gas it had, ends as the evaluation of the program says, and did every act the evaluation lists. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`EvalForth.lean`](../Blanc/NativePilot/Compiler/EvalForth.lean) | **Running a native program forward.** `ProgOpt.eval_forth`: with the gas that the evaluation asks for, Jaune's `Frame.run` on the compiled bytes ends as the evaluation says. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`EvalLayout.lean`](../Blanc/NativePilot/Compiler/EvalLayout.lean) | **Where compiled native code lies.** `Placed p code i f pc`: the code `f`, inside routine `i` of `p`, is emitted in `code` at `pc`. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`EvalLift.lean`](../Blanc/NativePilot/Compiler/EvalLift.lean) | **A native program as a lifted one.** The lifted trees `SFunc` and native code `FuncOpt` evaluate alike, so what is built for the trees, above all the symbolic walk `sym_run`, serves native programs too. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`EvalTable.lean`](../Blanc/NativePilot/Compiler/EvalTable.lean) | **Naming the routines of a linked program.** The linker works by evaluation, so a proof about one routine needs its code as a literal. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
 | [`OptSoundness.lean`](../Blanc/NativePilot/Compiler/OptSoundness.lean) | **Native Blanc compiler with short jumps, conditional routine jumps and fallthrough.** Extends `Syntax.lean` and `Soundness.lean` with three lowering features. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
 | [`Optimize.lean`](../Blanc/NativePilot/Compiler/Optimize.lean) | **Peephole rewrites for the native compiler.** Six rewrites of short instruction runs in a `FuncOpt`, each with a lemma on `FuncOpt.RunExact`: `optDupPush_sound`, `optSwapCancel_sound`, `optDupPopCancel_sound`, `optAddZero_sound`, `optOrZero_sound` and `optMask160_sound`. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
 | [`Soundness.lean`](../Blanc/NativePilot/Compiler/Soundness.lean) | **Native Blanc compiler: decode, boundary walk and exact execution.** Proves against Jaune's `Frame.Running`, `Frame.State`, `Frame.Run`, `Frame.run_iff` and `noPushBefore_peel`: | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |

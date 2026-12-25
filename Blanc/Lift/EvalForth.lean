@@ -238,7 +238,7 @@ theorem NextOp.step_moves {n : NextOp} (free : nextPcFree n = true) (s : Frame.S
     exact halt _
   | _ => exact halt _
 
-private theorem run_prefix {pc : Nat} {n : NextOp} {s t : Frame.State}
+theorem run_prefix {pc : Nat} {n : NextOp} {s t : Frame.State}
     (at_ : NextOp.At ctx.code pc n) (free : nextPcFree n = true) (run : NodeRun ctx s n t) :
     Nonempty (Frame.Run.Prefix ⟨pc, ctx, s⟩ ⟨pc + n.size, ctx, t⟩) := by
   have here := step_of_next (r := ⟨pc, ctx, s⟩) at_
@@ -291,7 +291,7 @@ private theorem call_places {code : ByteArray} {es : List Entry} {m pc : Nat} {A
     simp only [Bool.and_eq_true] at rest
     exact ⟨here, rest.1.1⟩
 
-private theorem return_forth {s : Frame.State} {off n : U256} {S : List U256}
+theorem return_forth {s : Frame.State} {off n : U256} {S : List U256}
     (stack : s.machine.stack = off :: n :: S)
     (gas : calculateMemoryGasCost (s.machine.memory.extend off.toNat n.toNat).size ≤
       s.machine.gasLeft + calculateMemoryGasCost s.machine.memory.size) :
