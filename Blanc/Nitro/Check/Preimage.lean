@@ -179,6 +179,92 @@ theorem gives_preimage {setting : Setting} {kind : PreimageKind} {offset : Nat}
         rw [this, show proof.rest.take 32 = hash from equal, ← blob,
           show 32 * (offset / 32) = offset by omega]
 
+/-! ## The instruction in two parts -/
+
+/-- The programs until they come to the preimage. -/
+def preimageFront : Run (BitVec 32 × BitVec 32 × Bytes × List Hash32) := do
+  let offset ← popInteger .w32
+  let address ← popInteger .w32
+  if offset.toNat % 32 ≠ 0 then trap
+  let (content, path) ← readLeaf address.toNat
+  return (offset, address, content, path)
+
+/-- The rule until it comes to the preimage. -/
+def preimageFrontRule : Execution (BitVec 32 × BitVec 32 × Bytes) := do
+  let offset ← Execution.popInteger .w32
+  let address ← Execution.popInteger .w32
+  if offset.toNat % 32 ≠ 0 then Execution.fail
+  let hash ← Execution.orFail ((← Execution.module).memory.readWord address.toNat)
+  return (offset, address, hash)
+
+theorem preimage_run (argument : Hash32) :
+    Operation.run context argument .read_preimage = preimageFront >>= fun front => (do
+      let piece ← read do
+        .require ((← .number 1) = 0)
+        .preimage argument.toNat front.1.toNat front.2.2.1
+      deliver front.2.1.toNat front.2.2.1 piece front.2.2.2) := by
+  unfold preimageFront
+  rw [bind_assoc]
+  refine congrArg (popInteger .w32 >>= ·) (funext fun offset => ?_)
+  rw [bind_assoc]
+  refine congrArg (popInteger .w32 >>= ·) (funext fun address => ?_)
+  dsimp only
+  split
+  · rfl
+  · rw [bind_assoc]
+    rfl
+
+theorem preimage_rule (setting : Setting) (kind : PreimageKind) :
+    (Instruction.read_preimage kind).execute setting supply = preimageFrontRule >>= fun front =>
+      (match supply with
+      | .preimage content => do
+        if kind.admits setting front.2.2 content = false then Execution.invalid
+        Execution.deliver front.2.1.toNat
+          (content.extract front.1.toNat (front.1.toNat + 32))
+      | _ => Execution.invalid) := by
+  unfold preimageFrontRule
+  rw [bind_assoc]
+  refine congrArg (Execution.popInteger .w32 >>= ·) (funext fun offset => ?_)
+  rw [bind_assoc]
+  refine congrArg (Execution.popInteger .w32 >>= ·) (funext fun address => ?_)
+  dsimp only
+  split
+  · rfl
+  · rw [bind_assoc]
+    refine congrArg (Execution.module >>= ·) (funext fun current => ?_)
+    rw [bind_assoc]
+    rfl
+
+theorem follows_preimageFront (standing : Standing mode state)
+    (here : state.modules[state.pc.module.toNat]? = some module) {left : Bytes} :
+    Follows mode (Popped mode state
+        ((module.memory.shownWord (integerAt state.active.values 1)).bytes ++ left) 0)
+      preimageFront preimageFrontRule fun a b shown now =>
+        a = (b.1, b.2.1, b.2.2, cellPath (cells module.memory.content) (b.2.1.toNat / 32)) ∧
+        (b.1.toNat % 32 = 0 ∧ integerAt state.active.values 0 = b.1.toNat ∧
+          integerAt state.active.values 1 = b.2.1.toNat) ∧
+        module.memory.readWord b.2.1.toNat = some b.2.2 ∧ Popped mode state left 2 shown now := by
+  unfold preimageFront preimageFrontRule
+  refine (follows_popInteger (by decide) .w32).bind (fun offset offset' => ?_) fun _ => by run_grows
+  refine .assume (fact := offset = offset' ∧ state.active.values[0]? = some (.i32 offset'))
+    (fun _ _ h => ⟨h.1, h.2.1⟩) fun ⟨same, top⟩ => ?_
+  subst same
+  refine Follows.weaken (before := Popped mode state _ 1) ?_ (fun _ _ h => h.2.2) fun _ _ _ _ h => h
+  refine (follows_popInteger (by decide) .w32).bind (fun address address' => ?_) fun _ => by run_grows
+  refine .assume (fact := address = address' ∧ state.active.values[1]? = some (.i32 address'))
+    (fun _ _ h => ⟨h.1, h.2.1⟩) fun ⟨same, second⟩ => ?_
+  subst same
+  refine Follows.weaken (before := Popped mode state _ 2) ?_ (fun _ _ h => h.2.2) fun _ _ _ _ h => h
+  dsimp only
+  refine .failIf Iff.rfl (fun _ _ h => h.stands.view) fun aligned _ => ?_
+  refine follows_module (fun _ _ h => h) fun module' here' => ?_
+  cases here.symm.trans here'
+  refine follows_readLeaf (left := left) standing here (fun _ => ?_) (fun hash word => ?_)
+    fun _ => by run_grows
+  · rw [integerAt_eq second]
+  · exact .pure fun _ _ h => ⟨rfl, ⟨not_not.mp aligned, integerAt_eq top, integerAt_eq second⟩,
+      word, h⟩
+
 /-- What the premises say of the preimage in the supply, as far as this instruction needs it. -/
 theorem Carried.read_preimage (standing : Standing mode state)
     (here : state.modules[state.pc.module.toNat]? = some module) {kind : PreimageKind}
@@ -198,55 +284,51 @@ theorem Carried.read_preimage (standing : Standing mode state)
   have argument : (Instruction.read_preimage kind).argument.digest.toNat = kind.number :=
     number_digest (by cases kind <;> decide)
   generalize (Instruction.read_preimage kind).argument.digest = digest at argument ⊢
-  unfold Operation.run
-  dsimp only
-  rw [argument]
-  refine (follows_popInteger (by decide) .w32).bind (fun offset offset' => ?_) fun _ => by run_grows
-  refine .assume (fact := offset = offset' ∧ state.active.values[0]? = some (.i32 offset'))
-    (fun _ _ h => ⟨h.1, h.2.1⟩) fun ⟨same, top⟩ => ?_
-  subst same
-  refine Follows.weaken (before := Popped mode state _ 1) ?_ (fun _ _ h => h.2.2) fun _ _ _ _ h => h
-  refine (follows_popInteger (by decide) .w32).bind (fun address address' => ?_) fun _ => by run_grows
-  refine .assume (fact := address = address' ∧ state.active.values[1]? = some (.i32 address'))
-    (fun _ _ h => ⟨h.1, h.2.1⟩) fun ⟨same, second⟩ => ?_
-  subst same
-  refine Follows.weaken (before := Popped mode state _ 2) ?_ (fun _ _ h => h.2.2) fun _ _ _ _ h => h
-  dsimp only
-  refine .failIf Iff.rfl (fun _ _ h => h.stands.view) fun aligned _ => ?_
-  have aligned := not_not.mp aligned
-  rw [integerAt_eq top, integerAt_eq second] at provable
-  refine follows_module (fun _ _ h => h) fun module' here' => ?_
-  cases here.symm.trans here'
-  refine follows_readLeaf (left := (Nitro.number 1 0).bytes ++ (match kind, supply with
-      | .versionedHash, _ => Commitment.raw blobProof
-      | _, .preimage content => .raw content
-      | _, _ => .raw []).bytes) standing here (fun _ => ?_) (fun hash word => ?_)
-    fun _ => by run_grows
-  · unfold Instruction.shown
-    dsimp only
-    rw [integerAt_eq second, Commitment.bytes_append, Commitment.bytes_append, List.append_assoc]
-    cases kind <;> cases supply <;> rfl
-  · cases supply with
-    | preimage content =>
-      refine .iteRule (fun _ => .invalid) fun admitted => ?_
-      have body : (match kind, Supply.preimage content with
+  rw [preimage_run, preimage_rule, argument]
+  have shown : (Instruction.shown state module supply blobProof (.read_preimage kind)).bytes =
+      (module.memory.shownWord (integerAt state.active.values 1)).bytes ++
+        ((Nitro.number 1 0).bytes ++ (match kind, supply with
           | .versionedHash, _ => Commitment.raw blobProof
           | _, .preimage content => .raw content
-          | _, _ => .raw []).bytes = PreimageKind.body blobProof content kind := by
-        cases kind <;> rfl
-      rw [body]
-      dsimp only
-      refine (follows_read (fact := fun _ => True) (left := [])
-        (content.extract offset.toNat (offset.toNat + 32)) (fun proof honest => ?_)
-        ((follows_deliver standing here word ?_).weaken (fun _ _ h => h.1) fun _ _ _ _ h => h)
-        fun _ => by run_grows).weaken (fun _ _ h => ⟨h, trivial⟩) fun _ _ _ _ h => h
-      · refine Gives.bind (gives_zero honest) (fun byte proof' h => ?_) fun _ =>
-          .bind .require fun _ => .preimage
-        refine Gives.ask (fun mine => (h mine).1) fun _ => ?_
-        exact gives_preimage (Bool.eq_true_of_not_eq_false admitted) known (sha256 _ rfl) points
-          aligned (fun mine => provable mine _ rfl aligned _ word) fun mine => (h mine).2
-      · rw [List.extract_eq_take_drop, Nat.add_sub_cancel_left]
-        exact List.length_take_le _ _
-    | _ => exact .invalid
+          | _, _ => .raw []).bytes) := by
+    unfold Instruction.shown
+    dsimp only
+    rw [Commitment.bytes_append, Commitment.bytes_append, List.append_assoc]
+    cases kind <;> cases supply <;> rfl
+  rw [shown]
+  refine (follows_preimageFront standing here).bind (fun a b => ?_) fun _ => by run_grows
+  obtain ⟨offset, address, hash⟩ := b
+  refine .assume (fact := a = (offset, address, hash,
+      cellPath (cells module.memory.content) (address.toNat / 32)) ∧
+      (offset.toNat % 32 = 0 ∧ integerAt state.active.values 0 = offset.toNat ∧
+        integerAt state.active.values 1 = address.toNat) ∧
+      module.memory.readWord address.toNat = some hash)
+    (fun _ _ h => ⟨h.1, h.2.1, h.2.2.1⟩) fun ⟨same, ⟨aligned, top, second⟩, word⟩ => ?_
+  subst same
+  refine Follows.weaken (before := Popped mode state _ 2) ?_ (fun _ _ h => h.2.2.2)
+    fun _ _ _ _ h => h
+  rw [top, second] at provable
+  cases supply with
+  | preimage content =>
+    refine .iteRule (fun _ => .invalid) fun admitted => ?_
+    have body : (match kind, Supply.preimage content with
+        | .versionedHash, _ => Commitment.raw blobProof
+        | _, .preimage content => .raw content
+        | _, _ => .raw []).bytes = PreimageKind.body blobProof content kind := by
+      cases kind <;> rfl
+    rw [body]
+    dsimp only
+    refine (follows_read (fact := fun _ => True) (left := [])
+      (content.extract offset.toNat (offset.toNat + 32)) (fun proof honest => ?_)
+      ((follows_deliver standing here word ?_).weaken (fun _ _ h => h.1) fun _ _ _ _ h => h)
+      fun _ => by run_grows).weaken (fun _ _ h => ⟨h, trivial⟩) fun _ _ _ _ h => h
+    · refine Gives.bind (gives_zero honest) (fun byte proof' h => ?_) fun _ =>
+        .bind .require fun _ => .preimage
+      refine Gives.ask (fun mine => (h mine).1) fun _ => ?_
+      exact gives_preimage (Bool.eq_true_of_not_eq_false admitted) known (sha256 _ rfl) points
+        aligned (fun mine => provable mine _ rfl aligned _ word) fun mine => (h mine).2
+    · rw [List.extract_eq_take_drop, Nat.add_sub_cancel_left]
+      exact List.length_take_le _ _
+  | _ => exact .invalid
 
 end Blanc.Nitro.Check

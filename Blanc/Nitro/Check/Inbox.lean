@@ -1,4 +1,5 @@
 import Blanc.Nitro.Check.Memory
+import Blanc.Nitro.Check.Quiet
 import Blanc.Nitro.Check.Rules
 
 /-!
@@ -367,14 +368,15 @@ theorem deliver_defined {address : Nat} {piece : Bytes}
   | some memory => exact push_defined _ _
 
 /-- The programs accept only what the rule gives for a message that the Bridge cannot tell from the
-one in the supply, and they accept the proof that shows that one. -/
+one in the supply. They accept an honest proof, and then the message is that of the supply. -/
 theorem Carried.read_inbox_message (standing : Standing mode state)
     (here : state.modules[state.pc.module.toNat]? = some module) {inbox : Inbox}
     (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.strings)
     {result : Except Halt Unit} {after : Running}
     (ran : ((Instruction.read_inbox_message inbox).execute context.setting supply).run.run state =
       some (result, after)) :
-    CarriedBy mode context (SameSupply supply)
+    CarriedBy mode context
+      (fun other => (mode.honest → other = supply) ∧ (¬ mode.honest → SameSupply supply other))
       ((Instruction.read_inbox_message inbox).shown state module supply blobProof).bytes state
       (.read_inbox_message inbox) := by
   refine ⟨.read_inbox_message, rfl, fun shown start => ?_⟩
@@ -409,7 +411,12 @@ theorem Carried.read_inbox_message (standing : Standing mode state)
       cases middle with
       | ok _ => exact front.elim
       | error halt' =>
-        obtain ⟨other, same⟩ := SameSupply.exists supply
+        obtain ⟨other, same⟩ : ∃ other, (mode.honest → other = supply) ∧
+            (¬ mode.honest → SameSupply supply other) := by
+          by_cases mine : mode.honest
+          · exact ⟨supply, fun _ => rfl, fun no => absurd mine no⟩
+          · obtain ⟨other, same⟩ := SameSupply.exists supply
+            exact ⟨other, fun h => absurd h mine, fun _ => same⟩
         refine ⟨other, same, .error halt', between, ?_, front⟩
         rw [message_rule, rule_bind_eq, one]
         rfl
@@ -474,7 +481,9 @@ theorem Carried.read_inbox_message (standing : Standing mode state)
               rw [some] at back
               intro fair2
               refine ⟨.message suppliedInbox suppliedIndex (shown1.proof.rest.drop 1),
-                ⟨_, rfl, read.same⟩, result', after', ?_, back fair2⟩
+                ⟨fun mine => ?_, fun _ => ⟨_, rfl, read.same⟩⟩, result', after', ?_, back fair2⟩
+              · rw [popped.extra mine]
+                rfl
               rw [message_rule, rule_bind_eq, one]
               dsimp only [Option.bind]
               unfold messageBackRule
@@ -498,5 +507,124 @@ theorem Carried.read_inbox_message (standing : Standing mode state)
               have := back fair2
               cases answer <;> exact this.elim
         | _ => cases two
+
+/-! ## What the programs ask the Bridge -/
+
+/-- After the bytes of a message have been read, the questions about it are noted. -/
+theorem message_questions {setting : Setting} {inbox : Inbox} {index offset : Nat} {proof : Proof}
+    {piece : Bytes} {proof' : Proof}
+    (ran : Reading.message setting inbox index offset proof = some (piece, proof')) :
+    proof'.questions = questions inbox index proof.rest ++ proof.questions := by
+  obtain ⟨⟨_, proof2⟩, two, ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨⟨_, proof3⟩, three, ran⟩ := Option.bind_eq_some_iff.mp ran
+  cases ran
+  have first : proof2.questions = proof.questions := by
+    have := Reading.Quiet.require _ _ _ two
+    exact this
+  have same := (Reading.Quiet.compare _ _ _ three).trans first
+  exact congrArg (questions inbox index proof.rest ++ ·) same
+
+/-- What a read gives, and what it leaves of the proof. -/
+theorem read_run {α : Type} (part : Reading α) (shown : Shown) :
+    (read part).run.run shown = (part shown.proof).map fun r =>
+      (.ok r.1, { shown with proof := r.2 }) := by
+  change (Check.orRefuse (part shown.proof) >>= fun r => _).run.run shown = _
+  cases part shown.proof <;> rfl
+
+/-- From the message on, the programs ask about the bytes that they read. -/
+theorem messageBack_questions {setting : Setting} {inbox : Inbox} {offset address : BitVec 32}
+    {index : BitVec 64} {word content : Bytes} {path : List Hash32} {shown shown' : Shown}
+    {answer : Except Halt Unit} (rest : shown.proof.rest = (number 1 0).bytes ++ content)
+    (ran : (messageBack setting inbox.number offset address index word path).run.run shown =
+      some (answer, shown')) :
+    shown'.proof.questions = questions inbox index.toNat content ++ shown.proof.questions := by
+  have ran : (read (Reading.number 1 >>= fun byte => Reading.require (byte = 0)) >>= fun _ =>
+      read (.message setting inbox index.toNat offset.toNat) >>= fun piece =>
+        deliver address.toNat word piece path).run.run shown = some (answer, shown') := by
+    cases inbox <;> exact ran
+  rw [run_bind_eq, read_run] at ran
+  obtain ⟨⟨first, shown1⟩, one, ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨⟨_, proof1⟩, zero, eq⟩ := Option.map_eq_some_iff.mp one
+  cases eq
+  have quiet := Reading.Quiet.bind .number (fun _ => .require) _ _ _ zero
+  obtain ⟨⟨byte, proof2⟩, taken, asked⟩ := Option.bind_eq_some_iff.mp zero
+  have same : proof1 = proof2 := by
+    have asked : (if byte = 0 then pure () else Reading.refuse : Reading Unit) proof2 =
+      some ((), proof1) := asked
+    by_cases zero : byte = 0
+    · rw [ite_eq_left zero] at asked
+      cases asked
+      rfl
+    · rw [ite_eq_right zero] at asked
+      cases asked
+  have left : proof1.rest = content := by
+    rw [same, number_rest taken, rest]
+    rfl
+  dsimp only at ran
+  rw [run_bind_eq, read_run] at ran
+  obtain ⟨⟨second, shown2⟩, two, ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨⟨piece, proof3⟩, message, eq⟩ := Option.map_eq_some_iff.mp two
+  cases eq
+  have asks := message_questions message
+  rw [Run.Quiet.deliver _ _ _ ran, asks, left, quiet]
+
+/-- With an honest proof the programs ask the Bridge about the message of the supply, or about
+nothing if the instruction fails before it reads the message. -/
+theorem read_inbox_message_questions (standing : Standing mode state)
+    (here : state.modules[state.pc.module.toNat]? = some module) (honest : mode.honest)
+    {inbox suppliedInbox : Inbox} {index : BitVec 64} {content : Bytes}
+    {result : Except Halt Unit} {after : Running}
+    (rule : ((Instruction.read_inbox_message inbox).execute context.setting
+      (.message suppliedInbox index content)).run.run state = some (result, after))
+    {shown shown' : Shown} {answer : Except Halt Unit}
+    (start : Popped mode state ((Instruction.read_inbox_message inbox).shown state module
+      (.message suppliedInbox index content) blobProof).bytes 0 shown state)
+    (ran : (Operation.run context (Instruction.read_inbox_message inbox).argument.digest
+      .read_inbox_message).run.run shown = some (answer, shown')) :
+    shown'.proof.questions = shown.proof.questions ∨ shown'.proof.questions =
+      questions suppliedInbox index.toNat content ++ shown.proof.questions := by
+  have argument : (Instruction.read_inbox_message inbox).argument.digest.toNat = inbox.number :=
+    number_digest (by cases inbox <;> decide)
+  rw [message_run, argument, run_bind_eq] at ran
+  rw [message_rule, rule_bind_eq] at rule
+  obtain ⟨⟨middle, between⟩, one, two⟩ := Option.bind_eq_some_iff.mp rule
+  have extra : ((Instruction.read_inbox_message inbox).shown state module
+      (.message suppliedInbox index content) blobProof).bytes =
+      (module.memory.shownWord (integerAt state.active.values 1)).bytes ++
+        ((number 1 0).bytes ++ content) := by
+    unfold Instruction.shown
+    dsimp only
+    rw [Commitment.bytes_append, Commitment.bytes_append, List.append_assoc]
+    rfl
+  rw [extra] at start
+  have front := follows_messageFront standing here shown state start middle between one
+  obtain ⟨⟨first, shown1⟩, firstRan, ran⟩ := Option.bind_eq_some_iff.mp ran
+  have quiet : Run.Quiet (messageFront context.setting.maxInboxMessagesRead inbox.number) := by
+    unfold messageFront
+    refine .bind .popInteger fun _ => .bind .popInteger fun _ => .bind .popInteger fun _ => ?_
+    dsimp only
+    split
+    · exact .bind .trap fun _ => .bind .readLeaf fun _ => .pure
+    · exact .bind .readLeaf fun _ => .pure
+  have before := quiet _ _ _ firstRan
+  rw [firstRan] at front
+  have front := front fun no => absurd honest no
+  cases first with
+  | error halt =>
+    cases ran
+    exact .inl before
+  | ok a =>
+    cases middle with
+    | error _ => exact front.elim
+    | ok b =>
+      obtain ⟨rfl, -, popped⟩ := front
+      unfold messageBackRule at two
+      dsimp only at two ran
+      split at two
+      · cases two
+      rename_i right
+      obtain ⟨rfl, rfl⟩ := not_or.mp right |>.imp not_not.mp not_not.mp
+      rw [← before]
+      exact .inr (messageBack_questions (popped.extra honest) ran)
 
 end Blanc.Nitro.Check

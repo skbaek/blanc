@@ -1535,6 +1535,7 @@ CONTRACTS = {
         "Nitro.Osp.Getters",
         "Nitro.Osp.Headline",
         "Nitro.Osp.Limits",
+        "Nitro.Osp.Outside",
         "Nitro.Osp.Reduction",
         "Nitro.Osp.Unchanging",
         "Nitro.Osp.Verifier",
