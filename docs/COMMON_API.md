@@ -625,6 +625,11 @@ The word layout is shared by copying, decoding, clearing and storing the string.
 
 Use the root and top-level facts for the transaction boundary. For a child, check what the parent actually receives.
 
+- [`Blanc/Chain/CalldataFloor.lean`](../Blanc/Chain/CalldataFloor.lean) gives
+  `validateTransaction_capped_iff` for Osaka through BPO2,
+  `calldata_floor_bounds` for the gas charged per byte,
+  `validateTransaction_error_of_over_cap` and `validateTransaction_error_of_two_mib`
+  for rejection, and `validateTransaction_of_call_budget` for EIP-1559 calls with an empty access list.
 - [`Blanc/Chain/Root.lean`](../Blanc/Chain/Root.lean)
 - [`Blanc/Chain/TopLevelFacts.lean`](../Blanc/Chain/TopLevelFacts.lean)
 - [`Blanc/Chain/SettleKept.lean`](../Blanc/Chain/SettleKept.lean)
