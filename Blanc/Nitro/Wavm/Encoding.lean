@@ -283,7 +283,8 @@ def Instruction.opcode : Instruction → Nat
 The argument of an instruction, in 32 bytes.
 -/
 def Instruction.argument : Instruction → Commitment
-  -- A number of a function, a variable or an instruction, or an offset, is the argument itself.
+  -- The number of a function, a variable or an instruction is the argument itself, and so are an
+  -- offset and a constant.
   | .call x | .local_get x | .local_set x | .global_get x | .global_set x | .jump x | .jump_if x
   | .cross_module_internal_call x | .caller_module_internal_call x | .switch_thread x
   | .i32_const x | .f32_const x => number 32 x.toNat

@@ -181,7 +181,7 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
       (module.functions.map Function.commitment)).bytes)
     (here : module.functions[pc.function.toNat]? = some code)
     (next : code[pc.instruction.toNat]? = some instruction)
-    (few : module.functions.length < 2 ^ 32) (short : code.length < 2 ^ 32)
+    (sizes : mode.honest → module.functions.length < 2 ^ 32 ∧ code.length < 2 ^ 32)
     {proof : Proof} {left : Bytes}
     (honest : mode.honest → proof.rest = (shownInstruction pc module).bytes ++ left) :
     Gives mode (fun r proof' => r = rawInstruction instruction ∧ (mode.honest → proof'.rest = left))
@@ -232,6 +232,7 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
       (length_leafAt functionLengths) (fun _ _ => rfl) functionSame
     have low : Nat.clog 2 code.chunks.length < 256 := by
       have : code.chunks.length ≤ 2 ^ 32 := by
+        have := (sizes mine).2
         unfold Function.chunks chunkSize
         rw [List.length_map, List.length_range]
         omega
@@ -239,7 +240,7 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
       omega
     have low' : Nat.clog 2 (module.functions.map Function.commitment).length < 256 := by
       rw [List.length_map]
-      have := Nat.clog_le_of_le_pow (b := 2) few.le
+      have := Nat.clog_le_of_le_pow (b := 2) (sizes mine).1.le
       omega
     have reads : Reads (Reading.instruction pc root) (shownInstruction pc module).bytes
         (rawInstruction instruction) := by

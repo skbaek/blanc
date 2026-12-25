@@ -31,6 +31,11 @@ The address of `OneStepProofEntry`, the one of the five contracts that is called
 def entryAddress : Address := 0x4397fE1E959Ba81B9D5f1A9679Ddd891955A42d6
 
 /--
+The address of `OneStepProverHostIo`, the one of the five contracts that reads messages.
+-/
+def hostIoAddress : Address := 0xa07cD154340CC74EcF156FFB9fb378Ee29Ca71Cf
+
+/--
 The other four contracts with their code, in the order in which the entry's storage has their
 addresses.
 -/
@@ -42,7 +47,15 @@ def provers : List (Address × ByteArray) :=
     -- OneStepProverMath.
     (0xaB9596a0aaF28bc798c453434EC2DC0F8F0bF921, Lift.NitroOsp.Math.code),
     -- OneStepProverHostIo.
-    (0xa07cD154340CC74EcF156FFB9fb378Ee29Ca71Cf, Lift.NitroOsp.HostIo.code) ]
+    (hostIoAddress, Lift.NitroOsp.HostIo.code) ]
+
+/--
+The contract of a verifier that asks the Bridge about messages, if the one at `entry` is called.
+-/
+def Verifier.reader (entry : Address) : Verifier → Address
+  | .deployed => hostIoAddress
+  -- The native verifier is a single contract.
+  | .native => entry
 
 /--
 The forks of Ethereum that the theorems cover.

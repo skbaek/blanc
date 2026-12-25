@@ -9,7 +9,8 @@ if it is to settle what the machine is, and both directions of the headlines use
 `Machine.IndicesFit` keeps the proofs of an honest party short, and only the direction about that
 party uses it.
 
-A machine keeps both from its start on (`Machine.WellFormed.next`, `Machine.IndicesFit.next`).
+A machine keeps the first from its start on (`Machine.wellFormed_next`), and also both together
+(`Machine.fits_next`).
 -/
 
 namespace Blanc.Nitro
