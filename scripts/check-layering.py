@@ -1527,6 +1527,7 @@ CONTRACTS = {
         "Nitro.Osp.BridgeAxioms",
         "Nitro.Osp.BridgeCall",
         "Nitro.Osp.Consumer",
+        "Nitro.Osp.Exact",
         "Nitro.Osp.Getters",
         "Nitro.Osp.Headline",
         "Nitro.Osp.Limits",

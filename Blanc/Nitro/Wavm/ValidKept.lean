@@ -299,7 +299,7 @@ theorem Instruction.does {instruction : Instruction} {next : Certificate}
 A step has a result if its instruction has one.
 -/
 theorem Running.next_of_does {instruction : Instruction} {next : Certificate}
-    (typed : state.Typed certificate) (instruction_eq : state.instruction = some instruction)
+    (instruction_eq : state.instruction = some instruction)
     (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
     (h : ∃ failing, (state.Continues certificate next supply → failing = next) ∧
       Does failing (instruction.execute setting supply) { state with pc := state.following }
@@ -315,17 +315,13 @@ theorem Running.next_of_does {instruction : Instruction} {next : Certificate}
       state.Continues certificate next supply → (Machine.running after).Typed next :=
     does_bind <| does_bind <| does_addIndex small <| does_bind <| does_get <| does_set h
   obtain ⟨result, after, ran, holds⟩ := all
-  have guarded : (guard (state.recovery.isSome → state.cothreads ≠ []) : Option Unit) = some () :=
-    ite_eq_left fun some =>
-      have ⟨place, eq⟩ := Option.isSome_iff_exists.mp some
-      (typed.recovery place eq).1
   have rule : ∀ {machine}, (match (result, after) with
       | (.ok _, after) => some (.running after)
       | (.error .finish, after) => some (.finished after.globalState)
       | (.error .failure, after) => some after.afterFailure : Option Machine) = some machine →
       state.next setting supply = some machine := fun h =>
-    Option.bind_eq_some_iff.mpr ⟨(), guarded, Option.bind_eq_some_iff.mpr
-      ⟨instruction, instruction_eq, Option.bind_eq_some_iff.mpr ⟨(result, after), ran, h⟩⟩⟩
+    Option.bind_eq_some_iff.mpr
+      ⟨instruction, instruction_eq, Option.bind_eq_some_iff.mpr ⟨(result, after), ran, h⟩⟩
   rcases result with (_ | _) | _
   · exact ⟨_, rule rfl, fun continues => failing_eq continues ▸ holds⟩
   · exact ⟨_, rule rfl, fun _ => trivial⟩
@@ -381,7 +377,7 @@ theorem Running.Typed.next {next : Certificate} (typed : state.Typed certificate
       change (own.code[1]? >>= id) = _
       rw [second]
       rfl
-    refine Running.next_of_does typed (instruction_eq code_zero) (by rw [zero]; decide)
+    refine Running.next_of_does (instruction_eq code_zero) (by rw [zero]; decide)
       ⟨certificate, fun h => (h.stays (instruction_eq code_zero) nofun).symm, ?_⟩
     refine does_bind <| at_state.popI32 fun _ h1 => does_bind <| h1.popI32 fun _ h2 =>
       does_bind <| h2.pop fun _ h3 => does_bind <| h3.getThread <| h3.setThread fun _ h4 h => ?_
@@ -398,7 +394,7 @@ theorem Running.Typed.next {next : Certificate} (typed : state.Typed certificate
     obtain ⟨places, next_eq, places_eq⟩ := code_valid.steps _ small _
       (List.getElem?_eq_getElem small) type (by rw [entry_eq]; rfl)
     have eq := instruction_eq (List.getElem?_eq_getElem small)
-    exact Running.next_of_does typed eq (Nat.lt_of_le_of_lt small code_valid.short)
+    exact Running.next_of_does eq (Nat.lt_of_le_of_lt small code_valid.short)
       (Instruction.does at_state eq active_eq reads settled types_eq found valid own_eq
         (code_valid.length ▸ code_valid.short) next_eq places_eq holds stack)
 
@@ -432,7 +428,14 @@ theorem Machine.Typed.next {initial next : Certificate} {step : Nat} {machine : 
     · exact ⟨_, rfl, fun _ => trivial⟩
   | errored globalState => exact ⟨_, rfl, fun _ => trivial⟩
   | running state =>
+    have guarded : (guard (state.recovery.isSome → state.cothreads ≠ []) : Option Unit) =
+        some () :=
+      ite_eq_left fun some =>
+        have ⟨place, eq⟩ := Option.isSome_iff_exists.mp some
+        (typed.recovery place eq).1
     dsimp only
+    rw [guarded]
+    change ∃ after, (if step = lastStep then _ else _) = some after ∧ _
     split
     · exact ⟨_, rfl, fun _ => trivial⟩
     · exact Running.Typed.next typed reads settled

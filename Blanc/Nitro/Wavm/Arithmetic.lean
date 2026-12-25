@@ -125,6 +125,15 @@ def Load.value (x : Nat) : Load → Value
 def littleEndian (size value : Nat) : Bytes := (bigEndian size value).reverse
 
 /--
+The type of the value that is written to memory.
+-/
+def Store.type : Store → ValueType
+  | .i32_store | .i32_store8 | .i32_store16 => .i32
+  | .i64_store | .i64_store8 | .i64_store16 | .i64_store32 => .i64
+  | .f32_store => .f32
+  | .f64_store => .f64
+
+/--
 The bytes that a write puts into memory, or nothing where the value is not of the type written.
 -/
 def Store.bytes : Store → Value → Option Bytes

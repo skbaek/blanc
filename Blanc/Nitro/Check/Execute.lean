@@ -208,13 +208,6 @@ def deliver (address : Nat) (content piece : Bytes) (path : List Hash32) : Run U
   writeLeaf address (piece ++ content.drop piece.length) path
   push (raw (.i32 (.ofNat 32 piece.length)))
 
-/-- The type of the value that a write takes. -/
-def storeType : Store → ValueType
-  | .i32_store | .i32_store8 | .i32_store16 => .i32
-  | .i64_store | .i64_store8 | .i64_store16 | .i64_store32 => .i64
-  | .f32_store => .f32
-  | .f64_store => .f64
-
 /-- How many bytes a write puts into memory. -/
 def storeSize : Store → Nat
   | .i32_store8 | .i64_store8 => 1
@@ -487,7 +480,7 @@ def Operation.run (context : Context) (argument : Hash32) : Operation → Run Un
   -- `MemoryStore`; `store`, `access`, `write`.
   | .store operation => do
     let value ← pop
-    require (value.type.toNat = (storeType operation).number)
+    require (value.type.toNat = operation.type.number)
     let base ← popInteger .w32
     let address := argument.toNat + base.toNat
     require (address + storeSize operation < 2 ^ 256)

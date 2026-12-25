@@ -157,31 +157,4 @@ theorem layer_zero_end_is_right
   let right := getMachineHash_correct asked
   ⟨_, right.2 gas, fun other returned => ⟨right.1 other returned, rfl⟩⟩
 
-/-! ## One result -/
-
-/--
-Unless the supply is a delayed message, a verifier returns nothing but the hash of the next
-machine.
--/
-theorem proveOneStep_sound_exact
-    {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
-    {machine after : Machine} {supply : Supply} {proof output : Bytes}
-    (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
-    (rule : machine.next setting step supply = some after)
-    (wellFormed : machine.WellFormed)
-    (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
-    (cryptographyHolds : CryptographyHolds setting machine supply call)
-    (returned : replyBytes? (outcome call) = some output)
-    (other : ∀ index content, supply ≠ .message .delayed index content) :
-    output = after.hash := by
-  obtain ⟨padding, right⟩ := proveOneStep_sound asked (by rw [rule]; rfl) wellFormed
-    bridgeIsTruthful cryptographyHolds returned
-  have same : supply.withSenderPadding padding = supply := by
-    unfold Supply.withSenderPadding
-    split
-    · exact absurd rfl (other _ _)
-    · rfl
-  rw [same, rule] at right
-  exact (Option.some.inj right).symm
-
 end Blanc.Nitro

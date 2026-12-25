@@ -164,15 +164,6 @@ def Load.type : Load → ValueType
   | .f64_load => .f64
 
 /--
-The type of the value that is written to memory.
--/
-def Store.type : Store → ValueType
-  | .i32_store | .i32_store8 | .i32_store16 => .i32
-  | .i64_store | .i64_store8 | .i64_store16 | .i64_store32 => .i64
-  | .f32_store => .f32
-  | .f64_store => .f64
-
-/--
 The type of the value that is converted.
 -/
 def Conversion.source : Conversion → ValueType

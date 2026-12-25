@@ -2109,6 +2109,7 @@ import Blanc.Nitro.Osp.Bridge
 import Blanc.Nitro.Osp.BridgeAxioms
 import Blanc.Nitro.Osp.BridgeCall
 import Blanc.Nitro.Osp.Consumer
+import Blanc.Nitro.Osp.Exact
 import Blanc.Nitro.Osp.Getters
 import Blanc.Nitro.Osp.Headline
 import Blanc.Nitro.Osp.Limits
