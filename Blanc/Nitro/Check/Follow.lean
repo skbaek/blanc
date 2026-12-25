@@ -552,15 +552,8 @@ structure Popped (mode : Mode) (origin : Running) (extra : Bytes) (count : Nat) 
 def Done {α β : Type} (_ : α) (_ : β) (shown : Shown) (state : Running) : Prop :=
   shown.view.Shows state
 
-theorem thread_run {state : Running} (h : state.recovery.isSome → state.cothreads ≠ []) :
-    Execution.thread.run.run state = some (.ok state.active, state) := by
-  obtain ⟨globalState, modules, pc, internal, main, cothreads, recovery⟩ := state
-  cases recovery with
-  | none => rfl
-  | some place =>
-    cases cothreads with
-    | nil => exact absurd rfl (h rfl)
-    | cons _ _ => rfl
+theorem thread_run (state : Running) :
+    Execution.thread.run.run state = some (.ok state.active, state) := rfl
 
 theorem setThread_run (state : Running) (thread : Thread) :
     (Execution.setThread thread).run.run state = some (.ok (), withActive state thread) := by
@@ -603,7 +596,7 @@ theorem follows_pop (few : count < 3) :
       | top :: below => do
         Execution.setThread { state.active with values := below }
         return top : Execution Value).run.run state = some (result, after) :=
-    (run_bind (thread_run thread)).symm.trans ran
+    (run_bind (thread_run state)).symm.trans ran
   obtain ⟨top, below, whole, shows, rest⟩ := h.stands.view.values
   have run : pop.run.run shown = match shown.view.values.shown with
       | [] => none
@@ -688,7 +681,7 @@ theorem follows_push {before : Shown → Running → Prop} (start : ∀ shown st
   intro shown state h result after ran
   have h := start _ _ h
   have ran : (Execution.setThread { state.active with values := b :: state.active.values }).run.run
-      state = some (result, after) := (run_bind (thread_run h.view.thread)).symm.trans ran
+      state = some (result, after) := (run_bind (thread_run state)).symm.trans ran
   rw [setThread_run] at ran
   cases ran
   intro _
@@ -742,7 +735,7 @@ theorem follows_thread {α β : Type} {next : Thread → Execution β} {run : Ru
       (next { origin.active with values := origin.active.values.drop count }) good) :
     Follows mode (Popped mode origin extra count) run (Execution.thread >>= next) good := by
   intro shown state h result after ran
-  rw [run_bind (thread_run h.stands.view.thread)] at ran
+  rw [run_bind (thread_run state)] at ran
   have active : state.active = { origin.active with values := origin.active.values.drop count } := by
     rw [h.state]
     exact active_withActive

@@ -16,13 +16,11 @@ open Jaune
 structure Standing (mode : Mode) (state : Running) : Prop where
   /-- The thread that runs exists. -/
   thread : state.recovery.isSome → state.cothreads ≠ []
-  /-- The memories are not too large. -/
-  memory : ∀ module ∈ state.modules, module.memory.WellFormed
-  /-- Nor are the tables. -/
-  tables : ∀ module ∈ state.modules, ∀ table ∈ module.tables, table.WellFormed
+  /-- The modules are well formed. -/
+  modules : ∀ module ∈ state.modules, module.WellFormed
   /-- An honest party can write the height of each tree in one byte. -/
   sizes : mode.honest → state.modules.length ≤ 2 ^ 32 ∧
-    ∀ module ∈ state.modules, module.globals.length < 2 ^ 32 ∧ module.tables.length < 2 ^ 32
+    ∀ module ∈ state.modules, module.IndicesFit
   locals : mode.honest → ∀ frame ∈ state.active.frames, frame.locals.length < 2 ^ 32
   /-- The strings that the stacks are hashed from are those of the machine. -/
   threads : state.stackHashes.Within mode.own

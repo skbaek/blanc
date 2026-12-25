@@ -1,4 +1,4 @@
-import Blanc.Nitro.Osp.Call
+import Blanc.Chain.CallOutcome
 import Blanc.Nitro.Wavm.WellFormed
 import Blanc.Nitro.Wavm.Witness
 import Blanc.Lift.NitroOsp.Entry.Cert
@@ -26,13 +26,16 @@ inductive Verifier where
   | native
 
 /--
-The deployed contracts with their code: the entry, and the four provers in the order of the
-entry's storage.
+The address of `OneStepProofEntry`, the one of the five contracts that is called.
 -/
-def deployedContracts : List (Address × ByteArray) :=
-  [ -- OneStepProofEntry.
-    (0x4397fE1E959Ba81B9D5f1A9679Ddd891955A42d6, Lift.NitroOsp.Entry.code),
-    -- OneStepProver0.
+def entryAddress : Address := 0x4397fE1E959Ba81B9D5f1A9679Ddd891955A42d6
+
+/--
+The other four contracts with their code, in the order in which the entry's storage has their
+addresses.
+-/
+def provers : List (Address × ByteArray) :=
+  [ -- OneStepProver0.
     (0x35FBC5F03d86E88973B06Fb9C5a913D54AbdF731, Lift.NitroOsp.Prover0.code),
     -- OneStepProverMemory.
     (0xe0ba77e0E24de5369e3B268Ea79fDe716e2EC48b, Lift.NitroOsp.Memory.code),
@@ -51,18 +54,25 @@ def Verifier.forks : Verifier → List Fork
   | .native => [.osaka, .bpo1, .bpo2]
 
 /--
-The contracts of the verifier are in place, with its entry at `address`.
+The contract of the verifier that is called is in place at `address`.
 -/
-def Verifier.InPlace (address : Address) (world : World) : Verifier → Prop
-  | .deployed =>
-    -- The address is that of the entry.
-    deployedContracts.head?.map Prod.fst = some address ∧
-    -- Each contract has its code.
-    (∀ contract ∈ deployedContracts, codeAt world contract.1 = contract.2) ∧
-    -- The entry has the addresses of the provers in its storage slots 0 to 3.
-    ∀ slot < 4, some (sload address world slot) = deployedContracts[slot + 1]?.map (·.1.toNat)
-  -- The native verifier may be anywhere.
+def Verifier.EntryInPlace (address : Address) (world : World) : Verifier → Prop
+  -- The deployed one has one address.
+  | .deployed => address = entryAddress ∧ codeAt world address = Lift.NitroOsp.Entry.code
+  -- The native one may be anywhere.
   | .native => codeAt world address = NativePilot.Nitro.code
+
+/--
+The other contracts of the verifier are in place, if it has any.
+-/
+def Verifier.ProversInPlace (world : World) : Verifier → Prop
+  | .deployed =>
+    -- The place of a prover in the list is the number of a storage slot of the entry.
+    ∀ slot, ∀ prover, provers[slot]? = some prover →
+      -- The prover has its code, and the slot has its address.
+      codeAt world prover.1 = prover.2 ∧ sload entryAddress world slot = prover.1.toNat
+  -- The native verifier is a single contract.
+  | .native => True
 
 /--
 The accounts of the precompiles that the verifiers call: SHA-256, modular exponentiation and the
@@ -71,18 +81,29 @@ evaluation of a blob at a point.
 def precompiles : List Address := [0x02, 0x05, 0x0A]
 
 /--
-The verifier is asked with this input.
+The verifier is called with this input. Whoever sends the call chooses the input and that no value
+is sent. The rest is read from the chain.
 -/
 structure Verifier.Asked (verifier : Verifier) (call : Jaune.Frame) (input : Bytes) : Prop where
-  /-- On a fork that is covered. -/
+  /-- The fork is covered. -/
   fork : call.message.context.block.fork ∈ verifier.forks
-  /-- By an ordinary call. -/
+  /-- It is an ordinary call. -/
   plain : IsPlain call
-  /-- Its contracts are in place. -/
-  inPlace : verifier.InPlace call.message.context.recipient call.checkpoint.world
-  /-- The accounts of the precompiles have no code, so nothing diverts a call to them. -/
-  precompiles : ∀ account ∈ precompiles, codeAt call.checkpoint.world account = .empty
-  /-- With this input. -/
+  /-- The contract that is called is in place. -/
+  entry : verifier.EntryInPlace call.message.context.recipient call.checkpoint.world
+  /-- This is the input. -/
   input : call.message.context.calldata = input
+
+/--
+The verifier is called with this input and has all that it needs to take a step. This too is read
+from the chain. The code of a contract and the slots of the entry never change.
+-/
+structure Verifier.AskedForStep (verifier : Verifier) (call : Jaune.Frame) (input : Bytes) : Prop
+    extends verifier.Asked call input where
+  /-- The contracts that the entry calls are in place. -/
+  provers : verifier.ProversInPlace call.checkpoint.world
+  /-- The accounts of the precompiles have no code. With the code of EIP-7702 there, a call would
+  go to another account. -/
+  precompiles : ∀ account ∈ precompiles, codeAt call.checkpoint.world account = .empty
 
 end Blanc.Nitro

@@ -185,6 +185,9 @@ Exact axiom checks for this topic
 A call site remains observable on entry. The recorded outcome determines what survives in the history.
 
 - [`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean)
+- Use `outcome`, `ReturnsWithin` and `activity` to say what one call returns, with how much gas, and
+  what is done in it, and `callData` and `abiBytes` for its input.
+  [`Blanc/Chain/CallOutcome.lean`](../Blanc/Chain/CallOutcome.lean)
 - [`Blanc/Chain/DidCallSites.lean`](../Blanc/Chain/DidCallSites.lean)
 - [`Blanc/Chain/DoneCallFacts.lean`](../Blanc/Chain/DoneCallFacts.lean)
 - Use `ReachedOutside` for a prefix that stays outside an account and `SpineCarry.frame` for a
@@ -317,6 +320,11 @@ Distinguish storage and transient state. `ReadOnlySpine` characterizes a quiet s
   `reads_of_static_frame` for a finishing frame without stores or
   self-destruction whose only messages are static calls. `ReadsKept`
   records all storage words and every existing nonempty code.
+- [`Blanc/Lift/StaticReadBytes.lean`](../Blanc/Lift/StaticReadBytes.lean) proves `StaticRead` of a
+  frame from a linear check of its bytes, for code without a certificate.
+- [`Blanc/Lift/StaticReadTree.lean`](../Blanc/Lift/StaticReadTree.lean) carries storage and code from
+  a frame that only reads to every call made below it: build a `ReadTree` for the first frame and
+  use `ReadTree.tried_call` on a member of `everywhere (tried _)`.
 - [`Blanc/Lift/StaticStepStorage.lean`](../Blanc/Lift/StaticStepStorage.lean) proves that a coded account keeps its storage through static calls and stores by other recipients. Use `parentNext_static_storage` for a step, `storage_of_static_stretch_of_spared` for a spine segment, and `storage_of_static_stretch` when the segment contains no stores.
 - [`Blanc/Lift/StaticStepTransient.lean`](../Blanc/Lift/StaticStepTransient.lean)
 - [`Blanc/Uniswap/V4/Proof/SegmentQuietAccountingSpine.lean`](../Blanc/Uniswap/V4/Proof/SegmentQuietAccountingSpine.lean)
@@ -1038,6 +1046,12 @@ Check the correspondence between reached instructions and charges. Copy, delegat
   `PrecompileCallReady`, then cross the call with its `.sha256`, `.modexp`,
   `.pointEvaluation` or a failure rule.
 - [`Blanc/Lift/GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean)
+- [`Blanc/Lift/GasWalkFinish.lean`](../Blanc/Lift/GasWalkFinish.lean): one walk for both
+  directions. Take steps with the `pay_*` tactics: where the gas does not suffice the frame
+  `Fails`, so the end of the walk holds at any gas. `Sh.delegate_finished` reads a finished frame
+  back into the child of a `DELEGATECALL`, and `Sh.delegate_finishes` builds one, with the gas spent.
+- [`Blanc/Chain/CallGrant.lean`](../Blanc/Chain/CallGrant.lean): `spawn_direct_code` gives the code
+  and `spawn_gas_lt` the bound on the gas of a child whose calling instruction is not known.
 
 #### C9.12. Identify a compiler idiom
 
