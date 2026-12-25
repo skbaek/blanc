@@ -2052,6 +2052,7 @@ import Blanc.NativePilot.Nitro.Modules
 import Blanc.NativePilot.Nitro.Native
 import Blanc.NativePilot.Nitro.Reads
 import Blanc.NativePilot.Nitro.State
+import Blanc.Nitro.Osp.ArbitrumOne
 import Blanc.Nitro.Osp.Bridge
 import Blanc.Nitro.Osp.BridgeAxioms
 import Blanc.Nitro.Osp.Call

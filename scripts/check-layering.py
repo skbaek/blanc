@@ -1470,6 +1470,7 @@ CONTRACTS = {
         "NativePilot.Nitro.Native",
         "NativePilot.Nitro.Reads",
         "NativePilot.Nitro.State",
+        "Nitro.Osp.ArbitrumOne",
         "Nitro.Osp.Bridge",
         "Nitro.Osp.BridgeAxioms",
         "Nitro.Osp.Call",
