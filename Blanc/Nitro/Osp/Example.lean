@@ -36,7 +36,7 @@ structure CompletePremises (verifier : Verifier) (call : Jaune.Frame) (setting :
   sizes : machine.WellFormed ∧ machine.IndicesFit
   /-- What the step reads can be proved. -/
   readable :
-    BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
+    BridgeAnswers verifier setting bridge supply call ∧
       machine.PreimageIsProvable step supply blobProof
   /-- Keccak-256 has no collision among the strings that are hashed for the two commitments. -/
   noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed)
@@ -139,7 +139,7 @@ def accounts : List (Address × Account) :=
     -- The Bridge, with the addresses of its implementation and of its admin. It has no message yet.
     (Bridge.address, account Lift.NitroOsp.Bridge.Proxy.code
       [(Lift.NitroOsp.Bridge.implementationSlot, Bridge.implementationAddress.toU256),
-        (Lift.NitroOsp.Bridge.adminSlot, Bridge.adminAddress.toU256)]),
+        (Lift.NitroOsp.Bridge.adminSlot, 0x554723262467F125Ac9e1cDFa9Ce15cc53822dbD)]),
     -- The implementation of the Bridge.
     (Bridge.implementationAddress, account Lift.NitroOsp.Bridge.Impl.code []) ]
 
@@ -348,9 +348,17 @@ theorem bridgeInPlace : Bridge.InPlace world := by
       implementation := (congrArg (fun found : Account => (found.storage.get
         Lift.NitroOsp.Bridge.implementationSlot).toAddress) proxy).trans (by decide +kernel)
       code := codeAt_world
-        (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
-      admin := (congrArg (fun found : Account => (found.storage.get
-        Lift.NitroOsp.Bridge.adminSlot).toAddress) proxy).trans (by decide +kernel) }
+        (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))) }
+
+/--
+The admin of the Bridge's proxy, as on Ethereum.
+-/
+theorem bridgeAdmin : Lift.NitroOsp.Bridge.admin world Bridge.address =
+    0x554723262467F125Ac9e1cDFa9Ce15cc53822dbD :=
+  (congrArg (fun found : Account => (found.storage.get
+    Lift.NitroOsp.Bridge.adminSlot).toAddress) (get_world (address := Bridge.address)
+      (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))).trans
+    (by decide +kernel)
 
 end Example
 

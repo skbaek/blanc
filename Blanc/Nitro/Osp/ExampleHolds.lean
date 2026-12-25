@@ -428,7 +428,8 @@ theorem premises_hold (verifier : Verifier) {step : Nat} {machine after : Machin
   readable := by
     refine ⟨Bridge.answers (asked verifier _).toAsked bridgeInPlace bridgeHas trivial ?_,
       fun _ _ _ _ _ supplied => nomatch supplied⟩
-    change recipient verifier ≠ Bridge.adminAddress
+    change verifier.asker (recipient verifier) ≠ Lift.NitroOsp.Bridge.admin world Bridge.address
+    rw [bridgeAdmin]
     cases verifier <;> decide +kernel
   noCollision := noCollision first second
   resources := ⟨⟨enough_gas verifier sizes, (by decide : 10000000 < 2 ^ 64)⟩,
