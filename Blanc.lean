@@ -2082,7 +2082,10 @@ import Blanc.Nitro.Check.Count
 import Blanc.Nitro.Check.Current
 import Blanc.Nitro.Check.Execute
 import Blanc.Nitro.Check.Follow
+import Blanc.Nitro.Check.GlobalState
 import Blanc.Nitro.Check.Grow
+import Blanc.Nitro.Check.Inbox
+import Blanc.Nitro.Check.Indirect
 import Blanc.Nitro.Check.Instructions
 import Blanc.Nitro.Check.Leaves
 import Blanc.Nitro.Check.ListEnd
@@ -2093,6 +2096,8 @@ import Blanc.Nitro.Check.Modules
 import Blanc.Nitro.Check.Numbers
 import Blanc.Nitro.Check.Operation
 import Blanc.Nitro.Check.Parse
+import Blanc.Nitro.Check.Preimage
+import Blanc.Nitro.Check.Quiet
 import Blanc.Nitro.Check.Reading
 import Blanc.Nitro.Check.Right
 import Blanc.Nitro.Check.Rules
