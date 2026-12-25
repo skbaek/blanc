@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-478 shared modules, 471 with a module summary.
+479 shared modules, 472 with a module summary.
 
 ## `Blanc/`
 
@@ -435,6 +435,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`Quiet.lean`](../Blanc/Lift/Quiet.lean) | **`Quiet` for the instructions of the instruction table.** Each table family has one theorem, `Quiet.word`, `Quiet.shuffle` and `Quiet.memory`; `SLOAD` has its own. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
 | [`QuietCallStorage.lean`](../Blanc/Lift/QuietCallStorage.lean) | **A value-free call whose code is quiet keeps every storage word.** Contract-neutral. | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
 | [`QuietFrameStorage.lean`](../Blanc/Lift/QuietFrameStorage.lean) | **A frame that writes no storage and sends no message keeps every storage word.** Contract-neutral (goal `blanc-uniswap-line-v1`, unit F6). | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
+| [`ReadOnlyHistory.lean`](../Blanc/Lift/ReadOnlyHistory.lean) | **Contracts whose code only reads never change.** A set of accounts whose codes have no `SSTORE`, `SELFDESTRUCT`, `CALLCODE` or `DELEGATECALL` (`OnlyRead`, which a certificate gives by `lift_spine_admitted`). | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`ReturnDataStep.lean`](../Blanc/Lift/ReturnDataStep.lean) | **The return-data buffer along a spine walk.** Contract-neutral. | [M5](COMMON_API.md#m5-find-a-return-word-or-decode-an-argument) |
 | [`ReturnDataWord.lean`](../Blanc/Lift/ReturnDataWord.lean) | Reading the first full word of a return-data copy | [M5](COMMON_API.md#m5-find-a-return-word-or-decode-an-argument) |
 | [`SelectorMemory.lean`](../Blanc/Lift/SelectorMemory.lean) | Four-byte selectors packed into a memory word | [M2](COMMON_API.md#m2-read-a-window-across-a-memory-write) |

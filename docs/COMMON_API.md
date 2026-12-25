@@ -325,6 +325,9 @@ Distinguish storage and transient state. `ReadOnlySpine` characterizes a quiet s
 - [`Blanc/Lift/StaticReadTree.lean`](../Blanc/Lift/StaticReadTree.lean) carries storage and code from
   a frame that only reads to every call made below it: build a `ReadTree` for the first frame and
   use `ReadTree.tried_call` on a member of `everywhere (tried _)`.
+- [`Blanc/Lift/ReadOnlyHistory.lean`](../Blanc/Lift/ReadOnlyHistory.lean) carries code and storage
+  through a history for a set of accounts whose codes only read. Prove `OnlyRead` from the
+  certificates and use `history_only_read` at the end of a later block or at a call made in one.
 - [`Blanc/Lift/StaticStepStorage.lean`](../Blanc/Lift/StaticStepStorage.lean) proves that a coded account keeps its storage through static calls and stores by other recipients. Use `parentNext_static_storage` for a step, `storage_of_static_stretch_of_spared` for a spine segment, and `storage_of_static_stretch` when the segment contains no stores.
 - [`Blanc/Lift/StaticStepTransient.lean`](../Blanc/Lift/StaticStepTransient.lean)
 - [`Blanc/Uniswap/V4/Proof/SegmentQuietAccountingSpine.lean`](../Blanc/Uniswap/V4/Proof/SegmentQuietAccountingSpine.lean)

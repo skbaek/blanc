@@ -1510,6 +1510,7 @@ import Blanc.Lift.PrefixShuffle
 import Blanc.Lift.Quiet
 import Blanc.Lift.QuietCallStorage
 import Blanc.Lift.QuietFrameStorage
+import Blanc.Lift.ReadOnlyHistory
 import Blanc.Lift.ReturnDataStep
 import Blanc.Lift.ReturnDataWord
 import Blanc.Lift.SelectorMemory
@@ -2079,6 +2080,7 @@ import Blanc.Nitro.Osp.Consumer
 import Blanc.Nitro.Osp.Getters
 import Blanc.Nitro.Osp.Headline
 import Blanc.Nitro.Osp.Limits
+import Blanc.Nitro.Osp.Unchanging
 import Blanc.Nitro.Osp.Verifier
 import Blanc.Nitro.Wavm.Arithmetic
 import Blanc.Nitro.Wavm.Commitment
