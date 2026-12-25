@@ -227,6 +227,35 @@ theorem write (h : Heap m fp own fixed) (i : ι)
     cases List.mem_singleton.mp member
     exact fun _ => .inr (same.trans new.2.low)
 
+/-- A single `MSTORE` changes just the named field, leaving the other blocks in place. -/
+theorem store (h : Heap m fp own fixed) (i : ι) (k : Nat) (value : U256)
+    (inside : k < (own i).words.length) (rest : ∀ j, j ≠ i → own' j = own j)
+    (start : (own' i).start = (own i).start)
+    (words : (own' i).words = (own i).words.set k value) :
+    Heap (m.write ((own i).start.toNat + 32 * k) value.toBytes) fp own' fixed := by
+  have low := h.own_low i
+  have size := U256.length_toBytes value
+  refine h.write i ?_ (Nat.le_refl _) ?_ rest ?_ start
+    (by rw [words, List.length_set]) fun _ member => .inl member
+  · rw [Memory.wordAt_write_disjoint _ _ _ _ (.inr (by omega))]
+    exact h.free
+  · intro j _ _ out
+    unfold Cells.stop at out
+    rcases out with before | after
+    · exact Memory.byteAt_write_of_lt (by omega)
+    · exact Memory.byteAt_write_of_ge (by omega)
+  · intro n w at_
+    rw [start]
+    rw [words] at at_
+    by_cases same : k = n
+    · subst n
+      rw [List.getElem?_set_self inside] at at_
+      cases at_
+      exact Memory.wordAt_write_self _ _ _
+    · rw [List.getElem?_set_ne same] at at_
+      rw [Memory.wordAt_write_disjoint _ _ _ _ (by omega)]
+      exact h.word i n at_
+
 end Heap
 
 end Blanc.Lift
