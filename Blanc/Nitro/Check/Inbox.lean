@@ -123,7 +123,9 @@ theorem gives_message {setting : Setting} {inbox : Inbox} {index offset : Nat} {
   change Gives mode _ ((Reading.require (inbox.headerSize ≤ proof.rest.length) >>= fun _ =>
     Reading.compare (setting.messageAccumulator index proof.rest inbox)
       (setting.accumulator inbox index).toBytes >>= fun _ =>
-        pure (proof.rest.extract offset (offset + 32))) { proof with rest := [] })
+        (modify fun proof' : Proof => { proof' with
+          questions := questions inbox index proof.rest ++ proof'.questions } : Reading Unit) >>=
+        fun _ => pure (proof.rest.extract offset (offset + 32))) { proof with rest := [] })
   refine Gives.ask (fun mine => ?_) fun fits => ?_
   · rw [honest mine]
     exact long

@@ -25,10 +25,6 @@ theorem GlobalState.eq_of_bytes {a b : GlobalState} {strings : Bytes → Prop}
     (bigEndian_inj positionInMessage.isLt positionInMessage'.isLt position)
   rfl
 
-theorem grows_globalState {hash : Hash32} : Reading.Grows (Reading.globalState hash) :=
-  .bind .word fun _ => .bind .word fun _ => .bind .number fun _ => .bind .number fun _ =>
-    .bind .compare fun _ => .pure
-
 /-- The programs read the global state that has the hash. -/
 theorem yields_globalState {mode : Mode} {state : GlobalState} {hash : Hash32}
     (within : ¬ mode.honest → state.commitment.Within mode.strings)

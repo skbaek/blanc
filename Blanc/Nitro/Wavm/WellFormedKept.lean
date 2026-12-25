@@ -3,8 +3,10 @@ import Blanc.Nitro.Wavm.WellFormed
 /-!
 # A step keeps the sizes in a machine
 
-`Machine.fits_next` and `Setting.start_fits`: every machine that a program within the limits comes
-to is within them, if the modules that are added on the way are.
+`Machine.wellFormed_next` and `Machine.fits_next`: every machine that a program within the limits
+comes to is within them, if the modules that are added on the way are. The first is about the limits
+of WebAssembly alone, the second also about the numbers of 32 bits. They are proved together:
+`indices` says whether the numbers are asked about.
 -/
 
 namespace Blanc.Nitro
@@ -31,46 +33,57 @@ theorem Memory.WellFormed.write {memory after : Memory} (within : memory.WellFor
   rwa [length, max]
 
 /--
-A module within both limits.
+A module within the limits.
 -/
-structure Module.Fits (module : Module) : Prop extends module.WellFormed, module.IndicesFit
+structure Module.Fits (indices : Prop) (module : Module) : Prop extends module.WellFormed where
+  /-- The numbers. -/
+  numbers : indices → module.IndicesFit
+
+/-- A module stays within the limits if its memory is changed and stays so. -/
+theorem Module.Fits.withMemory {indices : Prop} {module : Module} (h : module.Fits indices)
+    {memory : Memory} (within : memory.WellFormed) : { module with memory }.Fits indices :=
+  ⟨{ h with memory := within }, fun asked => { h.numbers asked with }⟩
 
 /--
 The local variables of a thread's frames have numbers of 32 bits.
 -/
-def Thread.Fits (thread : Thread) : Prop :=
-  ∀ frame ∈ thread.frames, frame.locals.length < 2 ^ 32
+def Thread.Fits (indices : Prop) (thread : Thread) : Prop :=
+  ∀ frame ∈ thread.frames, indices → frame.locals.length < 2 ^ 32
 
 /--
-A running machine within both limits.
+A running machine within the limits.
 -/
-def Running.Fits (state : Running) : Prop :=
-  (state.modules.length ≤ 2 ^ 32 ∧ ∀ module ∈ state.modules, module.Fits) ∧
-    ∀ thread ∈ state.main :: state.cothreads, thread.Fits
+def Running.Fits (indices : Prop) (state : Running) : Prop :=
+  ((indices → state.modules.length ≤ 2 ^ 32) ∧ ∀ module ∈ state.modules, module.Fits indices) ∧
+    ∀ thread ∈ state.main :: state.cothreads, thread.Fits indices
 
-theorem Running.fits_iff {state : Running} :
-    state.Fits ↔ (Machine.running state).WellFormed ∧ (Machine.running state).IndicesFit :=
-  ⟨fun h => ⟨fun m hm => (h.1.2 m hm).toWellFormed,
-    ⟨h.1.1, fun m hm => (h.1.2 m hm).toIndicesFit⟩, h.2⟩,
-    fun h => ⟨⟨h.2.1.1, fun m hm => ⟨h.1 m hm, h.2.1.2 m hm⟩⟩, h.2.2⟩⟩
+theorem Running.fits_iff {indices : Prop} {state : Running} :
+    state.Fits indices ↔
+      (Machine.running state).WellFormed ∧ (indices → (Machine.running state).IndicesFit) :=
+  ⟨fun h => ⟨fun m hm => (h.1.2 m hm).toWellFormed, fun asked =>
+    ⟨⟨h.1.1 asked, fun m hm => (h.1.2 m hm).numbers asked⟩, fun t ht f hf => h.2 t ht f hf asked⟩⟩,
+    fun h => ⟨⟨fun asked => (h.2 asked).1.1, fun m hm => ⟨h.1 m hm, fun asked =>
+      (h.2 asked).1.2 m hm⟩⟩, fun t ht f hf asked => (h.2 asked).2 t ht f hf⟩⟩
 
 namespace Running.Fits
 
-variable {state : Running}
+variable {indices : Prop} {state : Running}
 
-theorem module_mem (h : state.Fits) {m : Module} (hm : m ∈ state.modules) : m.Fits := h.1.2 m hm
+theorem module_mem (h : state.Fits indices) {m : Module} (hm : m ∈ state.modules) :
+    m.Fits indices := h.1.2 m hm
 
-theorem main (h : state.Fits) : state.main.Fits := h.2 _ List.mem_cons_self
+theorem main (h : state.Fits indices) : state.main.Fits indices := h.2 _ List.mem_cons_self
 
-theorem cothread (h : state.Fits) {t : Thread} (ht : t ∈ state.cothreads) : t.Fits :=
+theorem cothread (h : state.Fits indices) {t : Thread} (ht : t ∈ state.cothreads) :
+    t.Fits indices :=
   h.2 _ (List.mem_cons_of_mem _ ht)
 
-theorem active (h : state.Fits) : state.active.Fits := by
+theorem active (h : state.Fits indices) : state.active.Fits indices := by
   unfold Running.active
   split
   · exact h.main
-  · have head : ∀ threads : List Thread, (∀ t ∈ threads, t.Fits) →
-        (threads.headD state.main).Fits := by
+  · have head : ∀ threads : List Thread, (∀ t ∈ threads, t.Fits indices) →
+        (threads.headD state.main).Fits indices := by
       rintro (_ | ⟨newest, others⟩) all
       · exact h.main
       · exact all newest List.mem_cons_self
@@ -84,36 +97,37 @@ namespace Execution
 From a machine within the limits, `action` leaves a machine within them, and what it gives satisfies
 `good`.
 -/
-def Keeps {α : Type} (action : Execution α) (good : α → Prop) : Prop :=
-  ∀ before, before.Fits → ∀ result after, action.run before = some (result, after) →
-    after.Fits ∧ ∀ x, result = .ok x → good x
+def Keeps (indices : Prop) {α : Type} (action : Execution α) (good : α → Prop) : Prop :=
+  ∀ before, before.Fits indices → ∀ result after, action.run before = some (result, after) →
+    after.Fits indices ∧ ∀ x, result = .ok x → good x
 
-variable {α β : Type} {good : α → Prop} {good' : β → Prop}
+variable {indices : Prop} {α β : Type} {good : α → Prop} {good' : β → Prop}
 
-theorem keeps_pure {x : α} (h : good x) : Keeps (pure x) good := by
+theorem keeps_pure {x : α} (h : good x) : Keeps indices (pure x) good := by
   rintro before within _ _ ⟨⟩
   exact ⟨within, by rintro _ ⟨⟩; exact h⟩
 
-theorem keeps_throw {e : Halt} : Keeps (throw e : Execution α) good := by
+theorem keeps_throw {e : Halt} : Keeps indices (throw e : Execution α) good := by
   rintro before within _ _ ⟨⟩
   exact ⟨within, by rintro _ ⟨⟩⟩
 
-theorem keeps_fail : Keeps (fail : Execution α) good := keeps_throw
+theorem keeps_fail : Keeps indices (fail : Execution α) good := keeps_throw
 
-theorem keeps_invalid : Keeps (invalid : Execution α) good := by
+theorem keeps_invalid : Keeps indices (invalid : Execution α) good := by
   rintro before within _ _ ⟨⟩
 
-theorem keeps_get : Keeps get Running.Fits := by
+theorem keeps_get : Keeps indices get (Running.Fits indices) := by
   rintro before within _ _ ⟨⟩
   exact ⟨within, by rintro _ ⟨⟩; exact within⟩
 
-theorem keeps_set {state : Running} (h : state.Fits) :
-    Keeps (set state : Execution Unit) fun _ => True := by
+theorem keeps_set {state : Running} (h : state.Fits indices) :
+    Keeps indices (set state : Execution Unit) fun _ => True := by
   rintro before - _ _ ⟨⟩
   exact ⟨h, fun _ _ => trivial⟩
 
-theorem keeps_bind {action : Execution α} {next : α → Execution β} (first : Keeps action good)
-    (rest : ∀ x, good x → Keeps (next x) good') : Keeps (action >>= next) good' := by
+theorem keeps_bind {action : Execution α} {next : α → Execution β}
+    (first : Keeps indices action good) (rest : ∀ x, good x → Keeps indices (next x) good') :
+    Keeps indices (action >>= next) good' := by
   intro before within result after ran
   change (action.run before >>= fun p => _) = _ at ran
   rcases hr : action.run before with _ | ⟨r, middle⟩ <;> rw [hr] at ran
@@ -125,28 +139,29 @@ theorem keeps_bind {action : Execution α} {next : α → Execution β} (first :
       cases ran
       exact ⟨kept, by rintro _ ⟨⟩⟩
 
-theorem Keeps.mono {action : Execution α} {weaker : α → Prop} (h : Keeps action good)
-    (le : ∀ x, good x → weaker x) : Keeps action weaker :=
+theorem Keeps.mono {action : Execution α} {weaker : α → Prop} (h : Keeps indices action good)
+    (le : ∀ x, good x → weaker x) : Keeps indices action weaker :=
   fun before within result after ran =>
     let ⟨kept, holds⟩ := h before within result after ran
     ⟨kept, fun x hx => le x (holds x hx)⟩
 
-theorem keeps_orFail {x : Option α} (h : ∀ y, x = some y → good y) : Keeps (orFail x) good := by
+theorem keeps_orFail {x : Option α} (h : ∀ y, x = some y → good y) :
+    Keeps indices (orFail x) good := by
   cases x with
   | none => exact keeps_fail
   | some y => exact keeps_pure (h y rfl)
 
 theorem keeps_orInvalid {x : Option α} (h : ∀ y, x = some y → good y) :
-    Keeps (orInvalid x) good := by
+    Keeps indices (orInvalid x) good := by
   cases x with
   | none => exact keeps_invalid
   | some y => exact keeps_pure (h y rfl)
 
-theorem keeps_thread : Keeps thread Thread.Fits :=
+theorem keeps_thread : Keeps indices thread (Thread.Fits indices) :=
   keeps_bind keeps_get fun _ within => keeps_pure within.active
 
-theorem keeps_setThread {changed : Thread} (h : changed.Fits) :
-    Keeps (setThread changed) fun _ => True := by
+theorem keeps_setThread {changed : Thread} (h : changed.Fits indices) :
+    Keeps indices (setThread changed) fun _ => True := by
   refine keeps_bind keeps_get fun state within => ?_
   split
   · refine keeps_set ⟨within.1, fun t ht => ?_⟩
@@ -160,16 +175,16 @@ theorem keeps_setThread {changed : Thread} (h : changed.Fits) :
       · exact h
       · exact within.cothread (List.mem_of_mem_tail ht)
 
-theorem keeps_push {value : Value} : Keeps (push value) fun _ => True :=
+theorem keeps_push {value : Value} : Keeps indices (push value) fun _ => True :=
   keeps_bind keeps_thread fun _ h => keeps_setThread h
 
-theorem keeps_pop : Keeps pop fun _ => True := by
+theorem keeps_pop : Keeps indices pop fun _ => True := by
   refine keeps_bind keeps_thread fun t h => ?_
   split
   · exact keeps_invalid
   · exact keeps_bind (keeps_setThread h) fun _ _ => keeps_pure trivial
 
-theorem keeps_popInteger {width : Width} : Keeps (popInteger width) fun _ => True := by
+theorem keeps_popInteger {width : Width} : Keeps indices (popInteger width) fun _ => True := by
   cases width <;>
   · refine keeps_bind keeps_pop fun v _ => ?_
     split
@@ -177,67 +192,72 @@ theorem keeps_popInteger {width : Width} : Keeps (popInteger width) fun _ => Tru
     · exact keeps_invalid
 
 theorem keeps_pushInteger {width : Width} {x : BitVec width.bits} :
-    Keeps (pushInteger width x) fun _ => True := by
+    Keeps indices (pushInteger width x) fun _ => True := by
   cases width <;> exact keeps_push
 
-theorem keeps_frame : Keeps frame fun f => f.locals.length < 2 ^ 32 :=
+theorem keeps_frame : Keeps indices frame fun f => indices → f.locals.length < 2 ^ 32 :=
   keeps_bind keeps_thread fun _ h => keeps_orInvalid fun f hf => h f (List.mem_of_mem_head? hf)
 
-theorem keeps_module : Keeps module Module.Fits :=
+theorem keeps_module : Keeps indices module (Module.Fits indices) :=
   keeps_bind keeps_get fun _ within =>
     keeps_orInvalid fun _ hm => within.module_mem (List.mem_of_getElem? hm)
 
-theorem keeps_setModule {changed : Module} (h : changed.Fits) :
-    Keeps (setModule changed) fun _ => True := by
+theorem keeps_setModule {changed : Module} (h : changed.Fits indices) :
+    Keeps indices (setModule changed) fun _ => True := by
   refine keeps_bind keeps_get fun s within => keeps_set ⟨⟨?_, fun m hm => ?_⟩, within.2⟩
-  · exact List.length_set.trans_le within.1.1
+  · exact fun asked => List.length_set.trans_le (within.1.1 asked)
   · rcases List.mem_or_eq_of_mem_set hm with hm | rfl
     · exact within.module_mem hm
     · exact h
 
-theorem keeps_goTo {pc : ProgramCounter} : Keeps (goTo pc) fun _ => True :=
+theorem keeps_goTo {pc : ProgramCounter} : Keeps indices (goTo pc) fun _ => True :=
   keeps_bind keeps_get fun _ within => keeps_set within
 
-theorem keeps_addIndex {a b : Index} : Keeps (addIndex a b) fun _ => True := by
+theorem keeps_addIndex {a b : Index} : Keeps indices (addIndex a b) fun _ => True := by
   unfold addIndex
   split
   · exact keeps_pure trivial
   · exact keeps_invalid
 
 theorem keeps_pushCall {caller internals : Index} :
-    Keeps (pushCall caller internals) fun _ => True :=
+    Keeps indices (pushCall caller internals) fun _ => True :=
   keeps_bind keeps_get fun _ _ => keeps_bind keeps_push fun _ _ => keeps_bind keeps_push fun _ _ =>
     keeps_push
 
 theorem keeps_callForCaller {number function : Index} :
-    Keeps (callForCaller number function) fun _ => True :=
+    Keeps indices (callForCaller number function) fun _ => True :=
   keeps_bind keeps_frame fun _ _ => keeps_bind keeps_pushCall fun _ _ => keeps_goTo
 
 theorem keeps_deliver {address : Nat} {piece : Bytes} :
-    Keeps (deliver address piece) fun _ => True := by
+    Keeps indices (deliver address piece) fun _ => True := by
   refine keeps_bind keeps_module fun m hm => ?_
   refine keeps_bind (keeps_orFail (good := Memory.WellFormed) fun _ h => hm.memory.write h)
     fun _ h => ?_
-  exact keeps_bind (keeps_setModule { hm with memory := h }) fun _ _ => keeps_push
+  exact keeps_bind (keeps_setModule (hm.withMemory h)) fun _ _ => keeps_push
 
 end Execution
+
+/--
+The modules that a supply adds are within the limits.
+-/
+def Supply.Fits (indices : Prop) : Supply → Prop
+  | .module linked => linked.Fits indices
+  | _ => True
+
+theorem Supply.fits_of {indices : Prop} : {supply : Supply} →
+    (∀ m, supply = .module m → m.Fits indices) → supply.Fits indices
+  | .module m, h => h m rfl
+  | .nothing, _ | .preimage _, _ | .message .., _ => trivial
 
 open Execution
 
 /--
-The modules that a supply adds are within both limits.
--/
-def Supply.Fits : Supply → Prop
-  | .module linked => linked.Fits
-  | _ => True
-
-/--
 An instruction from a program within the limits keeps the machine within them.
 -/
-theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supply.Fits)
-    {instruction : Instruction}
-    (locals : ∀ types, instruction = .init_frame types → types.length < 2 ^ 32) :
-    Keeps (instruction.execute setting supply) fun _ => True := by
+theorem Instruction.keeps {indices : Prop} {setting : Setting} {supply : Supply}
+    (supplied : supply.Fits indices) {instruction : Instruction}
+    (locals : indices → ∀ types, instruction = .init_frame types → types.length < 2 ^ 32) :
+    Keeps indices (instruction.execute setting supply) fun _ => True := by
   cases instruction with
   | unreachable => exact keeps_fail
   | nop => exact keeps_pure trivial
@@ -279,12 +299,13 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
     split
     · exact keeps_invalid
     · rename_i innermost outer frames
-      have rest : Keeps (setThread { t with frames :=
+      have rest : Keeps indices (setThread { t with frames :=
           { innermost with locals := innermost.locals.set index.toNat value } :: outer })
           fun _ => True := by
         refine keeps_setThread fun f hf => ?_
         rcases List.mem_cons.mp hf with rfl | hf
-        · exact List.length_set.trans_lt (h innermost (frames ▸ List.mem_cons_self))
+        · exact fun asked =>
+            List.length_set.trans_lt (h innermost (frames ▸ List.mem_cons_self) asked)
         · exact h f (frames ▸ List.mem_cons_of_mem _ hf)
       split
       · exact keeps_bind (good := fun _ => True) keeps_invalid fun _ _ => rest
@@ -294,9 +315,11 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
       keeps_bind (keeps_orInvalid (good := fun _ => True) fun _ _ => trivial) fun _ _ => keeps_push
   | global_set index =>
     refine keeps_bind keeps_pop fun value _ => keeps_bind keeps_module fun m h => ?_
-    have rest : Keeps (setModule { m with globals := m.globals.set index.toNat value })
+    have rest : Keeps indices (setModule { m with globals := m.globals.set index.toNat value })
         fun _ => True :=
-      keeps_setModule { h with globalCount := List.length_set.trans_lt h.globalCount }
+      keeps_setModule { h with numbers := fun asked =>
+        { h.numbers asked with
+          globalCount := List.length_set.trans_lt (h.numbers asked).globalCount } }
     split
     · exact keeps_bind (good := fun _ => True) keeps_invalid fun _ _ => rest
     · exact rest
@@ -308,14 +331,14 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
       keeps_bind (keeps_orInvalid (good := fun _ => True) fun _ _ => trivial) fun _ _ =>
       keeps_bind keeps_popInteger fun _ _ => keeps_bind keeps_module fun _ h =>
       keeps_bind (keeps_orFail (good := Memory.WellFormed) fun _ hw => h.memory.write hw)
-        fun _ hm => keeps_setModule { h with memory := hm }
+        fun _ hm => keeps_setModule (h.withMemory hm)
   | memory_size => exact keeps_bind keeps_module fun _ _ => keeps_push
   | memory_grow =>
     refine keeps_bind keeps_popInteger fun added _ => keeps_bind keeps_module fun m h => ?_
     dsimp only
     split
     · rename_i fits
-      refine keeps_bind (keeps_setModule { h with memory := ?_ }) fun _ _ => keeps_push
+      refine keeps_bind (keeps_setModule (h.withMemory ?_)) fun _ _ => keeps_push
       obtain ⟨⟨k, hk⟩, pages, max⟩ := h.memory
       have length : (m.memory.content ++
           List.replicate (BitVec.toNat added * pageSize) 0).length =
@@ -351,7 +374,7 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
       keeps_bind keeps_pop fun _ _ => keeps_bind keeps_thread fun t h => ?_
     refine keeps_setThread fun f hf => ?_
     rcases List.mem_cons.mp hf with rfl | hf
-    · exact List.length_map (f := ValueType.initial) ▸ locals types rfl
+    · exact fun asked => List.length_map (f := ValueType.initial) ▸ locals asked types rfl
     · exact h f hf
   | jump target => exact keeps_bind keeps_get fun _ _ => keeps_goTo
   | jump_if target =>
@@ -387,7 +410,7 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
   | get_global_state_bytes32 =>
     refine keeps_bind keeps_popInteger fun address _ => keeps_bind keeps_popInteger fun _ _ =>
       keeps_bind keeps_get fun _ _ => ?_
-    have rest : ∀ value : Hash32, Keeps (do
+    have rest : ∀ value : Hash32, Keeps indices (do
         let current ← module
         let _ ← orFail (current.memory.readWord address.toNat)
         let memory ← orFail (current.memory.write address.toNat value.toBytes)
@@ -395,7 +418,7 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
       keeps_bind keeps_module fun _ h =>
         keeps_bind (keeps_orFail (good := fun _ => True) fun _ _ => trivial) fun _ _ =>
         keeps_bind (keeps_orFail (good := Memory.WellFormed) fun _ hw => h.memory.write hw)
-          fun _ hm => keeps_setModule { h with memory := hm }
+          fun _ hm => keeps_setModule (h.withMemory hm)
     dsimp only
     split
     · exact keeps_bind (keeps_pure (good := fun _ => True) trivial) fun _ _ => rest _
@@ -427,8 +450,9 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
   | read_preimage kind =>
     refine keeps_bind keeps_popInteger fun offset _ =>
       keeps_bind keeps_popInteger fun address _ => ?_
-    have hash : ∀ {next : Bytes → Execution Unit}, (∀ x, Keeps (next x) fun _ => True) →
-        Keeps (do next (← orFail ((← module).memory.readWord address.toNat))) fun _ => True :=
+    have hash : ∀ {next : Bytes → Execution Unit}, (∀ x, Keeps indices (next x) fun _ => True) →
+        Keeps indices (do next (← orFail ((← module).memory.readWord address.toNat)))
+          fun _ => True :=
       fun h => keeps_bind keeps_module fun _ _ =>
         keeps_bind (keeps_orFail (good := fun _ => True) fun _ _ => trivial) fun x _ => h x
     split
@@ -452,14 +476,15 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
   | halt_and_set_finished => exact keeps_throw
   | unlink_module =>
     exact keeps_bind keeps_get fun s within => keeps_set
-      ⟨⟨(List.length_dropLast ▸ Nat.sub_le _ _ : s.modules.dropLast.length ≤ _).trans within.1.1,
+      ⟨⟨fun asked => (List.length_dropLast ▸ Nat.sub_le _ _ :
+          s.modules.dropLast.length ≤ _).trans (within.1.1 asked),
         fun m hm => within.module_mem (List.mem_of_mem_dropLast hm)⟩, within.2⟩
   | link_module =>
     refine keeps_bind keeps_popInteger fun _ _ => keeps_bind keeps_module fun _ _ =>
       keeps_bind (keeps_orFail (good := fun _ => True) fun _ _ => trivial) fun hash _ => ?_
     split
     · rename_i linked
-      have rest : Keeps (do
+      have rest : Keeps indices (do
           let state ← get
           let count := state.modules.length
           if 2 ^ 32 ≤ count then invalid
@@ -471,7 +496,8 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
         · exact keeps_bind (good := fun _ => False) keeps_invalid fun _ h => h.elim
         · rename_i room
           refine keeps_bind (keeps_set ⟨⟨?_, fun m hm => ?_⟩, within.2⟩) fun _ _ => keeps_push
-          · rw [List.length_append, List.length_singleton]
+          · intro
+            rw [List.length_append, List.length_singleton]
             omega
           · rcases List.mem_append.mp hm with hm | hm
             · exact within.module_mem hm
@@ -482,7 +508,7 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
     · exact keeps_invalid
   | new_cothread =>
     refine keeps_bind keeps_get fun s within => ?_
-    have rest : Keeps (set { s with cothreads := ⟨[], []⟩ :: s.cothreads } : Execution Unit)
+    have rest : Keeps indices (set { s with cothreads := ⟨[], []⟩ :: s.cothreads } : Execution Unit)
         fun _ => True := by
       refine keeps_set ⟨within.1, fun t ht => ?_⟩
       rcases List.mem_cons.mp ht with rfl | ht
@@ -513,8 +539,9 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
   | read_inbox_message inbox =>
     refine keeps_bind keeps_popInteger fun offset _ => keeps_bind keeps_popInteger fun address _ =>
       keeps_bind keeps_popInteger fun index _ => ?_
-    have hash : ∀ {next : Execution Unit}, Keeps next (fun _ => True) →
-        Keeps (do let _ ← orFail ((← module).memory.readWord address.toNat); next) fun _ => True :=
+    have hash : ∀ {next : Execution Unit}, Keeps indices next (fun _ => True) →
+        Keeps indices (do let _ ← orFail ((← module).memory.readWord address.toNat); next)
+          fun _ => True :=
       fun h => keeps_bind keeps_module fun _ _ =>
         keeps_bind (keeps_orFail (good := fun _ => True) fun _ _ => trivial) fun _ _ => h
     split
@@ -538,21 +565,18 @@ theorem Instruction.keeps {setting : Setting} {supply : Supply} (supplied : supp
 The machine that starts a program within the limits is within them.
 -/
 theorem Setting.start_fits {setting : Setting} (count : setting.program.length ≤ 2 ^ 32)
-    (modules : ∀ m ∈ setting.program, m.Fits) (globalState : GlobalState) :
+    (modules : ∀ m ∈ setting.program, m.WellFormed ∧ m.IndicesFit) (globalState : GlobalState) :
     (setting.start globalState).WellFormed ∧ (setting.start globalState).IndicesFit := by
-  refine Running.fits_iff.mp ⟨⟨count, modules⟩, fun t ht f hf => ?_⟩
+  refine ⟨fun m hm => (modules m hm).1, ⟨count, fun m hm => (modules m hm).2⟩, fun t ht f hf => ?_⟩
   cases List.mem_singleton.mp ht
   cases hf
 
-/--
-A step leaves a machine within the limits, if a module that it adds is within them, and if so are
-the modules that a program starts with.
--/
-theorem Machine.fits_next {setting : Setting} {step : Nat} {supply : Supply}
-    {machine after : Machine} (fits : machine.WellFormed ∧ machine.IndicesFit)
-    (count : setting.program.length ≤ 2 ^ 32) (modules : ∀ m ∈ setting.program, m.Fits)
-    (supplied : supply.Fits) (rule : machine.next setting step supply = some after) :
-    after.WellFormed ∧ after.IndicesFit := by
+private theorem next_fits {indices : Prop} {setting : Setting} {step : Nat} {supply : Supply}
+    {machine after : Machine} (fits : machine.WellFormed ∧ (indices → machine.IndicesFit))
+    (start : ∀ globalState, (setting.start globalState).WellFormed ∧
+      (indices → (setting.start globalState).IndicesFit))
+    (supplied : supply.Fits indices) (rule : machine.next setting step supply = some after) :
+    after.WellFormed ∧ (indices → after.IndicesFit) := by
   unfold Machine.next at rule
   split at rule
   · cases rule
@@ -560,25 +584,24 @@ theorem Machine.fits_next {setting : Setting} {step : Nat} {supply : Supply}
   | finished globalState =>
     dsimp only at rule
     split at rule <;> cases rule
-    · exact Setting.start_fits count modules _
-    · exact ⟨trivial, trivial⟩
+    · exact start _
+    · exact ⟨trivial, fun _ => trivial⟩
   | errored globalState =>
     cases rule
-    exact ⟨trivial, trivial⟩
+    exact ⟨trivial, fun _ => trivial⟩
   | running state =>
     have fits := Running.fits_iff.mpr fits
-    dsimp only at rule
+    obtain ⟨-, -, rule⟩ := Option.bind_eq_some_iff.mp rule
     split at rule
     · cases rule
-      exact ⟨trivial, trivial⟩
+      exact ⟨trivial, fun _ => trivial⟩
     · unfold Running.next at rule
-      obtain ⟨-, -, rule⟩ := Option.bind_eq_some_iff.mp rule
       obtain ⟨instruction, next, rule⟩ := Option.bind_eq_some_iff.mp rule
-      have locals : ∀ types, instruction = .init_frame types → types.length < 2 ^ 32 := by
-        rintro types rfl
+      have locals : indices → ∀ types, instruction = .init_frame types → types.length < 2 ^ 32 := by
+        rintro asked types rfl
         obtain ⟨m, hm, next⟩ := Option.bind_eq_some_iff.mp next
         obtain ⟨code, hc, next⟩ := Option.bind_eq_some_iff.mp next
-        exact (fits.module_mem (List.mem_of_getElem? hm)).localCount code
+        exact ((fits.module_mem (List.mem_of_getElem? hm)).numbers asked).localCount code
           (List.mem_of_getElem? hc) types (List.mem_of_getElem? next)
       have keeps := fun pc => keeps_bind (good := fun _ => True)
         (keeps_bind (keeps_addIndex (a := pc) (b := 1)) fun x _ =>
@@ -590,11 +613,40 @@ theorem Machine.fits_next {setting : Setting} {step : Nat} {supply : Supply}
       · cases rule
         unfold Running.afterFailure
         split
-        · exact ⟨trivial, trivial⟩
+        · exact ⟨trivial, fun _ => trivial⟩
         · exact Running.fits_iff.mp kept
       · cases rule
-        exact ⟨trivial, trivial⟩
+        exact ⟨trivial, fun _ => trivial⟩
       · cases rule
         exact Running.fits_iff.mp kept
+
+/--
+A step leaves the modules of a machine within the limits of WebAssembly, if a module that it links
+is within them, and if so are the modules that a program starts with.
+-/
+theorem Machine.wellFormed_next {setting : Setting} {step : Nat} {supply : Supply}
+    {machine after : Machine} (wellFormed : machine.WellFormed)
+    (program : ∀ m ∈ setting.program, m.WellFormed)
+    (linked : ∀ m, supply = .module m → m.WellFormed)
+    (rule : machine.next setting step supply = some after) : after.WellFormed :=
+  (next_fits (indices := False) ⟨wellFormed, False.elim⟩ (fun _ => ⟨program, False.elim⟩)
+    (Supply.fits_of fun m eq => ⟨linked m eq, False.elim⟩) rule).1
+
+/--
+A step leaves a machine within both limits, if a module that it links is within them, and if so are
+the modules that a program starts with.
+-/
+theorem Machine.fits_next {setting : Setting} {step : Nat} {supply : Supply}
+    {machine after : Machine} (sizes : machine.WellFormed ∧ machine.IndicesFit)
+    (count : setting.program.length ≤ 2 ^ 32)
+    (program : ∀ m ∈ setting.program, m.WellFormed ∧ m.IndicesFit)
+    (linked : ∀ m, supply = .module m → m.WellFormed ∧ m.IndicesFit)
+    (rule : machine.next setting step supply = some after) :
+    after.WellFormed ∧ after.IndicesFit := by
+  have start := Setting.start_fits count program
+  obtain ⟨wellFormed, indices⟩ := next_fits (indices := True) ⟨sizes.1, fun _ => sizes.2⟩
+    (fun globalState => ⟨(start globalState).1, fun _ => (start globalState).2⟩)
+    (Supply.fits_of fun m eq => ⟨(linked m eq).1, fun _ => (linked m eq).2⟩) rule
+  exact ⟨wellFormed, indices trivial⟩
 
 end Blanc.Nitro

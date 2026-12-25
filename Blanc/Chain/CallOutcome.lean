@@ -81,6 +81,8 @@ structure IsPlain (call : Frame) : Prop where
   kind : call.message.kind = .call
   /-- The code is that of the account whose storage it uses. -/
   target : call.message.codeAddress = some call.message.context.recipient
+  /-- The account is not a precompile. A call to one never runs the code of the account. -/
+  ordinary : ¬ call.message.context.block.rules.isPrecompile call.message.context.recipient
   /-- This is the code that runs. -/
   code : call.message.context.code =
     codeAt call.checkpoint.world call.message.context.recipient
