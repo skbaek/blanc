@@ -8,7 +8,8 @@ import Blanc.Lift.CallBoundary
 
 A forward walk (`Blanc/Lift/GasWalk.lean`) asks at every step for the gas of that step, so it says
 what a frame does when it has enough. What a frame returned *if* it finished needs no such figure:
-a step that cannot pay halts the frame, and a halted frame did not finish. Here the two are one walk.
+a step that cannot pay halts the frame, and a halted frame did not finish. Here the two are one
+walk.
 
 * `Fails r`: the run from `r` does not finish (it halts, reverts or is a fault).
 * `Lose P T G`: with less gas than `T`, a failed run is an allowed end of the walk.
@@ -211,7 +212,8 @@ theorem dead_push {bs : Bytes} {hb : bs.length ≤ 32} (hne : bs ≠ [])
     (hdec : NextOp.At r.context.code r.pc (.push bs hb))
     (hg : r.state.machine.gasLeft < 3) : Fails r :=
   Fails.of_halted ((step_of_next hdec).trans (congrArg _
-    (SymbolicPush.step_outOfGas r bs hb (by simp only [SymbolicPush.cost, hne, ↓reduceIte]; exact hg)
+    (SymbolicPush.step_outOfGas r bs hb
+      (by simp only [SymbolicPush.cost, hne, ↓reduceIte]; exact hg)
       (.inl hne))))
 
 /-- The price of a jump instruction. -/
@@ -237,17 +239,22 @@ theorem dead_jump {j : JumpOp} {k : Nat} (hdec : r.context.code.getOp r.pc = som
     dsimp only at hg hx
     cases j
     · replace hg := Nat.not_le.mpr (show gl < 8 from hg)
-      rcases stk with _ | ⟨a, t⟩ <;> simp only [hg, JumpOp.stepCore, bind, Except.bind, Frame.State.chargeGas, Frame.State.liftMachine,
+      rcases stk with _ | ⟨a, t⟩ <;>
+        simp only [hg, JumpOp.stepCore, bind, Except.bind, Frame.State.chargeGas,
+          Frame.State.liftMachine,
         Machine.chargeGas, safeSub, Frame.State.pop, Frame.State.liftMachineValue, Machine.pop,
         Frame.State.withMachine, Gas.mid,
         ↓reduceIte] at hx <;> cases hx
     · replace hg := Nat.not_le.mpr (show gl < 10 from hg)
-      rcases stk with _ | ⟨a, _ | ⟨b, t⟩⟩ <;> simp only [hg, JumpOp.stepCore, bind, Except.bind, Frame.State.chargeGas, Frame.State.liftMachine,
+      rcases stk with _ | ⟨a, _ | ⟨b, t⟩⟩ <;>
+        simp only [hg, JumpOp.stepCore, bind, Except.bind, Frame.State.chargeGas,
+          Frame.State.liftMachine,
         Machine.chargeGas, safeSub, Frame.State.pop, Frame.State.liftMachineValue, Machine.pop,
         Frame.State.withMachine, Gas.high,
         ↓reduceIte] at hx <;> cases hx
     · replace hg := Nat.not_le.mpr (show gl < 1 from hg)
-      simp only [hg, JumpOp.stepCore, bind, Except.bind, Frame.State.chargeGas, Frame.State.liftMachine,
+      simp only [hg, JumpOp.stepCore, bind, Except.bind, Frame.State.chargeGas,
+        Frame.State.liftMachine,
         Machine.chargeGas, safeSub, Gas.jumpdest, ↓reduceIte] at hx
       cases hx
 
@@ -368,7 +375,8 @@ theorem dead_delegatecall (hdec : NextOp.At r.context.code r.pc (.message .deleg
       (ctx.block.rules.gas.accessCost callee.toAddress sub.accessedAddresses)).1 + ext ≤ gl := by
     intro ext
     simp only [MessageCall.gasCostAndChildGas,
-      show gl < ctx.block.rules.gas.accessCost callee.toAddress sub.accessedAddresses + ext by omega,
+      show gl <
+        ctx.block.rules.gas.accessCost callee.toAddress sub.accessedAddresses + ext by omega,
       ↓reduceIte]
     omega
   refine Fails.of_halted (e := ?e) (s := ?s) ((step_of_next hdec).trans ?h)
@@ -403,7 +411,8 @@ theorem fails_delegatecall_depth (hdec : NextOp.At r.context.code r.pc (.message
           Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress⟩ :=
     fun m => accessDelegation_of_none _ _ _ hnd
   have key : ∃ x, MessageOp.step ctx ⟨⟨gas :: callee :: inI :: inS :: outI :: outS :: rest, mem, gl,
-      sg, rd⟩, w, sub, tr⟩ .delegatecall = .done x ∧ ∀ s, x = .ok s → s.machine.stack = 0 :: rest := by
+      sg, rd⟩, w, sub, tr⟩ .delegatecall = .done x ∧
+        ∀ s, x = .ok s → s.machine.stack = 0 :: rest := by
     simp only [MessageOp.step, hsg, hacc, Frame.State.pop, Frame.State.popToAddress,
       Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
       Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, hd,
@@ -567,7 +576,8 @@ theorem Sh.delegate_finished {pc : Nat} {s : Frame.State} {gas callee inI inS ou
       | error f => cases hv
       | ok x =>
         obtain ⟨o, rfl, world⟩ := settled_success kind hv
-        obtain ⟨resumed', same, shape, reply⟩ := resumeCallSuccessNoCopy (ctx := ctx) (child := child)
+        obtain ⟨resumed', same, shape, reply⟩ :=
+          resumeCallSuccessNoCopy (ctx := ctx) (child := child)
           (W := w') (offset := outI.toNat) (returnedGas := gl) (output := out) (meter := sg)
           (sub := sub) (trail := tr) hf stack room
         change resumeCaller _ child ⟨.call outI.toNat 0, false⟩ (settle child (.finished out o)) = _

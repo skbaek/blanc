@@ -76,7 +76,8 @@ theorem failed {S : List U256} (hc : ctx.code = code) (room : S.length + 6 < 102
   refine Fails.of_reach ?_
   refine h.pay (pc := 0x353) L (k := 2) (by decide)
     (die_word hc .returndatasize rfl (fun _ => rfl)
-      (nextAt_trie (by decide +kernel))) fun hg => h.returndatasize hc (nextAt_trie (by decide +kernel)) hg
+      (nextAt_trie (by decide +kernel))) fun hg => h.returndatasize hc
+        (nextAt_trie (by decide +kernel)) hg
         (by simp only [List.length_cons]; omega) 2 rfl fun _ h r1 => ?_
   refine h.pay (pc := 0x354) L (k := 3) (by decide) (die_push hc (bs := [0]) (hb := by decide)
     (by decide) (nextAt_trie (by decide +kernel))) fun hg => h.pushR hc [0]
@@ -127,7 +128,8 @@ theorem forwards {S : List U256} {s : Frame.State} {m : Memory} {G : Nat} {out :
   have size := h
   refine h.pay (pc := 0x353) L (k := 2) (by decide)
     (die_word hc .returndatasize rfl (fun _ => rfl)
-      (nextAt_trie (by decide +kernel))) fun hg => h.returndatasize hc (nextAt_trie (by decide +kernel)) hg
+      (nextAt_trie (by decide +kernel))) fun hg => h.returndatasize hc
+        (nextAt_trie (by decide +kernel)) hg
         (by simp only [List.length_cons]; omega) 2 rfl fun _ h r1 => ?_
   rw [reply, len] at h
   refine h.pay (pc := 0x354) L (k := 3) (by decide) (die_push hc (bs := [0]) (hb := by decide)
@@ -171,7 +173,8 @@ theorem forwards {S : List U256} {s : Frame.State} {m : Memory} {G : Nat} {out :
       h.jumpi_fallR hc (jumpAt_trie (by decide +kernel)) hg 36 rfl fun _ h r8 => ?_
   refine h.pay (pc := 0x35f) L (k := 2) (by decide)
     (die_word hc .returndatasize rfl (fun _ => rfl)
-      (nextAt_trie (by decide +kernel))) fun hg => h.returndatasize hc (nextAt_trie (by decide +kernel)) hg
+      (nextAt_trie (by decide +kernel))) fun hg => h.returndatasize hc
+        (nextAt_trie (by decide +kernel)) hg
         (by simp only [List.length_cons]; omega) 38 rfl fun _ h _ => ?_
   rw [r8, r7, r6, r5, r4, copy, len] at h
   refine h.pay (pc := 0x360) L (k := 3) (by decide) (die_push hc (bs := [0]) (hb := by decide)

@@ -105,7 +105,8 @@ theorem readAdmin {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     (hf : WalkRules ctx.block.fork) (L : Lose P 4678 G)
     (h : Sh W s [0x5b, (getterSelector i)] mem0 G 187)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4678 G' →
-      Sh W s' [ctx.caller.toU256, (admin W ctx.recipient).toU256, 0x106, 0x5b, (getterSelector i)] mem0 G' 2398 →
+      Sh W s' [ctx.caller.toU256, (admin W ctx.recipient).toU256, 0x106, 0x5b, (getterSelector i)]
+        mem0 G' 2398 →
         Reach ⟨0x2b7, ctx, s'⟩ P) :
     Reach ⟨0xfe, ctx, s⟩ P := by
   pay_dest 0xfe 188
@@ -156,7 +157,8 @@ theorem readImplementation {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.cod
     (hf : WalkRules ctx.block.fork) (L : Lose P 4678 G)
     (h : Sh W s [0, 0x106, 0x5b, (getterSelector i)] mem0 G 2401)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4678 G' →
-      Sh W s' [(implementation W ctx.recipient).toU256, 0, 0x111, 0x116, 0x5b, (getterSelector i)] mem0 G' 4615 →
+      Sh W s' [(implementation W ctx.recipient).toU256, 0, 0x111, 0x116, 0x5b, (getterSelector i)]
+        mem0 G' 4615 →
         Reach ⟨0x1fb, ctx, s'⟩ P) :
     Reach ⟨0x2b8, ctx, s⟩ P := by
   pay_un 0x2b8 .iszero 1 (by decide +kernel) 2404
@@ -201,8 +203,11 @@ theorem readImplementation {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.cod
 theorem toCall {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     (size : ctx.calldata.length = 36)
     (L : Lose P 4678 G)
-    (h : Sh W s [(implementation W ctx.recipient).toU256, 0, 0x111, 0x116, 0x5b, (getterSelector i)] mem0 G 4615)
-    (k : ∀ s', Sh W s' [(G - 4678).toU256, (implementation W ctx.recipient).toU256, 0, 0x24, 0, 0, (implementation W ctx.recipient).toU256, 0x116, 0x5b, (getterSelector i)] (request ctx) G 4678 → Reach ⟨0x352, ctx, s'⟩ P) :
+    (h : Sh W s [(implementation W ctx.recipient).toU256, 0, 0x111, 0x116, 0x5b, (getterSelector i)]
+        mem0 G 4615)
+    (k : ∀ s', Sh W s' [(G - 4678).toU256, (implementation W ctx.recipient).toU256, 0, 0x24, 0, 0,
+        (implementation W ctx.recipient).toU256, 0x116, 0x5b, (getterSelector i)]
+        (request ctx) G 4678 → Reach ⟨0x352, ctx, s'⟩ P) :
     Reach ⟨0x1fb, ctx, s⟩ P := by
   pay_dest 0x1fb 4616
   pay_swap 0x1fc 0 [0, (implementation W ctx.recipient).toU256, 0x111, 0x116, 0x5b,

@@ -101,8 +101,9 @@ private theorem recordCount_kept (kept : ReadsKept before after) (account : Addr
 
 private theorem codeAt_kept (kept : ReadsKept before after) {account : Address} {code : ByteArray}
     (here : codeAt before account = code) (size : code.size ≠ 0) : codeAt after account = code :=
-  (kept.code account (by rw [show (before.state.get account).code = code from here]; exact size)).trans
-    here
+  (kept.code account (by
+    rw [show (before.state.get account).code = code from here]
+    exact size)).trans here
 
 theorem Bridge.InPlace.kept (place : Bridge.InPlace before) (kept : ReadsKept before after) :
     Bridge.InPlace after where
@@ -136,16 +137,21 @@ private theorem question_selector (inbox : Inbox) (word : U256) :
       (0xe0 : U256).toNat = getterSelector inbox := by
   have key : ∀ (bytes : Bytes) (selector : U256), bytes.length = 4 →
       (Bytes.toU256 bytes).toNat < 2 ^ 32 → (Bytes.toU256 bytes).toNat.toU256 = selector →
-      Bytes.toU256 ((bytes ++ word.toBytes).sliceD 0 32 0) >>> 0xe0 = selector := by
+      Bytes.toU256 ((bytes ++ word.toBytes).sliceD 0 32 0) >>> (0xe0 : Nat) =
+        selector := by
     rintro bytes _ length small rfl
     refine calldataSelectorWord_shr ?_ small
     rw [calldataSelector, List.append_assoc, List.take_append_of_le_length (by omega),
       List.take_of_length_le (by omega)]
   rw [callData, selector_bytes, show (0xe0 : U256).toNat = 0xe0 by decide +kernel,
     show (0 : U256).toNat = 0 by decide +kernel]
-  cases inbox
-  · exact key [0xd5, 0x71, 0x9d, 0xc2] _ rfl (by decide +kernel) (by decide +kernel)
-  · exact key [0x16, 0xbf, 0x55, 0x79] _ rfl (by decide +kernel) (by decide +kernel)
+  have delayed := key [0xd5, 0x71, 0x9d, 0xc2] 0xd5719dc2 rfl (by decide +kernel)
+    (by decide +kernel)
+  have sequencer := key [0x16, 0xbf, 0x55, 0x79] 0x16bf5579 rfl (by decide +kernel)
+    (by decide +kernel)
+  cases inbox <;> dsimp only [getterSelector]
+  · exact sequencer
+  · exact delayed
 
 private theorem question_argument (inbox : Inbox) (word : U256) :
     Bytes.toU256 ((callData inbox.getter word.toBytes).sliceD (U256.toNat 4) 32 0) = word := by
@@ -245,7 +251,8 @@ theorem Bridge.reply_is_record (hs : step r = .ok (.spawn f p pc))
     {output : Bytes} (reply : replyBytes? result = some output) :
     index.toNat < bridgeCount world address inbox ∧
       output = (bridgeRecord world address inbox index.toNat).toBytes := by
-  obtain ⟨rules', code, ordinary⟩ := question_starts hs rules (place.kept here) kind target recipient
+  obtain ⟨rules', code, ordinary⟩ :=
+    question_starts hs rules (place.kept here) kind target recipient
   rcases ran with done | ⟨cr, entered, there, rfl⟩
   · obtain ⟨⟨fault, rfl⟩, _⟩ := enter_done_fails target ordinary done
     cases reply
@@ -290,7 +297,8 @@ theorem Bridge.replies (hs : step r = .ok (.spawn f p pc))
     (inside : index.toNat < bridgeCount world address inbox) :
     ReturnsWithin 11952 f.message result
       (bridgeRecord world address inbox index.toNat).toBytes := by
-  obtain ⟨rules', code, ordinary⟩ := question_starts hs rules (place.kept here) kind target recipient
+  obtain ⟨rules', code, ordinary⟩ :=
+    question_starts hs rules (place.kept here) kind target recipient
   rcases ran with done | ⟨cr, entered, there, rfl⟩
   · exact ((enter_done_fails target ordinary done).2 value).elim
   obtain ⟨start, shape⟩ := start_shape entered

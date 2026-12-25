@@ -53,7 +53,8 @@ theorem mem2_pointer (i : Inbox) (w : U256) :
 /-- The dispatcher finds `delayedInboxAccs`. -/
 theorem delayedDispatch {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     (hf : WalkRules ctx.block.fork) (size : ctx.calldata.length = 36)
-    (sel : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0) 32 0) >>> (0xe0 : U256).toNat = 0xd5719dc2)
+    (sel : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0) 32 0) >>> (0xe0 : U256).toNat =
+      0xd5719dc2)
     (L : Lose P 4633 G)
     (h : Sh W s [] Memory.empty G 0)
     (k : ∀ s', Sh W s' [0xd5719dc2] mem0 G 141 → Reach ⟨0x418, ctx, s'⟩ P) :
@@ -148,7 +149,8 @@ theorem delayedCount {x : U256} {s : Frame.State} {G : Nat} (hc : ctx.code = cod
 /-- The dispatcher finds `sequencerInboxAccs`. -/
 theorem sequencerDispatch {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     (hf : WalkRules ctx.block.fork) (size : ctx.calldata.length = 36)
-    (sel : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0) 32 0) >>> (0xe0 : U256).toNat = 0x16bf5579)
+    (sel : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0) 32 0) >>> (0xe0 : U256).toNat =
+      0x16bf5579)
     (L : Lose P 4633 G)
     (h : Sh W s [] Memory.empty G 0)
     (k : ∀ s', Sh W s' [0x16bf5579] mem0 G 165 → Reach ⟨0x1a9, ctx, s'⟩ P) :
@@ -203,7 +205,8 @@ theorem sequencerCount {x : U256} {s : Frame.State} {G : Nat} (hc : ctx.code = c
     (value : ctx.value = 0) (L : Lose P 4633 G)
     (h : Sh W s [0x16bf5579] mem0 G 165)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4633 G' →
-      Sh W s' [x, (recordCount W ctx.recipient .sequencer), x, 7, x, 0x195, 0x16bf5579] mem0 G' 2393 →
+      Sh W s' [x, (recordCount W ctx.recipient .sequencer), x, 7, x, 0x195, 0x16bf5579] mem0
+        G' 2393 →
         Reach ⟨0x4b3, ctx, s'⟩ P) :
     Reach ⟨0x1a9, ctx, s⟩ P := by
   pay_callvalue 0x1a9 167; replace h := h.top_eq value
@@ -252,7 +255,8 @@ theorem element {i : Inbox} {x : U256} {s : Frame.State} {G : Nat} (hc : ctx.cod
     (hf : WalkRules ctx.block.fork) (L : Lose P 4633 G)
     (h : Sh W s [x, (arraySlot i), x, 0x195, (getterSelector i)] mem0 G 2409)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4633 G' →
-      Sh W s' [0x80, 0x20, 0x195, (getterSelector i)] (mem2 i (recordAt W ctx.recipient i x)) G' 4633 →
+      Sh W s' [0x80, 0x20, 0x195, (getterSelector i)]
+        (mem2 i (recordAt W ctx.recipient i x)) G' 4633 →
         Reach ⟨0x1a7, ctx, s'⟩ P) :
     Reach ⟨0x4bc, ctx, s⟩ P := by
   pay_dest 0x4bc 2410
