@@ -141,14 +141,14 @@ def ProgOpt.compile (p : ProgOpt) : Option Bytes := do
 
 /-! ### 3. `PUSH1` / `PUSH2` decoding, `noPushBefore`, and `U256` round-trip helpers -/
 
-private theorem noPushBefore_push1 {cd : ByteArray} {k : Nat} {b0 : UInt8} {zs : Bytes}
+theorem noPushBefore_push1 {cd : ByteArray} {k : Nat} {b0 : UInt8} {zs : Bytes}
     (h : List.Slice cd.toList k (([0x60, b0] : Bytes) ++ zs))
     (hnp : noPushBefore cd k 32 = true) :
     noPushBefore cd (k + 2) 32 = true ∧ List.Slice cd.toList (k + 2) zs :=
   noPushBefore_peel (b := 0x60) (ys := [b0]) (zs := zs)
     h hnp rfl (Or.inl ⟨by decide, by decide, by decide⟩)
 
-private theorem toNat_toU256_push1 {loc : Nat} (h : loc < 256) :
+theorem toNat_toU256_push1 {loc : Nat} (h : loc < 256) :
     (Bytes.toU256 [loc.toUInt8]).toNat = loc := by
   have h0 : (loc >>> 8).toUInt8 = 0 := by
     have : loc >>> 8 = 0 := Nat.shiftRight_eq_zero loc 8 (by omega)
@@ -159,7 +159,7 @@ private theorem toNat_toU256_push1 {loc : Nat} (h : loc < 256) :
   rw [h1]
   exact U256.toNat_toU256_of_lt (by omega)
 
-private theorem toU256_push2_loc' {loc : Nat} (h : loc < 2 ^ 16) :
+theorem toU256_push2_loc' {loc : Nat} (h : loc < 2 ^ 16) :
     (Bytes.toU256 [(loc >>> 8).toUInt8, loc.toUInt8]).toNat = loc := by
   rw [toU256_push2_loc h]
   exact U256.toNat_toU256_of_lt (by omega)
@@ -213,7 +213,7 @@ private theorem step_pushAddr {ctx : CallContext} {pc loc : Nat} {s : Frame.Stat
     simpa only [Nat.toUInt8_eq, List.length_cons, List.length_nil, zero_add, Nat.reduceAdd,
         locBytes] using hstep
 
-private theorem noPushBefore_pushAddr {cd : ByteArray} {pc loc : Nat} {post : Bytes}
+theorem noPushBefore_pushAddr {cd : ByteArray} {pc loc : Nat} {post : Bytes}
     (hs : List.Slice cd.toList pc (pushAddrBytes loc ++ post))
     (hnp : noPushBefore cd pc 32 = true) :
     noPushBefore cd (pc + (pushAddrBytes loc).length) 32 = true ∧
@@ -228,7 +228,7 @@ private theorem noPushBefore_pushAddr {cd : ByteArray} {pc loc : Nat} {post : By
     rw [hpb] at hs ⊢
     exact noPushBefore_push2 hs hnp
 
-private theorem noPushBefore_emitFunc {cd : ByteArray} {table : List (Nat × Bool)} {canFall : Bool}
+theorem noPushBefore_emitFunc {cd : ByteArray} {table : List (Nat × Bool)} {canFall : Bool}
     {f : FuncOpt} {pc : Nat} {bs post : Bytes}
     (hcomp : f.emit table canFall pc = some bs)
     (hs : List.Slice cd.toList pc (bs ++ post))
@@ -340,7 +340,7 @@ private theorem noPushBefore_emitFunc {cd : ByteArray} {table : List (Nat × Boo
 
 /-- Look up routine `idx` in `emitRoutines`, yielding its exact byte slice, continuation slice
     `restBs` (the remaining routines immediately following it), and `noPushBefore`. -/
-private theorem emitRoutines_lookup {cd : ByteArray} {table : List (Nat × Bool)}
+theorem emitRoutines_lookup {cd : ByteArray} {table : List (Nat × Bool)}
     {pc0 : Nat} {rs : List RoutineOpt} {bs post : Bytes} {actualTab : List (Nat × Bool)}
     (hemit : emitRoutines table pc0 rs = some (bs, actualTab))
     (hslice : List.Slice cd.toList pc0 (bs ++ post))
@@ -504,7 +504,7 @@ def ProgOpt.RunExact (p : ProgOpt) (ctx : CallContext) (s : Frame.State) (e : Fr
 
 /-! ### 5. Soundness Proof (`FuncOpt.compile_sound` & `ProgOpt.compile_run_eq`) -/
 
-private theorem emitRoutines_cons_next {cd : ByteArray} {table : List (Nat × Bool)}
+theorem emitRoutines_cons_next {cd : ByteArray} {table : List (Nat × Bool)}
     {pc : Nat} {rs : List RoutineOpt} {idx : Nat} {rNext : RoutineOpt} {post : Bytes}
     {restTab : List (Nat × Bool)}
     (hrNext : rs[idx + 1]? = some rNext)
