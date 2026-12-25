@@ -1,7 +1,7 @@
 {
  "generator": "python3 scripts/leaf_audit.py generate",
- "leaves": 886,
+ "leaves": 888,
  "private": 55,
- "public": 831,
+ "public": 833,
  "schema": 1
 }
