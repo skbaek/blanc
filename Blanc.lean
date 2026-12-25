@@ -2099,6 +2099,7 @@ import Blanc.Nitro.Osp.Consumer
 import Blanc.Nitro.Osp.Getters
 import Blanc.Nitro.Osp.Headline
 import Blanc.Nitro.Osp.Limits
+import Blanc.Nitro.Osp.Reduction
 import Blanc.Nitro.Osp.Unchanging
 import Blanc.Nitro.Osp.Verifier
 import Blanc.Nitro.Wavm.Arithmetic
