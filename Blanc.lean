@@ -1425,6 +1425,7 @@ import Blanc.Lift.GasWalkCopy
 import Blanc.Lift.GasWalkFinish
 import Blanc.Lift.GasWalkPriced
 import Blanc.Lift.GasWalkReply
+import Blanc.Lift.HeapCells
 import Blanc.Lift.LiftControls
 import Blanc.Lift.LocalFrameStorage
 import Blanc.Lift.LocalWord
@@ -2131,7 +2132,10 @@ import Blanc.Nitro.Check.Strings
 import Blanc.Nitro.Check.View
 import Blanc.Nitro.Check.Whole
 import Blanc.Nitro.Deployed.Calls
+import Blanc.Nitro.Deployed.Encoding
 import Blanc.Nitro.Deployed.Frame
+import Blanc.Nitro.Deployed.Heap
+import Blanc.Nitro.Deployed.Values
 import Blanc.Nitro.Osp.Acts
 import Blanc.Nitro.Osp.ArbitrumOne
 import Blanc.Nitro.Osp.Bridge
