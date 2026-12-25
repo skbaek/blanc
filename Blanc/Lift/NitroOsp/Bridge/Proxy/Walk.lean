@@ -63,7 +63,7 @@ theorem start {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.code = code)
 
 /-- A getter of the implementation is none of the five functions of the proxy itself. -/
 theorem dispatch {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.code = code)
-    (hf : WalkRules ctx.block.fork) (L : Lose P 4678 G)
+    (L : Lose P 4678 G)
     (h : Sh W s [(getterSelector i)] mem0 G 51)
     (k : ∀ s', Sh W s' [0x5b, (getterSelector i)] mem0 G 187 → Reach ⟨0xfe, ctx, s'⟩ P) :
     Reach ⟨0x13, ctx, s⟩ P := by
@@ -105,7 +105,8 @@ theorem readAdmin {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.code = code)
     (hf : WalkRules ctx.block.fork) (L : Lose P 4678 G)
     (h : Sh W s [0x5b, (getterSelector i)] mem0 G 187)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4678 G' →
-      Sh W s' [ctx.caller.toU256, (admin W ctx.recipient).toU256, 0x106, 0x5b, (getterSelector i)] mem0 G' 2398 → Reach ⟨0x2b7, ctx, s'⟩ P) :
+      Sh W s' [ctx.caller.toU256, (admin W ctx.recipient).toU256, 0x106, 0x5b, (getterSelector i)] mem0 G' 2398 →
+        Reach ⟨0x2b7, ctx, s'⟩ P) :
     Reach ⟨0xfe, ctx, s⟩ P := by
   pay_dest 0xfe 188
   pay_push 0xff [1, 6] 0x106 191
@@ -155,7 +156,8 @@ theorem readImplementation {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.cod
     (hf : WalkRules ctx.block.fork) (L : Lose P 4678 G)
     (h : Sh W s [0, 0x106, 0x5b, (getterSelector i)] mem0 G 2401)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4678 G' →
-      Sh W s' [(implementation W ctx.recipient).toU256, 0, 0x111, 0x116, 0x5b, (getterSelector i)] mem0 G' 4615 → Reach ⟨0x1fb, ctx, s'⟩ P) :
+      Sh W s' [(implementation W ctx.recipient).toU256, 0, 0x111, 0x116, 0x5b, (getterSelector i)] mem0 G' 4615 →
+        Reach ⟨0x1fb, ctx, s'⟩ P) :
     Reach ⟨0x2b8, ctx, s⟩ P := by
   pay_un 0x2b8 .iszero 1 (by decide +kernel) 2404
   pay_push 0x2b9 [1, 22] 0x116 2407
@@ -197,7 +199,7 @@ theorem readImplementation {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.cod
 
 /-- The call data is copied and handed on. -/
 theorem toCall {i : Inbox} {s : Frame.State} {G : Nat} (hc : ctx.code = code)
-    (hf : WalkRules ctx.block.fork) (size : ctx.calldata.length = 36)
+    (size : ctx.calldata.length = 36)
     (L : Lose P 4678 G)
     (h : Sh W s [(implementation W ctx.recipient).toU256, 0, 0x111, 0x116, 0x5b, (getterSelector i)] mem0 G 4615)
     (k : ∀ s', Sh W s' [(G - 4678).toU256, (implementation W ctx.recipient).toU256, 0, 0x24, 0, 0, (implementation W ctx.recipient).toU256, 0x116, 0x5b, (getterSelector i)] (request ctx) G 4678 → Reach ⟨0x352, ctx, s'⟩ P) :

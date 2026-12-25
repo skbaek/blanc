@@ -28,8 +28,9 @@ finishes with the record, for 4,633 gas or less. -/
 def End (W : World) (ctx : CallContext) (i : Inbox) (x : U256) (G : Nat) (r : Frame.Running) :
     Prop :=
   (Fails r ∧ (G < 4633 ∨ ctx.value ≠ 0 ∨ ¬ x < recordCount W ctx.recipient i)) ∨
-    ∃ o, Frame.run r = .ok (.finished (recordAt W ctx.recipient i x).toBytes o) ∧
-      G ≤ o.machine.gasLeft + 4633
+    x < recordCount W ctx.recipient i ∧
+      ∃ o, Frame.run r = .ok (.finished (recordAt W ctx.recipient i x).toBytes o) ∧
+        G ≤ o.machine.gasLeft + 4633
 
 private theorem reverts {n pc : Nat} (hc : ctx.code = code)
     (h : failsAt (getOpT 13 codeTrie.bytes) n pc = true) (s : Frame.State) :
@@ -66,7 +67,7 @@ theorem walk {i : Inbox} {x : U256} {s : Frame.State} {G : Nat} (A : Asked ctx i
         pay_taken 0x1471 0x4bc (by decide) 2385
         exact element (i := .delayed) hc hf (L.mono (Nat.le_add_right _ 24))
           (h.regas (G' := G' + 24) (c' := 2409) (by have := h.le; omega) (by omega))
-          fun _ G'' _ _ _ h => returns hc h fun r ⟨o, d, left⟩ => .inr ⟨o, d, by omega⟩
+          fun _ G'' _ _ _ h => returns hc h fun r ⟨o, d, left⟩ => .inr ⟨inside, o, d, by omega⟩
       · pay_bin 0x146d .lt 0 (ite_eq_right inside) 2372
         pay_push 0x146e [4, 188] 0x4bc 2375
         pay_fall 0x1471 2385
@@ -86,7 +87,7 @@ theorem walk {i : Inbox} {x : U256} {s : Frame.State} {G : Nat} (A : Asked ctx i
         pay_push 0x4b4 [4, 188] 0x4bc 2399
         pay_taken 0x4b7 0x4bc (by decide) 2409
         exact element (i := .sequencer) hc hf L h
-          fun _ G'' _ _ _ h => returns hc h fun r ⟨o, d, left⟩ => .inr ⟨o, d, by omega⟩
+          fun _ G'' _ _ _ h => returns hc h fun r ⟨o, d, left⟩ => .inr ⟨inside, o, d, by omega⟩
       · pay_bin 0x4b3 .lt 0 (ite_eq_right inside) 2396
         pay_push 0x4b4 [4, 188] 0x4bc 2399
         pay_fall 0x4b7 2409
@@ -98,18 +99,18 @@ theorem walk {i : Inbox} {x : U256} {s : Frame.State} {G : Nat} (A : Asked ctx i
       pay_fall 0x1af 186
       exact Reach.here (.inl ⟨reverts (n := 5) hc (by decide +kernel) _, .inr (.inl value)⟩)
 
-/-- **What a getter returned, at any gas.** If the implementation finishes, no value came with the
-call, the index is in the array, and the output is the record in the storage that it runs in. -/
+/-- **What a getter returned, at any gas.** If the implementation finishes, the index is in the
+array, and the output is the record in the storage that it runs in. -/
 theorem finished {i : Inbox} {x : U256} {s last : Frame.State} {G : Nat} {d : Bytes}
     (A : Asked ctx i x) (h : Sh W s [] Memory.empty G 0)
     (run : Frame.run ⟨0, ctx, s⟩ = .ok (.finished d last)) :
-    d = (recordAt W ctx.recipient i x).toBytes := by
+    x < recordCount W ctx.recipient i ∧ d = (recordAt W ctx.recipient i x).toBytes := by
   obtain ⟨r, ⟨p⟩, e⟩ := walk A h
   have run := (Frame.Run.run_eq_of_prefix p.1).symm.trans run
-  rcases e with ⟨f, _⟩ | ⟨o, e, _⟩
+  rcases e with ⟨f, _⟩ | ⟨inside, o, e, _⟩
   · exact (f _ _ run).elim
   · cases e.symm.trans run
-    rfl
+    exact ⟨inside, rfl⟩
 
 /-- **When a getter answers.** With 4,633 gas, no value and an index in the array, the
 implementation finishes and returns the record, and spends no more than that. The figure is for
@@ -121,7 +122,7 @@ theorem finishes {i : Inbox} {x : U256} {s : Frame.State} {G : Nat}
       G ≤ o.machine.gasLeft + 4633 := by
   obtain ⟨r, ⟨p⟩, e⟩ := walk A h
   rw [Frame.Run.run_eq_of_prefix p.1]
-  rcases e with ⟨_, low | v | out⟩ | done
+  rcases e with ⟨_, low | v | out⟩ | ⟨_, done⟩
   · omega
   · exact (v value).elim
   · exact (out inside).elim

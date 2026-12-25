@@ -40,6 +40,11 @@ theorem mem1_size (i : Inbox) : (mem1 i).size = 96 := by cases i <;> decide +ker
 theorem mem2_size (i : Inbox) (w : U256) : (mem2 i w).size = 160 :=
   (size_mstore (mem1_size i) (by decide) _ w).trans (by decide)
 
+theorem mem2_load (i : Inbox) (w : U256) :
+    memorySizeAfterAccess (mem2 i w).size (U256.toNat 0x40) 32 = (mem2 i w).size := by
+  rw [mem2_size]
+  decide
+
 theorem mem2_pointer (i : Inbox) (w : U256) :
     Bytes.toU256 (Array.sliceD (mem2 i w).data (U256.toNat 0x40) 32 0) = 0x80 := by
   rw [← read_fst, mem2, read_write_ne _ _ _ _ _ (.inr (by decide))]
@@ -96,7 +101,8 @@ theorem delayedCount {x : U256} {s : Frame.State} {G : Nat} (hc : ctx.code = cod
     (value : ctx.value = 0) (L : Lose P 4633 G)
     (h : Sh W s [0xd5719dc2] mem0 G 141)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4633 G' →
-      Sh W s' [x, (recordCount W ctx.recipient .delayed), x, 6, x, 0x195, 0xd5719dc2] mem0 G' 2369 → Reach ⟨0x146d, ctx, s'⟩ P) :
+      Sh W s' [x, (recordCount W ctx.recipient .delayed), x, 6, x, 0x195, 0xd5719dc2] mem0 G' 2369 →
+        Reach ⟨0x146d, ctx, s'⟩ P) :
     Reach ⟨0x418, ctx, s⟩ P := by
   pay_callvalue 0x418 143; replace h := h.top_eq value
   pay_dup 0x419 0 0 146
@@ -197,7 +203,8 @@ theorem sequencerCount {x : U256} {s : Frame.State} {G : Nat} (hc : ctx.code = c
     (value : ctx.value = 0) (L : Lose P 4633 G)
     (h : Sh W s [0x16bf5579] mem0 G 165)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4633 G' →
-      Sh W s' [x, (recordCount W ctx.recipient .sequencer), x, 7, x, 0x195, 0x16bf5579] mem0 G' 2393 → Reach ⟨0x4b3, ctx, s'⟩ P) :
+      Sh W s' [x, (recordCount W ctx.recipient .sequencer), x, 7, x, 0x195, 0x16bf5579] mem0 G' 2393 →
+        Reach ⟨0x4b3, ctx, s'⟩ P) :
     Reach ⟨0x1a9, ctx, s⟩ P := by
   pay_callvalue 0x1a9 167; replace h := h.top_eq value
   pay_dup 0x1aa 0 0 170
@@ -245,7 +252,8 @@ theorem element {i : Inbox} {x : U256} {s : Frame.State} {G : Nat} (hc : ctx.cod
     (hf : WalkRules ctx.block.fork) (L : Lose P 4633 G)
     (h : Sh W s [x, (arraySlot i), x, 0x195, (getterSelector i)] mem0 G 2409)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Lose P 4633 G' →
-      Sh W s' [0x80, 0x20, 0x195, (getterSelector i)] (mem2 i (recordAt W ctx.recipient i x)) G' 4633 → Reach ⟨0x1a7, ctx, s'⟩ P) :
+      Sh W s' [0x80, 0x20, 0x195, (getterSelector i)] (mem2 i (recordAt W ctx.recipient i x)) G' 4633 →
+        Reach ⟨0x1a7, ctx, s'⟩ P) :
     Reach ⟨0x4bc, ctx, s⟩ P := by
   pay_dest 0x4bc 2410
   pay_push 0x4bd [0] 0 2413
@@ -272,7 +280,7 @@ theorem element {i : Inbox} {x : U256} {s : Frame.State} {G : Nat} (hc : ctx.cod
   pay_bin 0x19e .add 0xa0 (by decide +kernel) 4614
   pay_dest 0x19f 4615
   pay_push 0x1a0 [64] 0x40 4618
-  pay_mload 0x1a2 (by rw [mem2_size]; decide) 0x80 (mem2_pointer i _) 4621
+  pay_mload 0x1a2 (mem2_load i _) 0x80 (mem2_pointer i _) 4621
   pay_dup 0x1a3 0 0x80 4624
   pay_swap 0x1a4 1 [0xa0, 0x80, 0x80, 0x195, (getterSelector i)] 4627
   pay_bin 0x1a5 .sub 0x20 (by decide +kernel) 4630
