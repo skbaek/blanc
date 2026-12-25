@@ -17,6 +17,7 @@ The theorems on it:
 -- running forward; ProgOpt.compile_run_eq then gives Jaune's Frame.run on the bytes
 theorem FuncOpt.Eval.forth (live : R.Live W ctx) (rules : WalkRules ctx.block.fork)
     (ev : FuncOpt.Eval R rs W ctx i a f e c H) (at_ : a.At W s)
+    (word : s.machine.gasLeft < 2 ^ 256)
     (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
     (halts : e = .finished out size ∨ e = .reverted out size) :
     ∃ x, FuncOpt.RunExact rs ctx i s f (.exit (.ok x)) ∧ e.Exits W x ∧
@@ -24,7 +25,7 @@ theorem FuncOpt.Eval.forth (live : R.Live W ctx) (rules : WalkRules ctx.block.fo
 
 -- reading a run back; the layout premises are those of FuncOpt.compile_sound
 theorem FuncOpt.Eval.back {p : ProgOpt} (hprog : p.compile = some bs)
-    (hcode : ctx.code = ByteArray.mk bs.toArray) (sound : R.SoundIn (StepIn T) (HashedIn T) W ctx)
+    (hcode : ctx.code = ByteArray.mk bs.toArray) (sound : R.SoundIn (SiteIn T) (HashedIn T) W ctx)
     (ev : FuncOpt.Eval R p.routines W ctx i a f e c H) (at_ : a.At W s)
     (emitted : f.emit (solveTable p.routines) canFall pc = some cp) (... slice, noPushBefore, next)
     (run : Frame.Run ⟨pc, ctx, s⟩ (.exit (.ok (.finished out t)))) (here : VisitOf T ⟨_, _, run⟩) :

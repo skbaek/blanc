@@ -142,7 +142,8 @@ private theorem Quiet.ofMachine {n : NextOp} {c : Nat} {b : Core}
     (effect : ∀ pc m out, m.stack = a.stack → m.memory = a.memory → m.returnData = a.returnData →
       core pc m = .ok out → out.stack = b.stack ∧ out.memory = b.memory ∧
         out.returnData = b.returnData ∧ out.stateGas = m.stateGas ∧
-        out.gasLeft + (c + calculateMemoryGasCost b.memory.size) ≥ m.gasLeft + a.memGas)
+        m.gasLeft + a.memGas ≤ out.gasLeft + (c + calculateMemoryGasCost b.memory.size) ∧
+        out.gasLeft ≤ m.gasLeft)
     (price : ∀ pc pc' m out out', core pc m = .ok out → core pc' m = .ok out' →
       m.stack = a.stack → m.memory = a.memory → m.returnData = a.returnData →
       out.gasLeft = out'.gasLeft) :
@@ -156,9 +157,9 @@ private theorem Quiet.ofMachine {n : NextOp} {c : Nat} {b : Core}
       | error e =>
         exact (runs pc s.machine at_.stack at_.memory at_.returnData enough e h).elim
     obtain ⟨out, ok⟩ := go 0
-    obtain ⟨stack, memory, data, meter, paid⟩ :=
+    obtain ⟨stack, memory, data, meter, paid, less⟩ :=
       effect 0 _ _ at_.stack at_.memory at_.returnData ok
-    refine ⟨s.withMachine out, ?_, ⟨stack, memory, data, at_.world⟩, ?_⟩
+    refine ⟨s.withMachine out, ?_, ⟨stack, memory, data, at_.world⟩, ?_, less⟩
     · intro pc
       obtain ⟨out', ok'⟩ := go pc
       obtain ⟨stack', memory', data', meter', _⟩ :=
@@ -227,7 +228,7 @@ theorem Quiet.word {n : NextOp} {row : WordRow} (is : NextOp.family? n = some (.
   · intro pc m out hs hm hd h
     obtain ⟨_, args', rest, hs', gas, hout, hmem, meter, data⟩ := WordRow.step_ok h
     obtain ⟨rfl, rfl⟩ := args_unique (stack.symm.trans (hs.symm.trans hs'))
-    refine ⟨?_, hmem.trans hm, data.trans hd, meter, ?_⟩
+    refine ⟨?_, hmem.trans hm, data.trans hd, meter, ?_, by omega⟩
     · rw [hout, ← pushed pc out.gasLeft, hm, hd]
       cases row.result <;> rfl
     · change m.gasLeft + calculateMemoryGasCost a.memory.size ≤
@@ -264,7 +265,7 @@ theorem Quiet.shuffle {n : NextOp} {row : ShuffleRow} {sh : Shuffle} {T : List U
     obtain rfl := Option.some.inj (which.symm.trans hsh)
     rw [hs, stack] at happ
     cases happ
-    refine ⟨rfl, hm, hd, rfl, ?_⟩
+    refine ⟨rfl, hm, hd, rfl, ?_, Nat.sub_le ..⟩
     change m.gasLeft + calculateMemoryGasCost a.memory.size ≤
       m.gasLeft - row.cost + (row.cost + calculateMemoryGasCost a.memory.size)
     omega
@@ -309,7 +310,7 @@ theorem Quiet.memory {n : NextOp} {row : MemoryRow} (is : NextOp.family? n = som
     rw [hm, hd, effect] at happ
     simp only [Option.some.injEq, Prod.mk.injEq] at happ
     obtain ⟨hmem, rfl⟩ := happ
-    refine ⟨hout, hmem.symm, data.trans hd, meter, ?_⟩
+    refine ⟨hout, hmem.symm, data.trans hd, meter, ?_, by omega⟩
     change m₀.gasLeft + calculateMemoryGasCost a.memory.size ≤
       out.gasLeft + (row.base args + calculateMemoryGasCost m.size)
     simp only [Machine.memoryExpansionCost, hm] at gas
