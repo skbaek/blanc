@@ -1572,6 +1572,12 @@ import Blanc.Lift.StorePath
 import Blanc.Lift.StorePrefix
 import Blanc.Lift.StorePrefixStack
 import Blanc.Lift.StoresFirst
+import Blanc.Lift.SymCall
+import Blanc.Lift.SymExp
+import Blanc.Lift.SymMem
+import Blanc.Lift.SymRun
+import Blanc.Lift.SymSound
+import Blanc.Lift.SymTactic
 import Blanc.Lift.Transfer
 import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.UniswapV4.PoolManager.AccountingRule

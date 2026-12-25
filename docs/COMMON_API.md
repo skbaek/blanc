@@ -1115,6 +1115,12 @@ bound that leaves out memory growth, and it matters only forward.
   no act out, with `toEval` to the other. By `Cert.eval_told` every hash and call in the activity of
   a finished frame, at any depth, is one it lists. Call rules must say the same (`CallRule.ToldIn`),
   which the oracle rule cannot.
+- [`Blanc/Lift/SymTactic.lean`](../Blanc/Lift/SymTactic.lean) (`sym_run`) moves an evaluation goal over the
+  straight code and branches of a lifted program, and leaves one goal for each place where the walk stops. The
+  walk itself is in [`Blanc/Lift/SymRun.lean`](../Blanc/Lift/SymRun.lean) and proved sound in
+  [`Blanc/Lift/SymSound.lean`](../Blanc/Lift/SymSound.lean) (`walk_sound`); its words and memory are in
+  [`Blanc/Lift/SymExp.lean`](../Blanc/Lift/SymExp.lean) and [`Blanc/Lift/SymMem.lean`](../Blanc/Lift/SymMem.lean),
+  and the rules for calls and ends in [`Blanc/Lift/SymCall.lean`](../Blanc/Lift/SymCall.lean).
 - [`Blanc/Lift/PlainCall.lean`](../Blanc/Lift/PlainCall.lean) goes from a call to the run of its code
   and back: `IsPlain.enters`, `finished_of_reply`, `returnsWithin_of_exit`. Between them stand
   `Cert.eval_back` and `Cert.eval_forth`.
