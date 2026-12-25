@@ -13,7 +13,7 @@ reverts, the bytes do the same whenever the gas covers the bound and the call ru
 Running forward must know it: `Cert.jumpsBy ok q` walks the trees with the checker's frames and
 asks `ok` of every jump target and every return address. `ok` is any test that implies Jaune's
 `jumpable`; `destsOk` checks a sorted list of targets against the bytes in one pass, which keeps
-the evaluation of a large certificate linear (`Cert.jumpsBy_of_dests`).
+the evaluation of a large certificate linear (`Cert.runs_of_dests`).
 -/
 
 namespace Blanc.Lift
@@ -711,13 +711,22 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
 
 /-! ## The theorem -/
 
-/-- **Running a certified program forward from its evaluation.** `jumps`: every jump goes to a
-`JUMPDEST`. The gas is below `2 ^ 256`, as in every real frame, because `GAS` pushes a word. The
-exit has at least the gas the bound leaves. -/
-theorem Cert.eval_forth {code : ByteArray} {q : Cert} (check : Cert.check code q = true)
-    {ok : Nat → Bool} (jumps : q.jumpsBy ok = true)
-    (okJumps : ∀ k, ok k = true → jumpable code k = true) (hcode : ctx.code = code)
-    (live : R.Live W ctx) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
+/-- **The code runs `q` forward**: it has the certificate `q`, and every jump of `q` goes to a
+`JUMPDEST`. `Cert.runs_of_dests` proves it by evaluation. -/
+def Cert.Runs (code : ByteArray) (q : Cert) : Prop :=
+  Cert.check code q = true ∧
+    ∃ ok : Nat → Bool, q.jumpsBy ok = true ∧ ∀ k, ok k = true → jumpable code k = true
+
+/-- From a sorted list of targets that the bytes confirm in one pass. -/
+theorem Cert.runs_of_dests {code : ByteArray} {q : Cert} {ds : List Nat}
+    (check : Cert.check code q = true) (dests : destsOk code ds = true)
+    (jumps : q.jumpsBy ds.contains = true) : Cert.Runs code q :=
+  ⟨check, _, jumps, fun _ => jumpable_of_destsOk dests⟩
+
+/-- **Running a certified program forward from its evaluation.** The gas is below `2 ^ 256`, as in
+every real frame, because `GAS` pushes a word. The exit has at least the gas the bound leaves. -/
+theorem Cert.eval_forth {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
+    (hcode : ctx.code = code) (live : R.Live W ctx) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
     (entry : q.prog[0]? = some f) (ev : SFunc.Eval R q.prog W ctx a f e c H) {s : Frame.State}
     (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
     (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
@@ -725,6 +734,7 @@ theorem Cert.eval_forth {code : ByteArray} {q : Cert} (check : Cert.check code q
     ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
       s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c := by
   subst hcode
+  obtain ⟨check, ok, jumps, okJumps⟩ := runs
   cases q with
   | nil => cases entry
   | cons first others =>
@@ -749,9 +759,5 @@ theorem Cert.eval_forth {code : ByteArray} {q : Cert} (check : Cert.check code q
     all_goals
       obtain ⟨x, ran, exits, left⟩ := done
       exact ⟨x, (Frame.run_iff _ _).mp ran, exits, left⟩
-
-/-- `Cert.jumpsBy` against a sorted list of targets that the bytes confirm. -/
-theorem Cert.jumpsBy_of_dests {code : ByteArray} {ds : List Nat} (dests : destsOk code ds = true) :
-    ∀ k, ds.contains k = true → jumpable code k = true := fun _ => jumpable_of_destsOk dests
 
 end Blanc.Lift

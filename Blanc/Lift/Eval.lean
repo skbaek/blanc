@@ -11,7 +11,8 @@ growth is counted), doing at least the acts of `H`. The rules mirror `SFunc.RunP
 asks that the code be stuck after a failed call. And two rules forget: `weaken` raises the bound and
 drops acts, `forget` turns a failing end into `stuck` at no cost.
 
-The theorems on it:
+The theorems on it (`Blanc/Lift/SiteIn.lean` places the first in a frame of deployed code, as
+`Cert.eval_back`):
 
 ```
 -- reading a run back (Blanc/Lift/EvalBack.lean)
@@ -23,13 +24,12 @@ theorem SFunc.Eval.back (sound : R.SoundIn P Did W ctx)
     (run : SFunc.RunP P fs ctx s f o) (goes : o.Goes) :
     e.Matches W o ∧ ∀ x ∈ H, Did x
 
--- running forward
-theorem Cert.eval_forth {code : ByteArray} {q : Cert} (check : Cert.check code q = true)
-    (jumps : Cert.jumpsOk code q = true) (hcode : ctx.code = code) (rules : WalkRules ctx.block.fork)
+-- running forward (Blanc/Lift/EvalForth.lean)
+theorem Cert.eval_forth (runs : Cert.Runs code q) (hcode : ctx.code = code)
     (live : R.Live W ctx) (entry : q.prog[0]? = some f) (ev : SFunc.Eval R q.prog W ctx a f e c H)
-    (at_ : a.At W s) (empty : a.stack = []) (word : s.machine.gasLeft < 2 ^ 256)
+    (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
     (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
-    (halts : e = .finished out size ∨ e = .reverted out size) :
+    (halts : (∃ out size, e = .finished out size) ∨ ∃ out size, e = .reverted out size) :
     ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
       s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c
 ```

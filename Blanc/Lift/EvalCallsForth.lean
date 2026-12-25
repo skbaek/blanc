@@ -284,12 +284,10 @@ theorem Cert.calleeSound (check : Cert.check code q = true) {T : Frame.Run.Node}
   rintro e c H ⟨f, entry, ev⟩ r out t run rfl hpc at_ visit
   exact Cert.eval_back check sound hcode hpc at_ entry ev run visit
 
-theorem Cert.calleeLive (check : Cert.check code q = true) {ok : Nat → Bool}
-    (jumps : q.jumpsBy ok = true) (okJumps : ∀ k, ok k = true → jumpable code k = true)
-    (hcode : cctx.code = code) (live : (R cctx).Live W cctx) :
-    CalleeLive (q.evaluates R W) W cctx := by
+theorem Cert.calleeLive (runs : Cert.Runs code q) (hcode : cctx.code = code)
+    (live : (R cctx).Live W cctx) : CalleeLive (q.evaluates R W) W cctx := by
   rintro out size k K ⟨f, entry, ev⟩ s at_ word enough
-  exact Cert.eval_forth check jumps okJumps hcode live entry ev at_ word enough
+  exact Cert.eval_forth runs hcode live entry ev at_ word enough
     (.inl ⟨out, size, rfl⟩)
 
 end Blanc.Lift

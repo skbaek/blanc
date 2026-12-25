@@ -48,16 +48,7 @@ theorem dests_ok : destsOk code dests = true := by decide +kernel
 
 theorem jumps_ok : cert.jumpsBy dests.contains = true := by decide +kernel
 
-/-- **The deployed runtime runs forward from the evaluation of its tree.** -/
-theorem eval_forth {R : CallRule} {W : World} {ctx : CallContext} (hcode : ctx.code = code)
-    (live : R.Live W ctx) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
-    (entry : cert.prog[0]? = some f) (ev : SFunc.Eval R cert.prog W ctx a f e c H)
-    {s : Frame.State} (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
-    (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
-    (halts : (∃ out size, e = .finished out size) ∨ ∃ out size, e = .reverted out size) :
-    ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
-      s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c :=
-  Cert.eval_forth cert_check jumps_ok (Cert.jumpsBy_of_dests dests_ok) hcode live entry ev at_ word
-    gas halts
+/-- **The deployed runtime runs its tree forward**, by `Cert.eval_forth`. -/
+theorem runs : Cert.Runs code cert := Cert.runs_of_dests cert_check dests_ok jumps_ok
 
 end Blanc.Lift.NitroOsp.Memory
