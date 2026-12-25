@@ -1,6 +1,7 @@
 import Blanc.Lift.AbsSound
 import Blanc.Lift.EvalBase
 import Blanc.Lift.GasWalk
+import Blanc.Lift.StepFacts
 
 /-!
 # `Quiet` for the instructions of the instruction table
@@ -526,5 +527,50 @@ theorem Quiet.mcopy {d i n : U256} (on : ctx.block.rules.opcodes.mcopy = true)
           (a.memory.read i.toNat n.toNat).1 } :=
   Quiet.memory (n := .plain .mcopy) (args := ((d, i, n) : U256 × U256 × U256)) rfl on stack rfl
     (fun no => (no rfl).elim)
+
+/-! ## The storage read -/
+
+private theorem sload_at : NextOp.At ⟨#[0x54]⟩ 0 (.plain .sload) :=
+  getOp_of_nextAt (by decide +kernel)
+
+/-- `SLOAD`, for the price of a cold slot. A world that keeps `W` has the storage of `W` at every
+account with code, and the frame's own account must have some. -/
+theorem Quiet.sload {k : U256} (access : ctx.block.rules.access = .eip2929)
+    (coded : (W.state.get ctx.recipient).code.size ≠ 0) (stack : a.stack = k :: S)
+    (room : S.length < 1024) :
+    Quiet W ctx a (.plain .sload) 2100
+      { a with stack := (W.state.get ctx.recipient).storage.get k :: S } := by
+  have effect : ∀ {s t : Frame.State}, a.At W s → NextOp.Run ctx s (.plain .sload) t →
+      Core.At W { a with stack := (W.state.get ctx.recipient).storage.get k :: S } t := by
+    intro s t at_ run
+    obtain ⟨pushed, memory, world⟩ := step_sload (at_.stack.trans stack) run
+    refine ⟨pushed.trans ?_, memory.trans at_.memory, ?_, world ▸ at_.world⟩
+    · rw [at_.world.storage coded]
+    · obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
+      simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+        Frame.State.liftRead] at h
+      split at h
+      · cases h
+      · rename_i m touch ok
+        cases h
+        obtain ⟨-, _, _, _, -, _, data, -⟩ := ReadRow.step_ok ok
+        rw [(Frame.State.applyReadTouch_keeps ctx.block.rules touch (s.withMachine m)).1]
+        exact data.trans at_.returnData
+  refine ⟨Nat.le_refl _, ?_, fun s t at_ run => effect at_ run⟩
+  intro s at_ enough
+  have enough : 2100 ≤ s.machine.gasLeft := Nat.le_of_add_le_add_right enough
+  let ctx' := { ctx with code := ⟨#[0x54]⟩ }
+  obtain ⟨t, cost, price, stepped, -, -, left, -⟩ :=
+    Forward.step_sload (r := ⟨0, ctx', s⟩) sload_at access (at_.stack.trans stack) enough room
+  rw [step_of_next (r := ⟨0, ctx', s⟩) (n := .plain .sload) sload_at] at stepped
+  have ran := (ofHalt_next (Except.ok.inj stepped)).1
+  have here : ∀ pc, NextOp.step ⟨pc, ctx, s⟩ (.plain .sload) = .next (pc + 1) t := fun pc =>
+    congrArg (Step.ofHalt (pc + 1)) ran
+  have cheap : cost ≤ 2100 := by
+    rcases price with rfl | rfl <;> decide
+  have left : t.machine.gasLeft = s.machine.gasLeft - cost := left
+  refine ⟨t, here, effect at_ (NodeRun.next 0 (here 0)).toNextOpRun, ?_, by omega⟩
+  change s.machine.gasLeft + a.memGas ≤ t.machine.gasLeft + a.memGas + 2100
+  omega
 
 end Blanc.Lift
