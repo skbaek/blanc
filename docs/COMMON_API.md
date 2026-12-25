@@ -710,6 +710,42 @@ Use the self-contained secp256k1 signing stack when a transaction-level liveness
 
 ## C — compilation and deployment
 
+### C8. I need to write a program in Blanc and run its compiled bytes
+
+- [`Blanc/NativePilot/Compiler/Blocks.lean`](../Blanc/NativePilot/Compiler/Blocks.lean)
+  provides `Block`, `Part`, and the minimal push `p`. Open
+  `Blanc.NativePilot.Blocks` to write `grouped[...]` for a list and
+  `ops[...]` for an instruction run. `b name parts` builds a block. For one
+  straight run and a transfer, use `gotoBlock name words target`. Use `link`
+  for a name map and an ordinary `ProgOpt`, `assemble` for the program
+  alone, or `image` for its bytes. The first block is the entry.
+  An `invoke` places a local return tag above the arguments. Use `back` with
+  that tag on top. An `enter` or `tail` calls a routine through another of
+  its blocks. The linker resolves all destinations and joins chains of
+  unconditional transfers. It reduces in the kernel, so
+  `decide +kernel` can compare a program's image with a byte literal.
+  `hashPair` hashes two words. `hashKey` takes the first word alone,
+  keeping the mapping root in the second memory word. Use `low128`,
+  `low160` and `msb` for masks and bit scans. The scan uses Osaka
+  `CLZ` and expects a nonzero word. `creationImage` and `creationAtSelf`
+  build creation code.
+- [`Blanc/NativePilot/Compiler/Syntax.lean`](../Blanc/NativePilot/Compiler/Syntax.lean) and
+  [`Blanc/NativePilot/Compiler/Soundness.lean`](../Blanc/NativePilot/Compiler/Soundness.lean)
+  define the smaller language `Func`, `Prog` and prove `Prog.compile_run_eq`.
+  They also hold the byte-slice decoding lemmas (`getOp_of_slice_next` and
+  its siblings) that both compilers use.
+- [`Blanc/NativePilot/Compiler/OptSoundness.lean`](../Blanc/NativePilot/Compiler/OptSoundness.lean)
+  defines `FuncOpt`, `ProgOpt`, the compiler `ProgOpt.compile`, and the
+  relation `ProgOpt.RunExact` over linked routines. `ProgOpt.compile_run_eq`
+  carries a run of the program to `Frame.run` on the compiled bytes. It goes
+  in that direction only.
+- [`Blanc/NativePilot/Compiler/StepKit.lean`](../Blanc/NativePilot/Compiler/StepKit.lean) (`run_*`, for `Func`) and
+  [`Blanc/NativePilot/Compiler/StepTactic.lean`](../Blanc/NativePilot/Compiler/StepTactic.lean) (`opt_*`, for `FuncOpt`)
+  give one forward lemma per instruction. `opt_norm` collapses nested
+  `wordPost` terms.
+- [`Blanc/NativePilot/Compiler/Optimize.lean`](../Blanc/NativePilot/Compiler/Optimize.lean)
+  holds peephole rewrites, each with a lemma on `FuncOpt.RunExact`.
+
 ### C9. I need to verify deployed bytecode Blanc did not compile
 
 The kernel checks the certificate against the runtime bytes. Soundness connects an actual execution to a lifted run. For dispatch, store paths, calls, returns and gas, see the branches below.

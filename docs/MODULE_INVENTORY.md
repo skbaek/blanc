@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-440 shared modules, 433 with a module summary.
+447 shared modules, 440 with a module summary.
 
 ## `Blanc/`
 
@@ -481,6 +481,18 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`Run.lean`](../Blanc/Lift/FreePtr/Run.lean) | **The free-pointer checker is sound over every prefix of a certified run.** `fpCert c ann` (`Blanc/Lift/FreePtr.lean`) decides an annotation per certificate entry. | [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |
 | [`StaticReturnData.lean`](../Blanc/Lift/FreePtr/StaticReturnData.lean) | **Return data after `STATICCALL` is shorter than `2 ^ 160` bytes.** Jaune proves the `CALL` case (`MessageOp.step_call_returnData_length_lt_two_pow_160`); this module proves the `STATICCALL` case on Blanc's side, from the same public pieces (`call_spawn_enter_reply_bound` … | [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |
 | [`Step.lean`](../Blanc/Lift/FreePtr/Step.lean) | **One step of the free-pointer walk is sound.** The frame relation of the free-pointer checker (`Blanc/Lift/FreePtr.lean`) and the soundness of its per-instruction transfer `fstep` over Jaune's `NextOp.Run`: | [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |
+
+## `Blanc/NativePilot/Compiler/`
+
+| module | summary | cited in |
+|---|---|---|
+| [`Blocks.lean`](../Blanc/NativePilot/Compiler/Blocks.lean) | **Named blocks for the native compiler.** A block is a list of instruction runs and conditional exits ending in one transfer. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
+| [`OptSoundness.lean`](../Blanc/NativePilot/Compiler/OptSoundness.lean) | **Native Blanc compiler with short jumps, conditional routine jumps and fallthrough.** Extends `Syntax.lean` and `Soundness.lean` with three lowering features. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
+| [`Optimize.lean`](../Blanc/NativePilot/Compiler/Optimize.lean) | **Peephole rewrites for the native compiler.** Six rewrites of short instruction runs in a `FuncOpt`, each with a lemma on `FuncOpt.RunExact`: `optDupPush_sound`, `optSwapCancel_sound`, `optDupPopCancel_sound`, `optAddZero_sound`, `optOrZero_sound` and `optMask160_sound`. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
+| [`Soundness.lean`](../Blanc/NativePilot/Compiler/Soundness.lean) | **Native Blanc compiler: decode, boundary walk and exact execution.** Proves against Jaune's `Frame.Running`, `Frame.State`, `Frame.Run`, `Frame.run_iff` and `noPushBefore_peel`: | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
+| [`StepKit.lean`](../Blanc/NativePilot/Compiler/StepKit.lean) | **Reusable `Func.RunExact` step combinators for native Blanc proofs.** Provides clean, uniform forward step combinators for `Func.RunExact` so native slice proofs reason directly over `Func` terms without touching raw program counters, byte offsets, or decoded jump tables — … | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
+| [`StepTactic.lean`](../Blanc/NativePilot/Compiler/StepTactic.lean) | **Step lemmas for `FuncOpt.RunExact`.** One forward lemma per instruction, mirroring `StepKit.lean`, and the `opt_norm` macro, which collapses nested `wordPost` gas and stack expressions. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
+| [`Syntax.lean`](../Blanc/NativePilot/Compiler/Syntax.lean) | **Native Blanc compiler: program syntax and bytecode emitter.** The source language of a program written in Blanc, its opcode encoding, and the compiler from programs to runtime bytes. | [C8](COMMON_API.md#c8-i-need-to-write-a-program-in-blanc-and-run-its-compiled-bytes) |
 
 ## `Blanc/Uniswap/V4/`
 
