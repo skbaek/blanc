@@ -2081,6 +2081,7 @@ import Blanc.NativePilot.Nitro.Proof.Fold
 import Blanc.NativePilot.Nitro.Proof.FoldCalls
 import Blanc.NativePilot.Nitro.Proof.Hashes
 import Blanc.NativePilot.Nitro.Proof.Program
+import Blanc.NativePilot.Nitro.Proof.Stack
 import Blanc.NativePilot.Nitro.Proof.Walk
 import Blanc.NativePilot.Nitro.Reads
 import Blanc.NativePilot.Nitro.State

@@ -1526,6 +1526,7 @@ CONTRACTS = {
         "NativePilot.Nitro.Proof.FoldCalls",
         "NativePilot.Nitro.Proof.Hashes",
         "NativePilot.Nitro.Proof.Program",
+        "NativePilot.Nitro.Proof.Stack",
         "NativePilot.Nitro.Proof.Walk",
         "NativePilot.Nitro.Reads",
         "NativePilot.Nitro.State",

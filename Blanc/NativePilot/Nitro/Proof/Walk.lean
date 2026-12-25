@@ -45,18 +45,6 @@ theorem Above.wordAt {n i : Nat} {m m' : Memory} (above : Above n L m m') (le : 
     m'.wordAt i = m.wordAt i :=
   Memory.wordAt_eq_of_agreeOn fun j h _ => above.bytes j (Nat.le_trans le h)
 
-/-- The program compares words with `XOR`. -/
-theorem xor_eq_zero {x y : U256} : U256.xor x y = 0 ↔ x = y := by
-  constructor
-  · intro same
-    have := congrArg U256.toNat same
-    rw [U256.toNat_xor] at this
-    exact U256.toNat_inj _ _ (Nat.xor_eq_zero_iff.mp this)
-  · rintro rfl
-    apply U256.toNat_inj
-    rw [U256.toNat_xor, Nat.xor_self]
-    rfl
-
 /-- Nobody asks what a frame hashed that failed, or for how much gas. -/
 theorem stuck (ends : ∃ k, SFunc.Ends R trees W ctx a f k fun e _ => e.Fails) (gas : 0 < k)
     (q : Q .stuck []) : SFunc.Ends R trees W ctx a f k Q := by

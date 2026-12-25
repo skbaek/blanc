@@ -177,7 +177,7 @@ private theorem fold_loop (set : Setting ctx L) {ret z end_ : U256} {tag : Bytes
     · exact .more (good (congrArg U256.toNat h_1) _
         (above.trans ⟨size, grown, fun j _ => frame j⟩ (Nat.le_refl _))) (by omega)
     · exact bad (fun zero => h_1 (U256.toNat_inj _ _ zero)) _
-    · refine (h_1 (xor_eq_zero.mpr (U256.toNat_inj _ _ ?_))).elim
+    · refine (h_1 (U256.toNat_inj _ _ ?_)).elim
       rw [next_toNat far]
       exact far
   | succ n ih =>
@@ -190,7 +190,7 @@ private theorem fold_loop (set : Setting ctx L) {ret z end_ : U256} {tag : Bytes
       List.cons_append, ← half] at good bad
     native_run -[fold.step, ← fold.test]
     any_goals
-      have same := congrArg U256.toNat (xor_eq_zero.mp ‹end_.xor _ = 0›)
+      have same := congrArg U256.toNat ‹end_ = _›
       omega
     have kept : Above 109 L m₁ m_1 := ⟨size, grown, fun j _ => frame j⟩
     refine ih size (by omega) (by omega)
@@ -264,18 +264,18 @@ theorem fold_ends (set : Setting ctx L) {ret w p i h stop : U256} {z : Nat} {tag
       exact U256.toNat_toU256_of_lt (by omega)
   · have empty : p.toNat + 1 + 32 * n = p.toNat + 1 := by
       rw [← far, ← after]
-      exact congrArg U256.toNat (xor_eq_zero.mp ‹_›)
+      exact congrArg U256.toNat ‹end_ = _›
     obtain rfl : n = 0 := by omega
     obtain rfl := ‹i = 0›
     exact .more (good (far ▸ ‹_›) rfl _ ⟨size, grown, fun j le => frame j (.inr (by omega))⟩) (by omega)
   · refine bad (fun both => ‹i ≠ 0› (U256.toNat_inj _ _ ?_)) _
     have empty : p.toNat + 1 + 32 * n = p.toNat + 1 := by
       rw [← far, ← after]
-      exact congrArg U256.toNat (xor_eq_zero.mp ‹_›)
+      exact congrArg U256.toNat ‹end_ = _›
     obtain rfl : n = 0 := by omega
     exact (Nat.div_one _).symm.trans both.2
   · obtain _ | n := n
-    · refine (h_1 (xor_eq_zero.mpr (U256.toNat_inj _ _ ?_))).elim
+    · refine (h_1 (U256.toNat_inj _ _ ?_)).elim
       rw [far, after]
     · rw [start']
       refine fold_loop set room (by rw [U256.toNat_toU256_of_lt (by omega)]; exact zle) size

@@ -329,6 +329,7 @@ def Bin.fold (o : Bin) (m n : Nat) : Option Nat :=
   match o with
   | .and => some (Nat.land (m % wordSize) (n % wordSize))
   | .or => some (Nat.lor (m % wordSize) (n % wordSize))
+  | .xor => some (Nat.xor (m % wordSize) (n % wordSize))
   | .shl => bif Nat.ble 256 m then none else some (Nat.shiftLeft (n % wordSize) m % wordSize)
   | .shr => bif Nat.ble 256 m then none else some (Nat.shiftRight (n % wordSize) m)
   | .mul => some (m * n % wordSize)
@@ -375,6 +376,12 @@ theorem Bin.den_fold {o : Bin} {m n k : Nat} (h : o.fold m n = some k) :
     apply U256.toNat_inj
     rw [Bin.den, U256.toNat_or, toNat_toU256', toNat_toU256', toNat_toU256']
     exact Nat.mod_eq_of_lt (Nat.or_lt_two_pow (n := 256) (Nat.mod_lt _ (by decide))
+      (Nat.mod_lt _ (by decide)))
+  case xor =>
+    subst h
+    apply U256.toNat_inj
+    rw [Bin.den, U256.toNat_xor, toNat_toU256', toNat_toU256', toNat_toU256']
+    exact Nat.mod_eq_of_lt (Nat.xor_lt_two_pow (n := 256) (Nat.mod_lt _ (by decide))
       (Nat.mod_lt _ (by decide)))
   case mul =>
     subst h

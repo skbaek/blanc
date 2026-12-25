@@ -356,7 +356,7 @@ end
 partial def cond (F : Frame) : Exp → Bool → MetaM Expr
   | .iszero x, b => cond F x !b
   | .bin .eq x y, b => do sameness (← den F x) (← den F y) b
-  | .bin .sub x y, b => do sameness (← den F x) (← den F y) !b
+  | .bin .sub x y, b | .bin .xor x y, b => do sameness (← den F x) (← den F y) !b
   | .bin .lt x y, true => do mkAppM ``LT.lt #[toNat (← den F x), toNat (← den F y)]
   | .bin .lt x y, false => do mkAppM ``LE.le #[toNat (← den F y), toNat (← den F x)]
   | .bin .gt x y, true => do mkAppM ``LT.lt #[toNat (← den F y), toNat (← den F x)]
