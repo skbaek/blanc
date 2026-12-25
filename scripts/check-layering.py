@@ -485,6 +485,7 @@ SHARED = [
     "Lift.EvalCalls",
     "Lift.EvalCallsForth",
     "Lift.EvalForth",
+    "Lift.EvalPlace",
     "Lift.FrameBridge",
     "Lift.FreePtr",
     "Lift.FreePtr.BndInterval",

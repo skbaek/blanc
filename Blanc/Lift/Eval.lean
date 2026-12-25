@@ -25,10 +25,10 @@ theorem SFunc.Eval.back (sound : R.SoundIn P Did W ctx)
     e.Matches W o ∧ ∀ x ∈ H, Did x
 
 -- running forward (Blanc/Lift/EvalForth.lean)
-theorem Cert.eval_forth (runs : Cert.Runs code q) (hcode : ctx.code = code)
-    (live : R.Live W ctx) (entry : q.prog[0]? = some f) (ev : SFunc.Eval R q.prog W ctx a f e c H)
-    (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
-    (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
+theorem Cert.eval_forth (runs : Cert.Runs code q) (hcode : ctx.code = code) (place : Place V)
+    (live : R.LiveAt V W ctx) (entry : q.prog[0]? = some f)
+    (ev : SFunc.Eval R q.prog W ctx a f e c H) (on : V ⟨0, ctx, s⟩) (at_ : a.At W s)
+    (word : s.machine.gasLeft < 2 ^ 256) (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
     (halts : (∃ out size, e = .finished out size) ∨ ∃ out size, e = .reverted out size) :
     ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
       s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + c

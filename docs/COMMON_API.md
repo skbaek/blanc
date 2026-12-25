@@ -1085,10 +1085,14 @@ bound that leaves out memory growth, and it matters only forward.
   the evaluation says and every listed act is found among `everywhere (tried T.run)`.
 - [`Blanc/Lift/EvalForth.lean`](../Blanc/Lift/EvalForth.lean) (`Cert.eval_forth`) runs a certified program with
   enough gas. Get its premise `Cert.Runs` from `Cert.runs_of_dests`.
+- [`Blanc/Lift/EvalPlace.lean`](../Blanc/Lift/EvalPlace.lean): to run forward from a premise on the
+  calls of one run `T`, take `Place.visited T` as the `V` of `CallRule.LiveAt V`; otherwise
+  `Place.anywhere`, with `CallRule.Live.at`. `Visited.call` finds a call of `T` in its activity.
 - [`Blanc/Lift/EvalCalls.lean`](../Blanc/Lift/EvalCalls.lean) gives the call rules for SHA-256, MODEXP, point
   evaluation, a contract with an evaluation of its own (`CallRule.contract`) and one of which only
   the replies are known (`CallRule.oracle`), all sound for reading back.
-  [`Blanc/Lift/EvalCallsForth.lean`](../Blanc/Lift/EvalCallsForth.lean) answers them forward. For a certified callee
+  [`Blanc/Lift/EvalCallsForth.lean`](../Blanc/Lift/EvalCallsForth.lean) answers them forward. A premise on
+  the calls of one run becomes one on the callee by `ServedAt.of_run`. For a certified callee
   use `Cert.calleeSound` and `Cert.calleeLive`.
 - [`Blanc/Chain/StaticWorld.lean`](../Blanc/Chain/StaticWorld.lean): `WorldKept`, what static code of unknown
   contracts keeps of the world.

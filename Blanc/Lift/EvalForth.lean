@@ -1,5 +1,5 @@
 import Blanc.Lift.Eval
-import Blanc.Lift.EvalBack
+import Blanc.Lift.EvalPlace
 import Blanc.Lift.Quiet
 import Blanc.Lift.Sound
 
@@ -211,7 +211,7 @@ private theorem Forth.after {ρ : U256} {m : Nat} {base : List U256} {A A' : Lis
     exact ⟨x, ⟨Frame.Run.append p q⟩, exits, by omega⟩
 
 /-- A step at one place is the step at every place, except for `PC`. -/
-private theorem step_moves {n : NextOp} (free : nextPcFree n = true) (s : Frame.State)
+theorem NextOp.step_moves {n : NextOp} (free : nextPcFree n = true) (s : Frame.State)
     (pc pc' : Nat) :
     (∀ t, NextOp.step ⟨pc, ctx, s⟩ n = .next (pc + n.size) t →
       NextOp.step ⟨pc', ctx, s⟩ n = .next (pc' + n.size) t) ∧
@@ -244,13 +244,13 @@ private theorem run_prefix {pc : Nat} {n : NextOp} {s t : Frame.State}
   have here := step_of_next (r := ⟨pc, ctx, s⟩) at_
   cases run with
   | next pc₀ h =>
-    rw [(step_moves free s pc₀ pc).1 _ h] at here
+    rw [(NextOp.step_moves free s pc₀ pc).1 _ h] at here
     exact ⟨.next here (.stop _)⟩
   | callDone pc₀ h entered resumed =>
-    rw [(step_moves free s pc₀ pc).2 _ _ h] at here
+    rw [(NextOp.step_moves free s pc₀ pc).2 _ _ h] at here
     exact ⟨.callDone here entered resumed (.stop _)⟩
   | callRan pc₀ h entered child resumed =>
-    rw [(step_moves free s pc₀ pc).2 _ _ h] at here
+    rw [(NextOp.step_moves free s pc₀ pc).2 _ _ h] at here
     exact ⟨.callRan here entered child.some resumed (.stop _)⟩
 
 /-- The checker's frame after a step that happened. -/
@@ -273,6 +273,23 @@ private theorem forth_node {ok : Nat → Bool} {es : List Entry} {m pc : Nat} {A
       (fun x _ => messageStackLaw_all _ x) next frame stack run f
     exact ⟨run_prefix (getOp_of_nextAt at_) free run, b, S', rets,
       List.all_eq_true.mp check b hb, List.all_eq_true.mp jumps b hb, stack', frame'⟩
+
+/-- Where the two instructions of a call are. -/
+private theorem call_places {code : ByteArray} {es : List Entry} {m pc : Nat} {A : List AVal}
+    {f : SFunc}
+    (check : checkNode code es m pc A (.next (.plain .gas) (.next (.message .staticcall) f)) = true) :
+    nextAt code pc (.plain .gas) = true ∧ nextAt code (pc + 1) (.message .staticcall) = true := by
+  simp only [checkNode, Bool.and_eq_true] at check
+  obtain ⟨⟨here, _⟩, check⟩ := check
+  cases next : absNext (.plain .gas) A with
+  | none => rw [next] at check; cases check
+  | some A' =>
+    rw [next] at check
+    obtain ⟨b, hb⟩ : ∃ b, b ∈ nextFrames (.plain .gas) (.next (.message .staticcall) f) A' :=
+      ⟨A', List.mem_singleton.mpr rfl⟩
+    have rest := List.all_eq_true.mp check b hb
+    simp only [Bool.and_eq_true] at rest
+    exact ⟨here, rest.1.1⟩
 
 private theorem return_forth {s : Frame.State} {off n : U256} {S : List U256}
     (stack : s.machine.stack = off :: n :: S)
@@ -357,17 +374,19 @@ private theorem fall_succ {ρ : U256} {v : AVal} {P : Prop} (zero : v.Matches ρ
 private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Checked ctx.code q)
     (jumpsAll : ∀ (k : Nat) (e : Entry) (f : SFunc), q.entries[k]? = some e → q.prog[k]? = some f →
       jumpsNode ok q.entries e.frame f = true)
-    (okJumps : ∀ k, ok k = true → jumpable ctx.code k = true) (live : R.Live W ctx)
+    (okJumps : ∀ k, ok k = true → jumpable ctx.code k = true) {V : Frame.Running → Prop}
+    (placed : Place V) (live : R.LiveAt V W ctx)
     {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
     (ev : SFunc.Eval R q.prog W ctx a f e c H) :
     ∀ {pc m : Nat} {A : List AVal} {ρ : U256} {S base : List U256} {s : Frame.State},
       checkNode ctx.code q.entries m pc A f = true → jumpsNode ok q.entries A f = true →
       a.stack = S ++ base → FrameMatches ρ A S → (AVal.ret ∈ A → ok ρ.toNat = true) →
       a.At W s → s.machine.gasLeft < 2 ^ 256 → c + e.memGas ≤ s.machine.gasLeft + a.memGas →
+      V ⟨pc, ctx, s⟩ →
       Forth W ctx ρ m base A ⟨pc, ctx, s⟩ a.memGas c e := by
   induction ev with
   | @next a b n f e c k H quiet rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows := rest.grows stuck
@@ -375,9 +394,9 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     obtain ⟨first, A', S', rets', check', jumps', stack', frame'⟩ :=
       forth_node check jumps (at_.stack.trans stack) frame (.next pc (step pc))
     exact (ih check' jumps' (at'.stack.symm.trans stack') frame' (rets ∘ rets') at'
-      (Nat.lt_of_le_of_lt less word) (by omega)).after first (fun _ => rets') paid less
+      (Nat.lt_of_le_of_lt less word) (by omega) (placed.goes first on)).after first (fun _ => rets') paid less
   | @keccak a b off size T f e c k H top quiet rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows := rest.grows stuck
@@ -385,23 +404,25 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     obtain ⟨first, A', S', rets', check', jumps', stack', frame'⟩ :=
       forth_node check jumps (at_.stack.trans stack) frame (.next pc (step pc))
     exact (ih check' jumps' (at'.stack.symm.trans stack') frame' (rets ∘ rets') at'
-      (Nat.lt_of_le_of_lt less word) (by omega)).after first (fun _ => rets') paid less
+      (Nat.lt_of_le_of_lt less word) (by omega) (placed.goes first on)).after first (fun _ => rets') paid less
   | @call a out f e c k H H' answer _ rest _ ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows := rest.grows stuck
-    obtain ⟨step, t, run, at', paid, less⟩ := live answer at_ word (by omega)
+    obtain ⟨here, there⟩ := call_places check
+    obtain ⟨step, t, run, at', paid, less⟩ := live answer on (getOp_of_nextAt here) (getOp_of_nextAt there) at_ word (by omega)
     obtain ⟨⟨p₁⟩, A₁, S₁, rets₁, check₁, jumps₁, stack₁, frame₁⟩ :=
-      forth_node check jumps (at_.stack.trans stack) frame (.next pc (step pc))
+      forth_node check jumps (at_.stack.trans stack) frame (.next pc step)
     obtain ⟨⟨p₂⟩, A₂, S₂, rets₂, check₂, jumps₂, stack₂, frame₂⟩ :=
       forth_node check₁ jumps₁ stack₁ frame₁ (.of_nextOpRun run)
     exact (ih check₂ jumps₂ (at'.stack.symm.trans stack₂) frame₂ (rets ∘ rets₁ ∘ rets₂) at'
-      (Nat.lt_of_le_of_lt less word) (by omega)).after ⟨Frame.Run.append p₁ p₂⟩
+      (Nat.lt_of_le_of_lt less word) (by omega)
+      (placed.goes ⟨Frame.Run.append p₁ p₂⟩ on)).after ⟨Frame.Run.append p₁ p₂⟩
         (fun _ => rets₁ ∘ rets₂) paid less
   | refused | revertStuck | undefined | forget => intros; trivial
   | @pcAt a p f e k H room rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -414,11 +435,11 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
       simpa only [List.mem_cons, reduceCtorEq, false_or] using h
     refine Forth.burn (g := 2) (ih check jumps (S := p.toU256 :: S) (congrArg _ stack)
       (.cons rfl frame) (rets ∘ rets') (at_.stack ▸ at_.wordPost _ 2)
-      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_) stepped enough (fun _ => rets')
+      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_ (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => rets')
     change k + e.memGas ≤ (s.machine.gasLeft - 2) + a.memGas
     omega
   | @dest a f e k H rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -427,11 +448,11 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     have stepped := Forward.step_jumpdest (r := ⟨pc, ctx, s⟩) (getOp_of_jumpAt check.1) enough
     refine Forth.burn (g := 1) (ih check.2 jumps stack frame rets
       (by have := at_.wordPost s.machine.stack 1; rw [at_.stack] at this ⊢; exact this)
-      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_) stepped enough (fun _ => id)
+      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_ (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => id)
     change k + e.memGas ≤ (s.machine.gasLeft - 1) + a.memGas
     omega
   | @zero a d T f g e k H top rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -449,12 +470,12 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     have stepped := Forward.step_jumpi_fall (r := ⟨pc, ctx, s⟩) (getOp_of_jumpAt here)
       (at_.stack.trans top) enough
     refine Forth.burn (g := 10) (ih (fall_succ cond falls) (fall_succ cond jumps.1) stack₂ frame₂
-      (rets ∘ rets') (at_.wordPost T 10) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_) stepped
-      enough (fun _ => rets')
+      (rets ∘ rets') (at_.wordPost T 10) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_
+      (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => rets')
     change k + e.memGas ≤ (s.machine.gasLeft - 10) + a.memGas
     omega
   | @succ a d w T f g e k H hw top rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -473,12 +494,12 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     have stepped := Forward.step_jumpi_taken (r := ⟨pc, ctx, s⟩) (getOp_of_jumpAt here)
       (at_.stack.trans top) hw (okJumps _ target) enough
     refine Forth.burn (g := 10) (ih (taken_succ cond hw taken) jumps stack₂ frame₂
-      (rets ∘ rets') (at_.wordPost T 10) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_) stepped
-      enough (fun _ => rets')
+      (rets ∘ rets') (at_.wordPost T 10) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_
+      (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => rets')
     change k + e.memGas ≤ (s.machine.gasLeft - 10) + a.memGas
     omega
   | @toZero a d T f i e k H top rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -496,12 +517,12 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     have stepped := Forward.step_jumpi_fall (r := ⟨pc, ctx, s⟩) (getOp_of_jumpAt here)
       (at_.stack.trans top) enough
     refine Forth.burn (g := 10) (ih (fall_succ cond falls) (fall_succ cond jumps.2) stack₂ frame₂
-      (rets ∘ rets') (at_.wordPost T 10) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_) stepped
-      enough (fun _ => rets')
+      (rets ∘ rets') (at_.wordPost T 10) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_
+      (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => rets')
     change k + e.memGas ≤ (s.machine.gasLeft - 10) + a.memGas
     omega
   | @toSucc a d w T f g i e k H hw lookup top rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -524,11 +545,11 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     have rets'' := rets' ∘ ret_mem_of_gotoCompat goes
     refine Forth.burn (g := 10) (ih check' (jumpsAll _ _ _ known lookup) stack₂
       (frameMatches_gotoCompat goes frame₂) (rets ∘ rets'') (at_.wordPost T 10)
-      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_) stepped enough (fun _ => rets'')
+      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_ (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => rets'')
     change k + e.memGas ≤ (s.machine.gasLeft - 10) + a.memGas
     omega
   | @jump a d T f i e k H lookup top rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -548,11 +569,11 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
       List.mem_cons_of_mem _ (ret_mem_of_gotoCompat goes h)
     refine Forth.burn (g := 8) (ih check' (jumpsAll _ _ _ known lookup) stack₁
       (frameMatches_gotoCompat goes frame₁) (rets ∘ rets') (at_.wordPost T 8)
-      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_) stepped enough (fun _ => rets')
+      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) ?_ (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => rets')
     change k + e.memGas ≤ (s.machine.gasLeft - 8) + a.memGas
     omega
   | @ret a d T top =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     have enough : 8 ≤ s.machine.gasLeft := by
       change 8 + a.memGas ≤ _ at gas
       omega
@@ -569,7 +590,7 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     change s.machine.gasLeft + a.memGas ≤ (s.machine.gasLeft - 8) + a.memGas + 8
     omega
   | @callHalt a d T i f g e k H lookup top halts rest ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows : a.memGas ≤ e.memGas := rest.grows stuck
@@ -607,14 +628,14 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
       (stack₁.trans (List.append_assoc _ _ _)) frame' rets' (at_.wordPost T 8)
       (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) (by
         change k + e.memGas ≤ (s.machine.gasLeft - 8) + a.memGas
-        omega)
+        omega) (placed.goes ⟨.next stepped (.stop _)⟩ on)
     have done := Forth.burn (A := entry.frame) done stepped enough (fun _ => id)
     cases e with
     | returned => exact halts.elim
     | stuck => trivial
     | finished | reverted => exact done
   | @callRet a b d T i f g e c k H H' lookup top call rest callee ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     by_cases stuck : e = .stuck
     · subst stuck; trivial
     have grows₁ : a.memGas ≤ b.memGas := call.grows End.noConfusion
@@ -640,7 +661,7 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
         (stack₁.trans ((congrArg (· ++ base) split).trans (List.append_assoc _ _ _))) frame' rets'
         (at_.wordPost T 8) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) word) (by
           change c + b.memGas ≤ (s.machine.gasLeft - 8) + a.memGas
-          omega)) stepped enough (fun _ => id)
+          omega) (placed.goes ⟨.next stepped (.stop _)⟩ on)) stepped enough (fun _ => id)
     cases found : entry.frame.findIdx? (· == .ret) with
     | none =>
       rw [found] at inner
@@ -669,16 +690,16 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
       exact (ih inner.2 jumps.2 (stack'.trans (List.append_assoc _ _ _).symm) frame''
         (rets ∘ rets') at' (Nat.lt_of_le_of_lt less word) (by
           change s.machine.gasLeft + a.memGas ≤ t.machine.gasLeft + b.memGas + (8 + c) at paid
-          omega)).after first (fun _ => rets') paid less
+          omega) (placed.goes first on)).after first (fun _ => rets') paid less
   | @stop a size fits =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     have stepped := step_of_halt (r := ⟨pc, ctx, s⟩) (getOp_of_haltAt check)
     refine ⟨.finished [] s, ⟨.halt stepped⟩, ⟨rfl, at_.world⟩, ?_⟩
     have more : a.memGas ≤ calculateMemoryGasCost size := calculateMemoryGasCost_mono fits
     change s.machine.gasLeft + a.memGas ≤ s.machine.gasLeft + calculateMemoryGasCost size + 0
     omega
   | @return_ a off n T size top fits =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     have more := calculateMemoryGasCost_mono fits
     change 0 + calculateMemoryGasCost size ≤ s.machine.gasLeft + calculateMemoryGasCost _ at gas
     rw [← at_.memory] at more gas
@@ -691,7 +712,7 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     rw [← at_.memory]
     omega
   | @revert a off n T size top fits =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
     have more := calculateMemoryGasCost_mono fits
     change 0 + calculateMemoryGasCost size ≤ s.machine.gasLeft + calculateMemoryGasCost _ at gas
     rw [← at_.memory] at more gas
@@ -704,8 +725,8 @@ private theorem forth_claim {ok : Nat → Bool} {q : Cert} (checked : Cert.Check
     rw [← at_.memory]
     omega
   | @weaken a f e c k H H' _ more _ ih =>
-    intro pc m A ρ S base s check jumps stack frame rets at_ word gas
-    have done := (ih check jumps stack frame rets at_ word (by omega)).after
+    intro pc m A ρ S base s check jumps stack frame rets at_ word gas on
+    have done := (ih check jumps stack frame rets at_ word (by omega) on).after
       (paid := a.memGas) (c := k - c) ⟨.stop _⟩ (fun _ => id) (Nat.le_add_right _ _) (Nat.le_refl _)
     rwa [Nat.sub_add_cancel more] at done
 
@@ -724,11 +745,14 @@ theorem Cert.runs_of_dests {code : ByteArray} {q : Cert} {ds : List Nat}
   ⟨check, _, jumps, fun _ => jumpable_of_destsOk dests⟩
 
 /-- **Running a certified program forward from its evaluation.** The gas is below `2 ^ 256`, as in
-every real frame, because `GAS` pushes a word. The exit has at least the gas the bound leaves. -/
+every real frame, because `GAS` pushes a word. The exit has at least the gas the bound leaves. The
+calls need to answer only where `V` holds: take `Place.anywhere`, `trivial` and `live.at` if they
+answer everywhere, and `Place.visited T` for what is known of the calls of one run. -/
 theorem Cert.eval_forth {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
-    (hcode : ctx.code = code) (live : R.Live W ctx) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
+    (hcode : ctx.code = code) {V : Frame.Running → Prop} (place : Place V)
+    (live : R.LiveAt V W ctx) {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
     (entry : q.prog[0]? = some f) (ev : SFunc.Eval R q.prog W ctx a f e c H) {s : Frame.State}
-    (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
+    (on : V ⟨0, ctx, s⟩) (at_ : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
     (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas)
     (halts : (∃ out size, e = .finished out size) ∨ ∃ out size, e = .reverted out size) :
     ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
@@ -753,8 +777,8 @@ theorem Cert.eval_forth {code : ByteArray} {q : Cert} (runs : Cert.Runs code q)
     have jumps₀ := jumpsAll 0 en f' rfl rfl
     rw [start.1, start.2] at check₀
     rw [start.2] at jumps₀
-    have done := forth_claim checked jumpsAll okJumps live ev (ρ := 0) (S := []) check₀ jumps₀ rfl
-      .nil (fun h => (List.not_mem_nil h).elim) at_ word gas
+    have done := forth_claim checked jumpsAll okJumps place live ev (ρ := 0) (S := []) check₀ jumps₀ rfl
+      .nil (fun h => (List.not_mem_nil h).elim) at_ word gas on
     rcases halts with ⟨out, size, rfl⟩ | ⟨out, size, rfl⟩
     all_goals
       obtain ⟨x, ran, exits, left⟩ := done
