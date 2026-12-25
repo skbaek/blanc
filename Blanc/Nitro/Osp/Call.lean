@@ -40,6 +40,7 @@ noncomputable def activity (call : Frame) : List Item :=
   match enter call with
   -- No code runs.
   | .done _ => []
+  -- All that is tried from the start of the callee's code on.
   | .run start => everywhere (tried (Frame.Run.canonical start))
 
 /--

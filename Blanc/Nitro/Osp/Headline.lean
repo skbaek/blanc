@@ -127,10 +127,10 @@ structure NoCoincidence (setting : Setting) (machine : Machine) (supply : Supply
 /--
 A supply with these 12 bytes in front of the sender's address, if it is a delayed message.
 -/
-def Supply.withSenderPadding (padding : Bytes) : Supply → Supply
+def Supply.withSenderPadding (padding : Vector UInt8 12) : Supply → Supply
   -- They are bytes 1 to 12.
   | .message .delayed index content =>
-    .message .delayed index (content.take 1 ++ padding ++ content.drop 13)
+    .message .delayed index (content.take 1 ++ padding.toList ++ content.drop 13)
   -- Any other supply is as it was.
   | supply => supply
 
@@ -172,7 +172,7 @@ theorem proveOneStep_sound
     (returned : replyBytes? (outcome call) = some output) :
     -- It is the commitment of the machine that the rule gives, with some 12 bytes in front of the
     -- sender's address if the supply is a delayed message.
-    ∃ padding, padding.length = 12 ∧
+    ∃ padding,
       (machine.next setting step (supply.withSenderPadding padding)).map Machine.hash =
         some output := by
   sorry
