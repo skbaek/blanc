@@ -1094,6 +1094,10 @@ bound that leaves out memory growth, and it matters only forward.
   [`Blanc/Lift/EvalCallsForth.lean`](../Blanc/Lift/EvalCallsForth.lean) answers them forward. A premise on
   the calls of one run becomes one on the callee by `ServedAt.of_run`. For a certified callee
   use `Cert.calleeSound` and `Cert.calleeLive`.
+- [`Blanc/Lift/EvalTold.lean`](../Blanc/Lift/EvalTold.lean): `SFunc.EvalAll` is the evaluation that leaves
+  no act out, with `toEval` to the other. By `Cert.eval_told` every hash and call in the activity of
+  a finished frame, at any depth, is one it lists. Call rules must say the same (`CallRule.ToldIn`),
+  which the oracle rule cannot.
 - [`Blanc/Chain/StaticWorld.lean`](../Blanc/Chain/StaticWorld.lean): `WorldKept`, what static code of unknown
   contracts keeps of the world.
 - [`Blanc/NativePilot/Compiler/Eval.lean`](../Blanc/NativePilot/Compiler/Eval.lean) states the same relation for

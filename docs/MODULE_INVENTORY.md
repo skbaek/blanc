@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-472 shared modules, 465 with a module summary.
+473 shared modules, 466 with a module summary.
 
 ## `Blanc/`
 
@@ -396,6 +396,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`EvalCallsForth.lean`](../Blanc/Lift/EvalCallsForth.lean) | **The call rules, running forward.** The rules of `Blanc/Lift/EvalCalls.lean`, live. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
 | [`EvalForth.lean`](../Blanc/Lift/EvalForth.lean) | **Running a lifted tree forward from its evaluation.** `Cert.eval_forth`: if the entry tree of a checked certificate evaluates to an end that finishes or reverts, the bytes do the same whenever the gas covers the bound and the call rule is live. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
 | [`EvalPlace.lean`](../Blanc/Lift/EvalPlace.lean) | **Where a forward run is.** Running an evaluation forward needs that its calls answer. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
+| [`EvalTold.lean`](../Blanc/Lift/EvalTold.lean) | **Evaluations that tell everything a run did.** `Cert.eval_back` finds every act that an evaluation lists in the run. | [C9.14](COMMON_API.md#c914-say-what-a-program-does-without-gas-and-carry-it-both-ways) |
 | [`FrameBridge.lean`](../Blanc/Lift/FrameBridge.lean) | **The lifted program at a frame of a kept history.** The seam with Jaune's frame runs. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`FreePtr.lean`](../Blanc/Lift/FreePtr.lean) | **A free-pointer checker over lifted certificates (contract-neutral).** An abstract interpretation of a lifted certificate (`Blanc/Lift/Check.lean`) that tracks, per frame word, a symbol, interval and order facts about the symbols, and the symbol of the free-pointer word … | [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |
 | [`FreePtrChain.lean`](../Blanc/Lift/FreePtrChain.lean) | Range assembly of an annotated certificate check from range decisions (contract-neutral). | [M3](COMMON_API.md#m3-track-the-free-memory-pointer) |

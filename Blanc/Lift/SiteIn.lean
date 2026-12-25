@@ -57,12 +57,13 @@ theorem SiteIn.hashed {T : Frame.Run.Node} {ctx : CallContext} {s t : Frame.Stat
   obtain ⟨_, _, _, ⟨v, visited, rfl⟩, rfl, rfl, code, _⟩ := h
   exact ⟨_, off, size, S, everywhere_tried_of_visit visited (step_mem_tried v.node), code, stack, rfl⟩
 
-private def endOf (ex : Frame.Exit) : Option Frame.Run.Node → Outcome
+/-- The outcome of a spine that ends the frame with `ex`, or stops at a node. -/
+def endOf (ex : Frame.Exit) : Option Frame.Run.Node → Outcome
   | none => .halted ex
   | some nx => .returned nx.start.state
 
 /-- A spine of the certified tree, inside `T`, is a run whose steps are nodes of `T`. -/
-private theorem sites_of_spine {c : Cert} {T nd : Frame.Run.Node} {f : SFunc}
+theorem sites_of_spine {c : Cert} {T nd : Frame.Run.Node} {f : SFunc}
     {endN : Option Frame.Run.Node} {ex : Frame.Exit} (spine : SFunc.RunSpine c nd f endN)
     (here : VisitOf T nd) (exit : endN = none → nd.exit = .ok ex) :
     SFunc.RunP (SiteIn T) c.prog nd.start.context nd.start.state f (endOf ex endN) := by

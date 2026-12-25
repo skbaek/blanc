@@ -47,7 +47,7 @@ theorem Core.At.pop2 {a : Core} {s t : Frame.State} {d w x y : U256} {S : List U
     pop.machine.returnData.symm.trans at_.returnData, world_eq pop.world ▸ at_.world⟩
 
 /-- `PC` at a known place. -/
-private theorem pc_back {a : Core} {s t : Frame.State} {p : Nat} (at_ : a.At W s)
+theorem Core.At.pc {a : Core} {s t : Frame.State} {p : Nat} (at_ : a.At W s)
     (step : NextOp.step ⟨p, ctx, s⟩ (.plain .pc) = .next (p + 1) t) :
     Core.At W { a with stack := p.toU256 :: a.stack } t := by
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok (ofHalt_next step).1
@@ -97,7 +97,7 @@ theorem SFunc.Eval.back {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act
         exact failed out' flag0 rest goes
   | pcAt _ _ ih =>
     cases run with
-    | pcAt _ step rest => exact ih (pc_back at_ step) rest goes
+    | pcAt _ step rest => exact ih (at_.pc step) rest goes
   | dest _ ih =>
     cases run with
     | dest burn rest => exact ih (at_.burn burn) rest goes

@@ -45,5 +45,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.NitroOsp.Prover0.valueHash_eval
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.NitroOsp.Prover0.valueHash_all
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.NitroOsp.Prover0.valueHash_run
   [propext, Classical.choice, Quot.sound]
