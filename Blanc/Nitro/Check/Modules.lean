@@ -38,7 +38,7 @@ theorem module_kinds (modules : List Module) : ∀ item ∈ modules.map Module.c
 
 /-- An opening of an empty place in the tree over a list shows that the list is shorter. -/
 theorem opened_empty {strings : Bytes → Prop} (apart : NoCollision strings)
-    (clear : NoReserved strings) {tag : String} {items : List Commitment}
+    (clear : NoZero strings) {tag : String} {items : List Commitment}
     (kinds : ∀ item ∈ items, ∃ content, item = .keccak content ∧
       content.bytes.length ≠ (Chain.asciiBytes tag).length + 64)
     (tree : (merkleRoot tag items).Within strings) {top : Commitment} {index : Nat}
@@ -162,7 +162,7 @@ theorem yields_last {root : Hash32} (within : (modulesRoot modules).Within mode.
       obtain ⟨top, folded, equal, among⟩ := openLeaf_eq opened
       have conclude : proof3.Kept proof' → last < modules.length ∧
           path = modulePath modules last := fun grown => by
-        obtain ⟨item, found, -, -, -, eq⟩ := opened_item (mode.apart mine) mode.clear
+        obtain ⟨item, found, -, -, -, eq⟩ := opened_item (mode.apart mine) (mode.clear mine)
           (module_kinds modules) within folded
           (fair.within mine fun _ h => grown.opened (among h)) (equal.trans same)
           (by rw [length_module, length_merkleTag]; decide)
@@ -189,7 +189,7 @@ theorem yields_last {root : Hash32} (within : (modulesRoot modules).Within mode.
         cases ran
         obtain ⟨small, rfl⟩ := conclude (Reading.Grows.openLeaf _ _ _ opened')
         obtain ⟨top', folded', equal', among'⟩ := openLeaf_eq opened'
-        obtain ⟨big, eq⟩ := opened_empty (mode.apart mine) mode.clear (module_kinds modules) within
+        obtain ⟨big, eq⟩ := opened_empty (mode.apart mine) (mode.clear mine) (module_kinds modules) within
           folded' (fair.within mine among') (equal'.trans same)
         rw [List.length_map] at big eq
         obtain rfl : last = modules.length - 1 := by omega

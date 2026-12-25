@@ -96,9 +96,17 @@ theorem absentHash_bytes : absentHash.bytes = absent.toBytes := absent_toBytes.s
 
 /-! ## Coincidences -/
 
-/-- What is assumed of the strings at hand: no hash of one of them marks an empty stack. -/
-def NoReserved (strings : Bytes → Prop) : Prop :=
-  ∀ string, strings string → Bytes.keccak string ≠ 0 ∧ Bytes.keccak string ≠ absent
+/-- A hash checked when opening a commitment cannot stand for an empty stack or leaf. -/
+def NoZero (strings : Bytes → Prop) : Prop :=
+  ∀ string, strings string → Bytes.keccak string ≠ 0
+
+/-- A sufficient condition for the stack hashes at hand to differ from the absent marker. -/
+def NoAbsent (strings : Bytes → Prop) : Prop :=
+  ∀ string, strings string → Bytes.keccak string ≠ absent
+
+/-- A string hashed in a function type commitment. Indirect calls compare these hashes. -/
+def TypeString (string : Bytes) : Prop :=
+  ∃ type : FunctionType, string ∈ type.commitment.hashed
 
 /-- What is assumed against an attacker: different strings have different hashes. -/
 def NoCollision (strings : Bytes → Prop) : Prop :=
@@ -152,13 +160,13 @@ theorem NoCollision.open (apart : NoCollision strings) {a b : Commitment}
     (same : a.keccak.bytes = b.keccak.bytes) : a.bytes = b.bytes :=
   apart _ _ ha.self hb.self (toBytes_inj same)
 
-theorem NoReserved.ne_zero (clear : NoReserved strings) {a : Commitment}
+theorem NoZero.ne_zero (clear : NoZero strings) {a : Commitment}
     (ha : a.keccak.Within strings) : a.keccak.bytes ≠ (0 : Hash32).toBytes :=
-  fun h => (clear _ ha.self).1 (toBytes_inj h)
+  fun h => clear _ ha.self (toBytes_inj h)
 
-theorem NoReserved.ne_absent (clear : NoReserved strings) {a : Commitment}
+theorem NoAbsent.ne_absent (clear : NoAbsent strings) {a : Commitment}
     (ha : a.keccak.Within strings) : a.keccak.bytes ≠ absent.toBytes :=
-  fun h => (clear _ ha.self).2 (toBytes_inj h)
+  fun h => clear _ ha.self (toBytes_inj h)
 
 /-- Two strings that start the same way and have parts of the same lengths have the same parts. -/
 theorem append_split {a b c d : Commitment} (same : (a ++ b).bytes = (c ++ d).bytes)

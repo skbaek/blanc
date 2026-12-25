@@ -90,6 +90,7 @@ theorem Carried.among {result : Except Halt Unit} {after : Running}
 /-! ## Every instruction -/
 
 theorem carriedBy (standing : Standing mode state)
+    (mainPresent : Present state.main) (waiting : Waiting mode.honest state instruction)
     (here : state.modules[state.pc.module.toNat]? = some module)
     (inModule : code ∈ module.functions) (inCode : instruction ∈ code)
     (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.strings)
@@ -153,9 +154,9 @@ theorem carriedBy (standing : Standing mode state)
   case halt_and_set_finished => exact Carried.halt_and_set_finished
   case link_module => exact Carried.link_module standing here
   case unlink_module => exact Carried.unlink_module standing
-  case new_cothread => exact Carried.new_cothread standing
-  case pop_cothread => exact Carried.pop_cothread standing
-  case switch_thread => exact Carried.switch_thread standing _
+  case new_cothread => exact Carried.new_cothread standing waiting
+  case pop_cothread => exact Carried.pop_cothread standing waiting
+  case switch_thread => exact Carried.switch_thread standing _ mainPresent waiting
 
 /-! ## Every machine -/
 
@@ -202,8 +203,10 @@ theorem gives_step {machine : Machine}
     (start : context.start = (modulesRoot context.setting.program).digest)
     (defined : (machine.next context.setting step supply).isSome) (wellFormed : machine.WellFormed)
     (indices : mode.honest → machine.IndicesFit) (own : machine.commitment.Within mode.own)
-    (within' : mode.honest → ∀ after, machine.next context.setting step supply = some after →
-      after.commitment.Within mode.strings)
+    (waiting : WaitingPresent mode.honest step machine)
+    (present : mode.honest → StacksPresent machine)
+    (present' : mode.honest → ∀ after, machine.next context.setting step supply = some after →
+      StacksPresent after)
     (known : ¬ mode.honest → (supply.commitment context.setting).Within mode.strings)
     (sha256 : ∀ content, supply = .preimage content → ∀ input, mode.sha256 input →
       Bytes.sha256 input = Bytes.sha256 content → input = content)
@@ -218,10 +221,10 @@ theorem gives_step {machine : Machine}
   obtain ⟨after, rule⟩ := Option.isSome_iff_exists.mp defined
   have early := next_step_le rule
   have within : machine.commitment.Within mode.strings := fun _ h => mode.own_le _ (own _ h)
-  have within' : mode.honest → ∀ other after, Supplied mode supply other →
+  have present' : mode.honest → ∀ other after, Supplied mode supply other →
       machine.next context.setting step other = some after →
-        after.commitment.Within mode.strings := fun mine other after among rule =>
-    within' mine after (among.1 mine ▸ rule)
+        StacksPresent after := fun mine other after among rule =>
+    present' mine after (among.1 mine ▸ rule)
   have start : context.start.toBytes = (modulesRoot context.setting.program).bytes := by
     rw [start]
     exact Commitment.toBytes_digest (length_merkleRoot
@@ -231,13 +234,13 @@ theorem gives_step {machine : Machine}
   have given := Supplied.exists mode supply
   cases machine with
   | finished state =>
-    exact gives_step_stopped (finished := true) rfl given early start within within' same honest
+    exact gives_step_stopped (finished := true) rfl given early start within present' same honest
   | errored state =>
-    exact gives_step_stopped (finished := false) rfl given early start within within' same honest
+    exact gives_step_stopped (finished := false) rfl given early start within present' same honest
   | running state =>
     have thread := next_running rule
     by_cases last : step = lastStep
-    · refine gives_step_running (extra := []) thread given early wellFormed indices within within'
+    · refine gives_step_running (extra := []) thread given early wellFormed indices within present present'
         (absurd last) same fun mine => ?_
       rw [honest mine, last, witness_last, ite_eq_left rfl, List.append_nil]
     rw [next_running_eq thread early, ite_eq_right last] at rule
@@ -245,8 +248,9 @@ theorem gives_step {machine : Machine}
       defined_parts rule
     refine gives_step_running
       (extra := (instruction.shown (advanced state) module supply blobProof).bytes) thread given
-      early wellFormed indices within within' (fun _ => ⟨module, code, instruction, here, codeHere,
-        next, room, carriedBy (standing_of thread wellFormed indices own) here
+      early wellFormed indices within present present' (fun _ main => ⟨module, code, instruction,
+        here, codeHere, next, room, carriedBy (standing_of thread wellFormed indices own) main
+          (waiting last instruction (instruction_here here codeHere next)) here
           (List.mem_of_getElem? codeHere) (List.mem_of_getElem? next) known sha256 points
           (fun mine kind eq content given aligned hash word => ?_) ran⟩) same fun mine => ?_
     · subst eq
@@ -256,15 +260,65 @@ theorem gives_step {machine : Machine}
 
 /-! ## The two statements -/
 
-theorem noReserved {strings : List Bytes} (none : NoKeccakCollision strings) :
-    NoReserved (· ∈ strings) := by
-  intro string mem
-  have free := none.unreserved string mem
-  refine ⟨fun zero => free ?_, fun full => free ?_⟩
-  · rw [zero]
-    decide +kernel
-  · rw [full]
-    decide +kernel
+theorem noZero {strings : List Bytes} (none : NoKeccakCollision strings) :
+    NoZero (· ∈ strings) := by
+  intro string mem zero
+  apply none.unreserved string mem
+  rw [zero]
+  decide +kernel
+
+theorem noAbsent {strings : List Bytes} (none : NoKeccakCollision strings) :
+    NoAbsent (· ∈ strings) := by
+  intro string mem full
+  apply none.unreserved string mem
+  rw [full]
+  decide +kernel
+
+/-- Project the marker checks for the two execution modes from the shared premise. -/
+theorem NoAbsent.presence {strings : Bytes → Prop} (clear : NoAbsent strings) {machine : Machine}
+    (within : machine.commitment.Within strings) :
+    StacksPresent machine ∧ ∀ honest step, WaitingPresent honest step machine := by
+  cases machine with
+  | errored _ | finished _ => exact ⟨trivial, fun _ _ => trivial⟩
+  | running state =>
+    have parts := within.content.left.right
+    have main : Present state.main :=
+      ⟨valuesHash_ne_absent clear (main_within (hash := Thread.valuesHash) parts.left.left),
+        framesHash_ne_absent clear (main_within (hash := Thread.framesHash) parts.right)⟩
+    have newest : ∀ t ∈ state.cothreads.head?, Present t := by
+      cases eq : state.cothreads with
+      | nil => exact fun _ h => nomatch h
+      | cons _ _ =>
+        rintro _ ⟨⟩
+        exact ⟨valuesHash_ne_absent clear
+            (newest_within (hash := Thread.valuesHash) eq parts.left.left),
+          framesHash_ne_absent clear (newest_within (hash := Thread.framesHash) eq parts.right)⟩
+    constructor
+    · refine ⟨?_, main⟩
+      unfold Running.active
+      cases state.recovery with
+      | none => exact main
+      | some _ =>
+        cases eq : state.cothreads with
+        | nil => exact main
+        | cons _ _ => exact newest _ (by rw [eq]; rfl)
+    · intro honest step _ instruction _ _
+      cases instruction
+      case new_cothread => exact newest
+      case switch_thread => exact fun _ => newest
+      case pop_cothread =>
+        refine ⟨fun t mem => (newest t mem).2, fun _ => ?_⟩
+        have values := below_within (hash := Thread.valuesHash) parts.left.left
+        have frames := below_within (hash := Thread.framesHash) parts.right
+        rw [← List.map_tail] at values frames
+        cases eq : state.cothreads.tail with
+        | nil => exact fun _ h => nomatch h
+        | cons _ _ =>
+          rintro _ ⟨⟩
+          rw [eq] at values frames
+          exact ⟨valuesHash_ne_absent clear values.content.left.right,
+            framesHash_ne_absent clear frames.content.left.right⟩
+      all_goals trivial
 
 theorem isSound : IsSound := by
   intro context step machine supply read checked start ran defined wellFormed none sha256 points
@@ -276,15 +330,17 @@ theorem isSound : IsSound := by
     honest := False
     strings := (· ∈ proof.opened ++ machine.commitment.hashed ++
       (supply.commitment context.setting).hashed)
-    clear := noReserved none
+    clear := fun _ => noZero none
     apart := fun _ first second h h' => none.distinct first h second h'
     own := (· ∈ machine.commitment.hashed)
     own_le := fun _ h => List.mem_append_left _ (List.mem_append_right _ h)
-    own_apart := fun first second h h' => own.distinct first h second h'
+    own_apart := fun first second h h' => own.distinct first h.1 second h'.1
     sha256 := (· ∈ proof.sha256)
     points := (· ∈ proof.points) }
   have gives := gives_step (mode := mode) (blobProof := []) (proof := { rest := read }) start defined
-    wellFormed (fun no => no.elim) (fun _ h => h) (fun no => no.elim)
+    wellFormed (fun no => no.elim) (fun _ h => h)
+    (((noAbsent own).presence (machine := machine) (fun _ h => h)).2 False step)
+    (fun no => no.elim) (fun no => no.elim)
     (fun _ _ h => List.mem_append_right _ h) (fun content eq input h => sha256 content eq input h)
     (fun input h => points_of_blobPoint (points input h))
     (fun no => no.elim) fun no => no.elim
@@ -407,7 +463,8 @@ theorem frugal (mine : mode.honest) (standing : Standing mode state)
 
 theorem short_step (mine : mode.honest) {machine after : Machine}
     (rule : machine.next context.setting step supply = some after) (wellFormed : machine.WellFormed)
-    (indices : machine.IndicesFit) (own : machine.commitment.Within mode.own) {hash : Hash32}
+    (indices : machine.IndicesFit) (own : machine.commitment.Within mode.own)
+    (present : StacksPresent machine) {hash : Hash32}
     {proof : Proof} (ran : Reading.step context step machine.commitment.digest
       { rest := (machine.witness step supply blobProof).bytes } = some (hash, proof)) :
     proof.Short supply := by
@@ -425,12 +482,12 @@ theorem short_step (mine : mode.honest) {machine after : Machine}
     by_cases last : step = lastStep
     · refine short_running (module := ⟨[], ⟨[], 0⟩, [], [], 0, 0⟩) (code := [])
         (instruction := .nop) (extra := [])
-        mine thread wellFormed indices within (absurd last) same ?_ ran
+        mine thread wellFormed indices within present (absurd last) same ?_ ran
       rw [last, witness_last, ite_eq_left rfl, List.append_nil]
     rw [next_running_eq thread early, ite_eq_right last] at rule
     obtain ⟨module, code, instruction, here, codeHere, next, room, result, ended, moved⟩ :=
       defined_parts rule
-    refine short_running mine thread wellFormed indices within (fun _ => ⟨here, codeHere, next,
+    refine short_running mine thread wellFormed indices within present (fun _ => ⟨here, codeHere, next,
       frugal (blobProof := blobProof) mine (standing_of thread wellFormed (fun _ => indices) own) indices
         here moved⟩) same ?_ ran
     rw [ite_eq_right last, witness_running here codeHere next last]
@@ -438,22 +495,26 @@ theorem short_step (mine : mode.honest) {machine after : Machine}
 theorem isComplete : IsComplete := by
   intro context step machine after supply blobProof start rule wellFormed indices provable none
   have own := none.mono (some := machine.commitment.hashed) fun _ h => List.mem_append_left _ h
+  obtain ⟨present, waiting⟩ := (noAbsent own).presence (machine := machine) (fun _ h => h)
+  have afterPresent := ((noAbsent none).presence (machine := after) fun _ h =>
+    List.mem_append_right _ h).1
   let mode : Mode := {
     honest := True
-    strings := (· ∈ machine.commitment.hashed ++ after.commitment.hashed)
-    clear := noReserved none
+    strings := (· ∈ machine.commitment.hashed)
+    clear := fun no => absurd trivial no
     apart := fun no => absurd trivial no
     own := (· ∈ machine.commitment.hashed)
-    own_le := fun _ h => List.mem_append_left _ h
-    own_apart := fun first second h h' => own.distinct first h second h'
+    own_le := fun _ h => h
+    own_apart := fun first second h h' => own.distinct first h.1 second h'.1
     sha256 := fun _ => False
     points := fun _ => False }
   have gives := gives_step (mode := mode) (blobProof := blobProof)
     (proof := { rest := (machine.witness step supply blobProof).bytes }) start
     (Option.isSome_iff_exists.mpr ⟨_, rule⟩) wellFormed (fun _ => indices) (fun _ h => h)
+    (waiting True step) (fun _ => present)
     (fun _ other rule' => by
       cases rule.symm.trans rule'
-      exact fun _ h => List.mem_append_right _ h)
+      exact afterPresent)
     (fun no => absurd trivial no) (fun _ _ _ no => no.elim) (fun _ no => no.elim)
     (fun _ => provable) fun _ => rfl
   cases ran : Reading.step context step machine.commitment.digest
@@ -467,7 +528,8 @@ theorem isComplete : IsComplete := by
     obtain ⟨other, among, after', rule', same⟩ := gives fun no => absurd trivial no
     cases among.1 trivial
     cases rule.symm.trans rule'
-    have short := short_step (mode := mode) trivial rule wellFormed indices (fun _ h => h) ran
+    have short := short_step (mode := mode) trivial rule wellFormed indices (fun _ h => h)
+      present ran
     refine ⟨_, Option.bind_eq_some_iff.mpr ⟨_, ran, rfl⟩, same,
       ⟨short.taken, short.folds, short.values⟩, ?_⟩
     rintro _ _ ⟨question, mem, rfl, rfl⟩

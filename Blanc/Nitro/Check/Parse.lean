@@ -366,7 +366,7 @@ theorem gives_module {mode : Mode} {state : Running} {root : Hash32} {index : Na
       obtain ⟨⟨path, proof2⟩, opened, ran⟩ := Option.bind_eq_some_iff.mp ran
       cases ran
       obtain ⟨top, folded, equal, among⟩ := openLeaf_eq opened
-      obtain ⟨item, found, bytes, held, held', eq⟩ := opened_item (mode.apart mine) mode.clear
+      obtain ⟨item, found, bytes, held, held', eq⟩ := opened_item (mode.apart mine) (mode.clear mine)
         (fun item h => by
           obtain ⟨module, -, rfl⟩ := List.mem_map.mp h
           refine ⟨_, rfl, ?_⟩

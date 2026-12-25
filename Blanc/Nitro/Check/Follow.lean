@@ -18,15 +18,15 @@ structure Mode where
   honest : Prop
   /-- The strings that are known to have no coincidences. -/
   strings : Bytes → Prop
-  /-- None of them has a hash that marks an empty stack. -/
-  clear : NoReserved strings
+  /-- Only the converse direction must rule out openings of empty stacks and leaves. -/
+  clear : ¬ honest → NoZero strings
   /-- Unless the proof is honest, no two of them have the same hash. -/
   apart : ¬ honest → NoCollision strings
   /-- Those of them that the machine itself is hashed from. -/
   own : Bytes → Prop
   own_le : ∀ string, own string → strings string
-  /-- No two of these have the same hash, whoever made the proof. -/
-  own_apart : NoCollision own
+  /-- Indirect calls compare two function type hashes even for an honest proof. -/
+  own_apart : NoCollision (fun string => own string ∧ TypeString string)
   /-- What is known of a string that a SHA-256 hash was compared for. -/
   sha256 : Bytes → Prop
   /-- What is known of an input that the point evaluation precompile accepted. -/

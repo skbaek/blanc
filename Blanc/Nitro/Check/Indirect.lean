@@ -181,7 +181,7 @@ theorem yields_table {tables : List Table} {number : Index} {type : FunctionType
       obtain ⟨front, typeSame⟩ := whole
       cases bigEndian_inj (number_small tableRead) small (append_split front rfl).2
       have kindLength : (Commitment.raw kind).bytes.length = 1 := take_length kindRead
-      obtain ⟨item, found, bytes, held, held', -⟩ := opened_item apart mode.clear
+      obtain ⟨item, found, bytes, held, held', -⟩ := opened_item apart (mode.clear mine)
         (table_kinds tables) within folded (fair.within mine among') (equal'.trans same) (by
           simp only [Commitment.length_append, length_number, length_word, kindLength,
             length_tableTag, length_tableTree]
@@ -262,7 +262,7 @@ theorem yields_element {table : Table} {index : Nat} {element : TableElement} {r
       have apart := mode.apart mine
       obtain ⟨top, folded, equal, among⟩ := openLeaf_eq opened
       have valueLength : value.commitment.bytes.length = 32 := Commitment.length_keccak _
-      obtain ⟨item, found, bytes, held, held', -⟩ := opened_item apart mode.clear
+      obtain ⟨item, found, bytes, held, held', -⟩ := opened_item apart (mode.clear mine)
         (entry_kinds table) within folded (fair.within mine among) (equal.trans same) (by
           simp only [Commitment.length_append, length_word, valueLength, length_entryTag,
             length_entryTree]
@@ -293,12 +293,17 @@ theorem types_inj : ∀ {a b : List ValueType}, a.length = b.length →
 
 /-- Function types with the same hash are the same. The strings are those of the machine itself, so
 this holds for an honest proof too. -/
-theorem functionType_inj (apart : NoCollision strings) {a b : FunctionType}
+theorem functionType_inj (apart : NoCollision (fun string => strings string ∧ TypeString string))
+    {a b : FunctionType}
     (h : a.commitment.Within strings) (h' : b.commitment.Within strings) (fits : a.WellFormed)
     (fits' : b.WellFormed) (same : a.commitment.bytes = b.commitment.bytes) : a = b := by
   have number_eq : ∀ {m n : Nat}, m < 2 ^ 32 → n < 2 ^ 32 →
       (Nitro.number 32 m).bytes = (Nitro.number 32 n).bytes → m = n := fun hm hn =>
     bigEndian_inj (Nat.lt_of_lt_of_le hm (by decide)) (Nat.lt_of_lt_of_le hn (by decide))
+  have h : a.commitment.Within (fun string => strings string ∧ TypeString string) :=
+    fun _ mem => ⟨h _ mem, a, mem⟩
+  have h' : b.commitment.Within (fun string => strings string ∧ TypeString string) :=
+    fun _ mem => ⟨h' _ mem, b, mem⟩
   unfold FunctionType.commitment at h h' same
   have whole := apart.open h h' same
   simp only [Commitment.bytes_append, List.append_assoc] at whole

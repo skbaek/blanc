@@ -293,7 +293,7 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
             unfold fold at folded
             exact ih folded (by split <;> exact Commitment.length_keccak _)
         exact this codeFolded (Commitment.length_keccak _)
-      obtain ⟨item, itemHere, bytes, held, held', -⟩ := opened_item apart mode.clear (fun item h => by
+      obtain ⟨item, itemHere, bytes, held, held', -⟩ := opened_item apart (mode.clear mine) (fun item h => by
           obtain ⟨code, -, rfl⟩ := List.mem_map.mp h
           exact ⟨_, rfl, length_function (length_codeRoot code)⟩)
         within functionFolded (fair.within mine among) (equal.trans same) (length_function codeLength)
@@ -310,7 +310,7 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
         rw [Commitment.length_append, Commitment.length_append, tag, length_number,
           length_join (length_map_commitment length_rawEncoding), List.length_map]
         omega
-      obtain ⟨item, itemHere, bytes, held, held', -⟩ := opened_item apart mode.clear (fun item h => by
+      obtain ⟨item, itemHere, bytes, held, held', -⟩ := opened_item apart (mode.clear mine) (fun item h => by
           obtain ⟨position, -, rfl⟩ := List.mem_map.mp h
           refine ⟨_, rfl, ?_⟩
           rw [length_chunk, length_instructionTag]

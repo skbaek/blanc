@@ -33,12 +33,31 @@ theorem below_within {strings : Bytes → Prop} {hash : Thread → Commitment}
     (h : (threadsHash (hash state.main) (state.cothreads.map hash)).Within strings) :
     (stackHash "cothread:" (state.cothreads.map hash).tail).Within strings := h.content.right
 
+/-- The stack markers inspected by one instruction when the main thread runs.
+A pop tests only the newest frame hash. The honest proof also opens both stacks below it.
+A switch with a zero offset cannot enter a cothread. -/
+def Waiting (honest : Prop) (state : Running) (instruction : Instruction) : Prop :=
+  state.recovery = none →
+    match instruction with
+    | .new_cothread => ∀ t ∈ state.cothreads.head?, Present t
+    | .pop_cothread =>
+        (∀ t ∈ state.cothreads.head?, t.framesHash.bytes ≠ absent.toBytes) ∧
+        (honest → ∀ t ∈ state.cothreads.tail.head?, Present t)
+    | .switch_thread offset => offset ≠ 0 → ∀ t ∈ state.cothreads.head?, Present t
+    | _ => True
+
+/-- Only a running machine before the last step reads a cothread instruction. -/
+def WaitingPresent (honest : Prop) (step : Nat) : Machine → Prop
+  | .running state => step ≠ lastStep →
+      ∀ instruction, state.instruction = some instruction → Waiting honest state instruction
+  | _ => True
+
 /-- The place for a thread that does not run is empty only if there is no cothread. -/
 theorem Others.Shows.absent_iff {others : Others} {hash : Thread → Commitment}
     (h : others.Shows state hash)
     (thread : state.recovery.isSome → state.cothreads ≠ [])
-    (within : (threadsHash (hash state.main) (state.cothreads.map hash)).Within mode.strings)
-    (present : ∀ thread, (hash thread).Within mode.strings → (hash thread).bytes ≠ absent.toBytes) :
+    (main : state.recovery.isSome → (hash state.main).bytes ≠ absent.toBytes)
+    (present : state.recovery = none → ∀ t ∈ state.cothreads.head?, (hash t).bytes ≠ absent.toBytes) :
     others.inactive = absent ↔ state.cothreads = [] := by
   have inactive := h.inactive
   unfold idle at inactive
@@ -53,18 +72,12 @@ theorem Others.Shows.absent_iff {others : Others} {hash : Thread → Commitment}
       rw [eq] at inactive
       refine iff_of_false (fun none => ?_) (List.cons_ne_nil _ _)
       rw [none] at inactive
-      exact present _ (newest_within eq within) inactive.symm
+      exact present recovery newest (by rw [eq]; rfl) inactive.symm
   | some pc =>
     rw [recovery] at inactive
     refine iff_of_false (fun none => ?_) (thread (by rw [recovery]; rfl))
     rw [none] at inactive
-    exact present _ (main_within within) inactive.symm
-
-theorem values_present (thread : Thread) (h : thread.valuesHash.Within mode.strings) :
-    thread.valuesHash.bytes ≠ absent.toBytes := valuesHash_ne_absent mode.clear h
-
-theorem frames_present (thread : Thread) (h : thread.framesHash.Within mode.strings) :
-    thread.framesHash.bytes ≠ absent.toBytes := framesHash_ne_absent mode.clear h
+    exact main (by rw [recovery]; rfl) inactive.symm
 
 theorem Standing.values_within (h : Standing mode state) :
     (threadsHash state.main.valuesHash (state.cothreads.map Thread.valuesHash)).Within
@@ -74,13 +87,17 @@ theorem Standing.frames_within (h : Standing mode state) :
     (threadsHash state.main.framesHash (state.cothreads.map Thread.framesHash)).Within
       mode.strings := h.threads.right.mono mode.own_le
 
-theorem Standing.no_values_iff (standing : Standing mode state) {view : View}
-    (h : view.Shows state) : view.otherValues.inactive = absent ↔ state.cothreads = [] :=
-  h.otherValues.absent_iff h.thread standing.values_within values_present
+theorem View.Shows.no_values_iff {view : View} (h : view.Shows state)
+    (present : state.recovery = none → ∀ t ∈ state.cothreads.head?, Present t) :
+    view.otherValues.inactive = absent ↔ state.cothreads = [] :=
+  h.otherValues.absent_iff h.thread (fun inside => (h.main inside).1)
+    fun main t mem => (present main t mem).1
 
-theorem Standing.no_frames_iff (standing : Standing mode state) {view : View}
-    (h : view.Shows state) : view.otherFrames.inactive = absent ↔ state.cothreads = [] :=
-  h.otherFrames.absent_iff h.thread standing.frames_within frames_present
+theorem View.Shows.no_frames_iff {view : View} (h : view.Shows state)
+    (present : state.recovery = none →
+      ∀ t ∈ state.cothreads.head?, t.framesHash.bytes ≠ absent.toBytes) :
+    view.otherFrames.inactive = absent ↔ state.cothreads = [] :=
+  h.otherFrames.absent_iff h.thread (fun inside => (h.main inside).2) present
 
 /-! ## A new cothread -/
 
@@ -111,7 +128,8 @@ theorem Others.Shows.pushNew {others : Others} {hash : Thread → Commitment}
       exact (Commitment.toBytes_digest (Commitment.length_keccak _)).trans
         (keccak_congr (append_congr (append_congr rfl inactive) rest))
 
-theorem Carried.new_cothread (standing : Standing mode state) :
+theorem Carried.new_cothread (standing : Standing mode state)
+    (present : Waiting mode.honest state .new_cothread) :
     Carried mode context supply blobProof state module .new_cothread := by
   refine ⟨.new_cothread, rfl, follows_start standing fun shown shows => ?_⟩
   refine .get (fun _ _ h => h.2.1) (.getRule (fun _ _ h => h.2.2) ?_)
@@ -128,15 +146,16 @@ theorem Carried.new_cothread (standing : Standing mode state) :
       thread := fun _ => List.cons_ne_nil _ _
       values := by rw [active]; exact shows.values
       frames := by rw [active]; exact shows.frames
-      otherValues := shows.otherValues.pushNew main (standing.no_values_iff shows) rfl
-      otherFrames := shows.otherFrames.pushNew main (standing.no_frames_iff shows) rfl }
+      otherValues := shows.otherValues.pushNew main (shows.no_values_iff present) rfl
+      otherFrames := shows.otherFrames.pushNew main
+        (shows.no_frames_iff fun main t mem => (present main t mem).2) rfl }
 
 /-! ## Removing a cothread -/
 
 /-- The programs read the hashes for the threads below the newest cothread. -/
 theorem yields_popOther {items : List Commitment} {others : Others} {proof : Proof} {left : Bytes}
     (lengths : ∀ item ∈ items, item.bytes.length = 32)
-    (present : ∀ item ∈ items.head?, item.bytes ≠ absent.toBytes)
+    (present : mode.honest → ∀ item ∈ items.head?, item.bytes ≠ absent.toBytes)
     (within : (stackHash "cothread:" items).Within mode.strings)
     (rest : others.rest.toBytes = (stackHash "cothread:" items).bytes)
     (honest : mode.honest → proof.rest =
@@ -163,7 +182,7 @@ theorem yields_popOther {items : List Commitment} {others : Others} {proof : Pro
         exact (Reads.require ⟨zeroHash_digest, toBytes_inj (rest.trans zeroHash_bytes)⟩).bind
           (text' := []) (.pure _)
       | cons item items =>
-        rw [ite_eq_right fun none => present item rfl (by
+        rw [ite_eq_right fun none => present mine item rfl (by
           rw [← none]
           exact (Commitment.toBytes_digest headLength).symm)]
         refine (Reads.compare (.trans (keccak_congr (append_congr (append_congr rfl ?_) ?_))
@@ -197,14 +216,14 @@ theorem yields_popOther {items : List Commitment} {others : Others} {proof : Pro
           | nil => rw [none, both.1, List.tail_nil, stackHash, zeroHash_digest]; rfl
           | cons item items =>
             rw [both.2] at rest
-            exact absurd rest.symm (mode.clear.ne_zero within)
+            exact absurd rest.symm ((mode.clear mine).ne_zero within)
         · cases required
       · obtain ⟨⟨_, proof3⟩, compared, ran⟩ := Option.bind_eq_some_iff.mp ran
         cases ran
         obtain ⟨equal, among⟩ := compare_eq compared
         have held := fair.within mine among
         cases items with
-        | nil => exact absurd ((equal.trans rest).trans zeroHash_bytes) (mode.clear.ne_zero held)
+        | nil => exact absurd ((equal.trans rest).trans zeroHash_bytes) ((mode.clear mine).ne_zero held)
         | cons item items =>
           obtain ⟨front, back⟩ := append_split' ((mode.apart mine).open held within
             (equal.trans rest)) ((length_word _).trans tailLength.symm)
@@ -228,21 +247,21 @@ theorem others_popped {hash : Thread → Commitment} (length : ∀ thread, (hash
     rw [main]
 
 theorem below_present {hash : Thread → Commitment} {items : List Thread}
-    (within : (stackHash "cothread:" (items.map hash)).Within mode.strings)
-    (present : ∀ thread, (hash thread).Within mode.strings → (hash thread).bytes ≠ absent.toBytes) :
+    (present : ∀ thread ∈ items.head?, (hash thread).bytes ≠ absent.toBytes) :
     ∀ item ∈ (items.map hash).head?, item.bytes ≠ absent.toBytes := by
   cases items with
   | nil => exact fun _ h => nomatch h
   | cons thread _ =>
     rintro _ ⟨⟩
-    exact present _ within.content.left.right
+    exact present _ rfl
 
-theorem Carried.pop_cothread (standing : Standing mode state) :
+theorem Carried.pop_cothread (standing : Standing mode state)
+    (present : Waiting mode.honest state .pop_cothread) :
     Carried mode context supply blobProof state module .pop_cothread := by
   refine ⟨.pop_cothread, rfl, follows_start standing fun shown shows => ?_⟩
   refine .get (fun _ _ h => h.2.1) (.getRule (fun _ _ h => h.2.2) ?_)
   refine .failIf (or_congr (by rw [shows.recovery]; exact recoveryHash_ne_absent _)
-    (standing.no_frames_iff shows)) (fun _ _ h => h.1.stands.view) fun _ inside => ?_
+    (shows.no_frames_iff fun main => (present main).1)) (fun _ _ h => h.1.stands.view) fun _ inside => ?_
   have main : state.recovery = none :=
     Option.not_isSome_iff_eq_none.mp fun some => inside (.inl some)
   have values := below_within standing.values_within
@@ -254,13 +273,15 @@ theorem Carried.pop_cothread (standing : Standing mode state) :
     Thread.valuesHash ++ shownBelow state.cothreads Thread.framesHash).bytes)
     (left := (shownBelow state.cothreads Thread.framesHash).bytes) _ (fun proof honest =>
       yields_popOther (length_map_commitment fun _ => length_valuesHash _)
-        (below_present values values_present) values shows.otherValues.rest fun mine =>
+        (fun mine => below_present (hash := Thread.valuesHash) (items := state.cothreads.tail)
+          fun t mem => ((present main).2 mine t mem).1) values shows.otherValues.rest fun mine =>
           (honest mine).trans ?_) ?_ fun _ => .bind (.read .popOther) fun _ => .modifyView
   · rw [Commitment.bytes_append, shownBelow, List.map_tail (l := state.cothreads.tail)]
     rfl
   refine follows_read (fact := (· = shown.view)) (left := []) _ (fun proof honest => yields_popOther
-    (length_map_commitment fun _ => length_framesHash _) (below_present frames frames_present) frames
-    shows.otherFrames.rest fun mine => (honest mine).trans ?_) ?_ fun _ => .modifyView
+    (length_map_commitment fun _ => length_framesHash _)
+    (fun mine => below_present (hash := Thread.framesHash) (items := state.cothreads.tail)
+      fun t mem => ((present main).2 mine t mem).2) frames shows.otherFrames.rest fun mine => (honest mine).trans ?_) ?_ fun _ => .modifyView
   · rw [List.append_nil, shownBelow, List.map_tail (l := state.cothreads.tail)]
     rfl
   refine .set fun shown' _ h => ?_
@@ -290,7 +311,9 @@ theorem View.Shows.at {view : View} (h : view.Shows state) (pc : ProgramCounter)
     otherFrames := ⟨h.otherFrames.inactive, h.otherFrames.rest⟩ }
 
 /-- The newest cothread starts to run, and the main thread waits. -/
-theorem View.Shows.entered (standing : Standing mode state) {view : View} (h : view.Shows state)
+theorem View.Shows.entered {view : View} (h : view.Shows state)
+    (mainPresent : Present state.main)
+    (present : state.recovery = none → ∀ t ∈ state.cothreads.head?, Present t)
     (main : state.recovery = none) (there : state.cothreads ≠ []) (pc : ProgramCounter) :
     ∃ switched, View.switch { view with recovery := pc.number.toU256 } = some switched ∧
       switched.Shows { state with recovery := some pc } := by
@@ -306,13 +329,11 @@ theorem View.Shows.entered (standing : Standing mode state) {view : View} (h : v
     unfold Running.active
     rw [eq]
     rfl
-  refine ⟨_, ite_eq_right (not_or.mpr ⟨mt (standing.no_frames_iff h).mp there,
-    mt (standing.no_values_iff h).mp there⟩), ?_⟩
+  refine ⟨_, ite_eq_right (not_or.mpr ⟨mt (h.no_frames_iff fun main t mem =>
+    (present main t mem).2).mp there, mt (h.no_values_iff present).mp there⟩), ?_⟩
   exact
     { thread := fun _ => there
-      main := fun _ => ⟨values_present _ (main_within (hash := Thread.valuesHash)
-        standing.values_within), frames_present _ (main_within (hash := Thread.framesHash)
-          standing.frames_within)⟩
+      main := fun _ => mainPresent
       values := by
         rw [now]
         exact ⟨[], newest.values, rfl, rfl, values⟩
@@ -369,11 +390,15 @@ theorem follows_switch {before : Shown → Running → Prop} {change : View → 
   rw [ran, same]
   exact fun _ => shows
 
-theorem Carried.switch_thread (standing : Standing mode state) (offset : Index) :
+theorem Carried.switch_thread (standing : Standing mode state) (offset : Index)
+    (mainPresent : Present state.main)
+    (present : Waiting mode.honest state (.switch_thread offset)) :
     Carried mode context supply blobProof state module (.switch_thread offset) := by
   refine ⟨.switch_thread, rfl, follows_start standing fun shown shows => ?_⟩
   refine .get (fun _ _ h => h.2.1) (.getRule (fun _ _ h => h.2.2) ?_)
-  have none_iff := standing.no_frames_iff shows
+  have empty : state.cothreads = [] → shown.view.otherFrames.inactive = absent := by
+    intro eq
+    exact (shows.no_frames_iff fun _ _ mem => by rw [eq] at mem; cases mem).mpr eq
   have recovery : shown.view.recovery = absent ↔ ¬ state.recovery.isSome = true := by
     rw [shows.recovery, ← recoveryHash_ne_absent, not_not]
   have zero_iff : (Instruction.switch_thread offset).argument.digest = 0 ↔ offset = 0 := by
@@ -406,10 +431,16 @@ theorem Carried.switch_thread (standing : Standing mode state) (offset : Index) 
     rotate_left
     · exact trapped
     rotate_left
-    · have both := fails.resolve_left (mt none_iff.mpr some)
+    · have both := fails.resolve_left (mt empty some)
       exact absurd (zero_iff.mp zero) (both.mp (not_not.mp (mt recovery.mpr inside)))
-    · have both := fails.resolve_left (mt none_iff.mpr some)
+    · have both := fails.resolve_left (mt empty some)
       exact absurd (both.mpr (mt zero_iff.mpr zero)) (recovery.mp (not_not.mp inside))
+  have newest : state.recovery = none → ∀ t ∈ state.cothreads.head?, Present t := by
+    intro main
+    apply present main
+    intro zero
+    exact fails (.inr (iff_of_false (by rw [main]; decide) (not_not.mpr zero)))
+  have none_iff := shows.no_frames_iff fun main t mem => (newest main t mem).2
   apply Follows.iteRun <;> intro some
   · exact absurd (.inl (none_iff.mp some)) fails
   apply Follows.iteRun <;> intro zero <;> apply Follows.iteRun <;> intro inside
@@ -421,8 +452,9 @@ theorem Carried.switch_thread (standing : Standing mode state) (offset : Index) 
   · refine .iteRule (fun yes => absurd (zero_iff.mpr yes) zero) fun _ => ?_
     rw [low_eq, shows.pc]
     refine follows_sum fun small => ?_
-    obtain ⟨switched, made, entered⟩ := shows.entered standing (Option.not_isSome_iff_eq_none.mp
-        (recovery.mp (not_not.mp inside))) (mt none_iff.mpr some)
+    obtain ⟨switched, made, entered⟩ := shows.entered mainPresent newest
+      (Option.not_isSome_iff_eq_none.mp
+        (recovery.mp (not_not.mp inside))) (mt empty some)
       { state.pc with instruction := state.pc.instruction + offset - 1 }
     generalize same : state.pc.instruction + offset = after at made entered ⊢
     rw [show ({ state.pc with instruction := after - 1 } : ProgramCounter) =

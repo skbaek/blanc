@@ -169,6 +169,7 @@ theorem gives_opening_stopped {finished : Bool} {state : GlobalState} {machine :
 theorem gives_opening_running {state : Running}
     (thread : state.recovery.isSome → state.cothreads ≠ [])
     (within : (Machine.running state).commitment.Within mode.strings)
+    (present : mode.honest → StacksPresent (.running state))
     {before : Hash32} (same : before.toBytes = (Machine.running state).commitment.bytes)
     {proof : Proof} {left : Bytes} (honest : mode.honest → proof.rest = state.shown.bytes ++ left) :
     Gives mode (fun r proof' => (r.1 = 0 ∧ Opened mode r.2 state) ∧
@@ -181,7 +182,7 @@ theorem gives_opening_running {state : Running}
           rw [honest mine]
           unfold Running.shown
           simp only [Commitment.bytes_append, List.append_assoc])
-    have opened := gives_view within thread same (proof := proof1) (left := left) fun _ => rest
+    have opened := gives_view within present thread same (proof := proof1) (left := left) fun _ => rest
     have eq : opening before proof = ((do
         let view ← Reading.view
         Reading.compare (← Reading.orRefuse view.commitment) before.toBytes
@@ -201,8 +202,9 @@ theorem gives_opening_running {state : Running}
       obtain ⟨whole, made, held, equal⟩ := opening_shown mine ran fair
       have status := status_eq (mode.apart mine) made held within (equal.trans same)
       rw [status] at made
-      exact ⟨⟨status, View.shows (mode.apart mine) mode.clear thread made held within
-        (equal.trans same), fun h => absurd h mine, fun h => absurd h mine,
+      obtain ⟨shows, main⟩ := View.shows (mode.apart mine) (mode.clear mine) thread made held within
+        (equal.trans same)
+      exact ⟨⟨status, shows, main, fun h => absurd h mine, fun h => absurd h mine,
         fun h => absurd h mine⟩, fun h => absurd h mine⟩
 
 /-! ## The step -/
@@ -213,9 +215,9 @@ theorem gives_step_stopped {finished : Bool} {state : GlobalState} {machine : Ma
     (given : ∃ supply, supplies supply) (early : step ≤ lastStep)
     (start : context.start.toBytes = (modulesRoot context.setting.program).bytes)
     (within : machine.commitment.Within mode.strings)
-    (within' : mode.honest → ∀ supply after, supplies supply →
+    (present' : mode.honest → ∀ supply after, supplies supply →
       machine.next context.setting step supply = Option.some after →
-        after.commitment.Within mode.strings)
+        StacksPresent after)
     {before : Hash32} (same : before.toBytes = machine.commitment.bytes) {proof : Proof}
     (honest : mode.honest → proof.rest = (shownStopped (statusOf machine) state).bytes) :
     Gives mode (Right context step supplies machine) (Reading.step context step before proof) := by
@@ -228,7 +230,7 @@ theorem gives_step_stopped {finished : Bool} {state : GlobalState} {machine : Ma
     rw [status, kind]
     cases finished <;> rfl
   rw [eq]
-  refine gives_halted early given start kind (fun _ => ?_) within' hash rest
+  refine gives_halted early given start kind (fun _ => ?_) present' hash rest
   rw [kind] at within
   cases finished <;> exact within.content.right
 
@@ -238,10 +240,11 @@ theorem gives_step_running {state : Running} {extra : Bytes}
     (early : step ≤ lastStep) (wellFormed : (Machine.running state).WellFormed)
     (indices : mode.honest → (Machine.running state).IndicesFit)
     (within : (Machine.running state).commitment.Within mode.strings)
-    (within' : mode.honest → ∀ supply after, supplies supply →
+    (present : mode.honest → StacksPresent (.running state))
+    (present' : mode.honest → ∀ supply after, supplies supply →
       (Machine.running state).next context.setting step supply = Option.some after →
-        after.commitment.Within mode.strings)
-    (carried : step ≠ lastStep → ∃ module code instruction,
+        StacksPresent after)
+    (carried : step ≠ lastStep → Present state.main → ∃ module code instruction,
       state.modules[state.pc.module.toNat]? = Option.some module ∧
       module.functions[state.pc.function.toNat]? = Option.some code ∧
       code[state.pc.instruction.toNat]? = Option.some instruction ∧
@@ -255,7 +258,7 @@ theorem gives_step_running {state : Running} {extra : Bytes}
     Gives mode (Right context step supplies (.running state))
       (Reading.step context step before proof) := by
   rw [step_opening]
-  refine (gives_opening_running thread within same honest).bind (fun r proof' h => ?_)
+  refine (gives_opening_running thread within present same honest).bind (fun r proof' h => ?_)
     fun _ => grows_afterwards
   obtain ⟨⟨status, opened⟩, rest⟩ := h
   rw [show afterwards context step r.2 r.1 = Reading.running context step r.2 by rw [status]; rfl]
@@ -270,7 +273,8 @@ theorem gives_step_running {state : Running} {extra : Bytes}
       exact ite_eq_left last
     · exact (Commitment.toBytes_digest (Commitment.length_keccak _)).trans
         (keccak_congr (append_congr rfl opened.shows.globalState))
-  · obtain ⟨module, code, instruction, moduleHere, codeHere, next, small, carried⟩ := carried last
+  · obtain ⟨module, code, instruction, moduleHere, codeHere, next, small, carried⟩ :=
+      carried last opened.mainPresent
     have rule : ∀ supply, (Machine.running state).next context.setting step supply =
         state.next context.setting supply := fun supply => by
       rw [next_running_eq thread early]
@@ -278,7 +282,7 @@ theorem gives_step_running {state : Running} {extra : Bytes}
     have good := wellFormed _ (List.mem_of_getElem? moduleHere)
     have right := gives_running (step := step) last (Nat.lt_of_le_of_lt (Nat.succ_le_succ early)
         (by decide)) within
-      (fun honest supply after among h => within' honest supply after among ((rule supply).trans h))
+      (fun honest supply after among h => present' honest supply after among ((rule supply).trans h))
       moduleHere codeHere next
       { memory := Nat.lt_of_le_of_lt (length_le_of_wellFormed good.memory) (by decide)
         modules := fun honest => (indices honest).1.1
