@@ -1368,6 +1368,7 @@ import Blanc.Lift.EvalBase
 import Blanc.Lift.EvalCalls
 import Blanc.Lift.EvalCallsForth
 import Blanc.Lift.EvalForth
+import Blanc.Lift.EvalPlace
 import Blanc.Lift.FrameBridge
 import Blanc.Lift.FreePtr
 import Blanc.Lift.FreePtr.BndInterval

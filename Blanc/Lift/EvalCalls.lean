@@ -165,7 +165,7 @@ private theorem staticcall_message {ctx : CallContext} {s : Frame.State} {child 
     simp only [callMessage, staticContext, code, data]
 
 /-- What a node's step spawned is tried there, and a callee that ran code is a frame of the run. -/
-private theorem spawned {T site : Frame.Run.Node} {sp : Spawn} (visit : VisitOf T site)
+theorem spawned {T site : Frame.Run.Node} {sp : Spawn} (visit : VisitOf T site)
     (spawn : nodeSpawn site = some sp) :
     (∃ made inside after, .call made inside after ∈ everywhere (tried T.run) ∧
       made.message = sp.child.message ∧ made.result = sp.result) ∧

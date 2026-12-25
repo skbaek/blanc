@@ -11,6 +11,10 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.Cert.eval_forth
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.Place.visited
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.ServedAt.of_run
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.staticcall_back
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.staticcall_forth
