@@ -1,5 +1,5 @@
 import Blanc.Nitro.Osp.Call
-import Blanc.Nitro.Wavm.Limits
+import Blanc.Nitro.Wavm.WellFormed
 import Blanc.Nitro.Wavm.Witness
 import Blanc.Lift.NitroOsp.Entry.Cert
 import Blanc.Lift.NitroOsp.Prover0.Cert
@@ -7,7 +7,6 @@ import Blanc.Lift.NitroOsp.Memory.Cert
 import Blanc.Lift.NitroOsp.Math.Cert
 import Blanc.Lift.NitroOsp.HostIo.Cert
 import Blanc.NativePilot.Nitro.Code
-import Blanc.Chain.PointEvaluationResult
 
 /-!
 # The two one-step verifiers and the questions that they answer
@@ -52,7 +51,7 @@ def Verifier.forks : Verifier → List Fork
   | .native => [.osaka, .bpo1, .bpo2]
 
 /--
-The verifier is in place at `address`.
+The contracts of the verifier are in place, with its entry at `address`.
 -/
 def Verifier.InPlace (address : Address) (world : World) : Verifier → Prop
   | .deployed =>
@@ -64,5 +63,26 @@ def Verifier.InPlace (address : Address) (world : World) : Verifier → Prop
     ∀ slot < 4, some (sload address world slot) = deployedContracts[slot + 1]?.map (·.1.toNat)
   -- The native verifier may be anywhere.
   | .native => codeAt world address = NativePilot.Nitro.code
+
+/--
+The accounts of the precompiles that the verifiers call: SHA-256, modular exponentiation and the
+evaluation of a blob at a point.
+-/
+def precompiles : List Address := [0x02, 0x05, 0x0A]
+
+/--
+The verifier is asked with this input.
+-/
+structure Verifier.Asked (verifier : Verifier) (call : Jaune.Frame) (input : Bytes) : Prop where
+  /-- On a fork that is covered. -/
+  fork : call.message.context.block.fork ∈ verifier.forks
+  /-- By an ordinary call. -/
+  plain : IsPlain call
+  /-- Its contracts are in place. -/
+  inPlace : verifier.InPlace call.message.context.recipient call.checkpoint.world
+  /-- The accounts of the precompiles have no code, so nothing diverts a call to them. -/
+  precompiles : ∀ account ∈ precompiles, codeAt call.checkpoint.world account = .empty
+  /-- With this input. -/
+  input : call.message.context.calldata = input
 
 end Blanc.Nitro

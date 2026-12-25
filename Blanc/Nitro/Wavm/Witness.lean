@@ -166,6 +166,7 @@ def shownLastModule (modules : List Module) : Commitment :=
   match modules.getLast? with
   -- There is always a module, the one that is running.
   | none => .raw []
+  -- The module, its number and its proof, and the proof of the next position.
   | some module =>
     module.encoding module.memory.encoding ++ number 4 last ++
       listProof "Module merkle tree:" (modules.map Module.commitment) last ++
@@ -180,15 +181,18 @@ def shownEntry (module : Module) (tableNumber index : Nat) (type : FunctionType)
   match module.tables[tableNumber]? with
   -- The program is not valid.
   | none => .raw []
+  -- What the instruction names, then what the program has.
   | some table =>
     -- The table that the instruction names, and the type that it asks for.
     number 8 tableNumber ++ type.commitment ++
     -- The table, with the proof that it is in the module.
     table.encoding ++
     listProof "Table merkle tree:" (module.tables.map Table.commitment) tableNumber ++
-    -- The entry, with the proof that it is in the table, or nothing if there is no such entry.
+    -- The entry.
     match table.elements[index]? with
+    -- There is no such entry.
     | none => .raw []
+    -- Its type, its value and its proof.
     | some element =>
       element.type.commitment ++ element.value.encoding ++
         listProof "Table element merkle tree:" (table.elements.map TableElement.commitment) index
@@ -218,9 +222,10 @@ of the word that is read, that word, the KZG commitment to the blob and the KZG 
 -/
 def Instruction.shown (state : Running) (module : Module) (supply : Supply) (blobProof : Bytes) :
     Instruction → Commitment
-  -- A variable that is read or changed.
+  -- The local variable that is read or changed.
   | .local_get index | .local_set index =>
     shownVariable (state.active.frames.head?.elim [] Frame.locals) index.toNat
+  -- The global variable that is read or changed.
   | .global_get index | .global_set index => shownVariable module.globals index.toNat
   -- The bytes of memory that are read.
   | .load operation offset =>
@@ -241,16 +246,20 @@ def Instruction.shown (state : Running) (module : Module) (supply : Supply) (blo
     match state.modules[called]? with
     -- The program is not valid.
     | none => .raw []
+    -- The module, with the proof that it has this number.
     | some target => shownModule state.modules called target
-  -- The global state, and the word of memory if one is read or changed.
+  -- The global state, and the word of memory that is read or changed.
   | .get_global_state_bytes32 | .set_global_state_bytes32 =>
     state.globalState.encoding ++ module.memory.shownWord (integerAt state.active.values 0)
+  -- The global state.
   | .get_global_state_u64 | .set_global_state_u64 => state.globalState.encoding
   -- The word of memory, a zero byte, and the preimage or, for a blob, the proof of the word.
   | .read_preimage kind =>
     module.memory.shownWord (integerAt state.active.values 1) ++ number 1 0 ++
       match kind, supply with
+      -- What the precompile checks.
       | .versionedHash, _ => .raw blobProof
+      -- The whole preimage.
       | _, .preimage content => .raw content
       -- The preimage is not supplied.
       | _, _ => .raw []
@@ -258,12 +267,14 @@ def Instruction.shown (state : Running) (module : Module) (supply : Supply) (blo
   | .read_inbox_message _ =>
     module.memory.shownWord (integerAt state.active.values 1) ++ number 1 0 ++
       match supply with
+      -- The whole message.
       | .message _ _ content => .raw content
       -- The message is not supplied.
       | _ => .raw []
   -- The word of memory with the hash of the module, and the end of the list of modules.
   | .link_module =>
     module.memory.shownWord (integerAt state.active.values 0) ++ shownLastModule state.modules
+  -- The end of the list of modules.
   | .unlink_module => shownLastModule state.modules
   -- The cothreads that stay.
   | .pop_cothread =>
@@ -279,6 +290,7 @@ def shownStopped (status : Nat) (globalState : GlobalState) : Commitment :=
   number 1 status ++
   -- The stacks.
   .raw (List.replicate 289 0) ++
+  -- The commitment to the global state.
   globalState.commitment ++
   -- The place in the program, the place to go on after a failure, and the root of the modules.
   .raw (List.replicate 76 0) ++
@@ -289,8 +301,9 @@ def shownStopped (status : Nat) (globalState : GlobalState) : Commitment :=
 The proof bytes for step number `step` of a dispute.
 -/
 def Machine.witness (step : Nat) (supply : Supply) (blobProof : Bytes) : Machine → Commitment
-  -- For a machine that has stopped they show its status and its global state.
+  -- For a machine that has finished they show this and its global state.
   | .finished globalState => shownStopped 1 globalState
+  -- They do the same for one that has failed.
   | .errored globalState => shownStopped 2 globalState
   -- For a running machine they show the machine, the module, the instruction and what it needs.
   | .running state =>

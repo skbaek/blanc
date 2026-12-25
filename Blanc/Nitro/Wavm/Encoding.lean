@@ -297,8 +297,9 @@ def Instruction.argument : Instruction → Commitment
     .keccak ("Call indirect:" ++ number 8 table.toNat ++ type.commitment)
   -- The local variables are given by the root of their first values.
   | .init_frame locals => variablesRoot (locals.map ValueType.initial)
-  -- What kind of preimage to read, or which inbox, is given by its number.
+  -- The kind of the preimage to read is given by its number.
   | .read_preimage kind => number 32 kind.number
+  -- So is the inbox to read from.
   | .read_inbox_message inbox => number 32 inbox.number
   -- The other instructions take no argument, and zero stands in its place.
   | _ => number 32 0
@@ -483,6 +484,7 @@ The 32 bytes for the place where the main thread goes on if a cothread fails.
 def recoveryWord : (recovery : Option ProgramCounter) → Commitment
   -- No cothread is running.
   | none => absentHash
+  -- The place is written as one number.
   | some pc => number 32 pc.number
 
 /--
@@ -515,8 +517,9 @@ The commitment to a machine.
 def Machine.commitment : Machine → Commitment
   -- That of a running machine covers everything there is.
   | .running state => .keccak ("Machine running:" ++ state.stackHashes ++ state.rest)
-  -- That of a machine that has stopped covers its status and its global state.
+  -- That of a machine that has finished covers this and its global state.
   | .finished globalState => .keccak ("Machine finished:" ++ globalState.commitment)
+  -- So does that of a machine that has failed.
   | .errored globalState => .keccak ("Machine errored:" ++ globalState.commitment)
 
 end Blanc.Nitro

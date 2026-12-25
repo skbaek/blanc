@@ -1,3 +1,4 @@
+import Blanc.Chain.History
 import Blanc.Chain.HistoryFrames
 import Blanc.Chain.Slots
 
@@ -23,12 +24,15 @@ def outcome (call : Frame) : Except Fault Frame.Result :=
   | .run start => Frame.run start >>= settle call
 
 /--
-A call succeeds and returns `output`, with at least `left` gas unused.
+A call with this result succeeded, returned `output`, and used no more than `limit` of the gas that
+its message gave it.
 -/
-def Returns (call : Frame) (output : Bytes) (left : Nat := 0) : Prop :=
-  -- What else a call that succeeds leaves behind.
+def ReturnsWithin (limit : Nat) (message : Message) (result : Except Fault Frame.Result)
+    (output : Bytes) : Prop :=
+  -- The gas that is left, and what else such a call leaves behind.
   ∃ gasLeft meter world substate trail,
-    outcome call = .ok (.success output gasLeft meter world substate trail) ∧ left ≤ gasLeft
+    result = .ok (.success output gasLeft meter world substate trail) ∧
+      message.gas ≤ gasLeft + limit
 
 /--
 Everything that is done in a call, also in the calls that it makes, whether or not they succeed:
@@ -38,6 +42,7 @@ noncomputable def activity (call : Frame) : List Item :=
   match enter call with
   -- No code runs.
   | .done _ => []
+  -- All that is tried from the start of the callee's code on.
   | .run start => everywhere (tried (Frame.Run.canonical start))
 
 /--
@@ -54,14 +59,13 @@ def hashInput? : Item → Option Bytes
   | .call .. => none
 
 /--
-The input of a call to the account at `callee` that succeeds.
+Whether an item is a call to the account at `callee` that has this input and succeeds.
 -/
-def acceptedInput? (callee : Address) : Item → Option Bytes
-  | .step _ => none
+def Accepts (callee : Address) (input : Bytes) : Item → Prop
+  | .step _ => False
   | .call made _ _ =>
-    if made.message.codeAddress = some callee ∧ succeeded made.result then
-      some made.message.context.calldata
-    else none
+    made.message.codeAddress = some callee ∧ made.message.context.calldata = input ∧
+      succeeded made.result
 
 /--
 The code of an account.
@@ -69,19 +73,18 @@ The code of an account.
 def codeAt (world : World) (account : Address) : ByteArray := (world.state.get account).code
 
 /--
-An ordinary call without value asks the account at `callee` the question `input`.
+An ordinary call, without value, that runs the code of the account that it goes to.
 -/
-structure Asks (call : Frame) (callee : Address) (input : Bytes) : Prop where
+structure IsPlain (call : Frame) : Prop where
   /-- It is a call, and not the creation of a contract. -/
   kind : call.message.kind = .call
-  /-- It goes to this account, and runs as this account. -/
-  callee : call.message.codeAddress = some callee ∧ call.message.context.recipient = callee
-  /-- It runs the code of this account. -/
-  code : call.message.context.code = codeAt call.checkpoint.world callee
+  /-- The code is that of the account whose storage it uses. -/
+  target : call.message.codeAddress = some call.message.context.recipient
+  /-- This is the code that runs. -/
+  code : call.message.context.code =
+    codeAt call.checkpoint.world call.message.context.recipient
   /-- It sends no value. -/
   value : call.message.context.value = 0
-  /-- Its input. -/
-  input : call.message.context.calldata = input
 
 /--
 The input of a call to a function with this signature: its selector and the encoded arguments.
