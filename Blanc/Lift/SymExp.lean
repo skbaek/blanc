@@ -90,6 +90,8 @@ inductive Exp
   | seg (x : Exp) (i n : Nat) (t : Exp)
   /-- `n` bytes the memory held at `x + k` when the block began. -/
   | mem (x : Exp) (k n : Nat) (t : Exp)
+  /-- `n` bytes of the call data from `x + k`, zeros past the end. -/
+  | data (x : Exp) (k n : Nat) (t : Exp)
 
 /-- What the variables stand for, the memory at the start of the block, and the frame. -/
 structure Env where
@@ -143,6 +145,7 @@ def Exp.den (ρ : Env) : Exp → U256
 def Exp.str (ρ : Env) : Exp → Bytes
   | .seg x i n t => glue (piece (x.den ρ) i n) (t.str ρ) t.isNil
   | .mem x k n t => glue (ρ.memory.read ((x.den ρ).toNat + k) n).1 (t.str ρ) t.isNil
+  | .data x k n t => glue (ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0) (t.str ρ) t.isNil
   | _ => []
 end
 
@@ -158,6 +161,10 @@ theorem Exp.str_seg (ρ : Env) (x : Exp) (i n : Nat) (t : Exp) :
 
 theorem Exp.str_mem (ρ : Env) (x : Exp) (k n : Nat) (t : Exp) :
     (Exp.mem x k n t).str ρ = (ρ.memory.read ((x.den ρ).toNat + k) n).1 ++ t.str ρ := by
+  rw [Exp.str, glue_eq]
+
+theorem Exp.str_data (ρ : Env) (x : Exp) (k n : Nat) (t : Exp) :
+    (Exp.data x k n t).str ρ = ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0 ++ t.str ρ := by
   rw [Exp.str, glue_eq]
 
 def Exp.beq : Exp → Exp → Bool
@@ -179,6 +186,7 @@ def Exp.beq : Exp → Exp → Bool
   | .nil, .nil => true
   | .seg x i n t, .seg y j m u => Nat.beq i j && (Nat.beq n m && (x.beq y && t.beq u))
   | .mem x i n t, .mem y j m u => Nat.beq i j && (Nat.beq n m && (x.beq y && t.beq u))
+  | .data x i n t, .data y j m u => Nat.beq i j && (Nat.beq n m && (x.beq y && t.beq u))
   | _, _ => false
 
 theorem Exp.eq_of_beq {x y : Exp} (same : x.beq y = true) : x = y := by
@@ -189,7 +197,7 @@ theorem Exp.eq_of_beq {x y : Exp} (same : x.beq y = true) : x = y := by
     cases y <;> simp only [Exp.beq, Bool.and_eq_true, Nat.beq_eq, Bool.false_eq_true] at same
     simp only [Exp.lit.injEq, Exp.var.injEq, Exp.plus.injEq, Exp.iszero.injEq, Exp.not.injEq,
       Exp.clz.injEq, Exp.bin.injEq, Exp.word.injEq, Exp.join.injEq, Exp.keccak.injEq,
-      Exp.calldata.injEq, Exp.seg.injEq, Exp.mem.injEq]
+      Exp.calldata.injEq, Exp.seg.injEq, Exp.mem.injEq, Exp.data.injEq]
     grind [Bin.code_inj]
 
 /-- One past the largest word. -/

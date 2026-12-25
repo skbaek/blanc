@@ -16,11 +16,13 @@ open Jaune
 /-! ## Order -/
 
 /-- What is known of the variables: `(x, c, y)` in `order` says `x + c ≤ y`, `(x, c)` in `caps` says
-`x + c ≤ limit`. `room` words fit above the unnamed rest of the stack. The flags are the opcodes a
+`x + c ≤ limit`, `(x, k, v)` in `cells` says that the memory held the word `v` at `x + k` when the
+block began. `room` words fit above the unnamed rest of the stack. The flags are the opcodes a
 fork may lack. -/
 structure Facts where
   order : List (Exp × Nat × Exp)
   caps : List (Exp × Nat)
+  cells : List (Exp × Nat × Exp)
   room : Nat
   push0 : Bool
   shifts : Bool
@@ -31,6 +33,7 @@ structure Facts where
 structure Facts.Hold (F : Facts) (ρ : Env) : Prop where
   order : ∀ t ∈ F.order, (t.1.den ρ).toNat + t.2.1 ≤ (t.2.2.den ρ).toNat
   caps : ∀ t ∈ F.caps, (t.1.den ρ).toNat + t.2 ≤ ρ.limit
+  cells : ∀ t ∈ F.cells, ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ
   room : ρ.tail.length + F.room ≤ 1024
   words : 32 ∣ ρ.limit
   small : ρ.limit < 2 ^ 256
@@ -109,12 +112,14 @@ abbrev depth : Nat := 4
 def Exp.app : Exp → Exp → Exp
   | .seg x i n t, u => .seg x i n (t.app u)
   | .mem x k n t, u => .mem x k n (t.app u)
+  | .data x k n t, u => .data x k n (t.app u)
   | _, u => u
 
 theorem Exp.str_app (ρ : Env) (s u : Exp) : (s.app u).str ρ = s.str ρ ++ u.str ρ := by
   induction s with
   | seg x i n t _ ih => simp only [Exp.app, Exp.str_seg, ih, List.append_assoc]
   | mem x k n t _ ih => simp only [Exp.app, Exp.str_mem, ih, List.append_assoc]
+  | data x k n t _ ih => simp only [Exp.app, Exp.str_data, ih, List.append_assoc]
   | _ => rfl
 
 /-- `n` bytes from byte `i`, for pieces that lie inside their words. -/
@@ -129,6 +134,11 @@ def Exp.slice : Exp → Nat → Nat → Exp
     else bif Nat.ble l i then t.slice (i - l) n
     else bif Nat.ble n (l - i) then .mem x (k + i) n .nil
     else .mem x (k + i) (l - i) (t.slice 0 (n - (l - i)))
+  | .data x k l t, i, n =>
+    bif Nat.beq n 0 then .nil
+    else bif Nat.ble l i then t.slice (i - l) n
+    else bif Nat.ble n (l - i) then .data x (k + i) n .nil
+    else .data x (k + i) (l - i) (t.slice 0 (n - (l - i)))
   | _, _, _ => .nil
 
 /-- The length of a string whose pieces lie inside their words, or `none`. -/
@@ -136,6 +146,7 @@ def Exp.size : Exp → Option Nat
   | .nil => some 0
   | .seg _ i n t => bif Nat.ble (i + n) 32 then t.size.map (n + ·) else none
   | .mem _ _ n t => t.size.map (n + ·)
+  | .data _ _ n t => t.size.map (n + ·)
   | _ => none
 
 theorem Exp.length_str (ρ : Env) {s : Exp} : ∀ {n : Nat}, s.size = some n → (s.str ρ).length = n := by
@@ -158,6 +169,12 @@ theorem Exp.length_str (ρ : Env) {s : Exp} : ∀ {n : Nat}, s.size = some n →
     rw [Exp.size, Option.map_eq_some_iff] at h
     obtain ⟨r, hr, rfl⟩ := h
     rw [Exp.str_mem, List.length_append, ih hr, Memory.read_length]
+  | data x k l t _ ih =>
+    intro n h
+    rw [Exp.size, Option.map_eq_some_iff] at h
+    obtain ⟨r, hr, rfl⟩ := h
+    rw [Exp.str_data, List.length_append, ih hr]
+    exact congrArg (· + r) (List.takeD_length _ _ _)
   | _ => intro n h; cases h
 
 private theorem take_drop_append {A B : Bytes} {i n : Nat} (inside : i ≤ A.length)
@@ -179,81 +196,93 @@ private theorem read_drop_take (m : Memory) (a l i n : Nat) (inside : i + n ≤ 
     List.take_append_of_le_length (by rw [Memory.read_length]),
     List.take_of_length_le (by rw [Memory.read_length])]
 
+private theorem sliceD_append (xs : Bytes) (n r : Nat) : ∀ i,
+    xs.sliceD i (n + r) 0 = xs.sliceD i n 0 ++ xs.sliceD (i + n) r 0 := by
+  induction n with
+  | zero => intro i; rw [Nat.zero_add]; rfl
+  | succ n ih =>
+    intro i
+    rw [Nat.succ_add, List.sliceD_succ, List.sliceD_succ, ih, List.cons_append, Nat.add_assoc,
+      Nat.add_comm 1 n]
+
+private theorem sliceD_drop_take (xs : Bytes) (a l i n : Nat) (inside : i + n ≤ l) :
+    ((xs.sliceD a l 0).drop i).take n = xs.sliceD (a + i) n 0 := by
+  have len (j k : Nat) : (xs.sliceD j k 0).length = k := List.takeD_length _ _ _
+  obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le inside
+  rw [sliceD_append, sliceD_append, List.append_assoc,
+    List.drop_append_of_le_length (Nat.le_of_eq (len _ _).symm),
+    List.drop_of_length_le (Nat.le_of_eq (len _ _)), List.nil_append,
+    List.take_append_of_le_length (Nat.le_of_eq (len _ _).symm),
+    List.take_of_length_le (Nat.le_of_eq (len _ _))]
+
+/-- A piece `A` of `l` bytes in front of `t`, cut. `piece j n` is the piece from byte `j` on. -/
+private theorem slice_piece (ρ : Env) {t : Exp} {A : Bytes} {l : Nat} (len : A.length = l)
+    (piece : Nat → Nat → Exp → Exp)
+    (str : ∀ j n u, j + n ≤ l → (piece j n u).str ρ = (A.drop j).take n ++ u.str ρ)
+    (rest : ∀ i n, (t.slice i n).str ρ = ((t.str ρ).drop i).take n) (i n : Nat) :
+    (bif Nat.beq n 0 then .nil
+      else bif Nat.ble l i then t.slice (i - l) n
+      else bif Nat.ble n (l - i) then piece i n .nil
+      else piece i (l - i) (t.slice 0 (n - (l - i)))).str ρ =
+      ((A ++ t.str ρ).drop i).take n := by
+  cases none : Nat.beq n 0 with
+  | true => rw [Nat.beq_eq] at none; subst none; rw [List.take_zero]; exact Exp.str_nil ρ
+  | false =>
+    cases past : Nat.ble l i with
+    | true =>
+      have past := Nat.le_of_ble_eq_true past
+      rw [Bool.cond_false, Bool.cond_true, rest, drop_append_ge (by omega), len]
+    | false =>
+      have before : i < l := Nat.lt_of_not_le fun h => by
+        rw [Nat.ble_eq_true_of_le h] at past; cases past
+      cases short : Nat.ble n (l - i) with
+      | true =>
+        have short := Nat.le_of_ble_eq_true short
+        rw [Bool.cond_false, Bool.cond_false, Bool.cond_true, str _ _ _ (by omega), Exp.str_nil,
+          List.append_nil, List.drop_append_of_le_length (by omega),
+          List.take_append_of_le_length (by rw [List.length_drop]; omega)]
+      | false =>
+        have long : l - i ≤ n := Nat.le_of_lt (Nat.lt_of_not_le fun h => by
+          rw [Nat.ble_eq_true_of_le h] at short; cases short)
+        rw [Bool.cond_false, Bool.cond_false, Bool.cond_false, str _ _ _ (by omega), rest,
+          take_drop_append (by omega) (by omega), len,
+          List.take_of_length_le (by rw [List.length_drop]; omega)]
+
 theorem Exp.str_slice (ρ : Env) {s : Exp} : ∀ {l : Nat}, s.size = some l → ∀ (i n : Nat),
     (s.slice i n).str ρ = ((s.str ρ).drop i).take n := by
   induction s with
   | nil => intro l _ i n; simp only [Exp.slice, Exp.str_nil, List.drop_nil, List.take_nil]
   | seg x j l t _ ih =>
     intro m h i n
-    have len : (((x.den ρ).toBytes.drop j).take l).length = l := by
-      have whole := Exp.length_str ρ (s := .seg x j l .nil) (n := l) (by
-        rw [Exp.size] at h ⊢
-        cases inside : Nat.ble (j + l) 32 with
-        | false => rw [inside] at h; cases h
-        | true => rfl)
-      rw [Exp.str_seg, Exp.str_nil, List.append_nil] at whole
-      exact whole
-    have rest : ∃ r, t.size = some r := by
-      rw [Exp.size] at h
-      cases inside : Nat.ble (j + l) 32 with
-      | false => rw [inside] at h; cases h
-      | true =>
-        rw [inside, Bool.cond_true, Option.map_eq_some_iff] at h
-        exact ⟨_, h.choose_spec.1⟩
-    obtain ⟨r, hr⟩ := rest
-    rw [Exp.slice, Exp.str_seg]
-    cases none : Nat.beq n 0 with
-    | true => rw [Nat.beq_eq] at none; subst none; rw [List.take_zero]; rfl
-    | false =>
-      cases past : Nat.ble l i with
-      | true =>
-        have past := Nat.le_of_ble_eq_true past
-        rw [Bool.cond_false, Bool.cond_true, ih hr, drop_append_ge (by omega), len]
-      | false =>
-        have before : i < l := Nat.lt_of_not_le fun h => by
-          rw [Nat.ble_eq_true_of_le h] at past; cases past
-        cases short : Nat.ble n (l - i) with
-        | true =>
-          have short := Nat.le_of_ble_eq_true short
-          rw [Bool.cond_false, Bool.cond_false, Bool.cond_true, Exp.str_seg, Exp.str_nil, List.append_nil,
-            List.drop_append_of_le_length (by omega),
-            List.take_append_of_le_length (by rw [List.length_drop]; omega), List.drop_take,
-            List.drop_drop, List.take_take, Nat.min_eq_left short]
-        | false =>
-          have long : l - i ≤ n := Nat.le_of_lt (Nat.lt_of_not_le fun h => by
-            rw [Nat.ble_eq_true_of_le h] at short; cases short)
-          rw [Bool.cond_false, Bool.cond_false, Bool.cond_false, Exp.str_seg, ih hr, take_drop_append (by omega)
-            (by omega), len, List.drop_take, List.drop_drop]
+    rw [Exp.size] at h
+    cases inside : Nat.ble (j + l) 32 with
+    | false => rw [inside] at h; cases h
+    | true =>
+      rw [inside, Bool.cond_true, Option.map_eq_some_iff] at h
+      obtain ⟨r, hr, _⟩ := h
+      have le := Nat.le_of_ble_eq_true inside
+      rw [Exp.slice, Exp.str_seg]
+      refine slice_piece ρ (by rw [List.length_take, List.length_drop, U256.length_toBytes]; omega)
+        (fun k n u => .seg x (j + k) n u) (fun k n u le => ?_) (ih hr) i n
+      rw [Exp.str_seg, List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
   | mem x k l t _ ih =>
     intro m h i n
-    have len := Memory.read_length ρ.memory ((x.den ρ).toNat + k) l
     rw [Exp.size, Option.map_eq_some_iff] at h
     obtain ⟨r, hr, _⟩ := h
     rw [Exp.slice, Exp.str_mem]
-    cases none : Nat.beq n 0 with
-    | true => rw [Nat.beq_eq] at none; subst none; rw [List.take_zero]; rfl
-    | false =>
-      cases past : Nat.ble l i with
-      | true =>
-        have past := Nat.le_of_ble_eq_true past
-        rw [Bool.cond_false, Bool.cond_true, ih hr, drop_append_ge (by omega), len]
-      | false =>
-        have before : i < l := Nat.lt_of_not_le fun h => by
-          rw [Nat.ble_eq_true_of_le h] at past; cases past
-        cases short : Nat.ble n (l - i) with
-        | true =>
-          have short := Nat.le_of_ble_eq_true short
-          rw [Bool.cond_false, Bool.cond_false, Bool.cond_true, Exp.str_mem, Exp.str_nil, List.append_nil,
-            List.drop_append_of_le_length (by omega),
-            List.take_append_of_le_length (by rw [List.length_drop]; omega),
-            read_drop_take _ _ _ _ _ (by omega), Nat.add_assoc]
-        | false =>
-          have long : l - i ≤ n := Nat.le_of_lt (Nat.lt_of_not_le fun h => by
-            rw [Nat.ble_eq_true_of_le h] at short; cases short)
-          have tail := read_drop_take ρ.memory ((x.den ρ).toNat + k) l i (l - i) (by omega)
-          rw [List.take_of_length_le (by rw [List.length_drop]; omega)] at tail
-          rw [Bool.cond_false, Bool.cond_false, Bool.cond_false, Exp.str_mem, ih hr, take_drop_append (by omega)
-            (by omega), len, tail, Nat.add_assoc]
+    refine slice_piece ρ (Memory.read_length _ _ _) (fun j n u => .mem x (k + j) n u)
+      (fun j n u le => ?_) (ih hr) i n
+    rw [Exp.str_mem, read_drop_take _ _ _ _ _ le, Nat.add_assoc]
+  | data x k l t _ ih =>
+    intro m h i n
+    rw [Exp.size, Option.map_eq_some_iff] at h
+    obtain ⟨r, hr, _⟩ := h
+    rw [Exp.slice, Exp.str_data]
+    have len : (ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) l 0).length = l :=
+      List.takeD_length _ _ _
+    refine slice_piece ρ len (fun j n u => .data x (k + j) n u)
+      (fun j n u le => ?_) (ih hr) i n
+    rw [Exp.str_data, sliceD_drop_take _ _ _ _ _ le, Nat.add_assoc]
   | _ => intro l h; cases h
 
 /-! ## Writes -/
@@ -283,10 +312,38 @@ def Wr.ok (w : Wr) : Bool :=
   | some n => Nat.beq n w.len
   | none => false
 
+/-- `n` bytes at `b + k` when the block began: a part of a known word, or the memory. -/
+def start (b : Exp) (k n : Nat) : List (Exp × Nat × Exp) → Exp
+  | [] => .mem b k n .nil
+  | t :: ts =>
+    bif t.1.beq b && (Nat.ble t.2.1 k && Nat.ble (k + n) (t.2.1 + 32)) then .seg t.2.2 (k - t.2.1) n .nil
+    else start b k n ts
+
+theorem start_sound {F : Facts} {ρ : Env} (hold : F.Hold ρ) (b : Exp) (k n : Nat) :
+    (start b k n F.cells).str ρ = (ρ.memory.read ((b.den ρ).toNat + k) n).1 := by
+  have cells := hold.cells
+  generalize F.cells = ts at cells
+  induction ts with
+  | nil => rw [start, Exp.str_mem, Exp.str_nil, List.append_nil]
+  | cons t ts ih =>
+    rw [start]
+    cases found : t.1.beq b && (Nat.ble t.2.1 k && Nat.ble (k + n) (t.2.1 + 32)) with
+    | false => exact ih fun t member => cells t (List.mem_cons_of_mem _ member)
+    | true =>
+      rw [Bool.and_eq_true, Bool.and_eq_true] at found
+      have low := Nat.le_of_ble_eq_true found.2.1
+      have high := Nat.le_of_ble_eq_true found.2.2
+      have word := cells t List.mem_cons_self
+      rw [Exp.eq_of_beq found.1] at word
+      rw [Bool.cond_true, Exp.str_seg, Exp.str_nil, List.append_nil, ← word,
+        ← Memory.read_wordAt_bytes, read_drop_take _ _ _ _ _ (by omega)]
+      congr 2
+      omega
+
 /-- `n` bytes at `b + k`, as a string. A range that a write to the same base cuts is read in three
 parts; a write to another base must be known to lie apart. -/
 def fetch (F : Facts) : List Wr → Exp → Nat → Nat → Option Exp
-  | [], b, k, n => some (bif Nat.beq n 0 then .nil else .mem b k n .nil)
+  | [], b, k, n => some (bif Nat.beq n 0 then .nil else start b k n F.cells)
   | w :: ws, b, k, n =>
     bif Nat.beq n 0 then some .nil
     else bif w.base.beq b then
@@ -345,7 +402,7 @@ theorem fetch_sound {F : Facts} {ρ : Env} (hold : F.Hold ρ) {ws : List Wr}
     cases none : Nat.beq n 0 with
     | true => rw [Nat.beq_eq] at none; subst none; rfl
     | false =>
-      rw [Bool.cond_false, Exp.str_mem, Exp.str_nil, List.append_nil, Memory.read_eq_map]
+      rw [Bool.cond_false, start_sound hold, Memory.read_eq_map]
       rfl
   | cons w ws ih =>
     intro b k n s h
@@ -426,6 +483,7 @@ def Exp.joinS (s : Exp) : Exp :=
   match s with
   | .seg x 0 32 .nil => x
   | .mem x k 32 .nil => .word x k
+  | .data x 0 32 .nil => .calldata x
   | s => .join s
 
 theorem Exp.den_joinS (ρ : Env) (s : Exp) : s.joinS.den ρ = Bytes.toU256 (s.str ρ) := by
@@ -434,6 +492,7 @@ theorem Exp.den_joinS (ρ : Env) (s : Exp) : s.joinS.den ρ = Bytes.toU256 (s.st
   · rw [Exp.str_seg, Exp.str_nil, List.append_nil, List.drop_zero, List.take_of_length_le (Nat.le_refl 32),
       U256.toU256_toBytes]
   · rw [Exp.str_mem, Exp.str_nil, List.append_nil]; rfl
+  · rw [Exp.str_data, Exp.str_nil, List.append_nil]; rfl
   · rfl
 
 end Blanc.Lift.Sym

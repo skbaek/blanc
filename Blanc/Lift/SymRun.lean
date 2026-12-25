@@ -114,6 +114,12 @@ def St.store (F : Facts) (s : St) (x : Exp) (n : Nat) (str : Exp) (S : List Exp)
     some { s with stack := S, writes := ⟨x.base, x.off, n, str⟩ :: s.writes, cost := s.cost + c }
   else none
 
+/-- A store of a string of `n` bytes, at a price by the word. -/
+def St.copy (F : Facts) (s : St) (x : Exp) (n : Nat) (str : Exp) (S : List Exp) : Option St :=
+  match str.size with
+  | some l => bif Nat.beq l n then s.store F x n str S (3 + 3 * ceilDiv n 32) else none
+  | none => none
+
 /-- `KECCAK256` of `n` bytes. -/
 def St.hash (F : Facts) (s : St) (x : Exp) (n : Nat) (S : List Exp) : Option St :=
   match s.string F x n with
@@ -161,6 +167,21 @@ def step (F : Facts) (n : NextOp) (s : St) : Option St :=
     | _ => none
   | .plain .mstore => match s.stack with
     | x :: v :: S => s.store F x 32 (.seg v 0 32 .nil) S 3
+    | _ => none
+  | .plain .mstore8 => match s.stack with
+    | x :: v :: S => s.store F x 1 (.seg v 31 1 .nil) S 3
+    | _ => none
+  | .plain .calldatacopy => match s.stack with
+    | x :: y :: .lit n :: S => s.copy F x (n % wordSize) (.data y 0 (n % wordSize) .nil) S
+    | _ => none
+  | .plain .mcopy => match s.stack with
+    | x :: y :: .lit n :: S => bif F.mcopy then match s.string F y (n % wordSize) with
+        | some str => s.copy F x (n % wordSize) str S
+        | none => none
+      else none
+    | _ => none
+  | .plain .clz => match s.stack with
+    | x :: S => bif F.clz then s.put F (.clz x) S 5 else none
     | _ => none
   | .plain .keccak256 => match s.stack with
     | x :: .lit n :: S => s.hash F x (n % wordSize) S
