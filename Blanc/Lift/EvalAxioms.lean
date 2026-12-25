@@ -1,4 +1,4 @@
-import Blanc.Lift.EvalCallsForth
+import Blanc.Lift.EvalTold
 import AxiomAudit
 
 /-! # Exact axiom audit for gas-blind evaluation -/
@@ -42,4 +42,14 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.Cert.calleeSound
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.Cert.calleeLive
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.SFunc.EvalAll.toEval
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.CallRule.told_of_precompile
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.CallRule.contract_told
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.Cert.eval_told
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.Cert.calleeTold
   [propext, Classical.choice, Quot.sound]

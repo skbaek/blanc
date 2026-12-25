@@ -16,7 +16,7 @@ open Jaune
 
 /-- What does not depend on the proof. -/
 structure Context where
-  /-- The number of batches and the records of the Bridge. The program in it is not used. -/
+  /-- The number of batches and the accumulators of the Bridge. The program in it is not used. -/
   setting : Setting
   /-- The root of the modules that the program starts with. -/
   start : Hash32
@@ -126,7 +126,10 @@ def setModule (changed : ModuleView) : Run Unit := do
   let shown ← get
   let root ← orRefuse (fold "Module merkle tree:" shown.view.pc.module.toNat changed.commitment
     shown.modulePath)
-  set { shown with module := changed, view := { shown.view with modules := root.digest } }
+  set { shown with
+    module := changed
+    view := { shown.view with modules := root.digest }
+    proof := { shown.proof with folds := shown.proof.folds + shown.modulePath.length } }
 
 /-! ## Variables and memory -/
 
@@ -156,6 +159,7 @@ def Reading.leaf (root : Hash32) (position : Nat) : Reading (Bytes × List Hash3
 `leaf.put`. -/
 def Reading.putLeaf (position : Nat) (content : Bytes) (path : List Hash32) : Reading Hash32 := do
   let root ← orRefuse (fold "Memory merkle tree:" position (leafCommitment content) path)
+  folded path.length
   note root
   return root.digest
 
@@ -316,7 +320,7 @@ def Reading.preimage (kind offset : Nat) (hash : Bytes) : Reading Bytes := do
 def Reading.message (setting : Setting) (inbox : Inbox) (index offset : Nat) : Reading Bytes := do
   let bytes ← remaining
   require (inbox.headerSize ≤ bytes.length)
-  compare (setting.messageRecord index bytes inbox) (setting.record inbox index).toBytes
+  compare (setting.messageAccumulator index bytes inbox) (setting.accumulator inbox index).toBytes
   return bytes.extract offset (offset + 32)
 
 /-! ## The list of modules -/
@@ -395,6 +399,7 @@ def Reading.table (argument tables : Hash32) : Reading (Hash32 × Nat × Hash32)
   compare (.keccak ("Call indirect:" ++ Nitro.number 8 table ++ Nitro.word type)) argument.toBytes
   let shown ← orRefuse (fold "Table merkle tree:" table
     (.keccak ("Table:" ++ (.raw kind ++ Nitro.number 8 size ++ Nitro.word elements))) path)
+  folded path.length
   compare shown tables.toBytes
   return (type, size, elements)
 
@@ -445,6 +450,7 @@ def Operation.run (context : Context) (argument : Hash32) : Operation → Run Un
     let current ← frame
     let (_, path) ← read (.variable current.locals argument.toNat)
     let locals ← orRefuse (variableRoot argument.toNat new path)
+    read (.folded path.length)
     modifyView fun view =>
       { view with frames := { view.frames with top := some { current with locals } } }
   -- `GlobalGet`; `variable`, `value`.
@@ -455,6 +461,7 @@ def Operation.run (context : Context) (argument : Hash32) : Operation → Run Un
     let current ← module
     let (_, path) ← read (.variable current.globals argument.toNat)
     let globals ← orRefuse (variableRoot argument.toNat new path)
+    read (.folded path.length)
     setModule { current with globals }
   -- `MemoryLoad`; `access`, `load`.
   | .load operation => do
@@ -625,7 +632,7 @@ def Operation.run (context : Context) (argument : Hash32) : Operation → Run Un
     let offset ← popInteger .w32
     let address ← popInteger .w32
     let index ← popInteger .w64
-    if argument.toNat = 0 ∧ context.setting.maxInboxMessages ≤ index.toNat then trap
+    if argument.toNat = 0 ∧ context.setting.maxInboxMessagesRead.toNat ≤ index.toNat then trap
     let (content, path) ← readLeaf address.toNat
     read do .require ((← .number 1) = 0)
     let inbox : Inbox ← match argument.toNat with
@@ -644,9 +651,13 @@ def Operation.run (context : Context) (argument : Hash32) : Operation → Run Un
     let root := (← get).view.modules
     let (last, path, next) ← read (.last root)
     let modules ← match next with
-      | none => pure (growTree root path.length added 0)
-      | some path =>
-        orRefuse ((fold "Module merkle tree:" (last + 1) (word added) path).map Commitment.digest)
+      | none => do
+        read (.folded path.length)
+        pure (growTree root path.length added 0)
+      | some path => do
+        let root ← orRefuse (fold "Module merkle tree:" (last + 1) (word added) path)
+        read (.folded path.length)
+        pure root.digest
     modifyView fun view => { view with modules }
     push (if last + 1 = 2 ^ 32 then ⟨0, context.full⟩ else raw (.i32 (.ofNat 32 (last + 1))))
   -- `UnlinkModule`; `last`, `remove.module`, `shrink`.
@@ -654,7 +665,10 @@ def Operation.run (context : Context) (argument : Hash32) : Operation → Run Un
     let (last, path, _) ← read (.last (← get).view.modules)
     let modules ←
       if powerOfTwo last then orRefuse path.getLast?
-      else orRefuse ((fold "Module merkle tree:" last zeroHash path).map Commitment.digest)
+      else do
+        let root ← orRefuse (fold "Module merkle tree:" last zeroHash path)
+        read (.folded path.length)
+        pure root.digest
     modifyView fun view => { view with modules }
   -- `NewCoThread`; `new`.
   | .new_cothread => do

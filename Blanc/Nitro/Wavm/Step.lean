@@ -5,28 +5,42 @@ import Jaune.Hash
 /-!
 # One step of a WAVM machine
 
-`Machine.next` is the rule for one step in an Arbitrum dispute, written for the whole machine. It
-follows the Rust prover of Nitro, and not either on-chain verifier.
+`Machine.next` is the rule for one step in an Arbitrum dispute. It is written for the whole machine,
+without regard to what a proof shows of it or to how a verifier works.
 
-Sources: `Machine::step_n` in `arbitrator/prover/src/machine.rs` of Nitro `v3.6.2`, compared with
-that of `v3.13.0`; `AbsBridge.sol` and `Messages.sol` of `nitro-contracts` at `780366a0` for the
-records of the inboxes.
+Sources:
+
+* What an instruction does: `Machine::step_n` in `arbitrator/prover/src/machine.rs` of Nitro
+  `v3.6.2`, compared with that of `v3.13.0`.
+* What the steps of a dispute are: `OneStepProofEntry.sol` of `nitro-contracts` at `780366a0`. It
+  says what becomes of a machine that has stopped, and it has the last step. Nitro's own validator
+  also starts a dispute from a machine that has finished (`BoldMachine`, in
+  `validator/server_arb/bold_machine.go` of Nitro `v3.6.2`).
+* What the parent chain records of a message: `AbsBridge.sol` and `Messages.sol` of
+  `nitro-contracts` at `780366a0`.
 
 ## Where no step is defined
 
 `Machine.next` gives nothing where the program is not a valid one: a value has the wrong type, a
-stack is empty, or a number names a function, variable or table that is not there. Nitro's own
-machine gives up in these places too. A program that Nitro makes from valid WebAssembly does not
-reach them. This is not the same as a program that fails (`Halt.failure`), which is an ordinary
-step with a definite result.
+stack is empty, or a number names a function, variable or table that is not there. A program that
+Nitro makes from valid WebAssembly does not reach these places. This is not the same as a program
+that fails (`Halt.failure`), which is an ordinary step with a definite result. The rule gives
+nothing either if the supply is not what the instruction reads.
 
 ## Where the sources differ
 
 * **A batch past the end of the inbox.** The Rust machine stops with a status of its own, "too
   far", that no contract knows. The rule here is that of the dispute on Ethereum: the read fails.
+* **The last step.** Both sources let a program fail that has run for `2 ^ 43` steps. The Rust
+  machine counts its own instructions, and a dispute has one step before the first of them, so it
+  would stop one step later than the contract. The rule here is that of the contract.
 * **Switching to a cothread, or removing one, where there is none.** The Rust machine has no check
   and would take the main thread for a cothread. The rule here is that this fails. Nitro uses
   these instructions only after it has started a cothread.
+* **Setting a local variable that is not there.** The Rust machine fails, and the contracts accept
+  no proof. No step is defined here, as for the other variables.
+* **Reading a preimage from after its end.** The Rust machine reads no bytes, and this is the rule
+  here. The contracts accept no proof of it for Keccak-256 and SHA-256.
 -/
 
 namespace Blanc.Nitro
@@ -40,10 +54,12 @@ structure Setting where
   /-- The modules that the program starts with. -/
   program : List Module
   /-- How many of the sequencer's batches the program may read. -/
-  maxInboxMessages : Nat
-  /-- The Bridge's record for each message of an inbox, by its number: a hash that covers the
+  maxInboxMessagesRead : U256
+  /-- The Bridge's accumulator for each message of an inbox, by its number: a hash that covers the
   message and all those before it. -/
-  record : Inbox → Nat → Hash32
+  accumulator : Inbox → Nat → Hash32
+  /-- The blob with each versioned hash. -/
+  blob : Hash32 → Bytes
 
 /--
 What a step needs from outside the machine. Most steps need nothing.
@@ -59,13 +75,13 @@ inductive Supply where
   | module (linked : Module)
 
 /--
-The record of an inbox after its first `count` messages. It is zero before the first message.
+The accumulator of an inbox after its first `count` messages. It is zero before the first message.
 -/
-def Setting.recordAfter (setting : Setting) (inbox : Inbox) : (count : Nat) → Commitment
+def Setting.accumulatorAfter (setting : Setting) (inbox : Inbox) : (count : Nat) → Commitment
   -- There is no message yet.
   | 0 => zeroHash
   -- The last of `index + 1` messages is the one numbered `index`.
-  | index + 1 => word (setting.record inbox index)
+  | index + 1 => word (setting.accumulator inbox index)
 
 /--
 The number of bytes that come before the data in a message.
@@ -77,21 +93,24 @@ def Inbox.headerSize : Inbox → Nat
   | .delayed => 113
 
 /--
-What the Bridge must have recorded for message number `index` of an inbox if its bytes are
-`content`.
+How many delayed messages a batch of the sequencer comes after: bytes 32 to 39 of the batch.
 -/
-def Setting.messageRecord (setting : Setting) (index : Nat) (content : Bytes) :
+def delayedCount (batch : Bytes) : Nat := Bytes.toNat (batch.extract 32 40)
+
+/--
+What the accumulator for message number `index` of an inbox must be if the message has these bytes.
+-/
+def Setting.messageAccumulator (setting : Setting) (index : Nat) (content : Bytes) :
     (inbox : Inbox) → Commitment
-  -- The hash of the record before it, of the batch, and of the record of the delayed messages
-  -- that this batch comes after. Bytes 32 to 39 of the batch say how many those are.
+  -- The hash of the accumulator before it, of the batch, and of the accumulator of the delayed
+  -- messages that this batch comes after.
   | .sequencer =>
-    let delayedCount := littleEndianValue (content.extract 32 40).reverse
-    .keccak (setting.recordAfter .sequencer index ++ .keccak (.raw content) ++
-      setting.recordAfter .delayed delayedCount)
-  -- The hash of the record before it and of the message. The message is hashed without the 12
+    .keccak (setting.accumulatorAfter .sequencer index ++ .keccak (.raw content) ++
+      setting.accumulatorAfter .delayed (delayedCount content))
+  -- The hash of the accumulator before it and of the message. The message is hashed without the 12
   -- bytes in front of the sender's address, which are bytes 1 to 12, and its data by their hash.
   | .delayed =>
-    .keccak (setting.recordAfter .delayed index ++
+    .keccak (setting.accumulatorAfter .delayed index ++
       .keccak (.raw (content.extract 0 1) ++ .raw (content.extract 13 113) ++
         .keccak (.raw (content.drop 113))))
 
@@ -103,21 +122,31 @@ def Supply.commitment (setting : Setting) : Supply → Commitment
   | .nothing => .raw []
   -- A preimage has its hash.
   | .preimage content => .keccak (.raw content)
-  -- A message has its record.
-  | .message inbox index content => setting.messageRecord index.toNat content inbox
+  -- A message has its accumulator.
+  | .message inbox index content => setting.messageAccumulator index.toNat content inbox
   -- A module has its commitment.
   | .module linked => linked.commitment
 
 /--
-Whether `content` is what `hash` stands for, as far as it can be told from the bytes. For a blob
-that is only its size: how its hash is made from its content is not described here.
+Whether `content` is what `hash` stands for.
 -/
-def PreimageKind.admits (hash content : Bytes) : PreimageKind → Bool
-  -- The hash is worked out.
+def PreimageKind.admits (setting : Setting) (hash content : Bytes) : PreimageKind → Bool
+  -- It has this Keccak-256 or SHA-256 hash.
   | .keccak256 => (Bytes.keccak content).toBytes = hash
   | .sha256 => (Bytes.sha256 content).toBytes = hash
-  -- A blob has 4,096 words of 32 bytes.
-  | .versionedHash => content.length = 4096 * 32
+  -- It is the blob with this versioned hash. A blob has 4,096 words of 32 bytes.
+  | .versionedHash => content = setting.blob hash.toU256 ∧ content.length = 4096 * 32
+
+/--
+The thread that is running. A machine that runs a cothread has one (`Machine.next`), and otherwise
+the main thread stands in for it here.
+-/
+def Running.active (state : Running) : Thread :=
+  match state.recovery with
+  -- The main thread.
+  | none => state.main
+  -- The newest cothread.
+  | some _ => state.cothreads.headD state.main
 
 /--
 Why an instruction does not simply go on to the next one.
@@ -164,13 +193,7 @@ def orInvalid {α : Type} : (x : Option α) → Execution α
 /--
 The thread that is running.
 -/
-def thread : Execution Thread := do
-  let state ← get
-  match state.recovery with
-  -- The main thread.
-  | none => return state.main
-  -- The newest cothread.
-  | some _ => orInvalid state.cothreads.head?
+def thread : Execution Thread := do return (← get).active
 
 /--
 Put `changed` in the place of the thread that is running.
@@ -235,15 +258,16 @@ def module : Execution Module := do
 /--
 Put `changed` in the place of the module that is running.
 -/
-def setModule (changed : Module) : Execution Unit :=
-  modify fun state =>
-    { state with modules := state.modules.set state.pc.module.toNat changed }
+def setModule (changed : Module) : Execution Unit := do
+  let state ← get
+  set { state with modules := state.modules.set state.pc.module.toNat changed }
 
 /--
 Go on at another place in the program.
 -/
-def goTo (pc : ProgramCounter) : Execution Unit :=
-  modify fun state => { state with pc }
+def goTo (pc : ProgramCounter) : Execution Unit := do
+  let state ← get
+  set { state with pc }
 
 /--
 The sum of two numbers, if it is below `2 ^ 32`.
@@ -284,7 +308,9 @@ open Execution
 What an instruction does, once the machine is set to go on with the instruction after it.
 -/
 def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → Execution Unit
+  -- Fail.
   | .unreachable => fail
+  -- Do nothing.
   | .nop => return
   -- Take off the innermost frame and go where it says.
   | .return => do
@@ -297,9 +323,11 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
       | .internalRef pc => goTo pc
       -- There is nowhere to return to.
       | .refNull => fail
+      -- This is not a place to return to.
       | _ => invalid
   -- The function called is given the same caller as this one.
   | .call function => do callForCaller (← get).pc.module function
+  -- So is one that is called through a table.
   | .call_indirect number type => do
     let index ← popInteger .w32
     let table ← orInvalid (← module).tables[number.toNat]?
@@ -310,7 +338,9 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     | .funcRef function => callForCaller (← get).pc.module function
     | .refNull => fail
     | _ => invalid
+  -- Push the variable.
   | .local_get index => do push (← orInvalid (← frame).locals[index.toNat]?)
+  -- Put the popped value in the place of the variable, in the innermost frame.
   | .local_set index => do
     let value ← pop
     let current ← thread
@@ -320,23 +350,27 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
       if innermost.locals.length ≤ index.toNat then invalid
       let changed := { innermost with locals := innermost.locals.set index.toNat value }
       setThread { current with frames := changed :: outer }
+  -- Push the variable.
   | .global_get index => do push (← orInvalid (← module).globals[index.toNat]?)
+  -- Put the popped value in the place of the variable.
   | .global_set index => do
     let value ← pop
     let current ← module
     if current.globals.length ≤ index.toNat then invalid
     setModule { current with globals := current.globals.set index.toNat value }
-  -- It fails if the bytes go past the end of the memory.
+  -- Push the bytes at the address, as a value. It fails if they go past the end of the memory.
   | .load operation offset => do
     let base ← popInteger .w32
     let bytes ← orFail ((← module).memory.read (offset.toNat + base.toNat) operation.size)
     push (operation.value (littleEndianValue bytes))
+  -- Write the bytes of the popped value. It fails if they go past the end of the memory.
   | .store operation offset => do
     let bytes ← orInvalid (operation.bytes (← pop))
     let base ← popInteger .w32
     let current ← module
     let memory ← orFail (current.memory.write (offset.toNat + base.toNat) bytes)
     setModule { current with memory }
+  -- Push the size in pages.
   | .memory_size => do push (.i32 (.ofNat 32 (← module).memory.pages))
   -- Push the old size, or the number with every bit set if the memory cannot grow so far.
   | .memory_grow => do
@@ -348,6 +382,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
       setModule { current with memory := { memory with content } }
       push (.i32 (.ofNat 32 memory.pages))
     else push (.i32 (-1))
+  -- Pop a value and forget it.
   | .drop => do let _ ← pop
   -- Keep the lower value unless the popped number is zero.
   | .select => do
@@ -355,21 +390,26 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let upper ← pop
     let lower ← pop
     push (if condition = 0 then upper else lower)
+  -- Push the number that the instruction holds.
   | .i32_const x => push (.i32 x)
   | .i64_const x => push (.i64 x)
   | .f32_const bits => push (.f32 bits)
   | .f64_const bits => push (.f64 bits)
   -- What holds is pushed as one, and what does not as zero.
   | .eqz width => do push (.i32 (if (← popInteger width) = 0 then 1 else 0))
+  -- The lower number comes first in the comparison.
   | .compare width operation => do
     let b ← popInteger width
     let a ← popInteger width
     push (.i32 (if operation.holds a b then 1 else 0))
+  -- Push the count.
   | .count width operation => do pushInteger width (operation.apply (← popInteger width))
+  -- The lower number comes first in the operation. It fails where the operation has no result.
   | .compute width operation => do
     let b ← popInteger width
     let a ← popInteger width
     pushInteger width (← orFail (operation.apply a b))
+  -- Push the converted value.
   | .convert operation => do push (← orInvalid (operation.apply (← pop)))
   -- Take what the call pushed, and enter the function.
   | .init_frame types => do
@@ -380,13 +420,18 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let current ← thread
     let entered := { returnTo, locals, callerModule, callerModuleInternals }
     setThread { current with frames := entered :: current.frames }
+  -- Go to the instruction with this number.
   | .jump target => do goTo { (← get).pc with instruction := target }
+  -- Do so unless the popped number is zero.
   | .jump_if target => do
     let condition ← popInteger .w32
     if condition ≠ 0 then goTo { (← get).pc with instruction := target }
+  -- Move the top value to the internal stack.
   | .move_to_internal => do
     let value ← pop
-    modify fun state => { state with internalStack := value :: state.internalStack }
+    let state ← get
+    set { state with internalStack := value :: state.internalStack }
+  -- Move the top value of the internal stack back.
   | .move_from_internal => do
     let state ← get
     match state.internalStack with
@@ -394,6 +439,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     | top :: below =>
       set { state with internalStack := below }
       push top
+  -- Push the top value once more.
   | .dup => do
     let value ← pop
     push value
@@ -402,20 +448,23 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
   | .cross_module_call number function => do
     pushCall (← get).pc.module (← module).internalsOffset
     goTo ⟨number, function, 0⟩
+  -- The function called is given the same caller as this one.
   | .cross_module_forward number function => callForCaller number function
+  -- The internal functions of a module have the numbers from its `internalsOffset` on.
   | .cross_module_internal_call number => do
     let called ← popInteger .w32
     let target ← orInvalid (← get).modules[called.toNat]?
     pushCall (← get).pc.module (← module).internalsOffset
     goTo ⟨called, ← addIndex target.internalsOffset number, 0⟩
+  -- The caller's module is that of the innermost frame.
   | .caller_module_internal_call number => do
     pushCall (← get).pc.module (← module).internalsOffset
     let current ← frame
     -- It fails if the caller's module has no internal functions.
     if current.callerModuleInternals = 0 then fail
     goTo ⟨current.callerModule, ← addIndex current.callerModuleInternals number, 0⟩
-  -- These fail if there is no such part of the global state, or if the 32 bytes at the address
-  -- are not a whole word of the memory.
+  -- Write the hash with the popped number to memory. It fails if there is none with this number,
+  -- or if the 32 bytes at the address are not a whole word of the memory.
   | .get_global_state_bytes32 => do
     let address ← popInteger .w32
     let index ← popInteger .w32
@@ -428,6 +477,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let _ ← orFail (current.memory.readWord address.toNat)
     let memory ← orFail (current.memory.write address.toNat value.toBytes)
     setModule { current with memory }
+  -- Read a hash from memory in the same way, and put it in the global state.
   | .set_global_state_bytes32 => do
     let address ← popInteger .w32
     let index ← popInteger .w32
@@ -437,6 +487,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     | 0 => set { state with globalState := { state.globalState with blockHash := value } }
     | 1 => set { state with globalState := { state.globalState with sendRoot := value } }
     | _ => fail
+  -- Push the position with the popped number. It fails if there is none with this number.
   | .get_global_state_u64 => do
     let index ← popInteger .w32
     let globalState := (← get).globalState
@@ -444,6 +495,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     | 0 => push (.i64 globalState.inboxPosition)
     | 1 => push (.i64 globalState.positionInMessage)
     | _ => fail
+  -- Put the popped value in the place of the position with this number.
   | .set_global_state_u64 => do
     let value ← popInteger .w64
     let index ← popInteger .w32
@@ -461,7 +513,7 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let hash ← orFail ((← module).memory.readWord address.toNat)
     match supply with
     | .preimage content =>
-      if kind.admits hash content = false then invalid
+      if kind.admits setting hash content = false then invalid
       deliver address.toNat (content.extract offset.toNat (offset.toNat + 32))
     | _ => invalid
   -- Write the 32 bytes of the message from `offset` on, or as many as there are.
@@ -470,18 +522,20 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
     let address ← popInteger .w32
     let index ← popInteger .w64
     -- It fails for a batch that the program may not read.
-    if inbox = .sequencer ∧ setting.maxInboxMessages ≤ index.toNat then fail
+    if inbox = .sequencer ∧ setting.maxInboxMessagesRead.toNat ≤ index.toNat then fail
     let _ ← orFail ((← module).memory.readWord address.toNat)
     match supply with
     | .message suppliedInbox suppliedIndex content =>
       if suppliedInbox ≠ inbox ∨ suppliedIndex ≠ index then invalid
       if content.length < inbox.headerSize then invalid
-      -- The Bridge must have recorded this message.
-      if (supply.commitment setting).bytes ≠ (setting.record inbox index.toNat).toBytes then invalid
+      -- The Bridge must have accepted this message.
+      let accumulator := setting.accumulator inbox index.toNat
+      if (supply.commitment setting).bytes ≠ accumulator.toBytes then invalid
       deliver address.toNat (content.extract offset.toNat (offset.toNat + 32))
     | _ => invalid
+  -- End the program.
   | .halt_and_set_finished => throw .finish
-  -- Push the number of the new module.
+  -- Add the module whose commitment is in memory, and push its number.
   | .link_module => do
     let address ← popInteger .w32
     let hash ← orFail ((← module).memory.readWord address.toNat)
@@ -494,21 +548,27 @@ def Instruction.execute (setting : Setting) (supply : Supply) : Instruction → 
       set { state with modules := state.modules ++ [linked] }
       push (.i32 (.ofNat 32 count))
     | _ => invalid
-  | .unlink_module => modify fun state => { state with modules := state.modules.dropLast }
-  -- These two fail inside a cothread, and the second also if there is no cothread.
+  -- Remove the last module.
+  | .unlink_module => do
+    let state ← get
+    set { state with modules := state.modules.dropLast }
+  -- Add a cothread with empty stacks. It fails inside a cothread.
   | .new_cothread => do
     let state ← get
     if state.recovery.isSome then fail
     set { state with cothreads := ⟨[], []⟩ :: state.cothreads }
+  -- Remove the newest cothread. It fails inside a cothread, and if there is none.
   | .pop_cothread => do
     let state ← get
     if state.recovery.isSome ∨ state.cothreads = [] then fail
     set { state with cothreads := state.cothreads.tail }
-  -- It fails if there is no cothread, or if the thread to go to is of the kind already running.
+  -- Go to the main thread if the offset is zero, and otherwise to the newest cothread. It fails if
+  -- there is no cothread, or if the thread to go to is running already.
   | .switch_thread offset => do
     let state ← get
     if state.cothreads = [] ∨ (state.recovery.isSome ↔ offset ≠ 0) then fail
     if offset = 0 then set { state with recovery := none }
+    -- If the cothread fails, the main thread goes on `offset` instructions after this one.
     else
       let after ← addIndex state.pc.instruction offset
       set { state with recovery := some { state.pc with instruction := after - 1 } }
@@ -536,6 +596,7 @@ def Running.afterFailure (state : Running) : Machine :=
 The machine after a running machine has carried out one instruction.
 -/
 def Running.next (setting : Setting) (supply : Supply) (state : Running) : Option Machine := do
+  -- No step is defined if there is no next instruction.
   let instruction ← state.instruction
   -- By default the machine goes on with the instruction after this one.
   let following : Execution Unit := do
@@ -561,25 +622,31 @@ def Setting.start (setting : Setting) (globalState : GlobalState) : Machine :=
       recovery := none }
 
 /--
-The step at which a program that is still running fails: a program may take `2 ^ 43` steps less one.
+The number of the last step of a dispute. The first is number zero, so there are `2 ^ 43` steps.
 -/
 def lastStep : Nat := 2 ^ 43 - 1
 
 /--
 The machine after step number `step` of a dispute, or nothing where no step is defined.
 -/
-def Machine.next (setting : Setting) (step : Nat) (supply : Supply) : Machine → Option Machine
-  -- A program that has ended is started again at step zero if there is a batch left to read.
-  -- Otherwise the machine stays as it is.
-  | .finished globalState =>
-    if step = 0 ∧ globalState.inboxPosition.toNat < setting.maxInboxMessages then
-      some (setting.start globalState)
-    else some (.finished globalState)
-  -- A program that has failed stays so.
-  | .errored globalState => some (.errored globalState)
-  -- A running program carries out an instruction, unless it has run for too long. It then fails,
-  -- also inside a cothread.
-  | .running state =>
-    if step = lastStep then some (.errored state.globalState) else state.next setting supply
+def Machine.next (setting : Setting) (step : Nat) (supply : Supply) (machine : Machine) :
+    Option Machine :=
+  -- A dispute has no step after the last one.
+  if lastStep < step then none
+  else match machine with
+    -- A program that has ended is started again at step zero if there is a batch left to read.
+    -- Otherwise the machine stays as it is.
+    | .finished globalState =>
+      if step = 0 ∧ globalState.inboxPosition.toNat < setting.maxInboxMessagesRead.toNat then
+        some (setting.start globalState)
+      else some (.finished globalState)
+    -- A program that has failed stays so.
+    | .errored globalState => some (.errored globalState)
+    | .running state => do
+      -- A cothread can only be running if there is one.
+      guard (state.recovery.isSome → state.cothreads ≠ [])
+      -- A running program carries out an instruction. At the last step it fails instead, also
+      -- inside a cothread, since it has run for too long.
+      if step = lastStep then some (.errored state.globalState) else state.next setting supply
 
 end Blanc.Nitro

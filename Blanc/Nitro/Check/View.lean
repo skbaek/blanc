@@ -182,6 +182,7 @@ def value : Reading RawValue := do
 def window : Reading Window := do
   let below ← word
   let count ← number 32
+  counted count
   return ⟨(← many value count).reverse, below⟩
 
 /-- Deployed: `Deserialize.multiStack`. Native: a copy in `prove`. -/

@@ -1,0 +1,167 @@
+import Blanc.Nitro.Check.Model
+import Blanc.Nitro.Osp.Headline
+import Blanc.Nitro.Wavm.WitnessSize
+
+/-!
+# From the two programs and one model to the headlines
+
+Internal. `Check.check` is what both programs do with the bytes of a proof. This file says what is
+to be proved about each program (`Verifier.OnlyChecked`, `Verifier.ReturnsChecked`) and about the
+model (`Check.IsSound`, `Check.IsComplete`), and proves that this is enough for
+`proveOneStep_sound` and `proveOneStep_complete`.
+-/
+
+namespace Blanc.Nitro
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Check
+
+/-- What does not depend on the proof, for each program. -/
+def Verifier.context (setting : Setting) (verifier : Verifier) : Context where
+  setting
+  start := (modulesRoot setting.program).digest
+  full := match verifier with
+    | .deployed => 0
+    | .native => (2 ^ 32 : Nat).toU256
+
+/-- What a program has compared, it has worked out in the call. -/
+structure Found (call : Jaune.Frame) (checked : Checked) : Prop where
+  opened : ∀ string ∈ checked.opened, string ∈ (activity call).filterMap hashInput?
+  sha256 : ∀ input ∈ checked.sha256, ∃ item ∈ activity call, Accepts 0x02 input item
+  points : ∀ input ∈ checked.points, ∃ item ∈ activity call, Accepts 0x0A input item
+
+/-- What is counted is within the bounds of an honest proof. -/
+structure Check.Checked.Short (checked : Checked) : Prop where
+  taken : checked.taken ≤ 9200
+  folds : checked.folds ≤ 330
+  values : checked.values ≤ 4
+
+/-! ## What is to be proved about each program -/
+
+/-- A program returns only what the check gives for some proof bytes. These are those of the call,
+except that a call with `2 ^ 256` bytes of input or more, which no transaction can make, shows the
+program fewer of them. -/
+def Verifier.OnlyChecked (verifier : Verifier) : Prop :=
+  ∀ {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat} {machine : Machine}
+    {proof output : Bytes},
+    verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof) →
+    step ≤ lastStep →
+    BridgeIsTruthful setting bridge call →
+    replyBytes? (outcome call) = some output →
+      ∃ read checked,
+        check (verifier.context setting) step machine.commitment.digest read = some checked ∧
+          output = checked.after.toBytes ∧ Found call checked
+
+/-- A program returns what the check gives, if this is within the bounds of an honest proof. -/
+def Verifier.ReturnsChecked (verifier : Verifier) : Prop :=
+  ∀ {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat} {machine : Machine}
+    {proof : Bytes} {checked : Checked},
+    verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof) →
+    step ≤ lastStep →
+    BridgeAnswers setting bridge call →
+    check (verifier.context setting) step machine.commitment.digest proof = some checked →
+    checked.Short →
+    verifier.stepGas proof.length ≤ call.message.gas → call.message.gas < 2 ^ 64 →
+    3 ≤ call.message.context.depthLeft →
+      ReturnsWithin (verifier.stepGas proof.length) call.message (outcome call)
+        checked.after.toBytes
+
+/-! ## What is to be proved about the model -/
+
+/-- What the check gives is right, unless one of the strings that it compared has a coincidence. -/
+def Check.IsSound : Prop :=
+  ∀ {context : Context} {step : Nat} {machine : Machine} {supply : Supply} {read : Bytes}
+    {checked : Checked},
+    context.start = (modulesRoot context.setting.program).digest →
+    check context step machine.commitment.digest read = some checked →
+    (machine.next context.setting step supply).isSome →
+    machine.WellFormed →
+    NoKeccakCollision (checked.opened ++ machine.commitment.hashed ++
+      (supply.commitment context.setting).hashed) →
+    (∀ content, supply = .preimage content → ∀ input ∈ checked.sha256,
+      Bytes.sha256 input = Bytes.sha256 content → input = content) →
+    (∀ input ∈ checked.points, ∀ index < 4096,
+      input.extract 32 64 = wordOf (Nitro.blobPoint index) →
+      input.extract 64 96 = (context.setting.blob (Bytes.toU256 (input.take 32))).extract
+        (32 * index) (32 * index + 32)) →
+      ∃ padding after,
+        machine.next context.setting step (supply.withSenderPadding padding) = some after ∧
+          checked.after.toBytes = after.commitment.bytes
+
+/-- The check accepts the proof of an honest party. -/
+def Check.IsComplete : Prop :=
+  ∀ {context : Context} {step : Nat} {machine after : Machine} {supply : Supply}
+    {blobProof : Bytes},
+    context.start = (modulesRoot context.setting.program).digest →
+    machine.next context.setting step supply = some after →
+    machine.WellFormed → machine.IndicesFit →
+    machine.PreimageIsProvable step supply blobProof →
+    NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed) →
+      ∃ checked, check context step machine.commitment.digest
+          (machine.witness step supply blobProof).bytes = some checked ∧
+        checked.after.toBytes = after.commitment.bytes ∧ checked.Short
+
+/-! ## The headlines follow -/
+
+theorem next_step_le {setting : Setting} {step : Nat} {supply : Supply} {machine after : Machine}
+    (rule : machine.next setting step supply = some after) : step ≤ lastStep := by
+  unfold Machine.next at rule
+  split at rule
+  · cases rule
+  · exact Nat.not_lt.mp ‹_›
+
+theorem NoKeccakCollision.mono {some all : List Bytes} (sub : some ⊆ all)
+    (h : NoKeccakCollision all) : NoKeccakCollision some where
+  distinct first hf second hs := h.distinct first (sub hf) second (sub hs)
+  unreserved string mem := h.unreserved string (sub mem)
+
+/-- `proveOneStep_sound`, from the program and the model. -/
+theorem sound_of_checked {verifier : Verifier} (program : verifier.OnlyChecked)
+    (model : Check.IsSound) {call : Jaune.Frame} {setting : Setting} {bridge : Address}
+    {step : Nat} {machine : Machine} {supply : Supply} {proof output : Bytes}
+    (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
+    (defined : (machine.next setting step supply).isSome) (wellFormed : machine.WellFormed)
+    (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
+    (cryptographyHolds : CryptographyHolds setting machine supply call)
+    (returned : replyBytes? (outcome call) = some output) :
+    ∃ padding,
+      (machine.next setting step (supply.withSenderPadding padding)).map Machine.hash =
+        some output := by
+  obtain ⟨_, rule⟩ := Option.isSome_iff_exists.mp defined
+  obtain ⟨read, checked, checks, rfl, found⟩ :=
+    program asked (next_step_le rule) bridgeIsTruthful returned
+  obtain ⟨padding, after, rule', same⟩ := model (context := verifier.context setting) rfl checks
+    defined wellFormed
+    (cryptographyHolds.keccak.mono (List.append_subset.mpr ⟨List.append_subset.mpr
+      ⟨fun string mem => List.mem_append_left _ (List.mem_append_left _ (found.opened string mem)),
+        fun _ mem => List.mem_append_left _ (List.mem_append_right _ mem)⟩,
+      fun _ mem => List.mem_append_right _ mem⟩))
+    (fun content eq input mem => cryptographyHolds.sha256 content eq input (found.sha256 input mem))
+    (fun input mem => cryptographyHolds.kzg input (found.points input mem))
+  refine ⟨padding, ?_⟩
+  change machine.next setting step _ = _ at rule'
+  rw [rule', same]
+  rfl
+
+/-- `proveOneStep_complete`, from the program and the model. -/
+theorem complete_of_checked {verifier : Verifier} (program : verifier.ReturnsChecked)
+    (model : Check.IsComplete) {call : Jaune.Frame} {setting : Setting} {bridge : Address}
+    {step : Nat} {machine after : Machine} {supply : Supply} {blobProof : Bytes}
+    (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine
+      (machine.witness step supply blobProof).bytes))
+    (rule : machine.next setting step supply = some after)
+    (sizes : machine.WellFormed ∧ machine.IndicesFit)
+    (readable : BridgeAnswers setting bridge call ∧
+      machine.PreimageIsProvable step supply blobProof)
+    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    (resources : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64 ∧ 3 ≤ call.message.context.depthLeft) :
+    ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
+      call.message (outcome call) after.hash := by
+  obtain ⟨checked, checks, same, short⟩ := model (context := verifier.context setting) rfl rule
+    sizes.1 sizes.2 readable.2 noCollision
+  have returned := program asked (next_step_le rule) readable.1 checks short resources.1
+    resources.2.1 resources.2.2
+  rw [same] at returned
+  exact returned
+
+end Blanc.Nitro

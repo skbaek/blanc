@@ -1,3 +1,4 @@
+import Blanc.Lift.EvalTold
 import Blanc.Lift.NitroOsp.Prover0.Cert
 import Blanc.Lift.Quiet
 import Blanc.Lift.ReturnDataWord
@@ -11,8 +12,8 @@ The routine at `0x2700` hashes a WASM value given by its memory address: the 39 
 the type as one byte, and the contents. It calls the packing routine at `0x33c0`, which branches on
 the type (seven types exist), and then the hashing routine at `0x2573`.
 
-This is a small use of the gas-blind evaluation. `valueHash_eval` says what the routine does, once,
-without gas. `valueHash_run` reads it back from any run of the routine inside a run `T`: the word it
+This is a small use of the gas-blind evaluation. `valueHash_all` says what the routine does, once,
+without gas, and leaves nothing out (`valueHash_eval` is the same as an `SFunc.Eval`). `valueHash_run` reads it back from any run of the routine inside a run `T`: the word it
 returned is that hash, and `T` hashed those 39 bytes.
 -/
 
@@ -87,23 +88,23 @@ private theorem s_mstore {i : Nat} {x : U256} (small : i < 2 ^ 256) :
 
 variable {R : CallRule} {fs : List SFunc} {a b : Core} {e : End} {g : Nat} {H : List Act}
 
-private theorem pay_next {n : NextOp} {f : SFunc} {c : Nat} (quiet : Quiet W ctx a n c b)
-    (pay : c ≤ g) (rest : SFunc.Eval R fs W ctx b f e (g - c) H) :
-    SFunc.Eval R fs W ctx a (.next n f) e g H :=
-  Nat.add_sub_of_le pay ▸ .next quiet rest
+private theorem pay_next {n : NextOp} {f : SFunc} {c : Nat} (silent : NextOp.silent n = true)
+    (quiet : Quiet W ctx a n c b) (pay : c ≤ g) (rest : SFunc.EvalAll R fs W ctx b f e (g - c) H) :
+    SFunc.EvalAll R fs W ctx a (.next n f) e g H :=
+  Nat.add_sub_of_le pay ▸ .next silent quiet rest
 
-private theorem pay_dest {f : SFunc} (pay : 1 ≤ g) (rest : SFunc.Eval R fs W ctx a f e (g - 1) H) :
-    SFunc.Eval R fs W ctx a (.dest f) e g H :=
+private theorem pay_dest {f : SFunc} (pay : 1 ≤ g) (rest : SFunc.EvalAll R fs W ctx a f e (g - 1) H) :
+    SFunc.EvalAll R fs W ctx a (.dest f) e g H :=
   Nat.add_sub_of_le pay ▸ .dest rest
 
 private theorem s_keccak {i n : Nat} {x : Bytes} {f : SFunc} {k : Nat} (is : (m.read i n).1 = x) (low : i < 2 ^ 256)
     (small : n < 2 ^ 256) (room : S.length < 1024)
-    (rest : SFunc.Eval R fs W ctx ⟨x.keccak :: S, m.extend i n, d⟩ f e k H) :
-    SFunc.Eval R fs W ctx ⟨i.toU256 :: n.toU256 :: S, m, d⟩ (.next (.plain .keccak256) f) e
+    (rest : SFunc.EvalAll R fs W ctx ⟨x.keccak :: S, m.extend i n, d⟩ f e k H) :
+    SFunc.EvalAll R fs W ctx ⟨i.toU256 :: n.toU256 :: S, m, d⟩ (.next (.plain .keccak256) f) e
       (30 + 6 * ceilDiv n 32 + k) (.hash x :: H) := by
   subst is
   have h := Quiet.keccak256 (W := W) (ctx := ctx) (a := ⟨i.toU256 :: n.toU256 :: S, m, d⟩) rfl room
-  have g := SFunc.Eval.keccak (R := R) (fs := fs) (f := f) (e := e) (k := k) (H := H) rfl h
+  have g := SFunc.EvalAll.keccak (R := R) (fs := fs) (f := f) (e := e) (k := k) (H := H) rfl h
   rw [U256.toNat_toU256_of_lt low, U256.toNat_toU256_of_lt small] at g
   exact g rest
 
@@ -113,7 +114,7 @@ end Steps
 local macro "room" : tactic => `(tactic| first | omega | (simp only [List.length_cons]; omega))
 
 /-- One instruction. -/
-local macro "op " q:term : tactic => `(tactic| refine pay_next $q (by decide) ?_)
+local macro "op " q:term : tactic => `(tactic| refine pay_next rfl $q (by decide) ?_)
 
 /-- `PUSH` of that number. -/
 local macro "psh " n:term : tactic =>
@@ -172,9 +173,9 @@ variable {R : CallRule} {W : World} {ctx : CallContext} {S : List U256} {m : Mem
 
 /-- **The packing routine at `0x33c0`.** From the buffer `e`, the contents and the type it writes the
 39 bytes and returns the address behind them. -/
-theorem pack_eval (shifts : ctx.block.rules.opcodes.shifts = true) {e ty : Nat} {contents ret : U256}
+theorem pack_all (shifts : ctx.block.rules.opcodes.shifts = true) {e ty : Nat} {contents ret : U256}
     (seven : ty < 7) (high : e + 39 < 2 ^ 256) (room : S.length < 1000) :
-    SFunc.Eval R cert.prog W ctx ⟨e.toU256 :: contents :: ty.toU256 :: ret :: S, m, d⟩ t_33c0_c225
+    SFunc.EvalAll R cert.prog W ctx ⟨e.toU256 :: contents :: ty.toU256 :: ret :: S, m, d⟩ t_33c0_c225
       (.returned ⟨(39 + e).toU256 :: S, packed m e ty contents, d⟩) 150 [] := by
   unfold t_33c0_c225
   moves
@@ -189,7 +190,7 @@ theorem pack_eval (shifts : ctx.block.rules.opcodes.shifts = true) {e ty : Nat} 
     exact all ⟨ty, seven⟩
   op (s_lt (by room))
   psh 0x33f5
-  refine .weaken (.succ (k := 70) less rfl ?_) (by decide) (List.Subset.refl _)
+  refine .raise (.succ (k := 70) less rfl ?_) (by decide)
   unfold t_33f5_c225
   moves
   psh 248
@@ -206,7 +207,7 @@ theorem pack_eval (shifts : ctx.block.rules.opcodes.shifts = true) {e ty : Nat} 
   psh 39
   op (s_add rfl (by room))
   moves
-  exact .weaken (.ret rfl) (by decide) (List.Subset.refl _)
+  exact .raise (.ret rfl) (by decide)
 
 /-- The packing routine writes past `free`, so the free pointer stays. -/
 private theorem pointer_kept {free ty : Nat} (low : 96 ≤ free) :
@@ -242,11 +243,11 @@ def hashed (m : Memory) (value free ty : Nat) (contents : U256) : Memory :=
 
 /-- **The routine at `0x2700`.** For the value at address `value`, of type `ty`, it returns the hash
 of `valueBytes ty contents`. `free` is Solidity's free memory pointer. -/
-theorem valueHash_eval (shifts : ctx.block.rules.opcodes.shifts = true) {value free ty : Nat} {contents ret : U256}
+theorem valueHash_all (shifts : ctx.block.rules.opcodes.shifts = true) {value free ty : Nat} {contents ret : U256}
     (type : m.wordAt value = ty.toU256) (seven : ty < 7) (body : m.wordAt (32 + value) = contents)
     (pointer : m.wordAt 64 = free.toU256) (inside : 32 + value < 2 ^ 256) (low : 96 ≤ free)
     (high : free + 71 < 2 ^ 256) (room : S.length < 990) :
-    SFunc.Eval R cert.prog W ctx ⟨value.toU256 :: ret :: S, m, d⟩ t_2700_c218
+    SFunc.EvalAll R cert.prog W ctx ⟨value.toU256 :: ret :: S, m, d⟩ t_2700_c218
       (.returned ⟨(valueBytes ty contents).keccak :: S, hashed m value free ty contents, d⟩) 400
       [.hash (valueBytes ty contents)] := by
   unfold t_2700_c218
@@ -267,8 +268,8 @@ theorem valueHash_eval (shifts : ctx.block.rules.opcodes.shifts = true) {value f
   psh 0x2573
   moves
   psh 0x33c0
-  refine .weaken (.callRet (k := 160) rfl rfl
-    (pack_eval shifts seven (by omega) (by room)) ?_) (by decide) (List.Subset.refl _)
+  refine .raise (.callRet (k := 160) rfl rfl
+    (pack_all shifts seven (by omega) (by room)) ?_) (by decide)
   unfold t_2573_c18
   moves
   psh 64
@@ -287,10 +288,20 @@ theorem valueHash_eval (shifts : ctx.block.rules.opcodes.shifts = true) {value f
   moves
   psh 32
   op (s_add rfl (by room))
-  refine .weaken (s_keccak (k := 40) ((bytes_kept low).trans (packed_read _ _ seven contents))
-    (by omega) (by decide) (by room) ?_) (by decide) (List.Subset.refl _)
+  refine .raise (s_keccak (k := 40) ((bytes_kept low).trans (packed_read _ _ seven contents))
+    (by omega) (by decide) (by room) ?_) (by decide)
   moves
-  exact .weaken (.ret rfl) (by decide) (List.Subset.refl _)
+  exact .raise (.ret rfl) (by decide)
+
+theorem valueHash_eval (shifts : ctx.block.rules.opcodes.shifts = true) {value free ty : Nat}
+    {contents ret : U256} (type : m.wordAt value = ty.toU256) (seven : ty < 7)
+    (body : m.wordAt (32 + value) = contents) (pointer : m.wordAt 64 = free.toU256)
+    (inside : 32 + value < 2 ^ 256) (low : 96 ≤ free) (high : free + 71 < 2 ^ 256)
+    (room : S.length < 990) :
+    SFunc.Eval R cert.prog W ctx ⟨value.toU256 :: ret :: S, m, d⟩ t_2700_c218
+      (.returned ⟨(valueBytes ty contents).keccak :: S, hashed m value free ty contents, d⟩) 400
+      [.hash (valueBytes ty contents)] :=
+  (valueHash_all shifts type seven body pointer inside low high room).toEval
 
 /-- **The routine, read back from a run.** Inside a run `T`, whatever its gas and whatever the rest
 of the frame did before, the routine leaves the hash on the stack, and `T` hashed those 39 bytes. -/

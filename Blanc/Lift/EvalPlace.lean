@@ -28,7 +28,7 @@ def Visited (T : Frame.Run.Node) (r : Frame.Running) : Prop := ∃ nd, VisitOf T
 theorem Visited.start (T : Frame.Run.Node) : Visited T T.start := ⟨T, VisitOf.self T.run, rfl⟩
 
 /-- There is one run from a state. -/
-private theorem node_eq (nd : Frame.Run.Node) {out : Except Fault Frame.Exit}
+theorem node_eq (nd : Frame.Run.Node) {out : Except Fault Frame.Exit}
     (t : Frame.Run nd.start (.exit out)) : nd = ⟨nd.start, out, t⟩ := by
   rcases nd with ⟨r, out', run⟩
   cases Frame.Run.exit_unique run t

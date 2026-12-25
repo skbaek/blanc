@@ -240,7 +240,8 @@ theorem staticcall_back {W : World} {ctx : CallContext} {T : Frame.Run.Node} {a 
     (direct : getDelegatedCodeAddress (W.state.get target).code = none) (at_ : a.At W s)
     (gas : SiteIn T ctx s (.plain .gas) s') (call : SiteIn T ctx s' (.message .staticcall) t) :
     (∃ out, (a.callDone 0 out).At W t) ∨
-      ∃ out f, (a.callDone 1 out).At W t ∧ Replied T W ctx target input out f := by
+      ∃ out f, (a.callDone 1 out).At W t ∧ Replied T W ctx target input out f ∧
+        ∃ p, MessageOp.step ctx s' .staticcall = .spawn f p := by
   obtain ⟨callee, ii, size, oi, os, rest, stack, rfl, rfl, _⟩ := asks
   obtain ⟨g, here⟩ := gas_ran at_ gas.run
   have args : s'.stack = g :: callee :: ii :: size :: oi :: os :: rest :=
@@ -273,9 +274,9 @@ theorem staticcall_back {W : World} {ctx : CallContext} {T : Frame.Run.Node} {a 
       rw [← entered, Frame.enteredWorld, kind]
     have kept := static_child_worldKept stepped static (ran.imp id fun ⟨n, _, start, settles⟩ =>
       ⟨n.start, n.exit, ⟨n.run⟩, start, settles⟩) result
-    refine .inr ⟨nx.start.state.machine.returnData, sp.child, ?_, kind, ?_, ?_, enabled, ?_,
+    refine .inr ⟨nx.start.state.machine.returnData, sp.child, ?_, ⟨kind, ?_, ?_, enabled, ?_,
       ⟨made, inside, after, listed, same, by rw [reply, result]; rfl, by rw [reply, result]; rfl⟩,
-      gasLeft, meter, nx.start.state.world, sub, trail, ?_⟩
+      gasLeft, meter, nx.start.state.world, sub, trail, ?_⟩, _, message⟩
     · rw [memory] at wrote
       unfold Core.callDone
       rw [stack]
@@ -291,7 +292,7 @@ theorem staticcall_back {W : World} {ctx : CallContext} {T : Frame.Run.Node} {a 
 /-! ## The precompiles -/
 
 /-- A successful static call to a precompile ran it. -/
-private theorem Replied.precompile {T : Frame.Run.Node} {W : World} {ctx : CallContext}
+theorem Replied.precompile {T : Frame.Run.Node} {W : World} {ctx : CallContext}
     {target : Address} {input out : Bytes} {f : Frame} (replied : Replied T W ctx target input out f)
     (native : ctx.block.rules.isPrecompile target) :
     ∃ given cost, Precompile.run
@@ -339,7 +340,7 @@ theorem CallRule.sha256_sound (rules : ctx.block.rules.stateGas = .none)
     CallRule.sha256.SoundIn (SiteIn T) (Act.In T) W ctx := by
   refine ⟨?_, fun no => no.elim⟩
   rintro a out c H ⟨input, asks, rfl, rfl, rfl⟩ s s' t at_ gas call
-  rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied⟩
+  rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied, _⟩
   · exact .inr failed
   · obtain ⟨_, _, result⟩ := replied.precompile native
     rw [(sha256_ok result).2.2.1] at done
@@ -351,7 +352,7 @@ theorem CallRule.modexp_sound {prices : ForkRules} (rules : ctx.block.rules.stat
     (CallRule.modexp prices).SoundIn (SiteIn T) (Act.In T) W ctx := by
   refine ⟨?_, fun no => no.elim⟩
   rintro a out c H ⟨b, e, m, asks, rfl, rfl, rfl⟩ s s' t at_ gas call
-  rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied⟩
+  rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied, _⟩
   · exact .inr failed
   · obtain ⟨_, _, result⟩ := replied.precompile native
     rw [(modexp_words_ok rfl result).2.2] at done
@@ -363,13 +364,13 @@ theorem CallRule.pointEvaluation_sound (rules : ctx.block.rules.stateGas = .none
     CallRule.pointEvaluation.SoundIn (SiteIn T) (Act.In T) W ctx := by
   constructor
   · rintro a out c H ⟨input, asks, accepted, rfl, rfl, rfl⟩ s s' t at_ gas call
-    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied⟩
+    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied, _⟩
     · exact .inr failed
     · obtain ⟨_, _, result⟩ := replied.precompile native
       rw [(pointEvaluation_ok_iff.mp result).2.2] at done
       exact .inl ⟨done, List.forall_mem_singleton.mpr replied.act⟩
   · rintro a ⟨input, asks, rejected⟩ s s' t at_ gas call
-    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied⟩
+    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨_, f, done, replied, _⟩
     · exact failed
     · obtain ⟨_, _, result⟩ := replied.precompile native
       exact (rejected (pointEvaluation_ok_iff.mp result).1.2).elim
@@ -407,7 +408,7 @@ theorem CallRule.oracle_sound {W : World} {ctx : CallContext} {T : Frame.Run.Nod
     (CallRule.oracle target reply price).SoundIn (SiteIn T) (Act.In T) W ctx := by
   refine ⟨?_, fun no => no.elim⟩
   rintro a out c H ⟨input, asks, known, rfl, rfl⟩ s s' t at_ gas call
-  rcases staticcall_back asks rules direct at_ gas call with failed | ⟨out', f, done, replied⟩
+  rcases staticcall_back asks rules direct at_ gas call with failed | ⟨out', f, done, replied, _⟩
   · exact .inr failed
   · obtain ⟨made, inside, after, listed, message, result, _⟩ := replied.listed
     have same : out' = out := truthful made inside after listed
@@ -441,11 +442,11 @@ def CalleeSound (E : CallContext → End → Nat → List Act → Prop) (T : Fra
       (∃ size, e = .finished out size) ∧ WorldKept W t.world ∧ ∀ x ∈ H, x.In T
 
 /-- A successful static call to code ran it from an empty machine to a finish. -/
-private theorem Replied.finished {T : Frame.Run.Node} {W : World} {ctx : CallContext}
+theorem Replied.finished {T : Frame.Run.Node} {W : World} {ctx : CallContext}
     {target : Address} {input out : Bytes} {f : Frame} (replied : Replied T W ctx target input out f)
     (code : ¬ ctx.block.rules.isPrecompile target) :
     ∃ (r : Frame.Running) (t : Frame.State) (run : Frame.Run r (.exit (.ok (.finished out t)))),
-      r.context = staticContext W ctx target input ∧ r.pc = 0 ∧
+      enter f = .run r ∧ r.context = staticContext W ctx target input ∧ r.pc = 0 ∧
       Core.At W ⟨[], .empty, []⟩ r.state ∧ VisitOf T ⟨r, _, run⟩ := by
   have dispatch : (!f.message.disablePrecompiles &&
       f.message.context.block.rules.isPrecompile target) = false := by
@@ -471,7 +472,7 @@ private theorem Replied.finished {T : Frame.Run.Node} {W : World} {ctx : CallCon
         simp only [Frame.Result.ofSuccess, Except.ok.injEq, Frame.Result.success.injEq] at settles
         exact settles.1
       subst same
-      exact ⟨_, t, run, replied.context, rfl, ⟨rfl, rfl, rfl, replied.world⟩, visit⟩
+      exact ⟨_, t, run, start, replied.context, rfl, ⟨rfl, rfl, rfl, replied.world⟩, visit⟩
 
 /-- **Soundness of a contract's rule.** `target` designates no delegate and is no precompile. -/
 theorem CallRule.contract_sound {W : World} {ctx : CallContext} {T : Frame.Run.Node}
@@ -482,16 +483,16 @@ theorem CallRule.contract_sound {W : World} {ctx : CallContext} {T : Frame.Run.N
     (CallRule.contract W ctx target E).SoundIn (SiteIn T) (Act.In T) W ctx := by
   constructor
   · rintro a out c H ⟨input, size, k, K, asks, ev, rfl, rfl⟩ s s' t at_ gas call
-    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨out', f, done, replied⟩
+    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨out', f, done, replied, _⟩
     · exact .inr failed
-    · obtain ⟨r, t', run, context, pc, start, visit⟩ := replied.finished code
+    · obtain ⟨r, t', run, _, context, pc, start, visit⟩ := replied.finished code
       obtain ⟨⟨_, same⟩, _, acts⟩ := sound input ev run context pc start visit
       cases same
       exact .inl ⟨done, List.forall_mem_cons.mpr ⟨replied.act, acts⟩⟩
   · rintro a ⟨input, e, k, K, asks, ev, no⟩ s s' t at_ gas call
-    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨out', f, done, replied⟩
+    rcases staticcall_back asks rules direct at_ gas call with failed | ⟨out', f, done, replied, _⟩
     · exact failed
-    · obtain ⟨r, t', run, context, pc, start, visit⟩ := replied.finished code
+    · obtain ⟨r, t', run, _, context, pc, start, visit⟩ := replied.finished code
       obtain ⟨⟨size, same⟩, _⟩ := sound input ev run context pc start visit
       exact (no _ _ same).elim
 

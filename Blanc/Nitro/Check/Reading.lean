@@ -36,6 +36,14 @@ structure Proof where
   sha256 : List Bytes := []
   /-- The inputs that the point evaluation precompile accepted. -/
   points : List Bytes := []
+  /-- How many bytes `take` has read. Every layer of a path takes 32 bytes, every value 33 and every
+  instruction 34, so this bounds what a program repeats. The bytes read by `remaining`, the
+  content of a preimage or a message, are not counted. -/
+  taken : Nat := 0
+  /-- How many layers of Merkle paths were hashed. A path that is used twice counts twice. -/
+  folds : Nat := 0
+  /-- How many values the two windows of the machine show. -/
+  values : Nat := 0
 
 /-- A part of the check that reads the proof. -/
 abbrev Reading := StateT Proof Option
@@ -57,7 +65,7 @@ def orRefuse {α : Type} : (x : Option α) → Reading α
 /-- The next `size` bytes. Deployed: the bound check of `proof[offset]`. Native: `bounds`. -/
 def take (size : Nat) : Reading Bytes := fun proof =>
   if size ≤ proof.rest.length then
-    some (proof.rest.take size, { proof with rest := proof.rest.drop size })
+    some (proof.rest.take size, { proof with rest := proof.rest.drop size, taken := proof.taken + size })
   else none
 
 /-- All bytes that are left. Deployed: `proof[proofOffset:]`. Native: the copy in `input.body`. -/
@@ -83,6 +91,14 @@ def many {α : Type} (item : Reading α) : (count : Nat) → Reading (List α)
 /-- Note that the strings of a commitment were hashed for a comparison to come. -/
 def note (shown : Commitment) : Reading Unit := fun proof =>
   some ((), { proof with opened := proof.opened ++ shown.hashed })
+
+/-- Note that a Merkle path of this many layers was hashed. -/
+def folded (layers : Nat) : Reading Unit := modify fun proof =>
+  { proof with folds := proof.folds + layers }
+
+/-- Note that this many values are shown. -/
+def counted (values : Nat) : Reading Unit := modify fun proof =>
+  { proof with values := proof.values + values }
 
 /-- No hash is returned unless the bytes of `shown` are the expected ones. -/
 def compare (shown : Commitment) (expected : Bytes) : Reading Unit := do
@@ -114,6 +130,7 @@ def openLeaf (tag : String) (index : Nat) (leaf : Commitment) (root : Hash32) :
     Reading (List Hash32) := do
   let path ← Reading.path
   let shown ← Reading.orRefuse (fold tag index leaf path)
+  Reading.folded path.length
   Reading.compare shown root.toBytes
   return path
 

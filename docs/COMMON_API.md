@@ -185,6 +185,9 @@ Exact axiom checks for this topic
 A call site remains observable on entry. The recorded outcome determines what survives in the history.
 
 - [`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean)
+- Use `outcome`, `ReturnsWithin` and `activity` to say what one call returns, with how much gas, and
+  what is done in it, and `callData` and `abiBytes` for its input.
+  [`Blanc/Chain/CallOutcome.lean`](../Blanc/Chain/CallOutcome.lean)
 - [`Blanc/Chain/DidCallSites.lean`](../Blanc/Chain/DidCallSites.lean)
 - [`Blanc/Chain/DoneCallFacts.lean`](../Blanc/Chain/DoneCallFacts.lean)
 - Use `ReachedOutside` for a prefix that stays outside an account and `SpineCarry.frame` for a
@@ -317,6 +320,14 @@ Distinguish storage and transient state. `ReadOnlySpine` characterizes a quiet s
   `reads_of_static_frame` for a finishing frame without stores or
   self-destruction whose only messages are static calls. `ReadsKept`
   records all storage words and every existing nonempty code.
+- [`Blanc/Lift/StaticReadBytes.lean`](../Blanc/Lift/StaticReadBytes.lean) proves `StaticRead` of a
+  frame from a linear check of its bytes, for code without a certificate.
+- [`Blanc/Lift/StaticReadTree.lean`](../Blanc/Lift/StaticReadTree.lean) carries storage and code from
+  a frame that only reads to every call made below it: build a `ReadTree` for the first frame and
+  use `ReadTree.tried_call` on a member of `everywhere (tried _)`.
+- [`Blanc/Lift/ReadOnlyHistory.lean`](../Blanc/Lift/ReadOnlyHistory.lean) carries code and storage
+  through a history for a set of accounts whose codes only read. Prove `OnlyRead` from the
+  certificates and use `history_only_read` at the end of a later block or at a call made in one.
 - [`Blanc/Lift/StaticStepStorage.lean`](../Blanc/Lift/StaticStepStorage.lean) proves that a coded account keeps its storage through static calls and stores by other recipients. Use `parentNext_static_storage` for a step, `storage_of_static_stretch_of_spared` for a spine segment, and `storage_of_static_stretch` when the segment contains no stores.
 - [`Blanc/Lift/StaticStepTransient.lean`](../Blanc/Lift/StaticStepTransient.lean)
 - [`Blanc/Uniswap/V4/Proof/SegmentQuietAccountingSpine.lean`](../Blanc/Uniswap/V4/Proof/SegmentQuietAccountingSpine.lean)
@@ -1038,6 +1049,12 @@ Check the correspondence between reached instructions and charges. Copy, delegat
   `PrecompileCallReady`, then cross the call with its `.sha256`, `.modexp`,
   `.pointEvaluation` or a failure rule.
 - [`Blanc/Lift/GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean)
+- [`Blanc/Lift/GasWalkFinish.lean`](../Blanc/Lift/GasWalkFinish.lean): one walk for both
+  directions. Take steps with the `pay_*` tactics: where the gas does not suffice the frame
+  `Fails`, so the end of the walk holds at any gas. `Sh.delegate_finished` reads a finished frame
+  back into the child of a `DELEGATECALL`, and `Sh.delegate_finishes` builds one, with the gas spent.
+- [`Blanc/Chain/CallGrant.lean`](../Blanc/Chain/CallGrant.lean): `spawn_direct_code` gives the code
+  and `spawn_gas_lt` the bound on the gas of a child whose calling instruction is not known.
 
 #### C9.12. Identify a compiler idiom
 
@@ -1094,11 +1111,27 @@ bound that leaves out memory growth, and it matters only forward.
   [`Blanc/Lift/EvalCallsForth.lean`](../Blanc/Lift/EvalCallsForth.lean) answers them forward. A premise on
   the calls of one run becomes one on the callee by `ServedAt.of_run`. For a certified callee
   use `Cert.calleeSound` and `Cert.calleeLive`.
+- [`Blanc/Lift/EvalTold.lean`](../Blanc/Lift/EvalTold.lean): `SFunc.EvalAll` is the evaluation that leaves
+  no act out, with `toEval` to the other. By `Cert.eval_told` every hash and call in the activity of
+  a finished frame, at any depth, is one it lists. Call rules must say the same (`CallRule.ToldIn`),
+  which the oracle rule cannot.
+- [`Blanc/Lift/PlainCall.lean`](../Blanc/Lift/PlainCall.lean) goes from a call to the run of its code
+  and back: `IsPlain.enters`, `finished_of_reply`, `returnsWithin_of_exit`. Between them stand
+  `Cert.eval_back` and `Cert.eval_forth`.
 - [`Blanc/Chain/StaticWorld.lean`](../Blanc/Chain/StaticWorld.lean): `WorldKept`, what static code of unknown
   contracts keeps of the world.
 - [`Blanc/NativePilot/Compiler/Eval.lean`](../Blanc/NativePilot/Compiler/Eval.lean) states the same relation for
-  native programs, `FuncOpt.Eval`. Its header gives the two theorems planned on it.
+  native programs, `FuncOpt.Eval`.
 - The axiom checks are in [`Blanc/Lift/EvalAxioms.lean`](../Blanc/Lift/EvalAxioms.lean).
+- For a native program, [`Blanc/NativePilot/Compiler/EvalBack.lean`](../Blanc/NativePilot/Compiler/EvalBack.lean)
+  (`ProgOpt.eval_back`) and [`Blanc/NativePilot/Compiler/EvalForth.lean`](../Blanc/NativePilot/Compiler/EvalForth.lean)
+  (`ProgOpt.eval_forth`) are the two ways between an evaluation and a run of the compiled bytes. Both
+  read the layout of the bytes from [`Blanc/NativePilot/Compiler/EvalLayout.lean`](../Blanc/NativePilot/Compiler/EvalLayout.lean).
+- To walk native code with `sym_run`, use its routines as trees:
+  [`Blanc/NativePilot/Compiler/EvalLift.lean`](../Blanc/NativePilot/Compiler/EvalLift.lean) turns an
+  `SFunc.Eval` of the trees into a `FuncOpt.Eval` of the program (`FitsAll.evaluates`).
+  `routine_table` of [`Blanc/NativePilot/Compiler/EvalTable.lean`](../Blanc/NativePilot/Compiler/EvalTable.lean) declares the code and
+  the trees of a linked program under the names of its blocks, with the kernel's check of both.
 
 ## L — concentrated liquidity
 
