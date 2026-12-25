@@ -250,8 +250,8 @@ theorem gives_instruction {mode : Mode} {module : Module} {pc : ProgramCounter} 
           (index := pc.instruction.toNat / chunkSize) (length_leafAt chunkLengths) low).bind
         ((reads_path (tag := "Function merkle tree:") (index := pc.function.toNat)
           (length_leafAt functionLengths) low').bind
-        ((Reads.orRefuse codeFolded).bind ((Reads.orRefuse functionFolded).bind
-        ((Reads.compare (topSame.trans same.symm)).bind (Reads.orRefuse got))))))) ?_
+        ((Reads.orRefuse codeFolded).bind ((Reads.orRefuse functionFolded).bind ((Reads.folded _).bind
+        ((Reads.compare (topSame.trans same.symm)).bind (Reads.orRefuse got)))))))) ?_
       unfold shownInstruction
       rw [here]
       simp only [Commitment.bytes_append, List.append_assoc, List.append_nil]

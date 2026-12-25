@@ -22,6 +22,11 @@ structure Mode where
   clear : NoReserved strings
   /-- Unless the proof is honest, no two of them have the same hash. -/
   apart : ¬ honest → NoCollision strings
+  /-- Those of them that the machine itself is hashed from. -/
+  own : Bytes → Prop
+  own_le : ∀ string, own string → strings string
+  /-- No two of these have the same hash, whoever made the proof. -/
+  own_apart : NoCollision own
 
 /-- The strings compared so far are among the known ones. This is not asked of an honest proof. -/
 def Mode.Fair (mode : Mode) (proof : Proof) : Prop :=
@@ -109,6 +114,10 @@ theorem note {shown : Commitment} : Grows (note shown) := by
   rintro proof _ _ ⟨⟩
   exact List.subset_append_left _ _
 
+theorem folded {layers : Nat} : Grows (folded layers) := modify fun _ => List.Subset.refl _
+
+theorem counted {values : Nat} : Grows (counted values) := modify fun _ => List.Subset.refl _
+
 theorem compare {shown : Commitment} {expected : Bytes} : Grows (compare shown expected) :=
   require.bind fun _ => note
 
@@ -116,7 +125,7 @@ theorem path : Grows path := number.bind fun count => many word count
 
 theorem openLeaf {tag : String} {index : Nat} {leaf : Commitment} {root : Hash32} :
     Grows (openLeaf tag index leaf root) :=
-  path.bind fun _ => orRefuse.bind fun _ => compare.bind fun _ => pure
+  path.bind fun _ => orRefuse.bind fun _ => folded.bind fun _ => compare.bind fun _ => pure
 
 theorem value : Grows value := number.bind fun _ => require.bind fun _ => word.bind fun _ => pure
 
@@ -770,6 +779,16 @@ theorem follows_read {α β γ : Type} {part : Reading γ} {next : γ → Run α
     intro fair
     obtain ⟨same, left⟩ := this fair
     exact ⟨same, ⟨⟨h.1.stands.view, h.1.stands.module⟩, h.1.state, h.1.enough, h.1.frame, h.1.internal, left⟩, h.2⟩
+
+/-- Counting the layers of a path changes nothing else. -/
+theorem follows_folded {α β : Type} {layers : Nat} {next : Unit → Run α} {rule : Execution β}
+    {good : α → β → Shown → Running → Prop} {fact : View → Prop}
+    (rest : Follows mode (fun shown state =>
+      Popped mode origin extra count shown state ∧ fact shown.view) (next ()) rule good)
+    (grows : ∀ a, Run.Grows (next a)) :
+    Follows mode (fun shown state => Popped mode origin extra count shown state ∧ fact shown.view)
+      (read (.folded layers) >>= next) rule good :=
+  follows_read () (fun _ honest _ => ⟨rfl, honest⟩) rest grows
 
 end Primitives
 

@@ -74,6 +74,10 @@ theorem orRefuse {x : Option α} {a : α} (h : x = some a) : Reads (Reading.orRe
   subst h
   exact pure a
 
+theorem folded (layers : Nat) : Reads (Reading.folded layers) [] () := fun _ _ h => ⟨_, rfl, h⟩
+
+theorem counted (values : Nat) : Reads (Reading.counted values) [] () := fun _ _ h => ⟨_, rfl, h⟩
+
 theorem compare {shown : Commitment} {expected : Bytes} (same : shown.bytes = expected) :
     Reads (Reading.compare shown expected) [] () :=
   (require same).bind (text' := []) fun proof _ h =>
@@ -137,9 +141,10 @@ theorem reads_leaf {tag : String} {leaf : Nat → Commitment} {height index : Na
   have := (reads_path (tag := tag) (index := index) lengths low).bind (text' := [])
     (next := fun path => do
       let shown ← Reading.orRefuse (fold tag index shown path)
+      Reading.folded path.length
       Reading.compare shown root.toBytes
-      return path) ((Reads.orRefuse folded).bind (text' := []) ((Reads.compare (equal.trans same.symm)).bind
-      (text' := []) (next := fun _ => pure (beside tag leaf height 0 index)) (.pure _)))
+      return path) ((Reads.orRefuse folded).bind (text' := []) ((Reads.folded _).bind (text' := [])
+      ((Reads.compare (equal.trans same.symm)).bind (text' := []) (next := fun _ => pure (beside tag leaf height 0 index)) (.pure _))))
   rwa [List.append_nil] at this
 
 /-! ## Any bytes -/
