@@ -290,6 +290,7 @@ def shownStopped (status : Nat) (globalState : GlobalState) : Commitment :=
   number 1 status ++
   -- The stacks.
   .raw (List.replicate 289 0) ++
+  -- The commitment to the global state.
   globalState.commitment ++
   -- The place in the program, the place to go on after a failure, and the root of the modules.
   .raw (List.replicate 76 0) ++
