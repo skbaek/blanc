@@ -211,7 +211,7 @@ theorem Standing.modules_within (h : Standing mode state) :
     (modulesRoot state.modules).Within mode.strings := h.rest.right.mono mode.own_le
 
 /-- The size of a memory fits in the 8 bytes that it is hashed in. -/
-theorem Standing.memory_lt (h : Standing mode state) :
+theorem Standing.memories_lt (h : Standing mode state) :
     ∀ module ∈ state.modules, module.memory.content.length < 2 ^ 64 := by
   intro module here
   obtain ⟨⟨pages, whole⟩, few, small⟩ := (h.modules module here).memory
@@ -238,7 +238,7 @@ theorem Carried.unlink_module (standing : Standing mode state) :
     (fun _ _ h => ⟨h.1, congrArg Shown.view h.2.1⟩) fun _ _ _ _ h => h
   refine follows_read (fact := (· = shown.view)) (left := []) (moduleEnd state.modules)
     (fun proof honest => yields_last standing.modules_within shows.modules some
-      (fun mine => (standing.sizes mine).1) (fun _ => standing.memory_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
+      (fun mine => (standing.sizes mine).1) (fun _ => standing.memories_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
   obtain ⟨front, last, eq⟩ := (List.eq_nil_or_concat state.modules).resolve_left some
   rw [List.concat_eq_append] at eq
   have lengths : ∀ item ∈ front.map Module.commitment ++ [last.commitment],
@@ -317,7 +317,7 @@ theorem follows_link (standing : Standing mode state) {linked : Module} {added :
     (fun _ _ h => ⟨h.1, congrArg Shown.view h.2.1⟩) fun _ _ _ _ h => h
   refine follows_read (fact := (· = shown.view)) (left := []) (moduleEnd state.modules)
     (fun proof honest => yields_last standing.modules_within shows some
-      (fun mine => (standing.sizes mine).1) (fun _ => standing.memory_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
+      (fun mine => (standing.sizes mine).1) (fun _ => standing.memories_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
   have lengths : ∀ item ∈ state.modules.map Module.commitment, item.bytes.length = 32 :=
     length_map_commitment fun _ => Commitment.length_keccak _
   have list_eq : modulesRoot (state.modules ++ [linked]) = merkleRoot "Module merkle tree:"

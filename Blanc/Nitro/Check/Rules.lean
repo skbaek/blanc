@@ -116,7 +116,7 @@ theorem follows_push_view {before : Shown → Running → Prop} (start : ∀ sho
     by dsimp only; rw [same, shows]; rfl, rest⟩ h.frames
 
 /-- A sum that the rule takes too. -/
-theorem follows_addIndex {α β : Type} {before : Shown → Running → Prop} {a b : Index}
+theorem follows_sum {α β : Type} {before : Shown → Running → Prop} {a b : Index}
     {next : Index → Run α} {next' : Index → Execution β} {good : α → β → Shown → Running → Prop}
     (rest : a.toNat + b.toNat < 2 ^ 32 → Follows mode before (next (a + b)) (next' (a + b)) good) :
     Follows mode before (addIndex a b >>= next) (Execution.addIndex a b >>= next') good := by
