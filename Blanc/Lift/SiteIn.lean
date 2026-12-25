@@ -1,23 +1,37 @@
-import Blanc.Chain.HashPremise
+import Blanc.Chain.VisitNodes
 import Blanc.Lift.EvalBack
 import Blanc.Lift.StepFacts
 
 /-!
-# Reading a lifted run back, with the strings it hashed
+# Reading a lifted run back, with what it did
 
 `StepIn T` places a lifted step in the run `T` but does not say which instruction the bytes hold
 there. `SiteIn T` does, and `lift_sites` lifts a run to it. So a `KECCAK256` step of the lifted run
-is a hash the real run made (`HashedIn T`), and a `STATICCALL` step is a node to which the call
-theorems apply. `SFunc.Eval.back_sites` is `SFunc.Eval.back` for such a run.
+is a hash that the real run made, and a `STATICCALL` step is a node to which the call theorems
+apply. `Act.In T` says that the run `T` did an act, in terms of `everywhere (tried T.run)`: all that
+was tried in `T`, at any depth, kept or not. `Cert.eval_back` reads a frame of `T` back.
 -/
 
 namespace Blanc.Lift
 
-open Jaune Blanc.Chain
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Chain.PlaceCarry
 
-/-- The run `T` hashed the string `x`, in some frame, by a `KECCAK256`. -/
-def HashedIn (T : Frame.Run.Node) (x : Bytes) : Prop :=
-  ∃ v ∈ Frame.Run.visits T.run, hashedAt? v = some x
+/-- **The run `T` did this**, in some frame, whether or not the frame succeeded. A call ran the code
+of its target as its target. -/
+def Act.In (T : Frame.Run.Node) : Act → Prop
+  | .hash x => ∃ before off size S, .step before ∈ everywhere (tried T.run) ∧
+      before.getOp = some (.next (.plain .keccak256)) ∧
+      before.state.machine.stack = off :: size :: S ∧
+      (before.state.machine.memory.read off.toNat size.toNat).1 = x
+  | .call target input => ∃ made inside after, .call made inside after ∈ everywhere (tried T.run) ∧
+      made.message.codeAddress = some target ∧ made.message.context.recipient = target ∧
+      made.message.context.calldata = input ∧ succeeded made.result = true
+
+/-- A node is the first thing tried from itself on. -/
+theorem step_mem_tried (nd : Frame.Run.Node) :
+    .step nd.start ∈ everywhere (tried nd.run) := by
+  rcases nd with ⟨r, out, run⟩
+  cases run <;> rw [tried, everywhere] <;> exact List.mem_cons_self
 
 /-- **A step at a node of `T` whose bytes hold that instruction**: some visit of `T` runs in `ctx`
 from `s`, its instruction is `n`, and its frame goes on from `s'`. -/
@@ -39,11 +53,9 @@ theorem SiteIn.stepIn {T : Frame.Run.Node} {ctx : CallContext} {s s' : Frame.Sta
 theorem SiteIn.hashed {T : Frame.Run.Node} {ctx : CallContext} {s t : Frame.State}
     {off size : U256} {S : List U256} (stack : s.machine.stack = off :: size :: S)
     (h : SiteIn T ctx s (.plain .keccak256) t) :
-    HashedIn T (s.machine.memory.read off.toNat size.toNat).1 := by
-  obtain ⟨_, nd, nx, ⟨v, member, rfl⟩, rfl, rfl, code, _⟩ := h
-  refine ⟨v, member, ?_⟩
-  have op : v.node.start.getOp = some (.next (.plain .keccak256)) := code
-  simp only [hashedAt?, op, stack]
+    Act.In T (.hash (s.machine.memory.read off.toNat size.toNat).1) := by
+  obtain ⟨_, _, _, ⟨v, visited, rfl⟩, rfl, rfl, code, _⟩ := h
+  exact ⟨_, off, size, S, everywhere_tried_of_visit visited (step_mem_tried v.node), code, stack, rfl⟩
 
 private def endOf (ex : Frame.Exit) : Option Frame.Run.Node → Outcome
   | none => .halted ex
@@ -103,15 +115,15 @@ theorem lift_sites {code : ByteArray} {q : Cert} (check : Cert.check code q = tr
 
 /-- **A frame of `T` read back into the evaluation of its program.** A frame that runs certified
 code from pc `0` and finishes, at whatever gas, ends as the evaluation from its first state says,
-and every string the evaluation lists was hashed in `T`. -/
+and every act the evaluation lists was done in `T`. -/
 theorem Cert.eval_back {code : ByteArray} {q : Cert} (check : Cert.check code q = true)
     {R : CallRule} {W : World} {T : Frame.Run.Node} {r : Frame.Running} {out : Bytes}
-    {t : Frame.State} (sound : R.SoundIn (SiteIn T) (HashedIn T) W r.context)
+    {t : Frame.State} (sound : R.SoundIn (SiteIn T) (Act.In T) W r.context)
     (hcode : r.context.code = code) (hpc : r.pc = 0) {a : Core} (at_ : a.At W r.state)
-    {f : SFunc} (entry : q.prog[0]? = some f) {e : End} {c : Nat} {H : List Bytes}
+    {f : SFunc} (entry : q.prog[0]? = some f) {e : End} {c : Nat} {H : List Act}
     (ev : SFunc.Eval R q.prog W r.context a f e c H)
     (run : Frame.Run r (.exit (.ok (.finished out t)))) (here : VisitOf T ⟨r, _, run⟩) :
-    (∃ size, e = .finished out size) ∧ t.world = W ∧ ∀ x ∈ H, HashedIn T x := by
+    (∃ size, e = .finished out size) ∧ WorldKept W t.world ∧ ∀ x ∈ H, x.In T := by
   obtain ⟨g, entry', tree⟩ := lift_sites (ex := .finished out t) check hcode hpc trivial run here
   obtain rfl := Option.some.inj (entry.symm.trans entry')
   obtain ⟨ends, hashed⟩ := ev.back sound SiteIn.run SiteIn.hashed at_ tree trivial

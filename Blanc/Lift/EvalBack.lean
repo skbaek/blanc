@@ -5,7 +5,7 @@ import Blanc.Lift.Eval
 # Reading a run of a lifted tree back into its evaluation
 
 `SFunc.Eval.back`: a run that finishes the frame or returns, whatever gas it had, ends as the
-evaluation says and hashed every string the evaluation lists. It holds for any step relation that
+evaluation says and did every act the evaluation lists. It holds for any step relation that
 refines Jaune's.
 -/
 
@@ -13,7 +13,7 @@ namespace Blanc.Lift
 
 open Jaune
 
-variable {P : CallContext → Frame.State → NextOp → Frame.State → Prop} {Hashed : Bytes → Prop}
+variable {P : CallContext → Frame.State → NextOp → Frame.State → Prop} {Did : Act → Prop}
   {W : World} {ctx : CallContext} {R : CallRule} {fs : List SFunc}
 
 private theorem world_eq {v w : World} (same : World.Related {} v w) : v = w := by
@@ -26,7 +26,7 @@ private theorem world_eq {v w : World} (same : World.Related {} v w) : v = w := 
 theorem Core.At.burn {a : Core} {s t : Frame.State} (at_ : a.At W s) (burn : Burn s t) :
     a.At W t :=
   ⟨burn.machine.stack.symm.trans at_.stack, burn.machine.memory.symm.trans at_.memory,
-    burn.machine.returnData.symm.trans at_.returnData, (world_eq burn.world).symm.trans at_.world⟩
+    burn.machine.returnData.symm.trans at_.returnData, world_eq burn.world ▸ at_.world⟩
 
 /-- A step that pops one word off a known stack. -/
 theorem Core.At.pop1 {a : Core} {s t : Frame.State} {d x : U256} {S : List U256} (at_ : a.At W s)
@@ -34,7 +34,7 @@ theorem Core.At.pop1 {a : Core} {s t : Frame.State} {d x : U256} {S : List U256}
   have split : d :: S = x :: t.machine.stack :=
     stack.symm.trans (at_.stack.symm.trans pop.machine.stack)
   exact ⟨(List.cons.inj split).2.symm, pop.machine.memory.symm.trans at_.memory,
-    pop.machine.returnData.symm.trans at_.returnData, (world_eq pop.world).symm.trans at_.world⟩
+    pop.machine.returnData.symm.trans at_.returnData, world_eq pop.world ▸ at_.world⟩
 
 /-- A step that pops two words off a known stack; the second is a condition. -/
 theorem Core.At.pop2 {a : Core} {s t : Frame.State} {d w x y : U256} {S : List U256}
@@ -44,7 +44,7 @@ theorem Core.At.pop2 {a : Core} {s t : Frame.State} {d w x y : U256} {S : List U
     stack.symm.trans (at_.stack.symm.trans pop.machine.stack)
   obtain ⟨same, tail⟩ := List.cons.inj (List.cons.inj split).2
   exact ⟨same, tail.symm, pop.machine.memory.symm.trans at_.memory,
-    pop.machine.returnData.symm.trans at_.returnData, (world_eq pop.world).symm.trans at_.world⟩
+    pop.machine.returnData.symm.trans at_.returnData, world_eq pop.world ▸ at_.world⟩
 
 /-- `PC` at a known place. -/
 private theorem pc_back {a : Core} {s t : Frame.State} {p : Nat} (at_ : a.At W s)
@@ -58,15 +58,15 @@ private theorem pc_back {a : Core} {s t : Frame.State} {p : Nat} (at_ : a.At W s
   exact out
 
 /-- **A run read back into its evaluation.** The run may have had any gas. If it finished the frame
-or returned to its caller, it ended as the evaluation says, and it hashed every string of `H`. -/
-theorem SFunc.Eval.back {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Bytes}
-    (ev : SFunc.Eval R fs W ctx a f e c H) (sound : R.SoundIn P Hashed W ctx)
+or returned to its caller, it ended as the evaluation says, and did every act of `H`. -/
+theorem SFunc.Eval.back {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Act}
+    (ev : SFunc.Eval R fs W ctx a f e c H) (sound : R.SoundIn P Did W ctx)
     (steps : ∀ {s n t}, P ctx s n t → NextOp.Run ctx s n t)
     (hashes : ∀ {s t : Frame.State} {off size : U256} {S : List U256},
       s.machine.stack = off :: size :: S → P ctx s (.plain .keccak256) t →
-      Hashed (s.machine.memory.read off.toNat size.toNat).1)
+      Did (.hash (s.machine.memory.read off.toNat size.toNat).1))
     {s : Frame.State} {o : Outcome} (at_ : a.At W s) (run : SFunc.RunP P fs ctx s f o)
-    (goes : o.Goes) : e.Matches W o ∧ ∀ x ∈ H, Hashed x := by
+    (goes : o.Goes) : e.Matches W o ∧ ∀ x ∈ H, Did x := by
   induction ev generalizing s o with
   | next quiet _ ih =>
     cases run with
@@ -167,7 +167,7 @@ theorem SFunc.Eval.back {a : Core} {f : SFunc} {e : End} {c : Nat} {H : List Byt
       cases x with
       | finished out t =>
         obtain ⟨rfl, world, _⟩ := Abs.halt_return (at_.stack.trans stack) halt out t rfl
-        exact ⟨congrArg (fun m : Memory => (m.read _ _).1) at_.memory, world.trans at_.world⟩
+        exact ⟨congrArg (fun m : Memory => (m.read _ _).1) at_.memory, world ▸ at_.world⟩
       | reverted | halted => exact goes.elim
   | revert | revertStuck =>
     cases run with

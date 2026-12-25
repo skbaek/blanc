@@ -14,7 +14,7 @@ namespace Blanc.NativePilot.Compiler
 open Jaune Blanc.Lift
 
 variable {R : CallRule} {rs : List RoutineOpt} {W : World} {ctx : CallContext} {i : Nat}
-  {a : Core} {f : FuncOpt} {e : End} {c : Nat} {H : List Bytes}
+  {a : Core} {f : FuncOpt} {e : End} {c : Nat} {H : List Act}
 
 /-- The end stops the frame with an output. -/
 def Stopping : End → Prop

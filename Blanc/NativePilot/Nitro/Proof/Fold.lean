@@ -12,7 +12,7 @@ namespace Blanc.NativePilot.Nitro
 open Jaune Blanc.Lift Blanc.Nitro Blanc.NativePilot.Compiler
 
 variable {R : CallRule} {W : World} {ctx : CallContext} {S : List U256} {data : Bytes}
-  {e : End} {k : Nat} {H : List Bytes}
+  {e : End} {k : Nat} {H : List Act}
 
 /-- What the node above `h` and `s` hashes after its tag. Bit 0 of the index `i` of `h` says which
 one is on the right. -/
@@ -78,9 +78,39 @@ private theorem node_read {m : Memory} {z i : Nat} {h s : U256} {tag : Bytes} (l
   · exact congrArg₂ (· ++ ·) kept other
   · exact congrArg₂ (· ++ ·) other kept
 
+/-! ## What is computed -/
+
+/-- The word that `fold` leaves, for a leaf `h` with the index `i` and the hashes of `path`. -/
+def foldWord (tag : Bytes) : (i : Nat) → (h : U256) → (path : List Hash32) → U256
+  | _, h, [] => h
+  | i, h, s :: path => foldWord tag (i / 2) (tag ++ children i h s).keccak path
+
+/-- The strings that `fold` hashes. -/
+def foldActs (tag : Bytes) : (i : Nat) → (h : U256) → (path : List Hash32) → List Act
+  | _, _, [] => []
+  | i, h, s :: path =>
+    .hash (tag ++ children i h s) :: foldActs tag (i / 2) (tag ++ children i h s).keccak path
+
+/-- The `n` words of the call's input from the position `c` on. -/
+def wordsAt (input : Bytes) : (c n : Nat) → List Hash32
+  | _, 0 => []
+  | c, n + 1 => Bytes.toU256 (input.sliceD c 32 0) :: wordsAt input (c + 32) n
+
+/-- The number of hashes in the path at `p`: its first byte. -/
+def countAt (input : Bytes) (p : Nat) : Nat :=
+  ((Bytes.toU256 (input.sliceD p 32 0)).toBytes.getD 0 0).toNat
+
+/-- `w` names a kind of tree, in ASCII with `z` zero bytes before it, and `tag` starts the strings
+of its nodes. -/
+def Kind (w : U256) (z : Nat) (tag : Bytes) : Prop :=
+  z ≤ 32 ∧ (U256.leadingZeros w).toU256 >>> 3 = Nat.toU256 z ∧
+    w.toBytes.drop z ++ asciiBytes " merkle tree:" = tag
+
+/-! ## The routine -/
+
 /-- One hash of the path. -/
 private theorem fold_step (fork : Opcodes ctx) {end_ ret h : U256} {c z i : Nat} {m : Memory}
-    {tag : Bytes} (room : S.length ≤ 900) (cle : c < 2 ^ 255) (zle : z ≤ 32) (small : i < 2 ^ 256)
+    {tag : Bytes} (room : S.length ≤ 900) (near : c < 2 ^ 255) (zle : z ≤ 32) (small : i < 2 ^ 256)
     (inside : 109 ≤ m.size) (whole : 32 ∣ m.size) (tagged : (m.read z (45 - z)).1 = tag)
     (rest : ∀ m', Above 109 m m' → (m'.read z (45 - z)).1 = tag →
       FuncOpt.Eval R table W ctx At.«fold.test»
@@ -90,11 +120,79 @@ private theorem fold_step (fork : Opcodes ctx) {end_ ret h : U256} {c z i : Nat}
     FuncOpt.Eval R table W ctx At.«fold.step»
       ⟨end_ :: Nat.toU256 c :: ret :: Nat.toU256 z :: Nat.toU256 i :: h :: S, m, data⟩
       Code.«fold.step» e (200 + k)
-      ((tag ++ children i h (Bytes.toU256 (ctx.calldata.sliceD c 32 0))) :: H) := by
-  obtain ⟨push0, shifts, clz, mcopy⟩ := fork
+      (.hash (tag ++ children i h (Bytes.toU256 (ctx.calldata.sliceD c 32 0))) :: H) := by
+  have ⟨push0, shifts, clz, mcopy⟩ := fork
   refine .weaken (c := ?c) (H := ?H) ?ev ?le ?sub
   case ev =>
     unfold Code.«fold.step»
+    quiet_steps
+    simp only [pushedWord, literalToNat]
+    trace_state
+    sorry
+  all_goals sorry
+
+/-- The rest of the path. -/
+private theorem fold_loop (fork : Opcodes ctx) {ret : U256} {z : Nat} {tag : Bytes}
+    (room : S.length ≤ 900) (zle : z ≤ 32) : ∀ {n c i : Nat} {h : U256} {m : Memory},
+    c + 32 * n < 2 ^ 255 → i < 2 ^ 256 → 109 ≤ m.size → 32 ∣ m.size →
+    (m.read z (45 - z)).1 = tag →
+    (∀ m', Above 109 m m' →
+      FuncOpt.Eval R table W ctx At.«fold.test»
+        ⟨Nat.toU256 (c + 32 * n) :: Nat.toU256 (c + 32 * n) :: ret :: Nat.toU256 z ::
+          Nat.toU256 (i / 2 ^ n) :: foldWord tag i h (wordsAt ctx.calldata c n) :: S, m', data⟩
+        Code.«fold.test» e k H) →
+    FuncOpt.Eval R table W ctx At.«fold.test»
+      ⟨Nat.toU256 (c + 32 * n) :: Nat.toU256 c :: ret :: Nat.toU256 z :: Nat.toU256 i :: h :: S,
+        m, data⟩
+      Code.«fold.test» e (240 * n + k) (foldActs tag i h (wordsAt ctx.calldata c n) ++ H) := by
+  intro n
+  induction n with
+  | zero =>
+    intro c i h m _ _ _ _ _ rest
+    have := rest m (.refl ..)
+    rw [Nat.pow_zero, Nat.div_one] at this
+    rw [Nat.mul_zero, Nat.zero_add]
+    exact this
+  | succ n ih =>
+    intro c i h m far small inside whole tagged rest
+    refine .weaken (c := ?c) (H := ?H) ?ev ?le ?sub
+    case ev =>
+      unfold Code.«fold.test»
+      quiet_steps
+      refine .jumpIfSucc ?_ rfl (by stack_room) Lookup.«fold.step» rfl
+        (fold_step fork room (by omega) zle small inside whole tagged fun m' above tagged' => ?_)
+      · intro same
+        have := congrArg U256.toNat (xor_eq_zero.mp same)
+        rw [U256.toNat_toU256_of_lt (by omega), U256.toNat_toU256_of_lt (by omega)] at this
+        omega
+      · have shift : c + 32 * (n + 1) = c + 32 + 32 * n := by omega
+        rw [shift]
+        refine ih (by omega) (by omega) (above.size ▸ inside) (above.size ▸ whole) tagged'
+          fun m'' above' => ?_
+        have := rest m'' (above.trans above' (Nat.le_refl _))
+        rw [shift, Nat.pow_succ', ← Nat.div_div_eq_div_mul] at this
+        exact this
+    case le => omega
+    case sub => exact List.Subset.refl _
+
+/-- The code after the last test of the path, where only the way back is left. -/
+abbrev foldEnd : FuncOpt := Code.«fold.test».skip 13
+
+/-- The start of `fold`: up to the first test of the path. -/
+private theorem fold_start (fork : Opcodes ctx) {ret w h : U256} {p i z : Nat} {m : Memory}
+    {tag : Bytes} (room : S.length ≤ 900) (kind : Kind w z tag) (near : p < 2 ^ 200)
+    (inside : 604 ≤ m.size) (whole : 32 ∣ m.size)
+    (stop : p + 1 + 32 * countAt ctx.calldata p ≤ (m.wordAt 572).toNat)
+    (rest : ∀ m', Above 109 m m' → (m'.read z (45 - z)).1 = tag →
+      FuncOpt.Eval R table W ctx At.«fold.test»
+        ⟨Nat.toU256 (p + 1 + 32 * countAt ctx.calldata p) :: Nat.toU256 (p + 1) :: ret ::
+          Nat.toU256 z :: Nat.toU256 i :: h :: S, m', data⟩ Code.«fold.test» e k H) :
+    FuncOpt.Eval R table W ctx At.«fold»
+      ⟨ret :: w :: Nat.toU256 p :: Nat.toU256 i :: h :: S, m, data⟩ Code.«fold» e (130 + k) H := by
+  have ⟨push0, shifts, clz, mcopy⟩ := fork
+  refine .weaken (c := ?c) (H := ?H) ?ev ?le ?sub
+  case ev =>
+    unfold Code.«fold»
     quiet_steps
     simp only [pushedWord, literalToNat]
     trace_state

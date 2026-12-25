@@ -63,7 +63,7 @@ private theorem add_eq {c k j : Nat} {g : FuncOpt} {rest : Option (Nat × FuncOp
 that code on the rest of the stack. -/
 theorem FuncOpt.Eval.tagged {R : CallRule} {rs : List RoutineOpt} {W : World} {ctx : CallContext}
     {fuel i j c k : Nat} {f g : FuncOpt} {K S : List U256} {m : Memory} {data : Bytes} {e : End}
-    {H : List Bytes} (way : runTag rs fuel i f K = some (j, g, c)) (room : S.length + 16 ≤ 1024)
+    {H : List Act} (way : runTag rs fuel i f K = some (j, g, c)) (room : S.length + 16 ≤ 1024)
     (rest : FuncOpt.Eval R rs W ctx j ⟨S, m, data⟩ g e k H) :
     FuncOpt.Eval R rs W ctx i ⟨K ++ S, m, data⟩ f e (c + k) H := by
   induction fuel generalizing i f K c with

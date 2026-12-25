@@ -6,7 +6,7 @@ import Blanc.NativePilot.Compiler.EvalLayout
 # Reading a run of native bytes back into the evaluation
 
 `ProgOpt.eval_back`: a run of the compiled bytes that finishes, whatever gas it had, ends as the
-evaluation of the program says, and hashed every string the evaluation lists.
+evaluation of the program says, and did every act the evaluation lists.
 -/
 
 namespace Blanc.NativePilot.Compiler
@@ -105,12 +105,12 @@ private theorem Comes.branched {loc after : Nat} {w : U256} (here : Comes T ctx 
 
 private theorem back_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
     (hcode : ctx.code = ByteArray.mk bs.toArray) {R : CallRule}
-    (sound : R.SoundIn (SiteIn T) (HashedIn T) W ctx) {i : Nat} {f : FuncOpt} {e : End} {c : Nat}
-    {H : List Bytes} (ev : FuncOpt.Eval R p.routines W ctx i a f e c H) {n : Frame.Run.Node}
+    (sound : R.SoundIn (SiteIn T) (Act.In T) W ctx) {i : Nat} {f : FuncOpt} {e : End} {c : Nat}
+    {H : List Act} (ev : FuncOpt.Eval R p.routines W ctx i a f e c H) {n : Frame.Run.Node}
     {pc : Nat} (placed : Placed p ctx.code i f pc) (here : Comes T ctx out end_ n pc)
     (core : a.At W n.start.state) :
-    e.Exits W (.finished out end_) ∧ ∀ x ∈ H, HashedIn T x := by
-  have none : ∀ x ∈ ([] : List Bytes), HashedIn T x := fun _ hx => (List.not_mem_nil hx).elim
+    e.Exits W (.finished out end_) ∧ ∀ x ∈ H, Act.In T x := by
+  have none : ∀ x ∈ ([] : List Act), Act.In T x := fun _ hx => (List.not_mem_nil hx).elim
   induction ev generalizing n pc with
   | next quiet _ ih =>
     obtain ⟨at_, placed⟩ := placed.next
@@ -175,7 +175,7 @@ private theorem back_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some b
   | return_ stack =>
     obtain ⟨rfl, world, -⟩ :=
       Abs.halt_return (core.stack.trans stack) (here.halt placed.last) out end_ rfl
-    exact ⟨⟨congrArg (fun m : Memory => (m.read _ _).1) core.memory, world.trans core.world⟩, none⟩
+    exact ⟨⟨congrArg (fun m : Memory => (m.read _ _).1) core.memory, world ▸ core.world⟩, none⟩
   | revert | revertStuck => exact (Abs.halt_revert (here.halt placed.last) out end_ rfl).elim
   | weaken _ _ fewer ih =>
     obtain ⟨ends, hashed⟩ := ih placed here core
@@ -188,15 +188,15 @@ private theorem back_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some b
 
 /-- **A run of the compiled bytes read back into the evaluation.** The run may have had any gas, and
 may be anywhere inside a larger run `T`. If it finished, the evaluation ends the same way, and every
-string of `H` was hashed. -/
+act of `H` was done. -/
 theorem ProgOpt.eval_back {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
     (hcode : ctx.code = ByteArray.mk bs.toArray) {R : CallRule}
-    (sound : R.SoundIn (SiteIn T) (HashedIn T) W ctx) {r : RoutineOpt}
-    (entry : p.routines[0]? = some r) {e : End} {c : Nat} {H : List Bytes}
+    (sound : R.SoundIn (SiteIn T) (Act.In T) W ctx) {r : RoutineOpt}
+    (entry : p.routines[0]? = some r) {e : End} {c : Nat} {H : List Act}
     (ev : FuncOpt.Eval R p.routines W ctx 0 a r.body e c H) {s : Frame.State} (core : a.At W s)
     (run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished out end_))))
     (here : VisitOf T ⟨_, _, run⟩) :
-    e.Exits W (.finished out end_) ∧ ∀ x ∈ H, HashedIn T x := by
+    e.Exits W (.finished out end_) ∧ ∀ x ∈ H, Act.In T x := by
   have comes : Comes T ctx out end_ ⟨_, _, run⟩ 0 := ⟨here, rfl, rfl⟩
   have placed := placed_entry hprog hcode entry
   split at placed

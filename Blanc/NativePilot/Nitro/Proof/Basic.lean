@@ -83,7 +83,7 @@ def Returns (i : Nat) (f : FuncOpt) (t : U256) (j : Nat) (g : FuncOpt) : Prop :=
 /-- Go back to the caller. -/
 theorem Returns.eval {R : CallRule} {W : World} {ctx : CallContext} {i j k : Nat}
     {f g : FuncOpt} {t : U256} {S : List U256} {m : Memory} {data : Bytes} {e : End}
-    {H : List Bytes} (way : Returns i f t j g) (room : S.length + 16 ≤ 1024)
+    {H : List Act} (way : Returns i f t j g) (room : S.length + 16 ≤ 1024)
     (rest : FuncOpt.Eval R table W ctx j ⟨S, m, data⟩ g e k H) :
     FuncOpt.Eval R table W ctx i ⟨t :: S, m, data⟩ f e (320 + k) H := by
   unfold Returns at way
