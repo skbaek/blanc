@@ -148,7 +148,8 @@ that reads them may be proved with any 12 bytes there, and only this is left ope
 * That the call returns at all: a call with a wrong proof reverts. `proveOneStep_complete` is about
   the right proof.
 * What happens where the rule gives no next machine. This is so for a program that Nitro does not
-  make from valid WebAssembly, and for a machine that no supply can take further.
+  make from valid WebAssembly, for a supply that is not what the step reads, and after the last step
+  of a dispute.
 -/
 theorem proveOneStep_sound
     -- The verifier, and the call to it.
@@ -229,10 +230,10 @@ The gas that is enough for one step with a proof of this many bytes.
 def Verifier.stepGas (proofSize : Nat) (verifier : Verifier) : Nat :=
   -- What the dearest step needs if the proof is short.
   let short := match verifier with
-    | .deployed => 3000000
-    | .native => 100000
+    | .deployed => 3500000
+    | .native => 120000
   -- Every byte is read and copied. The price of memory grows with the square of its size.
-  short + proofSize + proofSize ^ 2 / 256000
+  short + proofSize + proofSize ^ 2 / 200000
 
 /--
 An honest party can always make a verifier return the commitment of the machine after the step. The
