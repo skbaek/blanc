@@ -102,26 +102,6 @@ structure Env where
   ctx : CallContext
   limit : Nat
 
-def Exp.isNil : Exp → Bool
-  | .nil => true
-  | _ => false
-
-/-- `n` bytes of a word from byte `i`; the whole word is written as such. -/
-def piece (x : U256) (i n : Nat) : Bytes :=
-  bif Nat.beq i 0 && Nat.beq n 32 then x.toBytes else (x.toBytes.drop i).take n
-
-/-- `a ++ b`, without the empty string at the end. -/
-def glue (a b : Bytes) (last : Bool) : Bytes := bif last then a else a ++ b
-
-theorem piece_eq (x : U256) (i n : Nat) : piece x i n = (x.toBytes.drop i).take n := by
-  rw [piece]
-  cases whole : Nat.beq i 0 && Nat.beq n 32 with
-  | false => rfl
-  | true =>
-    rw [Bool.and_eq_true, Nat.beq_eq, Nat.beq_eq] at whole
-    obtain ⟨rfl, rfl⟩ := whole
-    rw [Bool.cond_true, List.drop_zero, List.take_of_length_le (Nat.le_refl 32)]
-
 mutual
 /-- The word an expression stands for. -/
 def Exp.den (ρ : Env) : Exp → U256
@@ -143,29 +123,25 @@ def Exp.den (ρ : Env) : Exp → U256
   | _ => 0
 /-- The string an expression stands for. -/
 def Exp.str (ρ : Env) : Exp → Bytes
-  | .seg x i n t => glue (piece (x.den ρ) i n) (t.str ρ) t.isNil
-  | .mem x k n t => glue (ρ.memory.read ((x.den ρ).toNat + k) n).1 (t.str ρ) t.isNil
-  | .data x k n t => glue (ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0) (t.str ρ) t.isNil
+  | .seg x i n t => ((x.den ρ).toBytes.drop i).take n ++ t.str ρ
+  | .mem x k n t => (ρ.memory.read ((x.den ρ).toNat + k) n).1 ++ t.str ρ
+  | .data x k n t => ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0 ++ t.str ρ
   | _ => []
 end
 
 theorem Exp.str_nil (ρ : Env) : Exp.nil.str ρ = [] := by rw [Exp.str] <;> intros <;> contradiction
 
-private theorem glue_eq (ρ : Env) (a : Bytes) (t : Exp) :
-    glue a (t.str ρ) t.isNil = a ++ t.str ρ := by
-  cases t <;> first | rfl | rw [Exp.isNil, Exp.str_nil, List.append_nil]; rfl
-
 theorem Exp.str_seg (ρ : Env) (x : Exp) (i n : Nat) (t : Exp) :
     (Exp.seg x i n t).str ρ = ((x.den ρ).toBytes.drop i).take n ++ t.str ρ := by
-  rw [Exp.str, glue_eq, piece_eq]
+  rw [Exp.str]
 
 theorem Exp.str_mem (ρ : Env) (x : Exp) (k n : Nat) (t : Exp) :
     (Exp.mem x k n t).str ρ = (ρ.memory.read ((x.den ρ).toNat + k) n).1 ++ t.str ρ := by
-  rw [Exp.str, glue_eq]
+  rw [Exp.str]
 
 theorem Exp.str_data (ρ : Env) (x : Exp) (k n : Nat) (t : Exp) :
     (Exp.data x k n t).str ρ = ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0 ++ t.str ρ := by
-  rw [Exp.str, glue_eq]
+  rw [Exp.str]
 
 def Exp.beq : Exp → Exp → Bool
   | .lit n, .lit m => Nat.beq n m

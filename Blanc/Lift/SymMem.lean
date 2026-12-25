@@ -28,6 +28,8 @@ structure Facts where
   shifts : Bool
   mcopy : Bool
   clz : Bool
+  /-- The walk stops at the next jump destination. -/
+  block : Bool
 
 /-- The facts hold. -/
 structure Facts.Hold (F : Facts) (ρ : Env) : Prop where

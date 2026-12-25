@@ -659,6 +659,11 @@ theorem walkIn_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : Wo
     · exact goals m shows
   | dest f ih =>
     intro s m ok shows goals
+    rw [walkIn] at goals
+    cases stop : (F.block && Nat.blt 0 s.cost) with
+    | true => rw [stop] at goals; exact goals m shows
+    | false =>
+    rw [stop] at goals
     refine .dest ?_
     rw [Nat.sub_sub]
     exact ih (s := { s with cost := s.cost + 1 }) ok shows goals
