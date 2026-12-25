@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-440 shared modules, 433 with a module summary.
+441 shared modules, 434 with a module summary.
 
 ## `Blanc/`
 
@@ -452,6 +452,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`SpineTransient.lean`](../Blanc/Lift/SpineTransient.lean) | Transient storage between consecutive nodes without a spawned call | [I1](COMMON_API.md#i1-carry-a-predicate-over-consecutive-instructions), [C9.8](COMMON_API.md#c98-count-stores-or-locate-the-first-write) |
 | [`StaticCallRoute.lean`](../Blanc/Lift/StaticCallRoute.lean) | Static calls before delegated code routing | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticCallStorage.lean`](../Blanc/Lift/StaticCallStorage.lean) | **Storage across one STATICCALL without a history premise.** A direct STATICCALL transfers no value. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
+| [`StaticReadCert.lean`](../Blanc/Lift/StaticReadCert.lean) | **Read-only frames from a certificate.** A certificate whose trees name no `SSTORE`, `TSTORE`, `LOG` or `SELFDESTRUCT` and no message operation but `STATICCALL` bounds every instruction its bytes execute, whatever way the frame ends. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticReadDelegate.lean`](../Blanc/Lift/StaticReadDelegate.lean) | **Delegation to code that reads storage and makes only static calls.** The target operand selects code at the current world. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticReadFrame.lean`](../Blanc/Lift/StaticReadFrame.lean) | **Frames with static calls and no persistent writes.** A successful frame whose only external messages are STATICCALL and which neither stores nor self-destructs preserves every storage word and the code of every account holding code. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |
 | [`StaticStepStorage.lean`](../Blanc/Lift/StaticStepStorage.lean) | **Storage across static calls on a frame's spine.** A step that spawns only static children keeps the storage of a coded account if any `SSTORE` belongs to another account. | [I3](COMMON_API.md#i3-track-writes-and-reads-in-a-static-frame) |

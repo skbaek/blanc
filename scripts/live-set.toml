@@ -20,6 +20,7 @@ alm-proxy = "Holder of a Uniswap v4 position for a controller withdrawal"
 uniswap-v4-pool-manager = "Uniswap v4 pool execution, accounting and settlement"
 uniswap-v4-position-manager = "Uniswap v4 position ownership, liquidity and withdrawal"
 uniswap-v4-usdc = "USDC history, conduct, solvency and payment evidence for Uniswap v4"
+arbitrum-nitro-osp = "Arbitrum Nitro one-step verifier, native program and its proofs"
 
 # One table per release, written by the release operation:
 # [[released]]
