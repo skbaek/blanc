@@ -2,6 +2,7 @@ import Blanc.Lift.MemFacts
 import Blanc.NativePilot.Compiler.EvalReturn
 import Blanc.NativePilot.Compiler.EvalTactic
 import Blanc.NativePilot.Nitro.Table
+import Batteries.Data.Nat.Bitwise.Lemmas
 import Jaune.WordBits
 
 /-!
@@ -52,7 +53,8 @@ theorem Above.extend {n i k : Nat} {m m' : Memory} (above : Above n m m') (insid
   rw [← above.size]
   simp only [Memory.extend, memorySizeAfterAccess, ceilDiv]
   have := above.size
-  split <;> omega
+  repeat' split
+  all_goals omega
 
 theorem Above.wordAt {n i : Nat} {m m' : Memory} (above : Above n m m') (le : n ≤ i) :
     m'.wordAt i = m.wordAt i :=
@@ -104,16 +106,13 @@ private theorem char_stuck (fork : Opcodes ctx) (room : S.length ≤ 1000) (digi
   induction number : digits.toNat using Nat.strongRecOn generalizing digits cursor m with
   | _ n ih =>
     subst number
-    refine .forget (e := .stuck) ?_ trivial
-    unfold Code.«reason.char»
-    quiet_steps
-    simp only [pushedWord, literalToNat]
-    by_cases more : digits >>> 5 = 0
-    · refine .jumpIfZero (congrArg (· :: _) more) (by stack_room) ?_
+    -- The two cases have different gas, so they part before the evaluation starts.
+    by_cases more : digits >>> 5 = 0 <;> (stuck_start; unfold Code.«reason.char»; quiet_steps)
+    · pass more
       quiet_steps
       exact .revertStuck
-    · refine .jumpIfSucc more rfl (by stack_room) Lookup.«reason.char» rfl
-        (ih (digits >>> 5).toNat ?_ _ _ rfl)
+    · take more to Lookup.«reason.char»
+      refine ih (digits >>> 5).toNat ?_ _ _ rfl
       have pos : digits.toNat ≠ 0 := fun zero => more <| U256.toNat_inj _ _ <| by
         rw [U256.toNat_shiftRight, zero]
         rfl
@@ -124,19 +123,20 @@ private theorem char_stuck (fork : Opcodes ctx) (room : S.length ≤ 1000) (digi
 theorem reason_stuck (fork : Opcodes ctx) (room : S.length ≤ 1000) (digits : U256) :
     FuncOpt.Eval R table W ctx At.«reason» ⟨digits :: S, m, data⟩ Code.«reason» .stuck 0 [] := by
   have ⟨push0, shifts, clz, mcopy⟩ := fork
-  refine .forget (e := .stuck) ?_ trivial
+  stuck_start
   unfold Code.«reason»
   quiet_steps
-  exact .call_ Lookup.«reason.char» rfl (by stack_room) (char_stuck fork room _ _)
+  go Lookup.«reason.char»
+  exact char_stuck fork room _ _
 
 /-- `bounds` reverts, whatever is on the stack. -/
 theorem bounds_stuck (fork : Opcodes ctx) (room : S.length ≤ 1000) :
     FuncOpt.Eval R table W ctx At.«bounds» ⟨S, m, data⟩ Code.«bounds» .stuck 0 [] := by
   have ⟨push0, shifts, clz, mcopy⟩ := fork
-  refine .forget (e := .stuck) ?_ trivial
+  stuck_start
   unfold Code.«bounds»
   quiet_steps
-  refine .call_ Lookup.«panic» rfl (by stack_room) ?_
+  go Lookup.«panic»
   unfold Code.«panic»
   quiet_steps
   exact .revertStuck
