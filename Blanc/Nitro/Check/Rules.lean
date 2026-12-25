@@ -84,13 +84,6 @@ theorem set {change : View → View} {new : Running}
   rintro shown state start _ _ ⟨⟩
   exact fun _ => shows _ _ start
 
-/-- The last thing is to change the whole machine. -/
-theorem modify {change : View → View} {change' : Running → Running}
-    (shows : ∀ shown state, before shown state → (change shown.view).Shows (change' state)) :
-    Follows mode before (modifyView change) (_root_.modify change' : Execution PUnit) Done := by
-  rintro shown state start _ _ ⟨⟩
-  exact fun _ => shows _ _ start
-
 end Follows
 
 variable {mode : Mode} {state : Running} {extra : Bytes}
@@ -113,9 +106,8 @@ theorem follows_push_view {before : Shown → Running → Prop} (start : ∀ sho
     Follows mode before (push a) (Execution.push b) Done := by
   intro shown state h result after ran
   have h := start _ _ h
-  change Option.bind (Execution.thread.run.run state) _ = _ at ran
-  rw [thread_run h.thread] at ran
-  change (Execution.setThread _).run.run state = _ at ran
+  change (Execution.setThread { state.active with values := b :: state.active.values }).run.run
+    state = _ at ran
   rw [setThread_run] at ran
   cases ran
   intro _

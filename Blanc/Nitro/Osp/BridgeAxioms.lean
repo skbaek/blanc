@@ -9,7 +9,7 @@ import Blanc.Nitro.Osp.Bridge
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Nitro.Bridge.answers_step
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.Nitro.Bridge.reply_is_record
+#expect_axioms Blanc.Nitro.Bridge.reply_is_accumulator
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Nitro.Bridge.replies
   [propext, Classical.choice, Quot.sound]

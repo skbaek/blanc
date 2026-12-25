@@ -8,7 +8,7 @@ import Blanc.NativePilot.Nitro.Reads
 import Blanc.Nitro.Osp.Headline
 
 /-!
-# The Bridge that is deployed on Ethereum gives its records
+# The Bridge that is deployed on Ethereum gives its accumulators
 
 The headlines take two premises about the Bridge, `BridgeIsTruthful` and `BridgeAnswers`. Here they
 are proved for the Bridge of Arbitrum One, a proxy and its implementation, from their bytecode.
@@ -36,20 +36,22 @@ The admin of the proxy. The proxy does not hand on what its admin asks.
 def Bridge.adminAddress : Address := 0x554723262467F125Ac9e1cDFa9Ce15cc53822dbD
 
 /--
-How many records the Bridge has for an inbox: the length of its array `delayedInboxAccs` or
+How many accumulators the Bridge has for an inbox: the length of its array `delayedInboxAccs` or
 `sequencerInboxAccs`.
 -/
 def bridgeCount (world : World) (bridge : Address) (inbox : Inbox) : Nat :=
   (Lift.NitroOsp.Bridge.recordCount world bridge inbox).toNat
 
 /--
-The Bridge's record of message number `index`: what its storage has in this place of the array.
+The Bridge's accumulator for message number `index`: what its storage has in this place of the
+array.
 -/
-def bridgeRecord (world : World) (bridge : Address) (inbox : Inbox) (index : Nat) : Hash32 :=
+def bridgeAccumulator (world : World) (bridge : Address) (inbox : Inbox) (index : Nat) : Hash32 :=
   Lift.NitroOsp.Bridge.recordAt world bridge inbox index.toU256
 
 /--
-The Bridge of Arbitrum One is in place.
+The Bridge of Arbitrum One is in place. This is read at the block of the call, since the admin of the
+proxy, a contract that Arbitrum's governance controls, can put another implementation there.
 -/
 structure Bridge.InPlace (world : World) : Prop where
   /-- The proxy has its code. -/
@@ -62,20 +64,20 @@ structure Bridge.InPlace (world : World) : Prop where
   admin : Lift.NitroOsp.Bridge.admin world address = adminAddress
 
 /--
-The records of the setting are those that the Bridge has. Nothing is asked about messages that the
-Bridge does not have yet.
+The accumulators of the setting are those that the Bridge has. Nothing is asked about messages that
+the Bridge does not have yet.
 -/
 def Bridge.Has (setting : Setting) (world : World) : Prop :=
   ∀ inbox index, index < bridgeCount world address inbox →
-    setting.record inbox index = bridgeRecord world address inbox index
+    setting.accumulator inbox index = bridgeAccumulator world address inbox index
 
 /--
-Every question for a record in this call can be answered: the record is there, and the question
-comes without value and not from the proxy's admin.
+Every question for an accumulator in this call can be answered: the accumulator is there, and the
+question comes without value and not from the proxy's admin.
 -/
 def Bridge.AskedWell (world : World) (call : Jaune.Frame) : Prop :=
   ∀ made inside after, .call made inside after ∈ activity call →
-    ∀ inbox index, AsksRecord address inbox index made →
+    ∀ inbox index, AsksAccumulator address inbox index made →
       index.toNat < bridgeCount world address inbox ∧
         made.message.context.value = 0 ∧ made.message.context.caller ≠ adminAddress
 
@@ -167,7 +169,7 @@ private theorem question_argument (inbox : Inbox) (word : U256) :
 private theorem asked_of_question {ctx : CallContext} {world : World} {inbox : Inbox}
     {index : BitVec 64} (place : Bridge.InPlace world) (rules : WalkRules ctx.block.fork)
     (recipient : ctx.recipient = Bridge.address) (code : ctx.code = Proxy.code)
-    (question : ctx.calldata = callData inbox.getter (abiWord index.toNat)) :
+    (question : ctx.calldata = callData inbox.getter (wordOf index.toNat)) :
     Proxy.Asked ctx world inbox index.toNat.toU256 where
   runtime := code
   fork := rules
@@ -239,18 +241,18 @@ private theorem start_shape {cr : Frame.Running} (entered : enter f = .run cr) :
 variable {result : Except Fault Frame.Result} {world : World}
 
 /-- **The Bridge tells the truth.** Whatever a call with a getter's input returns, from any caller,
-with any gas and any value, static or not, the message exists and the output is its record. -/
-theorem Bridge.reply_is_record (hs : step r = .ok (.spawn f p pc))
+with any gas and any value, static or not, the message exists and the output is its accumulator. -/
+theorem Bridge.reply_is_accumulator (hs : step r = .ok (.spawn f p pc))
     (rules : WalkRules r.context.block.fork) (place : Bridge.InPlace world)
     (here : ReadsKept world r.state.world) (kind : f.message.kind = .call)
     (target : f.message.codeAddress = some Bridge.address)
     (recipient : f.message.context.recipient = Bridge.address)
-    (question : f.message.context.calldata = callData inbox.getter (abiWord index.toNat))
+    (question : f.message.context.calldata = callData inbox.getter (wordOf index.toNat))
     (ran : enter f = .done result ∨ ∃ cr, enter f = .run cr ∧ ReadsKept world cr.state.world ∧
       result = Frame.run cr >>= settle f)
     {output : Bytes} (reply : replyBytes? result = some output) :
     index.toNat < bridgeCount world address inbox ∧
-      output = (bridgeRecord world address inbox index.toNat).toBytes := by
+      output = (bridgeAccumulator world address inbox index.toNat).toBytes := by
   obtain ⟨rules', code, ordinary⟩ :=
     question_starts hs rules (place.kept here) kind target recipient
   rcases ran with done | ⟨cr, entered, there, rfl⟩
@@ -282,21 +284,21 @@ theorem Bridge.reply_is_record (hs : step r = .ok (.spawn f p pc))
       | halt => cases reply
 
 /-- **The Bridge answers.** A call with a getter's input, with 12,000 gas, room for one more call,
-no value and another caller than the proxy's admin, returns the record of a message that exists,
+no value and another caller than the proxy's admin, returns the accumulator of a message that exists,
 and uses 11,952 gas or less. -/
 theorem Bridge.replies (hs : step r = .ok (.spawn f p pc))
     (rules : WalkRules r.context.block.fork) (place : Bridge.InPlace world)
     (here : ReadsKept world r.state.world) (kind : f.message.kind = .call)
     (target : f.message.codeAddress = some Bridge.address)
     (recipient : f.message.context.recipient = Bridge.address)
-    (question : f.message.context.calldata = callData inbox.getter (abiWord index.toNat))
+    (question : f.message.context.calldata = callData inbox.getter (wordOf index.toNat))
     (ran : enter f = .done result ∨ ∃ cr, enter f = .run cr ∧ ReadsKept world cr.state.world ∧
       result = Frame.run cr >>= settle f)
     (gas : 12000 ≤ f.message.gas) (depth : 1 ≤ f.message.context.depthLeft)
     (value : f.message.context.value = 0) (caller : f.message.context.caller ≠ adminAddress)
     (inside : index.toNat < bridgeCount world address inbox) :
     ReturnsWithin 11952 f.message result
-      (bridgeRecord world address inbox index.toNat).toBytes := by
+      (bridgeAccumulator world address inbox index.toNat).toBytes := by
   obtain ⟨rules', code, ordinary⟩ :=
     question_starts hs rules (place.kept here) kind target recipient
   rcases ran with done | ⟨cr, entered, there, rfl⟩
@@ -354,13 +356,10 @@ theorem Verifier.Asked.readTree (asked : verifier.Asked call input) {start : Fra
     rw [context]; exact asked.plain.code
   have quiet : codeAt call.checkpoint.world call.message.context.recipient ≠ .empty ∧
       SpineAll StaticRead ⟨start, _, Frame.Run.canonical start⟩ := by
-    have place := asked.inPlace
+    have place := asked.entry
     cases verifier with
     | deployed =>
-      obtain ⟨here, codes, _⟩ := place
-      have entry := codes _ (List.mem_cons_self)
-      have here := Option.some.inj here
-      rw [here] at entry
+      obtain ⟨-, entry⟩ := place
       rw [entry] at code ⊢
       exact ⟨fun none => absurd (Blanc.Lift.NitroOsp.Entry.code_size.symm.trans
         (congrArg ByteArray.size none)) (by decide),
@@ -375,7 +374,7 @@ theorem Verifier.Asked.readTree (asked : verifier.Asked call input) {start : Fra
   intro none
   exact quiet.1 (ByteArray.ext (Array.eq_empty_of_size_eq_zero none))
 
-/-- A question for a record that is made in the call of a verifier, as the frame theorems take
+/-- A question for an accumulator that is made in the call of a verifier, as the frame theorems take
 it. -/
 private theorem question_in_call (asked : verifier.Asked call input) {made : Call}
     {inside : List Item} {after : World} (member : .call made inside after ∈ activity call) :
@@ -398,37 +397,37 @@ private theorem question_in_call (asked : verifier.Asked call input) {made : Cal
 
 /--
 In a call of either verifier the Bridge of Arbitrum One tells the truth, if it is in place when the
-verifier is called and the records of the setting are those that it has.
+verifier is called and the accumulators of the setting are those that it has.
 -/
 theorem Bridge.isTruthful {setting : Setting}
     (asked : verifier.Asked call input)
     (inPlace : Bridge.InPlace call.checkpoint.world)
-    (records : Bridge.Has setting call.checkpoint.world) :
+    (accumulators : Bridge.Has setting call.checkpoint.world) :
     BridgeIsTruthful setting Bridge.address call := by
   intro made inside after member inbox index question output reply
   obtain ⟨r, f, p, pc, hs, rules, kept, message, kind, ran⟩ := question_in_call asked member
-  rw [AsksRecord, message] at question
-  obtain ⟨there, same⟩ := Bridge.reply_is_record hs rules inPlace kept kind question.1.1
+  rw [AsksAccumulator, message] at question
+  obtain ⟨there, same⟩ := Bridge.reply_is_accumulator hs rules inPlace kept kind question.1.1
     question.1.2 question.2 ran reply
-  rw [records _ _ there]
+  rw [accumulators _ _ there]
   exact same
 
 /--
 In a call of either verifier the Bridge of Arbitrum One answers, if it is in place when the verifier
-is called, the records of the setting are those that it has, and every question can be answered.
+is called, the accumulators of the setting are those that it has, and every question can be answered.
 -/
 theorem Bridge.answers {setting : Setting}
     (asked : verifier.Asked call input)
     (inPlace : Bridge.InPlace call.checkpoint.world)
-    (records : Bridge.Has setting call.checkpoint.world)
+    (accumulators : Bridge.Has setting call.checkpoint.world)
     (askedWell : Bridge.AskedWell call.checkpoint.world call) :
     BridgeAnswers setting Bridge.address call := by
   intro made inside after member inbox index question resources
   obtain ⟨there, value, caller⟩ := askedWell made inside after member inbox index question
   obtain ⟨r, f, p, pc, hs, rules, kept, message, kind, ran⟩ := question_in_call asked member
-  rw [AsksRecord, message] at question
+  rw [AsksAccumulator, message] at question
   rw [message] at resources value caller ⊢
-  rw [records _ _ there]
+  rw [accumulators _ _ there]
   obtain ⟨gasLeft, meter, world, substate, trail, result, spent⟩ :=
     Bridge.replies hs rules inPlace kept kind question.1.1 question.1.2 question.2 ran
       (Nat.le_trans (by decide) resources.1) resources.2 value caller there
@@ -443,7 +442,7 @@ def Supply.AsksAbout (supply : Supply) (inbox : Inbox) (index : Nat) : Prop :=
   | .message read number content =>
     (inbox = read ∧ (index = number.toNat ∨ index + 1 = number.toNat)) ∨
       (read = .sequencer ∧ inbox = .delayed ∧
-        index + 1 = littleEndianValue (content.extract 32 40).reverse)
+        index + 1 = delayedCount content)
   | _ => False
 
 /--
@@ -454,7 +453,7 @@ def Supply.OnBridge (supply : Supply) (world : World) : Prop :=
   match supply with
   | .message inbox index content =>
     index.toNat < bridgeCount world Bridge.address inbox ∧
-      (inbox = .sequencer → littleEndianValue (content.extract 32 40).reverse ≤
+      (inbox = .sequencer → delayedCount content ≤
         bridgeCount world Bridge.address .delayed)
   | _ => True
 
@@ -468,14 +467,14 @@ is not the proxy's admin.
 theorem Bridge.answers_step {setting : Setting} {supply : Supply}
     (asked : verifier.Asked call input)
     (inPlace : Bridge.InPlace call.checkpoint.world)
-    (records : Bridge.Has setting call.checkpoint.world)
+    (accumulators : Bridge.Has setting call.checkpoint.world)
     (messages : supply.OnBridge call.checkpoint.world)
     (questions : ∀ made inside after, .call made inside after ∈ activity call →
-      ∀ inbox index, AsksRecord Bridge.address inbox index made →
+      ∀ inbox index, AsksAccumulator Bridge.address inbox index made →
         supply.AsksAbout inbox index.toNat ∧ made.message.context.value = 0 ∧
           made.message.context.caller ≠ Bridge.adminAddress) :
     BridgeAnswers setting Bridge.address call := by
-  refine Bridge.answers asked inPlace records
+  refine Bridge.answers asked inPlace accumulators
     fun made inside after member inbox index question => ?_
   obtain ⟨about, rest⟩ := questions made inside after member inbox index question
   refine ⟨?_, rest⟩

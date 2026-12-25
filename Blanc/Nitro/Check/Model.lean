@@ -94,7 +94,7 @@ def running (context : Context) (step : Nat) (view : View) : Reading Hash32 := d
 def halted (context : Context) (step : Nat) (finished : Bool) (globalState : Hash32) :
     Reading Hash32 := do
   let state ← Reading.globalState globalState
-  if finished ∧ step = 0 ∧ state.inboxPosition.toNat < context.setting.maxInboxMessages.toNat then
+  if finished ∧ step = 0 ∧ state.inboxPosition.toNat < context.setting.maxInboxMessagesRead.toNat then
     return (← orRefuse (startView globalState context.start).commitment).digest
   return (stoppedHash finished globalState).digest
 where

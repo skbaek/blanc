@@ -1,12 +1,15 @@
 import Blanc.Nitro.Wavm.Step
 
 /-!
-# The machines that a program can come to
+# Sizes in a machine
 
-A commitment writes sizes in a fixed number of bytes, and a Merkle proof writes its height in one
-byte. The type of a machine allows larger ones, and some others that no program comes to. The
-machines here are those that a program from WebAssembly can come to, as far as the verifiers depend
-on it. `Machine.WellFormed.next` proves that a step never leaves them.
+The type of a machine puts no bound on the lengths of its lists, and a commitment writes them in a
+fixed number of bytes. Two bounds are stated here. `Machine.WellFormed` is what a commitment needs
+if it is to settle what the machine is, and both directions of the headlines use it.
+`Machine.IndicesFit` keeps the proofs of an honest party short, and only the direction about that
+party uses it.
+
+A machine keeps both from its start on (`Machine.WellFormed.next`, `Machine.IndicesFit.next`).
 -/
 
 namespace Blanc.Nitro
@@ -26,46 +29,59 @@ def FunctionType.WellFormed (type : FunctionType) : Prop :=
   type.inputs.length < 2 ^ 32 ∧ type.outputs.length < 2 ^ 32
 
 /--
-A function has no more instructions, and no call of it has more local variables, than 32 bits can
-count. The types by which it calls functions through a table are well formed.
--/
-def Function.WellFormed (code : Function) : Prop :=
-  code.length < 2 ^ 32 ∧ (∀ types, .init_frame types ∈ code → types.length < 2 ^ 32) ∧
-    ∀ table type, .call_indirect table type ∈ code → type.WellFormed
-
-/--
 A table has no more entries than 32 bits can count, and their types are well formed.
 -/
 def Table.WellFormed (table : Table) : Prop :=
   table.elements.length < 2 ^ 32 ∧ ∀ element ∈ table.elements, element.type.WellFormed
 
 /--
-The parts of a module are no larger than the format of a WebAssembly program allows, which writes
-the lengths of its lists in 32 bits.
+A module within the limits that the format of a WebAssembly program sets for its memory, its tables
+and the types of its functions.
 -/
 structure Module.WellFormed (module : Module) : Prop where
   /-- The memory. -/
   memory : module.memory.WellFormed
-  /-- The number of global variables. -/
-  globals : module.globals.length < 2 ^ 32
-  /-- The number of tables, and each table. -/
-  tables : module.tables.length < 2 ^ 32 ∧ ∀ table ∈ module.tables, table.WellFormed
-  /-- The number of functions, and each function. -/
-  functions : module.functions.length < 2 ^ 32 ∧ ∀ code ∈ module.functions, code.WellFormed
+  /-- The tables. -/
+  tables : ∀ table ∈ module.tables, table.WellFormed
+  /-- The types by which its functions call others through a table. -/
+  types : ∀ code ∈ module.functions, ∀ table type, .call_indirect table type ∈ code →
+    type.WellFormed
 
 /--
-A machine that a program can come to: its modules and the local variables of its calls are no larger
-than a WebAssembly program can make them, and a cothread is running only if there is one.
+Every module of a machine is well formed.
 -/
 def Machine.WellFormed : Machine → Prop
+  | .running state => ∀ module ∈ state.modules, module.WellFormed
+  -- A machine that has stopped has no modules.
+  | .finished _ | .errored _ => True
+
+/--
+Every global variable, table, function and instruction of a module has a number of 32 bits, and so
+has every local variable of its functions.
+-/
+structure Module.IndicesFit (module : Module) : Prop where
+  /-- The global variables. -/
+  globalCount : module.globals.length < 2 ^ 32
+  /-- The tables. -/
+  tableCount : module.tables.length < 2 ^ 32
+  /-- The functions. -/
+  functionCount : module.functions.length < 2 ^ 32
+  /-- The instructions. -/
+  instructionCount : ∀ code ∈ module.functions, code.length < 2 ^ 32
+  /-- The local variables, which are made as a function is entered. -/
+  localCount : ∀ code ∈ module.functions, ∀ types, .init_frame types ∈ code → types.length < 2 ^ 32
+
+/--
+Everything in a machine that instructions name by a number has one of 32 bits, as it has in every
+program that Nitro makes.
+-/
+def Machine.IndicesFit : Machine → Prop
   | .running state =>
-    -- The modules, which 32 bits can number.
-    (state.modules.length ≤ 2 ^ 32 ∧ ∀ module ∈ state.modules, module.WellFormed) ∧
-    -- The local variables of every call that has not yet returned.
-    (∀ thread ∈ state.main :: state.cothreads, ∀ frame ∈ thread.frames,
-      frame.locals.length < 2 ^ 32) ∧
-    -- The running cothread is the newest one.
-    (state.recovery.isSome → state.cothreads ≠ [])
+    -- The modules, and what is in them.
+    (state.modules.length ≤ 2 ^ 32 ∧ ∀ module ∈ state.modules, module.IndicesFit) ∧
+      -- The local variables of every call that has not yet returned.
+      ∀ thread ∈ state.main :: state.cothreads, ∀ frame ∈ thread.frames,
+        frame.locals.length < 2 ^ 32
   -- A machine that has stopped has none of these.
   | .finished _ | .errored _ => True
 

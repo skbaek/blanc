@@ -13,33 +13,6 @@ namespace Blanc.Nitro.Check
 
 open Jaune
 
-theorem Gives.bind {α β : Type} {mode : Mode} {part : Reading α} {next : α → Reading β}
-    {good : α → Proof → Prop} {good' : β → Proof → Prop} {proof : Proof}
-    (first : Gives mode good (part proof))
-    (rest : ∀ a proof', good a proof' → Gives mode good' (next a proof'))
-    (grows : ∀ a, Reading.Grows (next a)) : Gives mode good' ((part >>= next) proof) := by
-  change Gives mode good' (Option.bind (part proof) fun r => next r.1 r.2)
-  cases h : part proof with
-  | none =>
-    rw [h] at first
-    exact first
-  | some r =>
-    obtain ⟨a, proof'⟩ := r
-    rw [h] at first
-    change Gives mode good' (next a proof')
-    cases h' : next a proof' with
-    | none =>
-      intro honest
-      have := rest a proof' (first fun no => absurd honest no)
-      rw [h'] at this
-      exact this honest
-    | some r =>
-      obtain ⟨b, proof''⟩ := r
-      intro fair
-      have := rest a proof' (first fun no string h => fair no string (grows _ _ _ _ h' h))
-      rw [h'] at this
-      exact this fair
-
 theorem Gives.require {α : Type} {mode : Mode} {holds : Prop} [Decidable holds]
     {next : Unit → Reading α} {good : α → Proof → Prop} {proof : Proof} (true : holds)
     (rest : Gives mode good (next () proof)) :
@@ -103,13 +76,20 @@ theorem Reading.Grows.execute {context : Context} {code : RawInstruction} {view 
 theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after : Machine}
     {instruction : Instruction} (here : state.instruction = some instruction)
     (rule : state.next setting supply = some after) :
-    state.pc.instruction.toNat + 1 < 2 ^ 32 ∧ ∃ result last,
+    (state.recovery.isSome → state.cothreads ≠ []) ∧ state.pc.instruction.toNat + 1 < 2 ^ 32 ∧
+      ∃ result last,
       (instruction.execute setting supply).run.run (advanced state) = some (result, last) ∧
         after = match result with
           | .ok _ => .running last
           | .error .finish => .finished last.globalState
           | .error .failure => last.afterFailure := by
   unfold Running.next at rule
+  obtain ⟨_, guarded, rule⟩ := Option.bind_eq_some_iff.mp rule
+  have thread : state.recovery.isSome → state.cothreads ≠ [] := by
+    unfold guard at guarded
+    split at guarded
+    · assumption
+    · cases guarded
   rw [here] at rule
   obtain ⟨_, known, rule⟩ := Option.bind_eq_some_iff.mp rule
   cases known
@@ -126,10 +106,36 @@ theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after :
     unfold Execution.addIndex
     exact ite_eq_left small
   rw [some] at ran
-  refine ⟨small, result, last, ran, ?_⟩
+  refine ⟨thread, small, result, last, ran, ?_⟩
   cases result with
   | ok _ => exact (Option.some.inj rule).symm
   | error halt => cases halt <;> exact (Option.some.inj rule).symm
+
+/-- The other way round. -/
+theorem next_of {setting : Setting} {supply : Supply} {state last : Running}
+    {instruction : Instruction} {result : Except Halt Unit}
+    (thread : state.recovery.isSome → state.cothreads ≠ [])
+    (here : state.instruction = some instruction)
+    (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
+    (ran : (instruction.execute setting supply).run.run (advanced state) = some (result, last)) :
+    state.next setting supply = some (match result with
+      | .ok _ => .running last
+      | .error .finish => .finished last.globalState
+      | .error .failure => last.afterFailure) := by
+  have some : Execution.addIndex state.pc.instruction 1 = pure (state.pc.instruction + 1) := by
+    unfold Execution.addIndex
+    exact ite_eq_left small
+  unfold Running.next
+  refine Option.bind_eq_some_iff.mpr ⟨(), by
+    unfold guard
+    exact ite_eq_left thread, ?_⟩
+  rw [here]
+  dsimp only [Option.bind_eq_bind, Option.bind_some]
+  rw [some]
+  refine Option.bind_eq_some_iff.mpr ⟨(result, last), ran, ?_⟩
+  cases result with
+  | ok _ => rfl
+  | error halt => cases halt <;> rfl
 
 /-! ## After a failure -/
 
@@ -257,39 +263,44 @@ theorem View.Shows.afterFailure {mode : Mode} {view : View} {state : Running}
 
 /-! ## A step of a running machine -/
 
-/-- The proof bytes of an honest party after the machine. -/
-def shownStep (state : Running) (module : Module) (instruction : Instruction) (supply : Supply)
-    (blobProof : Bytes) : Bytes :=
+/-- The proof bytes of an honest party after the machine, where `extra` is what the instruction
+shows. -/
+def shownStep (state : Running) (module : Module) (extra : Bytes) : Bytes :=
   (shownModule state.modules state.pc.module.toNat module).bytes ++
-    ((shownInstruction state.pc module).bytes ++
-      (instruction.shown state module supply blobProof).bytes)
+    ((shownInstruction state.pc module).bytes ++ extra)
 
 theorem length_after (machine : Machine) : machine.commitment.bytes.length = 32 := by
   cases machine <;> exact Commitment.length_keccak _
 
-variable {mode : Mode} {context : Context} {supply : Supply} {blobProof : Bytes} {state : Running}
-  {module : Module} {code : Function} {instruction : Instruction} {after : Machine}
+variable {mode : Mode} {context : Context} {supplies : Supply → Prop} {extra : Bytes}
+  {state : Running}
+  {module : Module} {code : Function} {instruction : Instruction}
+
+/-- The hash is that of the machine that the rule gives, for one of these supplies. -/
+def Next (context : Context) (supplies : Supply → Prop) (state : Running) (hash : Hash32)
+    (_ : Proof) : Prop :=
+  ∃ supply, supplies supply ∧ ∃ after, state.next context.setting supply = some after ∧
+    hash.toBytes = after.commitment.bytes
 
 /-- The last part: the instruction is carried out and the machine is hashed. -/
 theorem gives_execute
-    (within' : mode.honest → after.commitment.Within mode.strings)
+    (within' : mode.honest → ∀ supply after, supplies supply →
+      state.next context.setting supply = some after → after.commitment.Within mode.strings)
     (here : state.instruction = some instruction)
-    (rule : state.next context.setting supply = some after)
-    (carried : Carried mode context supply blobProof (advanced state) module instruction)
+    (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
+    (carried : CarriedBy mode context supplies extra (advanced state) instruction)
     {view : View} {shown : ModuleView} {path : List Hash32} (opened : Opened mode view state)
     (moduleHere : state.modules[state.pc.module.toNat]? = some module) (shows : shown.Shows module)
     (path_eq : path = beside "Module merkle tree:" (moduleLeaf state)
       (Nat.clog 2 state.modules.length) 0 state.pc.module.toNat)
-    {proof : Proof} (rest : mode.honest → proof.rest =
-      (instruction.shown state module supply blobProof).bytes) :
-    Gives mode (fun hash _ => hash.toBytes = after.commitment.bytes)
+    {proof : Proof} (rest : mode.honest → proof.rest = extra) :
+    Gives mode (Next context supplies state)
       (Reading.execute context (rawInstruction instruction)
         { view with pc := { view.pc with instruction := view.pc.instruction + 1 } } shown path
         proof) := by
-  obtain ⟨-, result, last, ran, rfl⟩ := next_eq here rule
   obtain ⟨known, opcode, follows⟩ := carried
   have start : Popped mode (advanced state)
-      (instruction.shown (advanced state) module supply blobProof).bytes 0
+      extra 0
       { view := { view with pc := { view.pc with instruction := view.pc.instruction + 1 } },
         module := shown, modulePath := path, proof } (advanced state) :=
     { stands := ⟨opened.shows.advanced, module, moduleHere, shows, path_eq⟩
@@ -297,8 +308,8 @@ theorem gives_execute
       enough := fun honest => (opened.enough honest).trans_eq (Nat.zero_add _).symm
       frame := opened.frame
       internal := opened.internal
-      extra := fun honest => (rest honest).trans (by cases instruction <;> rfl) }
-  have done := follows _ _ start result last ran
+      extra := rest }
+  have done := follows _ start
   unfold Reading.execute
   rw [show operation (rawInstruction instruction).opcode = some known from opcode]
   change Gives mode _ (Option.bind ((known.run context instruction.argument.digest).run.run _) _)
@@ -312,55 +323,71 @@ theorem gives_execute
     obtain ⟨answer, left⟩ := r
     rw [h] at done
     dsimp only at done
-    have finish : ∀ {made : Option Commitment} {expected : Commitment},
-        expected.bytes.length = 32 → (mode.Fair left.proof → match made with
+    -- What is hashed in the end is the commitment of the machine after the step.
+    have finish : ∀ {made : Option Commitment}, (mode.Fair left.proof →
+        ∃ supply, supplies supply ∧ ∃ after, state.next context.setting supply = some after ∧
+          match made with
           | none => ¬ mode.honest
-          | some whole => whole.bytes = expected.bytes) →
-        Gives mode (fun hash _ => hash.toBytes = expected.bytes)
+          | some whole => whole.bytes = after.commitment.bytes) →
+        Gives mode (Next context supplies state)
           (made.bind fun whole => some (whole.digest, left.proof)) := by
-      intro made expected length same
+      intro made same
       cases made with
-      | none => exact fun honest => same (fun no => absurd honest no) honest
+      | none =>
+        intro honest
+        obtain ⟨_, -, _, -, no⟩ := same fun no => absurd honest no
+        exact no honest
       | some whole =>
         intro fair
-        have same : whole.bytes = expected.bytes := same fair
-        exact (Commitment.toBytes_digest (same ▸ length)).trans same
+        obtain ⟨supply, among, after, rule, same⟩ := same fair
+        have same : whole.bytes = after.commitment.bytes := same
+        exact ⟨supply, among, after, rule,
+          (Commitment.toBytes_digest (same ▸ length_after after)).trans same⟩
     cases answer with
     | ok _ =>
-      refine finish (made := left.view.commitment) (length_after _) fun fair => ?_
+      refine finish (made := left.view.commitment) fun fair => ?_
+      obtain ⟨supply, among, result, last, ran, same⟩ := done fair
+      have rule := next_of opened.shows.thread here small ran
       cases result with
-      | ok _ => exact View.Shows.gives (done fair) within'
-      | error _ => exact (done fair).elim
+      | ok _ => exact ⟨supply, among, _, rule, View.Shows.gives same fun honest =>
+          within' honest _ _ among rule⟩
+      | error _ => exact same.elim
     | error halt =>
       cases halt with
       | finish =>
         refine finish (made := some (stopped "Machine finished:" left.view.globalState))
-          (length_after _) fun fair => ?_
+          fun fair => ?_
+        obtain ⟨supply, among, result, last, ran, same⟩ := done fair
+        have rule := next_of opened.shows.thread here small ran
         cases result with
-        | ok _ => exact (done fair).elim
+        | ok _ => exact same.elim
         | error _ =>
-          obtain ⟨rfl, shows⟩ := done fair
-          exact keccak_congr (append_congr rfl shows.globalState)
+          obtain ⟨rfl, shows⟩ := same
+          exact ⟨supply, among, _, rule, keccak_congr (append_congr rfl shows.globalState)⟩
       | failure =>
-        refine finish (made := left.view.afterFailure) (length_after _) fun fair => ?_
+        refine finish (made := left.view.afterFailure) fun fair => ?_
+        obtain ⟨supply, among, result, last, ran, same⟩ := done fair
+        have rule := next_of opened.shows.thread here small ran
         cases result with
-        | ok _ => exact (done fair).elim
+        | ok _ => exact same.elim
         | error _ =>
-          obtain ⟨rfl, shows⟩ := done fair
-          exact shows.afterFailure within'
+          obtain ⟨rfl, shows⟩ := same
+          exact ⟨supply, among, _, rule, shows.afterFailure fun honest =>
+            within' honest _ _ among rule⟩
 
 /-- A step of a running machine, from its view on. -/
 theorem gives_running {step : Nat} (early : step ≠ lastStep) (bounded : step + 1 < 2 ^ 256)
     (within : (Machine.running state).commitment.Within mode.strings)
-    (within' : mode.honest → after.commitment.Within mode.strings)
+    (within' : mode.honest → ∀ supply after, supplies supply →
+      state.next context.setting supply = some after → after.commitment.Within mode.strings)
     (moduleHere : state.modules[state.pc.module.toNat]? = some module)
     (codeHere : module.functions[state.pc.function.toNat]? = some code)
     (next : code[state.pc.instruction.toNat]? = some instruction) (sized : Sized state module code)
-    (rule : state.next context.setting supply = some after)
-    (carried : Carried mode context supply blobProof (advanced state) module instruction)
+    (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
+    (carried : CarriedBy mode context supplies extra (advanced state) instruction)
     {view : View} (opened : Opened mode view state) {proof : Proof}
-    (honest : mode.honest → proof.rest = shownStep state module instruction supply blobProof) :
-    Gives mode (fun hash _ => hash.toBytes = after.commitment.bytes)
+    (honest : mode.honest → proof.rest = shownStep state module extra) :
+    Gives mode (Next context supplies state)
       (Reading.running context step view proof) := by
   have here : state.instruction = some instruction := by
     unfold Running.instruction
@@ -410,8 +437,8 @@ theorem gives_running {step : Nat} (early : step ≠ lastStep) (bounded : step +
     sized.code fun mine => by rw [rest mine, opened.shows.pc]) (fun r proof'' got => ?_)
       fun _ => .bind .require fun _ => .execute
   obtain ⟨rfl, rest⟩ := got
-  refine Gives.require (by rw [opened.shows.pc]; exact (next_eq here rule).1) ?_
-  exact gives_execute within' here rule carried opened moduleHere shows path_eq rest
+  refine Gives.require (by rw [opened.shows.pc]; exact small) ?_
+  exact gives_execute within' here small carried opened moduleHere shows path_eq rest
 
 /-- The view of a running machine that a proof gives. -/
 theorem gives_view (within : (Machine.running state).commitment.Within mode.strings)

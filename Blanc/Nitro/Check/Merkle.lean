@@ -118,7 +118,7 @@ theorem fold_within : ∀ {path : List Hash32} {index : Nat} {shown root : Commi
 private theorem fold_inner (apart : NoCollision strings) {height : Nat}
     (tree : (merkleNode tag leaf height 0).Within strings)
     (lengths : ∀ index, (leaf index).bytes.length = 32)
-    (leaves : ∀ index, NoNode strings tag (leaf index)) :
+    (leaves : ∀ index < 2 ^ height, NoNode strings tag (leaf index)) :
     ∀ {path : List Hash32} {index : Nat} {shown root : Commitment},
       fold tag index shown path = some root → root.Within strings → shown.bytes.length = 32 →
       root.bytes = (merkleNode tag leaf height 0).bytes →
@@ -142,9 +142,11 @@ private theorem fold_inner (apart : NoCollision strings) {height : Nat}
     cases layer with
     | zero =>
       exfalso
+      rw [Nat.zero_add] at total
+      rw [total] at small
       split at here
-      · exact leaves _ _ _ length (length_word _) (by rwa [ite_eq_left ‹_›] at shownWithin) here.symm
-      · exact leaves _ _ _ (length_word _) length (by rwa [ite_eq_right ‹_›] at shownWithin) here.symm
+      · exact leaves _ small _ _ length (length_word _) (by rwa [ite_eq_left ‹_›] at shownWithin) here.symm
+      · exact leaves _ small _ _ (length_word _) length (by rwa [ite_eq_right ‹_›] at shownWithin) here.symm
     | succ layer =>
       have inTree : (merkleNode tag leaf (layer + 1) (index / 2)).Within strings := by
         have := merkleNode_within (count := path.length) (index := 0) (by rwa [total]) _ small
@@ -178,7 +180,7 @@ private theorem fold_inner (apart : NoCollision strings) {height : Nat}
 theorem fold_opens (apart : NoCollision strings) {height : Nat}
     (tree : (merkleNode tag leaf height 0).Within strings)
     (lengths : ∀ index, (leaf index).bytes.length = 32)
-    (leaves : ∀ index, NoNode strings tag (leaf index))
+    (leaves : ∀ index < 2 ^ height, NoNode strings tag (leaf index))
     {path : List Hash32} {index : Nat} {shown root : Commitment}
     (folded : fold tag index shown path = some root) (within : root.Within strings)
     (length : shown.bytes.length = 32) (noNode : NoNode strings tag shown)
@@ -210,6 +212,58 @@ theorem merkleNode_congr {other : Nat → Commitment} {position : Nat}
     rw [merkleNode_succ, merkleNode_succ, merkleNode_congr same height _ (by omega),
       merkleNode_congr same height _ (by omega)]
 
+/-- The neighbour of a node above a position is not above it. -/
+theorem neighbour {position layer index : Nat} (place : index = position / 2 ^ layer) :
+    position / 2 ^ layer ≠ index ^^^ 1 := by
+  rw [← place, xor_one]
+  split <;> omega
+
+/-- The hashes next to a path do not depend on the leaf that it starts from. -/
+theorem beside_congr {other : Nat → Commitment} {position : Nat}
+    (same : ∀ index, index ≠ position → other index = leaf index) :
+    ∀ {count layer index : Nat}, index = position / 2 ^ layer →
+      beside tag other count layer index = beside tag leaf count layer index
+  | 0, _, _, _ => rfl
+  | count + 1, layer, index, place => by
+    rw [beside, beside, merkleNode_congr same layer _ (neighbour place), beside_congr same
+      (by rw [place, Nat.pow_succ, Nat.div_div_eq_div_mul])]
+
+theorem merkleProof_congr {other : Nat → Commitment} {position height : Nat}
+    (same : ∀ index, index ≠ position → other index = leaf index) :
+    merkleProof tag other height position = merkleProof tag leaf height position := by
+  unfold merkleProof
+  refine congrArg (fun parts => number 1 height ++ join parts) (List.map_congr_left fun layer _ => ?_)
+  exact merkleNode_congr same layer _ (neighbour rfl)
+
+/-- One step up the path of a tree with another leaf. -/
+private theorem fold_update_step {other : Nat → Commitment} {position : Nat}
+    (same : ∀ index, index ≠ position → other index = leaf index)
+    (lengths : ∀ index, (leaf index).bytes.length = 32) {layer index : Nat} {shown : Commitment}
+    (place : index = position / 2 ^ layer)
+    (here : shown.bytes = (merkleNode tag other layer index).bytes) :
+    (if index % 2 = 0 then node tag shown (word (merkleNode tag leaf layer (index ^^^ 1)).digest)
+      else node tag (word (merkleNode tag leaf layer (index ^^^ 1)).digest) shown).bytes =
+      (merkleNode tag other (layer + 1) (index / 2)).bytes := by
+  have sibling : (word (merkleNode tag leaf layer (index ^^^ 1)).digest).bytes =
+      (merkleNode tag other layer (index ^^^ 1)).bytes := by
+    rw [merkleNode_congr same layer _ (neighbour place)]
+    exact Commitment.toBytes_digest (length_merkleNode lengths _ _)
+  rw [merkleNode_succ]
+  rw [xor_one] at sibling ⊢
+  split
+  · rename_i even
+    rw [ite_eq_left even] at sibling
+    rw [show 2 * (index / 2) = index by omega]
+    unfold node
+    rw [Commitment.bytes_keccak, Commitment.bytes_keccak, Commitment.bytes_append,
+      Commitment.bytes_append, Commitment.bytes_append, Commitment.bytes_append, here, sibling]
+  · rename_i odd
+    rw [ite_eq_right odd] at sibling
+    rw [show 2 * (index / 2) + 1 = index by omega, show 2 * (index / 2) = index - 1 by omega]
+    unfold node
+    rw [Commitment.bytes_keccak, Commitment.bytes_keccak, Commitment.bytes_append,
+      Commitment.bytes_append, Commitment.bytes_append, Commitment.bytes_append, here, sibling]
+
 /-- The path of a tree with another leaf leads to the root of the tree with that leaf. -/
 private theorem fold_update_inner {other : Nat → Commitment} {position : Nat}
     (same : ∀ index, index ≠ position → other index = leaf index)
@@ -226,30 +280,72 @@ private theorem fold_update_inner {other : Nat → Commitment} {position : Nat}
   | count + 1, layer, index, shown, small, place, here => by
     unfold beside fold
     rw [Nat.add_comm count, ← Nat.add_assoc]
-    refine fold_update_inner same lengths (by rw [Nat.pow_succ] at small; omega)
-      (by rw [place, Nat.pow_succ, Nat.div_div_eq_div_mul]) ?_
-    have beyond : index ^^^ 1 ≠ index := by
-      rw [xor_one]
-      split <;> omega
-    have sibling : (word (merkleNode tag leaf layer (index ^^^ 1)).digest).bytes =
-        (merkleNode tag other layer (index ^^^ 1)).bytes := by
-      rw [merkleNode_congr same layer _ (place ▸ beyond.symm)]
-      exact Commitment.toBytes_digest (length_merkleNode lengths _ _)
-    rw [merkleNode_succ]
-    rw [xor_one] at sibling ⊢
-    split
-    · rename_i even
-      rw [ite_eq_left even] at sibling
-      rw [show 2 * (index / 2) = index by omega]
-      unfold node
-      rw [Commitment.bytes_keccak, Commitment.bytes_keccak, Commitment.bytes_append,
-        Commitment.bytes_append, Commitment.bytes_append, Commitment.bytes_append, here, sibling]
-    · rename_i odd
-      rw [ite_eq_right odd] at sibling
-      rw [show 2 * (index / 2) + 1 = index by omega, show 2 * (index / 2) = index - 1 by omega]
-      unfold node
-      rw [Commitment.bytes_keccak, Commitment.bytes_keccak, Commitment.bytes_append,
-        Commitment.bytes_append, Commitment.bytes_append, Commitment.bytes_append, here, sibling]
+    exact fold_update_inner same lengths (by rw [Nat.pow_succ] at small; omega)
+      (by rw [place, Nat.pow_succ, Nat.div_div_eq_div_mul]) (fold_update_step same lengths place here)
+
+private theorem fold_update_within_inner {other : Nat → Commitment} {position : Nat}
+    (same : ∀ index, index ≠ position → other index = leaf index)
+    (lengths : ∀ index, (leaf index).bytes.length = 32) :
+    ∀ {count layer index : Nat} {shown root : Commitment}, index < 2 ^ count →
+      index = position / 2 ^ layer →
+      shown.bytes = (merkleNode tag other layer index).bytes →
+      (merkleNode tag leaf (layer + count) 0).Within strings →
+      (merkleNode tag other layer index).Within strings →
+      fold tag index shown (beside tag leaf count layer index) = some root → root.Within strings →
+      (merkleNode tag other (layer + count) 0).Within strings
+  | 0, layer, index, shown, root, small, _, _, _, below, _, _ => by
+    rw [Nat.pow_zero, Nat.lt_one_iff] at small
+    rwa [small] at below
+  | count + 1, layer, index, shown, root, small, place, here, tree, below, folded, held => by
+    unfold beside fold at folded
+    dsimp only at folded
+    have sibling : (merkleNode tag other layer (index ^^^ 1)).Within strings := by
+      rw [merkleNode_congr same layer _ (neighbour place)]
+      have := merkleNode_within tree (index ^^^ 1) (by
+        rw [Nat.pow_succ] at small ⊢
+        rw [xor_one]
+        split <;> omega)
+      rwa [Nat.mul_zero, Nat.zero_add] at this
+    have step := fold_update_step same lengths place here
+    rw [Nat.add_comm count, ← Nat.add_assoc] at tree ⊢
+    refine fold_update_within_inner same lengths (by rw [Nat.pow_succ] at small; omega)
+      (by rw [place, Nat.pow_succ, Nat.div_div_eq_div_mul]) step tree ?_ folded held
+    have self := fold_within folded held
+    have known : strings ((tag : Commitment) ++ merkleNode tag other layer (2 * (index / 2)) ++
+        merkleNode tag other layer (2 * (index / 2) + 1)).bytes := by
+      have children : (merkleNode tag other layer (2 * (index / 2))).bytes =
+          (if index % 2 = 0 then shown
+            else word (merkleNode tag leaf layer (index ^^^ 1)).digest).bytes ∧
+          (merkleNode tag other layer (2 * (index / 2) + 1)).bytes =
+          (if index % 2 = 0 then word (merkleNode tag leaf layer (index ^^^ 1)).digest
+            else shown).bytes := by
+        have there : (word (merkleNode tag leaf layer (index ^^^ 1)).digest).bytes =
+            (merkleNode tag other layer (index ^^^ 1)).bytes := by
+          rw [merkleNode_congr same layer _ (neighbour place)]
+          exact Commitment.toBytes_digest (length_merkleNode lengths _ _)
+        rw [xor_one] at there ⊢
+        split
+        · rename_i even
+          rw [ite_eq_left even] at there
+          rw [show 2 * (index / 2) = index by omega]
+          exact ⟨here.symm, there.symm⟩
+        · rename_i odd
+          rw [ite_eq_right odd] at there
+          rw [show 2 * (index / 2) + 1 = index by omega, show 2 * (index / 2) = index - 1 by omega]
+          exact ⟨there.symm, here.symm⟩
+      rw [Commitment.bytes_append, Commitment.bytes_append, children.1, children.2]
+      split at self
+      · rw [ite_eq_left ‹_›, ite_eq_left ‹_›]
+        exact self.self
+      · rw [ite_eq_right ‹_›, ite_eq_right ‹_›]
+        exact self.self
+    refine Commitment.Within.keccak (.append (.append (.raw _) ?_) ?_) known
+    · rcases Nat.mod_two_eq_zero_or_one index with even | odd
+      · rwa [show 2 * (index / 2) = index by omega]
+      · rwa [xor_one, ite_eq_right (by omega), show index - 1 = 2 * (index / 2) by omega] at sibling
+    · rcases Nat.mod_two_eq_zero_or_one index with even | odd
+      · rwa [xor_one, ite_eq_left even, show index + 1 = 2 * (index / 2) + 1 by omega] at sibling
+      · rwa [show 2 * (index / 2) + 1 = index by omega]
 
 /-- The path of a leaf in a tree leads to the root of the tree in which only this leaf is
 changed. -/
@@ -261,6 +357,19 @@ theorem fold_update {other : Nat → Commitment} {index height : Nat} {shown : C
       root.bytes = (merkleNode tag other height 0).bytes := by
   have := fold_update_inner (tag := tag) same lengths (layer := 0) small
     (by rw [Nat.pow_zero, Nat.div_one]) here
+  rwa [Nat.zero_add] at this
+
+/-- The strings of the changed tree are those of the tree and those that were hashed for the new
+root. -/
+theorem fold_update_within {other : Nat → Commitment} {index height : Nat} {root : Commitment}
+    (small : index < 2 ^ height) (lengths : ∀ index, (leaf index).bytes.length = 32)
+    (same : ∀ position, position ≠ index → other position = leaf position)
+    (tree : (merkleNode tag leaf height 0).Within strings)
+    (folded : fold tag index (other index) (beside tag leaf height 0 index) = some root)
+    (held : root.Within strings) : (merkleNode tag other height 0).Within strings := by
+  have := fold_update_within_inner (tag := tag) same lengths (layer := 0) small
+    (by rw [Nat.pow_zero, Nat.div_one]) rfl (by rwa [Nat.zero_add]) (fold_within folded held) folded
+    held
   rwa [Nat.zero_add] at this
 
 /-! ## Trees over a list -/

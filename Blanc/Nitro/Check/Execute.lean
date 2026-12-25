@@ -16,7 +16,7 @@ open Jaune
 
 /-- What does not depend on the proof. -/
 structure Context where
-  /-- The number of batches and the records of the Bridge. The program in it is not used. -/
+  /-- The number of batches and the accumulators of the Bridge. The program in it is not used. -/
   setting : Setting
   /-- The root of the modules that the program starts with. -/
   start : Hash32
@@ -320,7 +320,7 @@ def Reading.preimage (kind offset : Nat) (hash : Bytes) : Reading Bytes := do
 def Reading.message (setting : Setting) (inbox : Inbox) (index offset : Nat) : Reading Bytes := do
   let bytes ← remaining
   require (inbox.headerSize ≤ bytes.length)
-  compare (setting.messageRecord index bytes inbox) (setting.record inbox index).toBytes
+  compare (setting.messageAccumulator index bytes inbox) (setting.accumulator inbox index).toBytes
   return bytes.extract offset (offset + 32)
 
 /-! ## The list of modules -/
@@ -632,7 +632,7 @@ def Operation.run (context : Context) (argument : Hash32) : Operation → Run Un
     let offset ← popInteger .w32
     let address ← popInteger .w32
     let index ← popInteger .w64
-    if argument.toNat = 0 ∧ context.setting.maxInboxMessages.toNat ≤ index.toNat then trap
+    if argument.toNat = 0 ∧ context.setting.maxInboxMessagesRead.toNat ≤ index.toNat then trap
     let (content, path) ← readLeaf address.toNat
     read do .require ((← .number 1) = 0)
     let inbox : Inbox ← match argument.toNat with

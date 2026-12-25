@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-464 shared modules, 457 with a module summary.
+465 shared modules, 458 with a module summary.
 
 ## `Blanc/`
 
@@ -102,6 +102,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`CallEntryWarmAxioms.lean`](../Blanc/Chain/CallEntryWarmAxioms.lean) | Exact axiom checks of a frame's own account and sender warm where it starts (contract-neutral) | [E4](COMMON_API.md#e4-identify-a-caller-the-recipient-and-the-code-run) |
 | [`CallFreeKeeps.lean`](../Blanc/Chain/CallFreeKeeps.lean) | **A callee that makes no call keeps every other account.** Contract-neutral. | [I1](COMMON_API.md#i1-carry-a-predicate-over-consecutive-instructions) |
 | [`CallGrant.lean`](../Blanc/Chain/CallGrant.lean) | **What a call-family instruction hands its child.** Contract-neutral, on forks without state gas. | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
+| [`CallOutcome.lean`](../Blanc/Chain/CallOutcome.lean) | **A call, its result and what is done in it.** Contract-neutral words for a theorem about one call: what the call returns and with how much gas, everything that is done in it, and how the input of a function is encoded. | [E7](COMMON_API.md#e7-identify-retained-and-in-progress-calls) |
 | [`CallsWithin.lean`](../Blanc/Chain/CallsWithin.lean) | **One list's calls among another's (contract-neutral).** `CallsWithin xs ys`: every call listed in everything that happened in `xs` (`everywhere`) is listed in everything that happened in `ys`, with the same call and world after, though perhaps with another list of what its code … | [E7](COMMON_API.md#e7-identify-retained-and-in-progress-calls) |
 | [`CallsWithinAxioms.lean`](../Blanc/Chain/CallsWithinAxioms.lean) | Exact axiom checks of one list's calls among another's (contract-neutral) | [E7](COMMON_API.md#e7-identify-retained-and-in-progress-calls) |
 | [`CodeHistoryBody.lean`](../Blanc/Chain/CodeHistoryBody.lean) | The operation prefix after native settlement, balance credits, and account sweeps. | [I7](COMMON_API.md#i7-trace-code-changes-over-a-history) |

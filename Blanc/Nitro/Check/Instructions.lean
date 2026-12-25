@@ -1,4 +1,5 @@
 import Blanc.Nitro.Check.Leaves
+import Blanc.Nitro.Wavm.WellFormed
 
 /-!
 # Instructions that need little of the proof
@@ -15,8 +16,12 @@ open Jaune
 structure Standing (mode : Mode) (state : Running) : Prop where
   /-- The thread that runs exists. -/
   thread : state.recovery.isSome → state.cothreads ≠ []
-  /-- A call has fewer local variables than 32 bits can count. -/
-  locals : ∀ frame ∈ state.active.frames, frame.locals.length < 2 ^ 32
+  /-- The modules are well formed. -/
+  modules : ∀ module ∈ state.modules, module.WellFormed
+  /-- An honest party can write the height of each tree in one byte. -/
+  sizes : mode.honest → state.modules.length ≤ 2 ^ 32 ∧
+    ∀ module ∈ state.modules, module.IndicesFit
+  locals : mode.honest → ∀ frame ∈ state.active.frames, frame.locals.length < 2 ^ 32
   /-- The strings that the stacks are hashed from are those of the machine. -/
   threads : state.stackHashes.Within mode.own
   /-- And those of everything else. -/
@@ -30,6 +35,35 @@ def Carried (mode : Mode) (context : Context) (supply : Supply) (blobProof : Byt
     Follows mode (Popped mode state (instruction.shown state module supply blobProof).bytes 0)
       (known.run context instruction.argument.digest)
       (instruction.execute context.setting supply) Done
+
+/-- What is needed of an instruction if the supply depends on the proof: whatever the programs
+accept is what the rule gives for one of these supplies. `extra` is what an honest proof shows. -/
+def CarriedBy (mode : Mode) (context : Context) (supplies : Supply → Prop) (extra : Bytes)
+    (state : Running) (instruction : Instruction) : Prop :=
+  ∃ known, operation instruction.opcode = some known ∧
+    ∀ shown, Popped mode state extra 0 shown state →
+      match (known.run context instruction.argument.digest).run.run shown with
+      | none => ¬ mode.honest
+      | some (answer, shown') => mode.Fair shown'.proof → ∃ supply, supplies supply ∧
+          ∃ result after, (instruction.execute context.setting supply).run.run state =
+            some (result, after) ∧ Matches Done answer shown' result after
+
+/-- With one supply, for which the rule is defined. -/
+theorem Carried.by {mode : Mode} {context : Context} {supply : Supply} {blobProof : Bytes}
+    {state after : Running} {module : Module} {instruction : Instruction} {result : Except Halt Unit}
+    (h : Carried mode context supply blobProof state module instruction)
+    (ran : (instruction.execute context.setting supply).run.run state = some (result, after)) :
+    CarriedBy mode context (· = supply) (instruction.shown state module supply blobProof).bytes
+      state instruction := by
+  obtain ⟨known, opcode, follows⟩ := h
+  refine ⟨known, opcode, fun shown start => ?_⟩
+  have := follows shown state start result after ran
+  split
+  · rename_i none
+    rwa [none] at this
+  · rename_i answer shown' some
+    rw [some] at this
+    exact fun fair => ⟨supply, rfl, result, after, ran, this fair⟩
 
 theorem number_digest {value : Nat} (small : value < 2 ^ 256) :
     (number 32 value).digest.toNat = value := by
@@ -78,7 +112,7 @@ theorem follows_local {α β : Type} {innermost : Frame} {outer : List Frame} {f
   subst same
   refine follows_read _ (fun proof honest => ?_) rest grows
   refine yields_variable (standing.variables eq) shows.locals here
-    (standing.locals _ (by rw [eq]; exact List.mem_cons_self)) fun mine => ?_
+    (fun mine => standing.locals mine _ (by rw [eq]; exact List.mem_cons_self)) fun mine => ?_
   rw [honest mine, List.append_nil, written, eq]
   rfl
 

@@ -55,7 +55,7 @@ theorem opened_empty {strings : Bytes → Prop} (apart : NoCollision strings)
     exact ⟨eq, eq ▸ this⟩
   obtain ⟨-, here, eq⟩ := fold_opens apart tree (length_leafAt fun item h => by
       obtain ⟨content, rfl, -⟩ := kinds item h
-      exact Commitment.length_keccak _) (fun index => by
+      exact Commitment.length_keccak _) (fun index _ => by
     cases h : items[index]? with
     | none =>
       rw [leafAt_ge (List.getElem?_eq_none_iff.mp h)]
@@ -159,11 +159,11 @@ theorem yields_last {root : Hash32} (within : (modulesRoot modules).Within mode.
       obtain ⟨⟨last, proof2⟩, -, ran⟩ := Option.bind_eq_some_iff.mp ran
       obtain ⟨⟨path, proof3⟩, opened, ran⟩ := Option.bind_eq_some_iff.mp ran
       obtain ⟨top, folded, equal, among⟩ := openLeaf_eq opened
-      have conclude : proof3.opened ⊆ proof'.opened → last < modules.length ∧
+      have conclude : proof3.Kept proof' → last < modules.length ∧
           path = modulePath modules last := fun grown => by
         obtain ⟨item, found, -, -, -, eq⟩ := opened_item (mode.apart mine) mode.clear
           (module_kinds modules) within folded
-          (fair.within mine fun _ h => grown (among h)) (equal.trans same)
+          (fair.within mine fun _ h => grown.opened (among h)) (equal.trans same)
           (by rw [length_module, length_merkleTag]; decide)
         have small := (List.getElem?_eq_some_iff.mp found).1
         rw [List.length_map] at small eq
@@ -177,7 +177,7 @@ theorem yields_last {root : Hash32} (within : (modulesRoot modules).Within mode.
         split at required
         · rename_i full
           cases required
-          obtain ⟨small, rfl⟩ := conclude (List.Subset.refl _)
+          obtain ⟨small, rfl⟩ := conclude (.refl _)
           rw [modulePath, length_beside] at full
           have := Nat.le_pow_clog (b := 2) (by decide) modules.length
           obtain rfl : last = modules.length - 1 := by omega
@@ -210,6 +210,16 @@ theorem View.Shows.withModules {view : View} (h : view.Shows state) {root : Hash
 theorem Standing.modules_within (h : Standing mode state) :
     (modulesRoot state.modules).Within mode.strings := h.rest.right.mono mode.own_le
 
+/-- The size of a memory fits in the 8 bytes that it is hashed in. -/
+theorem Standing.memory_lt (h : Standing mode state) :
+    ∀ module ∈ state.modules, module.memory.content.length < 2 ^ 64 := by
+  intro module here
+  obtain ⟨⟨pages, whole⟩, few, small⟩ := (h.modules module here).memory
+  unfold Memory.pages at few
+  rw [whole] at few ⊢
+  unfold pageSize at few ⊢
+  omega
+
 /-- There is a module, since one is running. -/
 theorem Popped.some_module {extra : Bytes} {count : Nat} {shown : Shown} {now : Running}
     (h : Popped mode state extra count shown now) : state.modules ≠ [] := by
@@ -218,18 +228,17 @@ theorem Popped.some_module {extra : Bytes} {count : Nat} {shown : Shown} {now : 
   rw [h.state, popped, modules_withActive, none] at here
   cases here
 
-theorem Carried.unlink_module (standing : Standing mode state)
-    (few : mode.honest → state.modules.length ≤ 2 ^ 32)
-    (sizes : mode.honest → ∀ module ∈ state.modules, module.memory.content.length < 2 ^ 64) :
+theorem Carried.unlink_module (standing : Standing mode state) :
     Carried mode context supply blobProof state module .unlink_module := by
   refine ⟨.unlink_module, rfl, .assume (fun _ _ h => h.some_module) fun some =>
-    follows_start standing fun shown shows => .get (fun _ _ h => h.2.1) ?_⟩
+    follows_start standing fun shown shows => .get (fun _ _ h => h.2.1)
+      (.getRule (fun _ _ h => h.2.2) ?_)⟩
   refine Follows.weaken (before := fun shown' state' => Popped mode state
     (shownLastModule state.modules).bytes 0 shown' state' ∧ shown'.view = shown.view) ?_
     (fun _ _ h => ⟨h.1, congrArg Shown.view h.2.1⟩) fun _ _ _ _ h => h
   refine follows_read (fact := (· = shown.view)) (left := []) (moduleEnd state.modules)
-    (fun proof honest => yields_last standing.modules_within shows.modules some few sizes
-      fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
+    (fun proof honest => yields_last standing.modules_within shows.modules some
+      (fun mine => (standing.sizes mine).1) (fun _ => standing.memory_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
   obtain ⟨front, last, eq⟩ := (List.eq_nil_or_concat state.modules).resolve_left some
   rw [List.concat_eq_append] at eq
   have lengths : ∀ item ∈ front.map Module.commitment ++ [last.commitment],
@@ -250,10 +259,12 @@ theorem Carried.unlink_module (standing : Standing mode state)
   have done : ∀ {root : Hash32}, root.toBytes = (modulesRoot front).bytes →
       Follows mode (fun shown' state' => Popped mode state [] 0 shown' state' ∧
         shown'.view = shown.view) (modifyView fun view => { view with modules := root })
-        (modify fun state => { state with modules := state.modules.dropLast }) Done := fun same =>
-    .modify fun shown' state' h => h.1.stands.view.withModules (by
-      rw [h.1.state, popped, modules_withActive, eq, List.dropLast_concat]
-      exact same)
+        (MonadStateOf.set { state with modules := state.modules.dropLast }) Done := fun same =>
+    .set fun shown' state' h => by
+      rw [h.2]
+      refine shows.withModules ?_
+      rw [eq, List.dropLast_concat]
+      exact same
   dsimp only
   rw [path_eq, count_eq]
   refine .iteRun (fun power => ?_) fun power => ?_
@@ -272,10 +283,7 @@ theorem Carried.unlink_module (standing : Standing mode state)
 /-! ## Adding a module -/
 
 /-- What both do to add a module, once its commitment has been read from memory. -/
-theorem follows_link (standing : Standing mode state)
-    (few : mode.honest → state.modules.length ≤ 2 ^ 32)
-    (sizes : mode.honest → ∀ module ∈ state.modules, module.memory.content.length < 2 ^ 64)
-    {linked : Module} {added : Hash32} (same : added.toBytes = linked.commitment.bytes)
+theorem follows_link (standing : Standing mode state) {linked : Module} {added : Hash32} (same : added.toBytes = linked.commitment.bytes)
     {count : Nat} :
     Follows mode (Popped mode state (shownLastModule state.modules).bytes count)
       (do
@@ -308,8 +316,8 @@ theorem follows_link (standing : Standing mode state)
     (shownLastModule state.modules).bytes count shown' state') ∧ shown'.view = shown.view) ?_
     (fun _ _ h => ⟨h.1, congrArg Shown.view h.2.1⟩) fun _ _ _ _ h => h
   refine follows_read (fact := (· = shown.view)) (left := []) (moduleEnd state.modules)
-    (fun proof honest => yields_last standing.modules_within shows some few sizes
-      fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
+    (fun proof honest => yields_last standing.modules_within shows some
+      (fun mine => (standing.sizes mine).1) (fun _ => standing.memory_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
   have lengths : ∀ item ∈ state.modules.map Module.commitment, item.bytes.length = 32 :=
     length_map_commitment fun _ => Commitment.length_keccak _
   have list_eq : modulesRoot (state.modules ++ [linked]) = merkleRoot "Module merkle tree:"

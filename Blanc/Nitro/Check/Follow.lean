@@ -27,10 +27,38 @@ structure Mode where
   own_le : ∀ string, own string → strings string
   /-- No two of these have the same hash, whoever made the proof. -/
   own_apart : NoCollision own
+  /-- What is known of a string that a SHA-256 hash was compared for. -/
+  sha256 : Bytes → Prop
+  /-- What is known of an input that the point evaluation precompile accepted. -/
+  points : Bytes → Prop
 
-/-- The strings compared so far are among the known ones. This is not asked of an honest proof. -/
-def Mode.Fair (mode : Mode) (proof : Proof) : Prop :=
-  ¬ mode.honest → ∀ string ∈ proof.opened, mode.strings string
+/-- What the premises say of the strings that a proof has compared so far. -/
+structure Mode.Knows (mode : Mode) (proof : Proof) : Prop where
+  opened : ∀ string ∈ proof.opened, mode.strings string
+  sha256 : ∀ string ∈ proof.sha256, mode.sha256 string
+  points : ∀ input ∈ proof.points, mode.points input
+
+/-- The strings compared so far are known. This is not asked of an honest proof. -/
+def Mode.Fair (mode : Mode) (proof : Proof) : Prop := ¬ mode.honest → mode.Knows proof
+
+/-- Everything that was compared before is still noted. -/
+structure Proof.Kept (before after : Proof) : Prop where
+  opened : before.opened ⊆ after.opened
+  sha256 : before.sha256 ⊆ after.sha256
+  points : before.points ⊆ after.points
+
+theorem Proof.Kept.refl (proof : Proof) : proof.Kept proof :=
+  ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
+
+theorem Proof.Kept.trans {first second third : Proof} (h : first.Kept second)
+    (h' : second.Kept third) : first.Kept third :=
+  ⟨h.opened.trans h'.opened, h.sha256.trans h'.sha256, h.points.trans h'.points⟩
+
+/-- If everything is known in the end, it was known before. -/
+theorem Mode.Fair.before {mode : Mode} {before after : Proof} (fair : mode.Fair after)
+    (kept : before.Kept after) : mode.Fair before := fun no =>
+  ⟨fun _ h => (fair no).opened _ (kept.opened h), fun _ h => (fair no).sha256 _ (kept.sha256 h),
+    fun _ h => (fair no).points _ (kept.points h)⟩
 
 /-- The two results are of the same kind. If they are values, `good` holds of them and of what is
 left, and otherwise the view still shows the machine. -/
@@ -53,12 +81,12 @@ def Follows {α β : Type} (mode : Mode) (before : Shown → Running → Prop) (
 
 /-- A read of the proof keeps the strings that were compared before. -/
 def Reading.Grows {α : Type} (part : Reading α) : Prop :=
-  ∀ proof value proof', part proof = some (value, proof') → proof.opened ⊆ proof'.opened
+  ∀ proof value proof', part proof = some (value, proof') → proof.Kept proof'
 
 /-- A part of an instruction keeps the strings that were compared before. -/
 def Run.Grows {α : Type} (part : Run α) : Prop :=
   ∀ shown answer shown', part.run.run shown = some (answer, shown') →
-    shown.proof.opened ⊆ shown'.proof.opened
+    shown.proof.Kept shown'.proof
 
 namespace Reading.Grows
 
@@ -66,7 +94,7 @@ variable {α β : Type}
 
 theorem pure {value : α} : Grows (pure value) := by
   rintro proof _ _ ⟨⟩
-  exact List.Subset.refl _
+  exact .refl _
 
 theorem bind {part : Reading α} {next : α → Reading β} (first : Grows part)
     (rest : ∀ value, Grows (next value)) : Grows (part >>= next) := by
@@ -91,13 +119,13 @@ theorem take {size : Nat} : Grows (take size) := by
   intro proof value proof' ran
   unfold Reading.take at ran
   split at ran <;> cases ran
-  exact List.Subset.refl _
+  exact ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
 
 theorem remaining : Grows remaining := by
   rintro proof _ _ ⟨⟩
-  exact List.Subset.refl _
+  exact ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
 
-theorem modify {change : Proof → Proof} (keeps : ∀ proof, proof.opened ⊆ (change proof).opened) :
+theorem modify {change : Proof → Proof} (keeps : ∀ proof : Proof, proof.Kept (change proof)) :
     Grows (modify change) := by
   rintro proof _ _ ⟨⟩
   exact keeps proof
@@ -112,11 +140,13 @@ theorem many {item : Reading α} (one : Grows item) : ∀ count, Grows (many ite
 
 theorem note {shown : Commitment} : Grows (note shown) := by
   rintro proof _ _ ⟨⟩
-  exact List.subset_append_left _ _
+  exact ⟨List.subset_append_left _ _, List.Subset.refl _, List.Subset.refl _⟩
 
-theorem folded {layers : Nat} : Grows (folded layers) := modify fun _ => List.Subset.refl _
+theorem folded {layers : Nat} : Grows (folded layers) :=
+  modify fun _ => ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
 
-theorem counted {values : Nat} : Grows (counted values) := modify fun _ => List.Subset.refl _
+theorem counted {values : Nat} : Grows (counted values) :=
+  modify fun _ => ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
 
 theorem compare {shown : Commitment} {expected : Bytes} : Grows (compare shown expected) :=
   require.bind fun _ => note
@@ -140,11 +170,11 @@ variable {α β : Type}
 
 theorem pure {value : α} : Grows (pure value) := by
   rintro proof _ _ ⟨⟩
-  exact List.Subset.refl _
+  exact .refl _
 
 theorem throw {halt : Halt} : Grows (throw halt : Run α) := by
   rintro proof _ _ ⟨⟩
-  exact List.Subset.refl _
+  exact .refl _
 
 theorem trap : Grows (trap : Run α) := throw
 
@@ -152,12 +182,12 @@ theorem refuse : Grows (refuse : Run α) := by rintro _ _ _ ⟨⟩
 
 theorem get : Grows (get : Run Shown) := by
   rintro proof _ _ ⟨⟩
-  exact List.Subset.refl _
+  exact .refl _
 
 theorem set {shown : Shown} {part : Unit → Run α} (rest : Grows (part ())) :
-    ∀ before : Shown, before.proof.opened ⊆ shown.proof.opened →
+    ∀ before : Shown, before.proof.Kept shown.proof →
       ∀ answer after, ((MonadStateOf.set shown : Run Unit) >>= part).run.run before =
-        some (answer, after) → before.proof.opened ⊆ after.proof.opened :=
+        some (answer, after) → before.proof.Kept after.proof :=
   fun _ le _ _ ran => le.trans (rest _ _ _ ran)
 
 theorem bind {part : Run α} {next : α → Run β} (first : Grows part)
@@ -197,7 +227,7 @@ theorem read {part : Reading α} (keeps : Reading.Grows part) : Grows (read part
 
 theorem modifyView {change : View → View} : Grows (modifyView change) := by
   rintro proof _ _ ⟨⟩
-  exact List.Subset.refl _
+  exact .refl _
 
 theorem push {value : RawValue} : Grows (push value) := modifyView
 
@@ -278,7 +308,7 @@ theorem bind {run : Run α} {rule : Execution β} {next : α → Run γ} {next' 
       | some r =>
         obtain ⟨answer, shown''⟩ := r
         intro fair
-        have := start fun no string h => fair no string (grown _ _ h' h)
+        have := start (fair.before (grown _ _ h'))
         cases middle with
         | ok b =>
           have := rest a b shown' between this result after two
@@ -390,7 +420,7 @@ theorem read {before' : Shown → Running → Prop} {part : Reading γ} {next : 
     | some r =>
       obtain ⟨answer, shown'⟩ := r
       intro fair
-      obtain ⟨rfl, start'⟩ := here fun no string h => fair no string (grown _ _ h' h)
+      obtain ⟨rfl, start'⟩ := here (fair.before (grown _ _ h'))
       have := rest _ _ start' _ _ ran
       rw [h'] at this
       exact this fair
@@ -522,15 +552,8 @@ structure Popped (mode : Mode) (origin : Running) (extra : Bytes) (count : Nat) 
 def Done {α β : Type} (_ : α) (_ : β) (shown : Shown) (state : Running) : Prop :=
   shown.view.Shows state
 
-theorem thread_run {state : Running} (h : state.recovery.isSome → state.cothreads ≠ []) :
-    Execution.thread.run.run state = some (.ok state.active, state) := by
-  obtain ⟨globalState, modules, pc, internal, main, cothreads, recovery⟩ := state
-  cases recovery with
-  | none => rfl
-  | some place =>
-    cases cothreads with
-    | nil => exact absurd rfl (h rfl)
-    | cons _ _ => rfl
+theorem thread_run (state : Running) :
+    Execution.thread.run.run state = some (.ok state.active, state) := rfl
 
 theorem setThread_run (state : Running) (thread : Thread) :
     (Execution.setThread thread).run.run state = some (.ok (), withActive state thread) := by
@@ -573,7 +596,7 @@ theorem follows_pop (few : count < 3) :
       | top :: below => do
         Execution.setThread { state.active with values := below }
         return top : Execution Value).run.run state = some (result, after) :=
-    (run_bind (thread_run thread)).symm.trans ran
+    (run_bind (thread_run state)).symm.trans ran
   obtain ⟨top, below, whole, shows, rest⟩ := h.stands.view.values
   have run : pop.run.run shown = match shown.view.values.shown with
       | [] => none
@@ -658,7 +681,7 @@ theorem follows_push {before : Shown → Running → Prop} (start : ∀ shown st
   intro shown state h result after ran
   have h := start _ _ h
   have ran : (Execution.setThread { state.active with values := b :: state.active.values }).run.run
-      state = some (result, after) := (run_bind (thread_run h.view.thread)).symm.trans ran
+      state = some (result, after) := (run_bind (thread_run state)).symm.trans ran
   rw [setThread_run] at ran
   cases ran
   intro _
@@ -712,7 +735,7 @@ theorem follows_thread {α β : Type} {next : Thread → Execution β} {run : Ru
       (next { origin.active with values := origin.active.values.drop count }) good) :
     Follows mode (Popped mode origin extra count) run (Execution.thread >>= next) good := by
   intro shown state h result after ran
-  rw [run_bind (thread_run h.stands.view.thread)] at ran
+  rw [run_bind (thread_run state)] at ran
   have active : state.active = { origin.active with values := origin.active.values.drop count } := by
     rw [h.state]
     exact active_withActive
