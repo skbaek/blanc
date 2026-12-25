@@ -1,3 +1,4 @@
+import Blanc.Nitro.Check.Control
 import Blanc.Nitro.Check.Modules
 
 /-!
@@ -171,7 +172,8 @@ theorem yields_table {tables : List Table} {number : Index} {type : FunctionType
       obtain ⟨equal', among'⟩ := compare_eq compared'
       have named := compare_eq compared
       have grown := (((Reading.Grows.orRefuse _ _ _ folded).trans
-        (Reading.Grows.folded (layers := path.length) _ _ _ rfl)).trans (Reading.Grows.compare _ _ _ compared')).opened
+        (Reading.Grows.folded (layers := path.length) _ _ _ rfl)).trans
+          (Reading.Grows.compare _ _ _ compared')).opened
       obtain ⟨folded, -⟩ := orRefuse_eq folded
       have whole := (append_split (apart.open (fair.within mine fun _ h => grown (named.2 h)) known
         (named.1.trans asked)) (by
@@ -401,10 +403,7 @@ theorem follows_entry {α β : Type} {count : Nat} {number index : Index} {type 
             exact .fail fun _ _ h => h.stands.view
           | funcRef function =>
             have small : (raw (.funcRef function)).content.toNat = function.toNat := raw_content _
-            have near_eq : near (raw (.funcRef function)).content = pure function := by
-              unfold near Check.require
-              rw [small, ite_eq_left function.isLt, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-              rfl
+            have near_eq := near_index small
             have five : require ((raw (.funcRef function)).type = 5) = pure () := ite_eq_left rfl
             have full : (raw (.funcRef function)).type ≠ 4 := (by decide : (5 : UInt8) ≠ 4)
             rw [ite_eq_right (not_or.mpr ⟨not_not_intro (types.mpr right), full⟩), near_eq, five]
@@ -417,5 +416,45 @@ theorem follows_entry {α β : Type} {count : Nat} {number index : Index} {type 
         exact grows _
   · run_grows
     exact grows _
+
+/-- The instruction is one of the module that runs, so its argument is among the strings of the
+machine, and its type is well formed. -/
+theorem Carried.call_indirect (standing : Standing mode state)
+    (here : state.modules[state.pc.module.toNat]? = some module) {number : Index}
+    {type : FunctionType} {code : Function} (inModule : code ∈ module.functions)
+    (inCode : .call_indirect number type ∈ code) :
+    Carried mode context supply blobProof state module (.call_indirect number type) := by
+  refine ⟨.call_indirect, rfl, ?_⟩
+  have asked : (Instruction.call_indirect number type).argument.digest.toBytes =
+    (Instruction.call_indirect number type).argument.bytes :=
+      Commitment.toBytes_digest (Commitment.length_keccak _)
+  generalize (Instruction.call_indirect number type).argument.digest = argument at asked ⊢
+  unfold Operation.run indirect
+  dsimp only
+  rw [bind_assoc]
+  refine (follows_popInteger (by decide) .w32).bind (fun index index' => ?_) fun _ => by run_grows
+  refine .assume (fact := index = index' ∧ state.active.values[0]? = some (.i32 index'))
+    (fun _ _ h => ⟨h.1, h.2.1⟩) fun ⟨same, top⟩ => ?_
+  subst same
+  refine Follows.weaken (before := Popped mode state _ 1) ?_ (fun _ _ h => h.2.2) fun _ _ _ _ h => h
+  rw [bind_assoc]
+  refine follows_module_known here (fun _ _ h => h) ?_
+  refine follows_module (fun _ _ h => h) fun module' here' => ?_
+  cases here.symm.trans here'
+  have formed := standing.modules _ (List.mem_of_getElem? here)
+  have shown : (Instruction.shown state module supply blobProof (.call_indirect number type)).bytes =
+      (shownEntry module number.toNat index.toNat type).bytes := by
+    unfold Instruction.shown
+    dsimp only
+    rw [integerAt_eq top]
+  rw [shown]
+  exact follows_entry (standing.running here) formed
+    (fun mine => ((standing.sizes mine).2 _ (List.mem_of_getElem? here)).tableCount)
+    (argument_within (standing.running here) inModule inCode)
+    (formed.types _ inModule _ _ inCode)
+    (moduleView_shows (standing.memory_lt here)).tables asked
+    (fun function => follows_pc (fun _ _ h => h.pushed) (fun shown now pc pc' _ _ _ => by
+      rw [pc, pc']
+      exact follows_callForCaller here fun _ _ h => h.pushed) here) fun _ => by run_grows
 
 end Blanc.Nitro.Check
