@@ -202,7 +202,7 @@ theorem opened_item {strings : Bytes → Prop} (apart : NoCollision strings)
         (by rwa [Nat.zero_add]) index small
       rwa [Nat.mul_zero, Nat.zero_add] at this
   have contentWithin := fold_within folded within
-  obtain ⟨small, here, eq⟩ := fold_opens apart tree (length_leafAt lengths) (fun index => by
+  obtain ⟨small, here, eq⟩ := fold_opens apart tree (length_leafAt lengths) (fun index _ => by
     cases h : items[index]? with
     | none =>
       have : leafAt items index = zeroHash := by

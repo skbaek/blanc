@@ -118,7 +118,7 @@ theorem fold_within : ∀ {path : List Hash32} {index : Nat} {shown root : Commi
 private theorem fold_inner (apart : NoCollision strings) {height : Nat}
     (tree : (merkleNode tag leaf height 0).Within strings)
     (lengths : ∀ index, (leaf index).bytes.length = 32)
-    (leaves : ∀ index, NoNode strings tag (leaf index)) :
+    (leaves : ∀ index < 2 ^ height, NoNode strings tag (leaf index)) :
     ∀ {path : List Hash32} {index : Nat} {shown root : Commitment},
       fold tag index shown path = some root → root.Within strings → shown.bytes.length = 32 →
       root.bytes = (merkleNode tag leaf height 0).bytes →
@@ -142,9 +142,11 @@ private theorem fold_inner (apart : NoCollision strings) {height : Nat}
     cases layer with
     | zero =>
       exfalso
+      rw [Nat.zero_add] at total
+      rw [total] at small
       split at here
-      · exact leaves _ _ _ length (length_word _) (by rwa [ite_eq_left ‹_›] at shownWithin) here.symm
-      · exact leaves _ _ _ (length_word _) length (by rwa [ite_eq_right ‹_›] at shownWithin) here.symm
+      · exact leaves _ small _ _ length (length_word _) (by rwa [ite_eq_left ‹_›] at shownWithin) here.symm
+      · exact leaves _ small _ _ (length_word _) length (by rwa [ite_eq_right ‹_›] at shownWithin) here.symm
     | succ layer =>
       have inTree : (merkleNode tag leaf (layer + 1) (index / 2)).Within strings := by
         have := merkleNode_within (count := path.length) (index := 0) (by rwa [total]) _ small
@@ -178,7 +180,7 @@ private theorem fold_inner (apart : NoCollision strings) {height : Nat}
 theorem fold_opens (apart : NoCollision strings) {height : Nat}
     (tree : (merkleNode tag leaf height 0).Within strings)
     (lengths : ∀ index, (leaf index).bytes.length = 32)
-    (leaves : ∀ index, NoNode strings tag (leaf index))
+    (leaves : ∀ index < 2 ^ height, NoNode strings tag (leaf index))
     {path : List Hash32} {index : Nat} {shown root : Commitment}
     (folded : fold tag index shown path = some root) (within : root.Within strings)
     (length : shown.bytes.length = 32) (noNode : NoNode strings tag shown)
