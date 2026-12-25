@@ -2132,6 +2132,7 @@ import Blanc.Nitro.Check.View
 import Blanc.Nitro.Check.Whole
 import Blanc.Nitro.Deployed.Calls
 import Blanc.Nitro.Deployed.Frame
+import Blanc.Nitro.Deployed.Values
 import Blanc.Nitro.Osp.Acts
 import Blanc.Nitro.Osp.ArbitrumOne
 import Blanc.Nitro.Osp.Bridge

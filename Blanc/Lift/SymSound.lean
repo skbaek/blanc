@@ -85,6 +85,12 @@ theorem dest (rest : SFunc.Under R fs W ctx gs a f (k - 1) Q) :
   obtain ⟨e, c', H, ev, after⟩ := rest
   exact ⟨e, _, H, .dest ev, after.cost⟩
 
+theorem pcAt {p : Nat} (room : a.stack.length < 1024)
+    (rest : SFunc.Under R fs W ctx gs { a with stack := p.toU256 :: a.stack } f (k - 2) Q) :
+    SFunc.Under R fs W ctx gs a (.pcAt p f) k Q := by
+  obtain ⟨e, c', H, ev, after⟩ := rest
+  exact ⟨e, _, H, .pcAt room ev, after.cost⟩
+
 theorem branch {w : U256} (stack : a.stack = d :: w :: S)
     (zero : w = 0 → SFunc.Under R fs W ctx gs { a with stack := S } f (k - 10) Q)
     (succ : w ≠ 0 → SFunc.Under R fs W ctx gs { a with stack := S } g (k - 10) Q) :
@@ -698,6 +704,11 @@ theorem walkIn_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : Wo
     · exact goals m shows
   | dest f ih =>
     intro s m ok shows goals
+    rw [walkIn] at goals
+    cases stop : (F.block && Nat.blt 0 s.cost) with
+    | true => rw [stop] at goals; exact goals m shows
+    | false =>
+    rw [stop] at goals
     refine .dest ?_
     rw [Nat.sub_sub]
     exact ih (s := { s with cost := s.cost + 1 }) ok shows goals
@@ -767,7 +778,16 @@ theorem walkIn_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : Wo
     cases l with
     | revert => exact .revert (by have := goals.1; omega) (by rw [List.append_nil]; exact goals.2)
     | _ => exact goals m shows
-  | pcAt => intro s m _ shows goals; exact goals m shows
+  | pcAt p f ih =>
+    intro s m ok shows goals
+    rw [walkIn] at goals
+    split at goals
+    · rename_i t is
+      obtain ⟨room, rfl⟩ := put_room hold is
+      refine .pcAt room ?_
+      rw [Nat.sub_sub]
+      exact ih (s := { s with stack := .lit p :: s.stack, cost := s.cost + 2 }) ok shows goals
+    · exact goals m shows
 
 /-- **The walk is sound.** -/
 theorem walk_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : World} {k : Nat}

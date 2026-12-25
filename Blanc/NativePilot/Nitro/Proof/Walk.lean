@@ -63,7 +63,6 @@ private theorem digits_stuck (set : Setting ctx L) (room : S.length + 24 ≤ 102
     have cap : cursor.toNat + 1 ≤ L := by omega
     refine ⟨1000, ?_⟩
     sym_run -[37]
-    · decide
     · exact trivial
     · have none : digits.toNat = 0 := by omega
       refine (h (U256.toNat_inj _ _ ?_)).elim
@@ -74,10 +73,9 @@ private theorem digits_stuck (set : Setting ctx L) (room : S.length + 24 ≤ 102
     have cap : cursor.toNat + 1 ≤ L := by omega
     refine ⟨1000, ?_⟩
     sym_run -[37]
-    · decide
     · exact trivial
     · refine stuck (ih ?_ ?_ size) (by decide) trivial
-      · rw [U256.toNat_shiftRight, Nat.shiftRight_eq_div_pow, U256.toNat_toU256_of_lt (by decide)]
+      · rw [U256.toNat_shiftRight, Nat.shiftRight_eq_div_pow]
         exact Nat.div_lt_of_lt_mul (by omega)
       · rw [U256.toNat_add, U256.toNat_toU256_of_lt (by decide), Nat.lowBits_eq]
         omega
@@ -127,9 +125,11 @@ private def walk (stops : Array (TSyntax ``routine)) (warn : Bool) : TacticM Uni
       (mkIdent <| .mkSimple ·)
     evalTactic (← `(tactic| have ⟨$(ns[0]!), $(ns[1]!), $(ns[2]!), $(ns[3]!), $(ns[4]!), $(ns[5]!),
       $(ns[6]!)⟩ := $(mkIdent `set)))
-  let goals ← Sym.Tac.run ((← place "At" "reason.char") :: stops.toList) (← getMainGoal)
-    (ask := true) (warn := warn) (sizes := true)
-  let left ← goals.mapM close
+  let goals ← Sym.Tac.run { ask := true, plain := true }
+    ((← place "At" "reason.char") :: stops.toList) (← getMainGoal)
+  let left ← goals.mapM fun (g, why) => do
+    if warn then if let some why := why then logWarning why
+    close g
   replaceMainGoal left.flatten
 
 /-- `native_run -[fold.step, ← fold.test]` walks as `sym_run` does and stops where it would go into

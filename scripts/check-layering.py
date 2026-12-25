@@ -1550,6 +1550,7 @@ CONTRACTS = {
         "NativePilot.Nitro.Table",
         "Nitro.Deployed.Calls",
         "Nitro.Deployed.Frame",
+        "Nitro.Deployed.Values",
         "Nitro.Osp.Acts",
         "Nitro.Osp.ArbitrumOne",
         "Nitro.Osp.Bridge",

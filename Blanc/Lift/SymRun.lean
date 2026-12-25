@@ -252,7 +252,11 @@ def walkIn (F : Facts) (es : Entries) (enter : List SFunc → SFunc → St → O
   | .next n f, s => match step F n s with
     | some s' => walkIn F es enter gs f s'
     | none => .leaf s (.next n f) gs
-  | .dest f, s => walkIn F es enter gs f { s with cost := s.cost + 1 }
+  | .dest f, s => bif F.block && Nat.blt 0 s.cost then .leaf s (.dest f) gs
+    else walkIn F es enter gs f { s with cost := s.cost + 1 }
+  | .pcAt p f, s => match s.put F (.lit p) s.stack 2 with
+    | some s' => walkIn F es enter gs f s'
+    | none => .leaf s (.pcAt p f) gs
   | .branch f g, s => match s.stack with
     | _ :: c :: S => branchOn c
         (walkIn F es enter gs f { s with stack := S, cost := s.cost + 10 })
