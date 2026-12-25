@@ -1,5 +1,5 @@
 import Blanc.Lift.PlainCall
-import Blanc.Nitro.Osp.Headline
+import Blanc.Nitro.Osp.Terms
 
 /-!
 # A verifier's call to the Bridge

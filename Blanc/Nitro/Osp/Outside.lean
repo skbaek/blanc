@@ -1,6 +1,6 @@
 import Blanc.Nitro.Check.Inbox
 import Blanc.Nitro.Check.Preimage
-import Blanc.Nitro.Osp.Headline
+import Blanc.Nitro.Osp.Terms
 
 /-!
 # What the headlines and the model say of reads from outside

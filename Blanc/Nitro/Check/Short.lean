@@ -2,7 +2,7 @@ import Blanc.Nitro.Check.Count
 import Blanc.Nitro.Check.Current
 import Blanc.Nitro.Check.Step
 import Blanc.Nitro.Check.Indirect
-import Blanc.Nitro.Osp.Headline
+import Blanc.Nitro.Osp.Terms
 import Blanc.Nitro.Wavm.WitnessSize
 
 /-!

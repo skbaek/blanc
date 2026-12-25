@@ -2098,6 +2098,7 @@ import Blanc.Nitro.Check.Control
 import Blanc.Nitro.Check.Cothreads
 import Blanc.Nitro.Check.Count
 import Blanc.Nitro.Check.Current
+import Blanc.Nitro.Check.Eaten
 import Blanc.Nitro.Check.Execute
 import Blanc.Nitro.Check.Follow
 import Blanc.Nitro.Check.GlobalState
@@ -2121,6 +2122,7 @@ import Blanc.Nitro.Check.Right
 import Blanc.Nitro.Check.Rules
 import Blanc.Nitro.Check.Short
 import Blanc.Nitro.Check.Shows
+import Blanc.Nitro.Check.Sound
 import Blanc.Nitro.Check.State
 import Blanc.Nitro.Check.Step
 import Blanc.Nitro.Check.Strings
@@ -2143,7 +2145,9 @@ import Blanc.Nitro.Osp.Native.Axioms
 import Blanc.Nitro.Osp.Native.Frame
 import Blanc.Nitro.Osp.Native.Getters
 import Blanc.Nitro.Osp.Outside
+import Blanc.Nitro.Osp.Programs
 import Blanc.Nitro.Osp.Reduction
+import Blanc.Nitro.Osp.Terms
 import Blanc.Nitro.Osp.Unchanging
 import Blanc.Nitro.Osp.Verifier
 import Blanc.Nitro.Wavm.Arithmetic

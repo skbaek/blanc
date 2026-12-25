@@ -1,4 +1,4 @@
-import Blanc.Nitro.Osp.Headline
+import Blanc.Nitro.Osp.Terms
 import Blanc.Nitro.Wavm.WitnessSize
 
 /-!

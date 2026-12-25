@@ -1,4 +1,4 @@
-import Blanc.Nitro.Osp.Headline
+import Blanc.Nitro.Osp.Programs
 
 /-!
 # The rest of what the two hash functions do
@@ -14,13 +14,6 @@ namespace Blanc.Nitro
 open Jaune Blanc.Chain Blanc.Chain.CallView
 
 /--
-The input of `getStartMachineHash`: the commitment to a global state, and the root of the modules.
--/
-def getStartMachineHashInput (setting : Setting) (globalState : GlobalState) : Bytes :=
-  callData "getStartMachineHash(bytes32,bytes32)"
-    (globalState.commitment.bytes ++ (modulesRoot setting.program).bytes)
-
-/--
 A verifier returns nothing but the commitment of the machine that starts the program, and with
 20,000 gas it returns it.
 -/
@@ -30,7 +23,9 @@ theorem getStartMachineHash_correct
     let hash := (setting.start globalState).hash
     (∀ output, replyBytes? (outcome call) = some output → output = hash) ∧
       (20000 ≤ call.message.gas → ReturnsWithin 20000 call.message (outcome call) hash) := by
-  sorry
+  cases verifier with
+  | deployed => exact Deployed.getStartMachineHash_correct asked
+  | native => exact Native.getStartMachineHash_correct asked
 
 /--
 `getMachineHash` returns nothing unless the two positions of the global state have 64 bits and the
@@ -45,6 +40,8 @@ theorem getMachineHash_refuses
     (returned : (replyBytes? (outcome call)).isSome) :
     inboxPosition.toNat < 2 ^ 64 ∧ positionInMessage.toNat < 2 ^ 64 ∧
       (status.toNat = 1 ∨ status.toNat = 2) := by
-  sorry
+  cases verifier with
+  | deployed => exact Deployed.getMachineHash_refuses asked returned
+  | native => exact Native.getMachineHash_refuses asked returned
 
 end Blanc.Nitro
