@@ -3,8 +3,7 @@ import Blanc.Lift.CallKeepSite
 import Blanc.Lift.PlainCall
 import Blanc.NativePilot.Nitro.Proof.Hashes
 import Blanc.NativePilot.Nitro.Proof.Program
-import Blanc.Nitro.Check.Parse
-import Blanc.Nitro.Osp.Terms
+import Blanc.Nitro.Osp.Start
 
 /-!
 # The two hash functions of the native verifier
@@ -211,9 +210,8 @@ theorem getMachineHash_refuses {blockHash sendRoot inboxPosition positionInMessa
 
 /-! ## `getStartMachineHash` -/
 
-private theorem hash_start (setting : Setting) (state : GlobalState) :
-    (setting.start state).hash = (Bytes.keccak (startText (Bytes.toU256 state.commitment.bytes)
-      (Bytes.toU256 (modulesRoot setting.program).bytes))).toBytes := by
+private theorem hash_start (state root : Hash32) :
+    startMachineHash state root = (Bytes.keccak (startText state root)).toBytes := by
   have values : (threadsHash (valuesHash [.i32 0, .i32 0, .refNull]) []).bytes =
       startValues.toBytes := by decide +kernel
   have frames : (threadsHash (stackHash "Stack frame stack:" []) []).bytes = startFrames.toBytes := by
@@ -222,43 +220,40 @@ private theorem hash_start (setting : Setting) (state : GlobalState) :
   have place : (number 12 (ProgramCounter.number ⟨0, 0, 0⟩)).bytes = List.replicate 12 0 := by
     decide
   have absent : absentHash.bytes = List.replicate 32 255 := rfl
-  rw [Machine.hash, startText,
-    toBytes_toU256 (Check.length_modulesRoot _),
-    toBytes_toU256 (show state.commitment.bytes.length = 32 from Commitment.length_keccak _)]
-  simp only [Setting.start, Machine.commitment, Running.stackHashes, Running.rest, recoveryWord,
-    Thread.valuesHash, Thread.framesHash, List.map_nil, Commitment.bytes_keccak,
+  simp only [startMachineHash, startText, word, Commitment.bytes_keccak,
     Commitment.bytes_append, Commitment.bytes_raw, values, frames, none, place, absent,
     List.append_assoc]
 
-/-- `getStartMachineHash_correct` for the native verifier. -/
-theorem getStartMachineHash_correct {setting : Setting} {globalState : GlobalState}
-    (asked : Verifier.native.Asked call (getStartMachineHashInput setting globalState)) :
-    let hash := (setting.start globalState).hash
+/--
+The native verifier takes any two ABI words. No opening of either commitment is needed.
+-/
+theorem getStartMachineHash_roots {state root : Hash32}
+    (asked : Verifier.native.Asked call (startInput state root)) :
+    let hash := startMachineHash state root
     (∀ output, replyBytes? (outcome call) = some output → output = hash) ∧
       (20000 ≤ call.message.gas → ReturnsWithin 20000 call.message (outcome call) hash) := by
   have data := asked.input
   have head := length_selector "getStartMachineHash(bytes32,bytes32)"
   have chosen := selected (n := 0x04997be4) data (by decide) (by decide +kernel)
-  have state : globalState.commitment.bytes.length = 32 := Commitment.length_keccak _
-  have modules := Check.length_modulesRoot setting.program
-  rw [getStartMachineHashInput, callData] at data
+  have first := U256.length_toBytes state
+  have second := U256.length_toBytes root
+  rw [startInput, callData] at data
   generalize (Bytes.keccak (asciiBytes "getStartMachineHash(bytes32,bytes32)")).toBytes.take 4 =
     selector at data head
   obtain ⟨e, H, is, back, forth⟩ :=
-    answered (Q := fun e _ => e = .finished (setting.start globalState).hash limit) (k := 1100) asked
+    answered (Q := fun e _ => e = .finished (startMachineHash state root) limit) (k := 1100) asked
       fun set => start_ends set (by decide) (by decide) (by decide) asked.plain.value chosen
-        (by rw [data]; simp only [List.length_append, head, state, modules])
+        (by rw [data]; simp only [List.length_append, head, first, second])
         (by
-          have at4 : input call.message.context 4 = Bytes.toU256 globalState.commitment.bytes := by
+          have at4 : input call.message.context 4 = state := by
             rw [input, data]
-            exact congrArg _ (slice head state)
-          have at36 : input call.message.context 36 =
-              Bytes.toU256 (modulesRoot setting.program).bytes := by
-            have found := slice (i := 36) (front := selector ++ globalState.commitment.bytes)
-              (rest := []) (by rw [List.length_append, head, state]) modules
+            exact (congrArg _ (slice head first)).trans (U256.toU256_toBytes _)
+          have at36 : input call.message.context 36 = root := by
+            have found := slice (i := 36) (front := selector ++ state.toBytes)
+              (rest := []) (by rw [List.length_append, head, first]) second
             rw [List.append_nil, List.append_assoc] at found
             rw [input, data]
-            exact congrArg _ found
+            exact (congrArg _ found).trans (U256.toU256_toBytes _)
           rw [at4, at36]
           exact congrArg (End.finished · limit) (hash_start _ _).symm)
   refine ⟨fun output reply => ?_, fun enough => ?_⟩
@@ -267,5 +262,16 @@ theorem getStartMachineHash_correct {setting : Setting} {globalState : GlobalSta
     exact exits.1
   · obtain ⟨g, m, w, s, t, result, spent⟩ := forth _ is (by omega)
     exact ⟨g, m, w, s, t, result, by omega⟩
+
+/-- `getStartMachineHash_correct` for the native verifier. -/
+theorem getStartMachineHash_correct {setting : Setting} {globalState : GlobalState}
+    (asked : Verifier.native.Asked call (getStartMachineHashInput setting globalState)) :
+    let hash := (setting.start globalState).hash
+    (∀ output, replyBytes? (outcome call) = some output → output = hash) ∧
+      (20000 ≤ call.message.gas → ReturnsWithin 20000 call.message (outcome call) hash) := by
+  rw [← startInput_of_start] at asked
+  have result := getStartMachineHash_roots asked
+  rw [startMachineHash_of_start] at result
+  exact result
 
 end Blanc.Nitro.Native

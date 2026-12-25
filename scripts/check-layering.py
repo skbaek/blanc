@@ -1572,6 +1572,7 @@ CONTRACTS = {
         "Nitro.Osp.Outside",
         "Nitro.Osp.Programs",
         "Nitro.Osp.Reduction",
+        "Nitro.Osp.Start",
         "Nitro.Osp.Terms",
         "Nitro.Osp.Unchanging",
         "Nitro.Osp.Verifier",
