@@ -1,5 +1,4 @@
-import Blanc.Chain.HashPremise
-import Blanc.Lift.EvalBack
+import Blanc.Lift.SiteIn
 import Blanc.NativePilot.Compiler.Eval
 import Blanc.NativePilot.Compiler.EvalLayout
 
@@ -9,16 +8,6 @@ import Blanc.NativePilot.Compiler.EvalLayout
 `ProgOpt.eval_back`: a run of the compiled bytes that finishes, whatever gas it had, ends as the
 evaluation of the program says, and hashed every string the evaluation lists.
 -/
-
-namespace Blanc.Lift
-
-open Jaune Blanc.Chain
-
-/-- The run `T`, or a call inside it, hashed the string `x`. -/
-def HashedIn (T : Frame.Run.Node) (x : Bytes) : Prop :=
-  ∃ v ∈ Frame.Run.visits T.run, hashedAt? v = some x
-
-end Blanc.Lift
 
 namespace Blanc.NativePilot.Compiler
 
@@ -38,14 +27,14 @@ variable {n : Frame.Run.Node} {a : Core} {pc : Nat} {S : List U256}
 
 private theorem Comes.next {m : NextOp} (here : Comes T ctx out end_ n pc)
     (at_ : NextOp.At ctx.code pc m) :
-    ∃ n', StepIn T ctx n.start.state m n'.start.state ∧ Comes T ctx out end_ n' (pc + m.size) := by
+    ∃ n', SiteIn T ctx n.start.state m n'.start.state ∧ Comes T ctx out end_ n' (pc + m.size) := by
   rcases n with ⟨⟨_, _, s⟩, _, run⟩
   obtain ⟨visit, start, exit⟩ := here
   cases start
   cases exit
   have step := step_of_next (r := ⟨pc, ctx, s⟩) at_
   obtain ⟨s', moves, -, rest, -, next⟩ := run_of_nextOp (ex := .finished out end_) trivial run step
-  exact ⟨⟨_, _, rest⟩, ⟨moves.toNextOpRun, _, visit, rfl, rfl, step, _, next, rfl⟩,
+  exact ⟨⟨_, _, rest⟩, ⟨moves.toNextOpRun, _, _, visit, rfl, rfl, at_, next, rfl⟩,
     visit.next next, rfl, rfl⟩
 
 private theorem Comes.jump_ {j : JumpOp} (here : Comes T ctx out end_ n pc)
@@ -114,22 +103,9 @@ private theorem Comes.branched {loc after : Nat} {w : U256} (here : Comes T ctx 
   rw [place, value] at here
   exact ⟨n'', here, same ▸ (core.pop2 rfl pop).2⟩
 
-private theorem Comes.hashed {off size : U256} (here : Comes T ctx out end_ n pc)
-    (core : a.At W n.start.state) (at_ : NextOp.At ctx.code pc (.plain .keccak256))
-    (stack : a.stack = off :: size :: S) :
-    HashedIn T (a.memory.read off.toNat size.toNat).1 := by
-  obtain ⟨v, mem, rfl⟩ := here.visit
-  refine ⟨v, mem, ?_⟩
-  have op : v.node.start.getOp = some (.next (.plain .keccak256)) := by
-    rw [here.start]
-    exact at_
-  have words : v.node.start.state.machine.stack = off :: size :: S := core.stack.trans stack
-  unfold hashedAt?
-  rw [op, words, core.memory]
-
 private theorem back_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
     (hcode : ctx.code = ByteArray.mk bs.toArray) {R : CallRule}
-    (sound : R.SoundIn (StepIn T) (HashedIn T) W ctx) {i : Nat} {f : FuncOpt} {e : End} {c : Nat}
+    (sound : R.SoundIn (SiteIn T) (HashedIn T) W ctx) {i : Nat} {f : FuncOpt} {e : End} {c : Nat}
     {H : List Bytes} (ev : FuncOpt.Eval R p.routines W ctx i a f e c H) {n : Frame.Run.Node}
     {pc : Nat} (placed : Placed p ctx.code i f pc) (here : Comes T ctx out end_ n pc)
     (core : a.At W n.start.state) :
@@ -142,9 +118,9 @@ private theorem back_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some b
     exact ih placed here (quiet.back _ _ core step.run)
   | keccak stack quiet _ ih =>
     obtain ⟨at_, placed⟩ := placed.next
-    obtain ⟨n', step, here'⟩ := here.next at_
-    obtain ⟨ends, hashed⟩ := ih placed here' (quiet.back _ _ core step.run)
-    exact ⟨ends, List.forall_mem_cons.mpr ⟨here.hashed core at_ stack, hashed⟩⟩
+    obtain ⟨n', step, here⟩ := here.next at_
+    obtain ⟨ends, hashed⟩ := ih placed here (quiet.back _ _ core step.run)
+    exact ⟨ends, List.forall_mem_cons.mpr ⟨core.memory ▸ step.hashed (core.stack.trans stack), hashed⟩⟩
   | call answer _ _ failed ih =>
     obtain ⟨at_, placed⟩ := placed.next
     obtain ⟨at', placed⟩ := placed.next
@@ -215,7 +191,7 @@ may be anywhere inside a larger run `T`. If it finished, the evaluation ends the
 string of `H` was hashed. -/
 theorem ProgOpt.eval_back {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
     (hcode : ctx.code = ByteArray.mk bs.toArray) {R : CallRule}
-    (sound : R.SoundIn (StepIn T) (HashedIn T) W ctx) {r : RoutineOpt}
+    (sound : R.SoundIn (SiteIn T) (HashedIn T) W ctx) {r : RoutineOpt}
     (entry : p.routines[0]? = some r) {e : End} {c : Nat} {H : List Bytes}
     (ev : FuncOpt.Eval R p.routines W ctx 0 a r.body e c H) {s : Frame.State} (core : a.At W s)
     (run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished out end_))))
