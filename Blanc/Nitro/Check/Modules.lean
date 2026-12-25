@@ -283,8 +283,8 @@ theorem Carried.unlink_module (standing : Standing mode state) :
 /-! ## Adding a module -/
 
 /-- What both do to add a module, once its commitment has been read from memory. -/
-theorem follows_link (standing : Standing mode state) {linked : Module} {added : Hash32} (same : added.toBytes = linked.commitment.bytes)
-    {count : Nat} :
+theorem follows_link (standing : Standing mode state) {linked : Module} {added : Hash32}
+    (same : added.toBytes = linked.commitment.bytes) {count : Nat} :
     Follows mode (Popped mode state (shownLastModule state.modules).bytes count)
       (do
         let root := (← get).view.modules

@@ -427,6 +427,16 @@ theorem read {before' : Shown → Running → Prop} {part : Reading γ} {next : 
 
 end Follows
 
+/-- The place that the number of a place gives. -/
+theorem place_number (pc : ProgramCounter) : place pc.number = pc := by
+  have := pc.module.isLt
+  have := pc.function.isLt
+  have := pc.instruction.isLt
+  obtain ⟨module, function, instruction⟩ := pc
+  unfold place ProgramCounter.number
+  dsimp only at *
+  congr 1 <;> refine BitVec.eq_of_toNat_eq ?_ <;> rw [BitVec.toNat_ofNat] <;> omega
+
 /-! ## What an instruction starts from -/
 
 /-- The machine with another thread in the place of the one that runs. -/

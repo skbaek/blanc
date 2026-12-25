@@ -28,12 +28,12 @@ structure Opened (mode : Mode) (view : View) (state : Running) : Prop where
   frame : mode.honest → view.frames.top = none → state.active.frames = []
   internal : mode.honest → min 1 state.internalStack.length ≤ view.internal.shown.length
 
-/-- The machine is no larger than what the programs can read. -/
-structure Sized (state : Running) (module : Module) (code : Function) : Prop where
-  modules : state.modules.length ≤ 2 ^ 32
+/-- What is needed of the sizes in a machine. Most of them matter only for an honest proof, which
+writes the height of each tree in one byte. -/
+structure Sized (mode : Mode) (state : Running) (module : Module) (code : Function) : Prop where
   memory : module.memory.content.length < 2 ^ 64
-  functions : module.functions.length < 2 ^ 32
-  code : code.length < 2 ^ 32
+  modules : mode.honest → state.modules.length ≤ 2 ^ 32
+  code : mode.honest → module.functions.length < 2 ^ 32 ∧ code.length < 2 ^ 32
 
 /-- The machine set to go on with the next instruction. -/
 def advanced (state : Running) : Running :=
@@ -138,15 +138,6 @@ theorem next_of {setting : Setting} {supply : Supply} {state last : Running}
   | error halt => cases halt <;> rfl
 
 /-! ## After a failure -/
-
-theorem place_number (pc : ProgramCounter) : place pc.number = pc := by
-  have := pc.module.isLt
-  have := pc.function.isLt
-  have := pc.instruction.isLt
-  obtain ⟨module, function, instruction⟩ := pc
-  unfold place ProgramCounter.number
-  dsimp only at *
-  congr 1 <;> refine BitVec.eq_of_toNat_eq ?_ <;> rw [BitVec.toNat_ofNat] <;> omega
 
 /-- If a cothread fails, the view is that of the main thread, which goes on. -/
 theorem View.Shows.switched {view : View} {state : Running} (h : view.Shows state)
@@ -382,7 +373,7 @@ theorem gives_running {step : Nat} (early : step ≠ lastStep) (bounded : step +
       state.next context.setting supply = some after → after.commitment.Within mode.strings)
     (moduleHere : state.modules[state.pc.module.toNat]? = some module)
     (codeHere : module.functions[state.pc.function.toNat]? = some code)
-    (next : code[state.pc.instruction.toNat]? = some instruction) (sized : Sized state module code)
+    (next : code[state.pc.instruction.toNat]? = some instruction) (sized : Sized mode state module code)
     (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
     (carried : CarriedBy mode context supplies extra (advanced state) instruction)
     {view : View} (opened : Opened mode view state) {proof : Proof}
@@ -433,8 +424,8 @@ theorem gives_running {step : Nat} (early : step ≠ lastStep) (bounded : step +
   obtain ⟨shows, path_eq, rest⟩ := got
   rw [opened.shows.pc] at path_eq
   refine Gives.bind (gives_instruction (moduleWithin.content.right.left.left.right) shows.functions
-    (by rw [opened.shows.pc]; exact codeHere) (by rw [opened.shows.pc]; exact next) sized.functions
-    sized.code fun mine => by rw [rest mine, opened.shows.pc]) (fun r proof'' got => ?_)
+    (by rw [opened.shows.pc]; exact codeHere) (by rw [opened.shows.pc]; exact next) sized.code
+    fun mine => by rw [rest mine, opened.shows.pc]) (fun r proof'' got => ?_)
       fun _ => .bind .require fun _ => .execute
   obtain ⟨rfl, rest⟩ := got
   refine Gives.require (by rw [opened.shows.pc]; exact small) ?_
