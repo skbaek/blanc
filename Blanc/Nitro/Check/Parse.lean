@@ -113,12 +113,14 @@ theorem hash {commitment : Commitment} (length : commitment.bytes.length = 32) :
   have := word commitment.digest
   rwa [Commitment.toBytes_digest length] at this
 
-theorem many {γ : Type} {item : Reading α} {text : γ → Commitment} {read : γ → α} :
-    ∀ {_parts : List γ} (_ : ∀ part ∈ _parts, Reads item (text part).bytes (read part)),
-      Reads (Reading.many item _parts.length) (join (_parts.map text)).bytes (_parts.map read)
-  | [], _ => pure _
-  | part :: parts, each => (each part List.mem_cons_self).bind (text' := _)
-      ((many fun part h => each part (List.mem_cons_of_mem _ h)).map)
+theorem many {γ : Type} {item : Reading α} {text : γ → Commitment} {read : γ → α} {parts : List γ}
+    (each : ∀ part ∈ parts, Reads item (text part).bytes (read part)) :
+    Reads (Reading.many item parts.length) (join (parts.map text)).bytes (parts.map read) := by
+  induction parts with
+  | nil => exact pure _
+  | cons part parts rest =>
+    exact (each part List.mem_cons_self).bind (text' := _)
+      ((rest fun part h => each part (List.mem_cons_of_mem _ h)).map)
 
 theorem window {count : Nat} (few : count < 2 ^ 256) (values : List Value) :
     Reads Reading.window (shownValues count values).bytes (honestWindow count values) := by
