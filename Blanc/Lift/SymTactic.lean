@@ -51,40 +51,16 @@ theorem caps_const {c : Nat} (h : c ≤ ρ.limit) : ((Exp.lit 0).den ρ).toNat +
   have : ((Exp.lit 0).den ρ).toNat = 0 := by rw [Exp.den]; rfl
   omega
 
-/-- A word that is known at the start, as a write that changes nothing. -/
-def cell (x : Exp) (k : Nat) (v : Exp) : Wr := ⟨x, k, 32, .seg v 0 32 .nil⟩
+theorem cells_nil : ∀ t ∈ ([] : List (Exp × Nat × Exp)),
+    ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ := fun _ h => (List.not_mem_nil h).elim
+
+theorem cells_cons {x v : Exp} {k : Nat} {ts : List (Exp × Nat × Exp)}
+    (h : ρ.memory.wordAt ((x.den ρ).toNat + k) = v.den ρ)
+    (hs : ∀ t ∈ ts, ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ) :
+    ∀ t ∈ (x, k, v) :: ts, ρ.memory.wordAt ((t.1.den ρ).toNat + t.2.1) = t.2.2.den ρ :=
+  List.forall_mem_cons.mpr ⟨h, hs⟩
 
 theorem shows_nil (size : ρ.memory.size ≤ ρ.limit) : Shows ρ [] ρ.memory := ⟨fun _ => rfl, size⟩
-
-theorem ok_nil : ∀ w ∈ ([] : List Wr), w.ok = true := fun _ h => (List.not_mem_nil h).elim
-
-theorem ok_cell {x v : Exp} {k : Nat} {ws : List Wr} (h : ∀ w ∈ ws, w.ok = true) :
-    ∀ w ∈ cell x k v :: ws, w.ok = true := List.forall_mem_cons.mpr ⟨rfl, h⟩
-
-theorem shows_cell {x v : Exp} {k : Nat} {ws : List Wr}
-    (h : m.wordAt ((x.den ρ).toNat + k) = v.den ρ) (shows : Shows ρ ws m) :
-    Shows ρ (cell x k v :: ws) m := by
-  refine ⟨fun j => ?_, shows.size⟩
-  rw [overlay]
-  split
-  · rename_i inside
-    have str : (cell x k v).str.str ρ = (m.read ((x.den ρ).toNat + k) 32).1 := by
-      rw [cell, Exp.str_seg, Exp.str_nil, List.append_nil, List.drop_zero,
-        List.take_of_length_le (Nat.le_refl 32), ← h, Memory.read_wordAt_bytes]
-    have inside : (x.den ρ).toNat + k ≤ j ∧ j < (x.den ρ).toNat + k + 32 := inside
-    rw [str, Memory.read_eq_map, List.getD, List.getElem?_map]
-    change _ = ((Option.map _ (List.range 32)[j - ((x.den ρ).toNat + k)]?).getD 0)
-    rw [List.getElem?_range (by omega), Option.map_some, Option.getD_some]
-    congr 1
-    omega
-  · exact shows.bytes j
-
-theorem shows_const {v : Exp} {k : Nat} {ws : List Wr} (h : m.wordAt k = v.den ρ)
-    (shows : Shows ρ ws m) : Shows ρ (cell (.lit 0) k v :: ws) m := by
-  refine shows_cell ?_ shows
-  have : ((Exp.lit 0).den ρ).toNat = 0 := by rw [Exp.den]; rfl
-  rw [this, Nat.zero_add]
-  exact h
 
 /-! ## What is known at the end -/
 
@@ -101,11 +77,10 @@ theorem Shows.word {ws : List Wr} (shows : Shows ρ ws m) (hold : F.Hold ρ)
   congr 1
   exact List.map_congr_left fun _ _ => shows.bytes _
 
-/-- The ranges cover the first `n` writes. -/
-def covers (hull : List (Exp × Nat × Nat)) : Nat → List Wr → Bool
-  | n + 1, w :: ws => (hull.any fun r => r.1.beq w.base &&
-      (Nat.ble r.2.1 w.off && Nat.ble (w.off + w.len) r.2.2)) && covers hull n ws
-  | _, _ => true
+/-- The ranges cover the writes. -/
+def covers (hull : List (Exp × Nat × Nat)) (ws : List Wr) : Bool :=
+  ws.all fun w => hull.any fun r => r.1.beq w.base &&
+    (Nat.ble r.2.1 w.off && Nat.ble (w.off + w.len) r.2.2)
 
 /-- `j` lies in none of the ranges. -/
 def Outside (ρ : Env) (j : Nat) : List (Exp × Nat × Nat) → Prop
@@ -122,27 +97,24 @@ private theorem Outside.apart {j : Nat} {hull : List (Exp × Nat × Nat)} (out :
     | nil => exact List.forall_mem_cons.mpr ⟨out, fun _ h => (List.not_mem_nil h).elim⟩
     | cons => exact List.forall_mem_cons.mpr ⟨out.1, ih out.2⟩
 
-theorem overlay_outside {hull : List (Exp × Nat × Nat)} {j : Nat} (out : Outside ρ j hull) :
-    ∀ {n : Nat} {ws : List Wr}, covers hull n ws = true → overlay ρ ws j = overlay ρ (ws.drop n) j
-  | 0, _, _ => rfl
-  | _ + 1, [], _ => rfl
-  | n + 1, w :: ws, h => by
-    rw [covers, Bool.and_eq_true, List.any_eq_true] at h
-    obtain ⟨⟨r, member, h⟩, rest⟩ := h
-    rw [Bool.and_eq_true, Bool.and_eq_true] at h
-    have base := Exp.eq_of_beq h.1
-    have low := Nat.le_of_ble_eq_true h.2.1
-    have high := Nat.le_of_ble_eq_true h.2.2
-    have apart := out.apart r member
-    rw [base] at apart
-    rw [List.drop_succ_cons, overlay, ite_eq_right (by omega)]
-    exact overlay_outside out rest
-
 /-- What the block did not write is as it was. -/
-theorem Shows.frame {m' : Memory} {ws old : List Wr} (after : Shows ρ ws m') (before : Shows ρ old m)
-    (n : Nat) (drop : ws.drop n = old) (hull : List (Exp × Nat × Nat))
-    (h : covers hull n ws = true) : ∀ j, Outside ρ j hull → m'.byteAt j = m.byteAt j := fun j out =>
-  (after.bytes j).trans ((overlay_outside out h).trans (drop ▸ (before.bytes j).symm))
+theorem Shows.frame {ws : List Wr} (after : Shows ρ ws m) (hull : List (Exp × Nat × Nat))
+    (h : covers hull ws = true) : ∀ j, Outside ρ j hull → m.byteAt j = ρ.memory.byteAt j := by
+  intro j out
+  rw [after.bytes]
+  rw [covers, List.all_eq_true] at h
+  clear after
+  induction ws with
+  | nil => rfl
+  | cons w ws ih =>
+    obtain ⟨r, member, found⟩ := List.any_eq_true.mp (h w List.mem_cons_self)
+    rw [Bool.and_eq_true, Bool.and_eq_true] at found
+    have low := Nat.le_of_ble_eq_true found.2.1
+    have high := Nat.le_of_ble_eq_true found.2.2
+    have apart := out.apart r member
+    rw [Exp.eq_of_beq found.1] at apart
+    rw [overlay, ite_eq_right (by omega)]
+    exact ih fun w member => h w (List.mem_cons_of_mem _ member)
 
 theorem ok_all {ws : List Wr} (h : ws.all Wr.ok = true) : ∀ w ∈ ws, w.ok = true :=
   List.all_eq_true.mp h
@@ -305,10 +277,7 @@ partial def den (F : Frame) : Exp → MetaM Expr
   | .word x k => do mkAppM ``Memory.wordAt #[F.memory, ← addr F x k]
   | .join s => do mkAppM ``Bytes.toU256 #[← str F s]
   | .keccak s => do mkAppM ``Bytes.keccak #[← str F s]
-  | .calldata x => do
-    let zero ← mkAppOptM ``OfNat.ofNat #[mkConst ``UInt8, mkRawNatLit 0, none]
-    mkAppM ``Bytes.toU256 #[← mkAppM ``List.sliceD
-      #[← mkAppM ``CallContext.calldata #[F.ctx], toNat (← den F x), hex 32, zero]]
+  | .calldata x => do mkAppM ``Bytes.toU256 #[← calldata F (toNat (← den F x)) 32]
   | .calldatasize => do
     mkAppM ``Nat.toU256 #[← mkAppM ``List.length #[← mkAppM ``CallContext.calldata #[F.ctx]]]
   | .callvalue => mkAppM ``CallContext.value #[F.ctx]
@@ -324,7 +293,13 @@ partial def str (F : Frame) : Exp → MetaM Expr
   | .mem x k n t => do
     let a ← mkAppM ``Prod.fst #[← mkAppM ``Memory.read #[F.memory, ← addr F x k, hex n]]
     if t.isNil then return a else mkAppM ``HAppend.hAppend #[a, ← str F t]
+  | .data x k n t => do
+    let a ← calldata F (← addr F x k) n
+    if t.isNil then return a else mkAppM ``HAppend.hAppend #[a, ← str F t]
   | _ => mkAppOptM ``List.nil #[mkConst ``UInt8]
+partial def calldata (F : Frame) (i : Expr) (n : Nat) : MetaM Expr := do
+  let zero ← mkAppOptM ``OfNat.ofNat #[mkConst ``UInt8, mkRawNatLit 0, none]
+  mkAppM ``List.sliceD #[← mkAppM ``CallContext.calldata #[F.ctx], i, hex n, zero]
 partial def addr (F : Frame) (x : Exp) (k : Nat) : MetaM Expr := do
   if x.isZero then return hex k
   let x := toNat (← den F x)
@@ -350,7 +325,7 @@ where sameness (x y : Expr) (b : Bool) : MetaM Expr := do
 structure Ctx where
   order : List ((Exp × Nat × Exp) × Expr) := []
   caps : List ((Exp × Nat) × Expr) := []
-  cells : List (Wr × Expr) := []
+  cells : List ((Exp × Nat × Exp) × Expr) := []
   room : Option (Nat × Expr) := none
   flags : List (String × Expr) := []
 
@@ -382,7 +357,7 @@ def readHyp (m limit tail ctx : Expr) (h : Expr) (c : Ctx) : AtomM Ctx := do
       | (``Memory.wordAt, #[m', i]) =>
         if m' == m then
           if let some (x, k) ← place m i then
-            return { c with cells := (cell x k (← reify m v), h) :: c.cells }
+            return { c with cells := ((x, k, ← reify m v), h) :: c.cells }
       | _ => pure ()
     else if type.isConstOf ``Bool && v.isConstOf ``Bool.true then
       if let .str _ n := a.getAppFn.constName then
@@ -409,7 +384,7 @@ partial def splitStack (e : Expr) : MetaM (List Expr × Expr) := do
 partial def oldWords : Exp → List (Exp × Nat)
   | .word x k => (x, k) :: oldWords x
   | .plus x _ | .iszero x | .not x | .clz x | .join x | .keccak x | .calldata x => oldWords x
-  | .bin _ x y | .seg x _ _ y | .mem x _ _ y => oldWords x ++ oldWords y
+  | .bin _ x y | .seg x _ _ y | .mem x _ _ y | .data x _ _ y => oldWords x ++ oldWords y
   | _ => []
 
 /-- The ranges written, one for each base. -/
@@ -423,12 +398,9 @@ def hullOf (ws : List Wr) : List (Exp × Nat × Nat) :=
 /-- What is fixed during a run. -/
 structure Run where
   facts : Facts
-  old : List Wr
   F : Expr
   ρ : Expr
   hold : Expr
-  oldE : Expr
-  shows : Expr
   frame : Frame
   limit : Expr
   tail : Expr
@@ -461,10 +433,9 @@ shown of the state and the memory. -/
 def leaf (r : Run) (conds : Array Expr) (s : St) (claim : Expr → Expr → MetaM Expr) :
     StateRefT (Array MVarId) MetaM Expr := do
   let wsE := toExpr s.writes
-  let new := s.writes.take (s.writes.length - r.old.length)
   let mut places : List (Exp × Nat) := []
   for (x, k) in (s.writes.filter (·.len == 32)).map (fun w => (w.base, w.off)) ++
-      s.stack.flatMap oldWords do
+      r.facts.cells.map (fun t => (t.1, t.2.1)) ++ s.stack.flatMap oldWords do
     unless places.any fun p => p.1.beq x && p.2 == k do places := places ++ [(x, k)]
   let cells := places.filterMap fun (x, k) => match peek r.facts s.writes x k with
     | none | some (.join _) => none
@@ -481,7 +452,7 @@ def leaf (r : Run) (conds : Array Expr) (s : St) (claim : Expr → Expr → Meta
       let peeked ← mkEqRefl (← mkAppOptM ``Option.some #[mkConst ``Exp, toExpr v])
       proofs := proofs.push (mkAppN (mkConst ``Shows.word) #[r.F, r.ρ, m', wsE, shows, r.hold, ok,
         toExpr x, toExpr v, mkNatLit k, peeked])
-    let hull := hullOf new
+    let hull := hullOf s.writes
     let frameType ← withLocalDeclD `j (mkConst ``Nat) fun j => do
       let out ← hull.mapM fun (x, a, b) => do
         mkAppM ``Or #[← mkAppM ``LT.lt #[j, ← addr r.frame x a],
@@ -492,8 +463,7 @@ def leaf (r : Run) (conds : Array Expr) (s : St) (claim : Expr → Expr → Meta
         | c :: cs => mkArrow (cs.foldl (fun c d => mkApp2 (mkConst ``And) d c) c) same
       mkForallFVars #[j] body
     types := types.push (`frame, frameType)
-    let framed := mkAppN (mkConst ``Shows.frame) #[r.ρ, r.frame.memory, m', wsE, r.oldE,
-      shows, r.shows, mkNatLit new.length, ← mkEqRefl r.oldE, toExpr hull,
+    let framed := mkAppN (mkConst ``Shows.frame) #[r.ρ, m', wsE, shows, toExpr hull,
       ← mkEqRefl (mkConst ``Bool.true)]
     proofs := proofs.push (if hull.isEmpty then .lam `j (mkConst ``Nat)
       (mkApp2 framed (.bvar 0) (mkConst ``True.intro)) .default else framed)
@@ -657,9 +627,8 @@ def run (stop : List Nat) (goal : MVarId) : MetaM (List MVarId) := goal.withCont
       unless tail.isAppOf ``List.nil do throwError "sym_run: no hypothesis `{tail}.length + _ ≤ 1024`"
       pure (1024, ← mkAppM ``Nat.le_refl #[mkNatLit 1024])
   let flag (n : String) := (c.flags.lookup n).isSome
-  let facts : Facts := ⟨c.order.map (·.1), c.caps.map (·.1), room, flag "push0", flag "shifts",
+  let facts : Facts := ⟨c.order.map (·.1), c.caps.map (·.1), c.cells.map (·.1), room, flag "push0", flag "shifts",
     flag "mcopy", flag "clz"⟩
-  let old := c.cells.map (·.1)
   let F := toExpr facts
   let word := mkConst ``U256
   let vars ← mkListLit word atoms.toList
@@ -675,6 +644,11 @@ def run (stop : List Nat) (goal : MVarId) : MetaM (List MVarId) := goal.withCont
   for ((x, k), h) in c.caps.reverse do
     caps := mkAppN (mkConst ``caps_cons) #[ρ, toExpr x, mkNatLit k, toExpr us, h, caps]
     us := (x, k) :: us
+  let mut cells := mkApp (mkConst ``cells_nil) ρ
+  let mut vs : List (Exp × Nat × Exp) := []
+  for ((x, k, v), h) in c.cells.reverse do
+    cells := mkAppN (mkConst ``cells_cons) #[ρ, toExpr x, toExpr v, mkNatLit k, toExpr vs, h, cells]
+    vs := (x, k, v) :: vs
   let words ← side (← mkAppM ``Dvd.dvd #[mkNatLit 32, limit])
   let small ← side (← mkAppM ``LT.lt #[limit, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 256]])
   let opcodes := mkApp (mkConst ``Jaune.ForkRules.opcodes) (← mkAppM ``BlockContext.rules
@@ -688,26 +662,19 @@ def run (stop : List Nat) (goal : MVarId) : MetaM (List MVarId) := goal.withCont
     | none => withLocalDeclD `h given fun h => do
       mkLambdaFVars #[h] (mkApp2 (mkConst ``False.elim [.zero]) want
         (mkApp (mkConst ``Bool.false_ne_true) h))
-  let hold := mkAppN (mkConst ``Facts.Hold.mk) (#[F, ρ, order, caps, roomy, words, small] ++ flags)
-  -- the memory at the start
-  let mut shows := mkApp2 (mkConst ``shows_nil) ρ size
-  let mut ws : List Wr := []
-  for (w, h) in c.cells.reverse do
-    let .seg v .. := w.str | throwError "sym_run: internal"
-    shows := mkAppN (mkConst ``shows_cell) #[ρ, m, toExpr w.base, toExpr v, mkNatLit w.off,
-      toExpr ws, h, shows]
-    ws := w :: ws
+  let hold := mkAppN (mkConst ``Facts.Hold.mk) (#[F, ρ, order, caps, cells, roomy, words, small] ++ flags)
   -- the walk
-  let r : Run := { facts, old, F, ρ, hold, oldE := toExpr old, shows, limit, tail, R, fs, W, k, Q,
+  let r : Run := { facts, F, ρ, hold, limit, tail, R, fs, W, k, Q,
                    frame := ⟨atoms, m, rd, ctx⟩, lctx := ← getLCtx, insts := ← getLocalInstances }
   let (es, look) ← entries r (f :: (← callers gs)) stop
   let fuel := mkNatLit 64
-  let walked := mkAppN (mkConst ``walk) #[F, es, fuel, gs, f, toExpr (St.mk stack old 0 [])]
+  let walked := mkAppN (mkConst ``walk) #[F, es, fuel, gs, f, toExpr (St.mk stack [] 0 [])]
   let shape ← evalShape walked
   let ((o, proof), goals) ← (finish r #[] walked shape).run #[]
   let runs ← mkAuxLemma [] (← mkEq walked o) (← mkEqRefl o)
   goal.assign (mkAppN (mkConst ``walk_run) #[F, ρ, m, hold, R, fs, W, k, Q, es, look, gs, f,
-    toExpr stack, toExpr old, o, fuel, ← mkEqRefl (mkConst ``Bool.true), shows, mkConst runs, proof])
+    toExpr stack, toExpr ([] : List Wr), o, fuel, ← mkEqRefl (mkConst ``Bool.true),
+    mkApp2 (mkConst ``shows_nil) ρ size, mkConst runs, proof])
   List.flatten <$> goals.toList.mapM fun g => do
     let type ← g.getType
     let names ← (binders type).mapM fun n => do

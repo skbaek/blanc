@@ -391,6 +391,49 @@ theorem stepPlain_sound (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true
         exact put_steps hold ok shows h fun room => readOf_quiet is room
       · cases h
 
+theorem store_sound (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true)
+    (shows : Shows ρ s.writes m) {m₀ : Memory} (same : ∀ j, m₀.byteAt j = m.byteAt j)
+    (size : m₀.size ≤ ρ.limit) {W : World} {op : PlainOp} {x str : Exp}
+    {l c : Nat} {S : List Exp} (len : str.size = some l) (h : s.store F x l str S c = some t)
+    (quiet : Quiet W ρ.ctx (s.core ρ m) (.plain op) c
+      ⟨S.map (Exp.den ρ) ++ ρ.tail, m₀.write (x.den ρ).toNat (str.str ρ), ρ.returnData⟩) :
+    Steps ρ W (.plain op) s t m := by
+  rw [St.store] at h
+  cases cap : F.capped depth x.base (x.off + l) with
+  | false => rw [cap] at h; cases h
+  | true =>
+    rw [cap, Bool.cond_true, Option.some.injEq] at h
+    subst h
+    obtain ⟨at_, inside⟩ := address hold cap
+    have long := Exp.length_str ρ len
+    refine ⟨⟨m₀.write (x.den ρ).toNat (str.str ρ), c, ⟨?_, ?_⟩, rfl, quiet, .inl rfl⟩, ?_⟩
+    · intro j
+      rw [Memory.byteAt_write, overlay, at_, long, same, shows.bytes]
+    · exact size_write size (by rw [at_, long]; exact inside) hold.words
+    · intro w member
+      rcases List.mem_cons.mp member with rfl | member
+      · rw [Wr.ok, len]
+        exact Nat.beq_refl l
+      · exact ok w member
+
+private theorem copy_store {x str : Exp} {n : Nat} {S : List Exp} (h : s.copy F x n str S = some t) :
+    str.size = some n ∧ s.store F x n str S (3 + 3 * ceilDiv n 32) = some t := by
+  rw [St.copy] at h
+  split at h
+  · rename_i l len
+    cases same : Nat.beq l n with
+    | false => rw [same] at h; cases h
+    | true =>
+      rw [same] at h
+      rw [Nat.beq_eq] at same
+      exact ⟨same ▸ len, h⟩
+  · cases h
+
+private theorem low_byte (x : U256) : (x.toBytes.drop 31).take 1 = [x.2.2.toUInt8] := by
+  obtain ⟨⟨a, b⟩, ⟨c, d⟩⟩ := x
+  change [d.toUInt32.toUInt16.toUInt8] = _
+  rw [UInt64.toUInt16_toUInt32, UInt64.toUInt8_toUInt16]
+
 theorem step_sound (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true)
     (shows : Shows ρ s.writes m) (W : World) {n : NextOp} (h : step F n s = some t) :
     Steps ρ W n s t m := by
@@ -460,25 +503,54 @@ theorem step_sound (hold : F.Hold ρ) (ok : ∀ w ∈ s.writes, w.ok = true)
     · cases h
   · split at h
     · rename_i x v S stack
-      rw [St.store] at h
-      cases cap : F.capped depth x.base (x.off + 32) with
-      | false => rw [cap] at h; cases h
+      refine store_sound hold ok shows (fun _ => rfl) shows.size rfl h ?_
+      have word : ((Exp.seg v 0 32 .nil).str ρ) = (v.den ρ).toBytes := by
+        rw [Exp.str_seg, Exp.str_nil, List.append_nil, List.drop_zero,
+          List.take_of_length_le (Nat.le_refl 32)]
+      rw [word]
+      exact Quiet.mstore (by rw [St.core, stack]; rfl)
+    · cases h
+  · split at h
+    · rename_i x v S stack
+      refine store_sound hold ok shows (fun _ => rfl) shows.size rfl h ?_
+      rw [Exp.str_seg, Exp.str_nil, List.append_nil, low_byte]
+      exact Quiet.mstore8 (by rw [St.core, stack]; rfl)
+    · cases h
+  · split at h
+    · rename_i x y n S stack
+      obtain ⟨len, h⟩ := copy_store h
+      refine store_sound hold ok shows (fun _ => rfl) shows.size len h ?_
+      have size : n % wordSize = (n.toU256).toNat := by
+        rw [U256.toNat_toU256, Nat.lowBits_eq]; rfl
+      rw [Exp.str_data, Exp.str_nil, List.append_nil, size]
+      exact Quiet.calldatacopy (by rw [St.core, stack]; rfl)
+    · cases h
+  · split at h
+    · rename_i x y n S stack
+      cases on : F.mcopy with
+      | false => rw [on] at h; cases h
       | true =>
-        rw [cap, Bool.cond_true, Option.some.injEq] at h
-        subst h
-        obtain ⟨at_, inside⟩ := address hold cap
-        have word : ((Exp.seg v 0 32 .nil).str ρ) = (v.den ρ).toBytes := by
-          rw [Exp.str_seg, Exp.str_nil, List.append_nil, List.drop_zero,
-            List.take_of_length_le (Nat.le_refl 32)]
-        refine ⟨⟨m.write (x.den ρ).toNat (v.den ρ).toBytes, 3, ⟨?_, ?_⟩, rfl, ?_, .inl rfl⟩, ?_⟩
-        · intro j
-          rw [Memory.byteAt_write, overlay, word, at_, U256.length_toBytes, shows.bytes]
-        · exact size_write shows.size (by rw [at_, U256.length_toBytes]; exact inside) hold.words
-        · exact Quiet.mstore (by rw [St.core, stack]; rfl)
-        · intro w member
-          rcases List.mem_cons.mp member with rfl | member
-          · rfl
-          · exact ok w member
+        rw [on, Bool.cond_true] at h
+        split at h
+        · rename_i str read
+          obtain ⟨len, h⟩ := copy_store h
+          obtain ⟨same, inside⟩ := string_sound hold ok shows read
+          refine store_sound hold ok shows (m₀ := m.extend (y.den ρ).toNat (n % wordSize))
+            (fun _ => rfl) (shows.extend hold inside).size len h ?_
+          have size : n % wordSize = (n.toU256).toNat := by
+            rw [U256.toNat_toU256, Nat.lowBits_eq]; rfl
+          rw [same, size]
+          exact Quiet.mcopy (hold.mcopy on) (by rw [St.core, stack]; rfl)
+        · cases h
+    · cases h
+  · split at h
+    · rename_i x S stack
+      cases on : F.clz with
+      | false => rw [on] at h; cases h
+      | true =>
+        rw [on, Bool.cond_true] at h
+        exact put_steps hold ok shows h fun room =>
+          Quiet.clz (hold.clz on) (by rw [St.core, stack]; rfl) room
     · cases h
   · split at h
     · rename_i x n S stack
