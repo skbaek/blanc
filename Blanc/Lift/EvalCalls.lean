@@ -377,6 +377,10 @@ theorem CallRule.pointEvaluation_sound (rules : ctx.block.rules.stateGas = .none
 
 end Precompiles
 
+theorem CallRule.none_sound {P : CallContext → Frame.State → NextOp → Frame.State → Prop}
+    {Did : Act → Prop} {W : World} {ctx : CallContext} : CallRule.none.SoundIn P Did W ctx :=
+  ⟨fun no => no.elim, fun no => no.elim⟩
+
 theorem CallRule.SoundIn.or {R R' : CallRule}
     {P : CallContext → Frame.State → NextOp → Frame.State → Prop} {Did : Act → Prop}
     {W : World} {ctx : CallContext} (left : R.SoundIn P Did W ctx)

@@ -1,4 +1,4 @@
-import Blanc.Lift.EvalCallsForth
+import Blanc.Lift.PlainCall
 import Blanc.Nitro.Osp.Headline
 
 /-!
@@ -73,15 +73,6 @@ def bridgeRule (setting : Setting) (bridge : Address) : CallRule :=
 
 variable {setting : Setting} {bridge : Address} {call : Jaune.Frame} {start : Frame.Running}
   {W : World} {ctx : CallContext}
-
-/-- The run of a call. -/
-noncomputable abbrev runOf (start : Frame.Running) : Frame.Run.Node :=
-  ⟨start, Frame.run start, Frame.Run.canonical start⟩
-
-theorem activity_eq (entered : enter call = .run start) :
-    activity call = everywhere (tried (runOf start).run) := by
-  unfold activity
-  rw [entered]
 
 private theorem direct (runs : BridgeRunsItsCode bridge call)
     (code : codeAt W bridge = codeAt call.checkpoint.world bridge) :

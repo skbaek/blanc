@@ -1,5 +1,5 @@
 import Blanc.Chain.CallOutcome
-import Blanc.Lift.EvalForth
+import Blanc.Lift.EvalCallsForth
 import Blanc.Lift.GasWalkFinish
 
 /-!
@@ -8,13 +8,14 @@ import Blanc.Lift.GasWalkFinish
 `IsPlain.enters`: a plain call runs the code of the account from an empty machine, with the gas of
 the message and in the world of the call. `finished_of_reply` reads the run off what the call
 returned. `returnsWithin_of_exit` gives what the call returns from the end of the run. Between them
-stand `Cert.eval_back` and `Cert.eval_forth`, or their like for a compiled program.
+stand `Cert.eval_back` and `Cert.eval_forth`, or their like for a compiled program; `Cert.returned`
+and `Cert.returns` have all of it together for a certified program.
 Contract-neutral.
 -/
 
 namespace Blanc.Lift
 
-open Jaune Blanc.Chain
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Chain.PlaceCarry
 
 variable {call : Frame}
 
@@ -79,5 +80,61 @@ theorem returnsWithin_of_exit {start : Frame.Running} {world : World} {output : 
     exact ⟨_, _, _, _, _, MessageExecution.settle_ok_call call _ state kind, spent⟩
   | reverted => exact exits.elim
   | halted => exact exits.elim
+
+/-! ## Certified programs -/
+
+variable {code : ByteArray} {q : Cert} {R : CallContext → CallRule} {e : End} {c : Nat}
+  {H : List Act} {start : Frame.Running}
+
+/-- The run of a call. -/
+noncomputable abbrev runOf (start : Frame.Running) : Frame.Run.Node :=
+  ⟨start, Frame.run start, Frame.Run.canonical start⟩
+
+theorem activity_eq (entered : enter call = .run start) :
+    activity call = everywhere (tried (runOf start).run) := by
+  unfold activity
+  rw [entered]
+
+/-- **What a plain call to a certified program returned** is what the program evaluates to, and
+what the evaluation lists was done in the call. -/
+theorem Cert.returned (check : Cert.check code q = true) (plain : IsPlain call)
+    (entered : enter call = .run start) (hcode : call.message.context.code = code)
+    (sound : (R call.message.context).SoundIn (SiteIn (runOf start)) (Act.In (runOf start))
+      call.checkpoint.world call.message.context)
+    (ev : q.evaluates R call.checkpoint.world call.message.context e c H) {output : Bytes}
+    (reply : replyBytes? (outcome call) = some output) :
+    (∃ size, e = .finished output size) ∧ ∀ act ∈ H, act.In (runOf start) := by
+  obtain ⟨start', starts⟩ := plain.enters
+  cases starts.enters.symm.trans entered
+  obtain ⟨last, ended⟩ := finished_of_reply plain.kind entered reply
+  have node : runOf start = ⟨start, _, (ended ▸ Frame.Run.canonical start :
+      Frame.Run start (.exit (.ok (.finished output last))))⟩ :=
+    node_eq (runOf start) _
+  obtain ⟨finished, _, acts⟩ := Cert.calleeSound check hcode sound ev
+    (ended ▸ Frame.Run.canonical start) starts.context starts.pc starts.empty
+    (node ▸ VisitOf.self _)
+  exact ⟨finished, acts⟩
+
+/-- **What a plain call to a certified program returns** is what the program evaluates to, if there
+is gas for it. -/
+theorem Cert.returns (runs : Cert.Runs code q) (plain : IsPlain call)
+    (entered : enter call = .run start) (hcode : call.message.context.code = code)
+    (live : (R call.message.context).LiveAt (Visited (runOf start)) call.checkpoint.world
+      call.message.context) {output : Bytes} {size limit : Nat}
+    (ev : q.evaluates R call.checkpoint.world call.message.context (.finished output size) c H)
+    (cost : c + calculateMemoryGasCost size ≤ limit) (gas : limit ≤ call.message.gas)
+    (word : call.message.gas < 2 ^ 256) :
+    ReturnsWithin limit call.message (outcome call) output := by
+  obtain ⟨start', starts⟩ := plain.enters
+  cases starts.enters.symm.trans entered
+  have there := Visited.start (runOf start)
+  rcases start with ⟨pc, ctx, state⟩
+  cases starts.pc
+  cases starts.context
+  obtain ⟨last, ran, exits, spent⟩ := Cert.calleeLive runs hcode (Place.visited _) live ev there
+    starts.empty (starts.gas ▸ word) (by rw [starts.gas]; exact Nat.le_trans cost gas)
+  refine returnsWithin_of_exit plain.kind entered ran exits ?_
+  rw [starts.gas] at spent
+  omega
 
 end Blanc.Lift

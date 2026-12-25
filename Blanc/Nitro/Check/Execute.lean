@@ -259,7 +259,7 @@ def reverseBits : (size value : Nat) → Nat
 
 /-- The point at which the polynomial of a blob gives the word at a byte offset. Deployed: the loop
 for `bitReversedIndex` and `modExp256`. Native: `blob.bit`. -/
-def blobPoint (offset : Nat) : Nat :=
+def pointOf (offset : Nat) : Nat :=
   _root_.Nat.powMod
     10238227357739495823651030575849232062558860180284477541189508159991286009131
     (2 ^ 20 * reverseBits 12 (offset / 32)) blsModulus
@@ -311,7 +311,7 @@ def Reading.preimage (kind offset : Nat) (hash : Bytes) : Reading Bytes := do
     require (pointAccepted bytes)
     modify fun proof => { proof with points := bytes :: proof.points }
     if 4096 * 32 ≤ offset then return []
-    require (Chain.PointEvaluation.z bytes = (blobPoint offset).toU256.toBytes)
+    require (Chain.PointEvaluation.z bytes = (pointOf offset).toU256.toBytes)
     return Chain.PointEvaluation.y bytes
   | _ => refuse
 

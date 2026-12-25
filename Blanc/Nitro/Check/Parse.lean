@@ -322,7 +322,7 @@ theorem gives_module {mode : Mode} {state : Running} {root : Hash32} {index : Na
     (within : (modulesRoot state.modules).Within mode.strings)
     (same : root.toBytes = (modulesRoot state.modules).bytes)
     (here : state.modules[index]? = some module)
-    (size : module.memory.content.length < 2 ^ 64) (few : state.modules.length ≤ 2 ^ 32)
+    (size : module.memory.content.length < 2 ^ 64) (few : mode.honest → state.modules.length ≤ 2 ^ 32)
     {proof : Proof} {left : Bytes}
     (honest : mode.honest → proof.rest = (shownModule state.modules index module).bytes ++ left) :
     Gives mode (fun r proof' => r.1.Shows module ∧ r.2 = beside "Module merkle tree:"
@@ -340,7 +340,7 @@ theorem gives_module {mode : Mode} {state : Running} {root : Hash32} {index : Na
       rw [leafAt, List.getD_eq_getElem?_getD, List.getElem?_map, here]
       rfl
     have low : Nat.clog 2 state.modules.length < 256 := by
-      have := Nat.clog_le_of_le_pow (b := 2) few
+      have := Nat.clog_le_of_le_pow (b := 2) (few mine)
       omega
     have reads := reads.bind (text' := _) (next := fun module => do
         let path ← openLeaf "Module merkle tree:" index module.commitment root
