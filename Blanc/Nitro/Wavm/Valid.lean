@@ -6,12 +6,14 @@ import Blanc.Nitro.Wavm.Step
 `Machine.next` gives nothing where a value has the wrong type, a stack is empty, or a number names
 something that is not there. This file says which programs are valid and which machines are typed.
 A valid program starts in a typed machine, a typed machine has a next one, and that one is typed
-(`Setting.start_typed`, `Machine.Typed.next_exists`, `Machine.Typed.next_typed`).
+(`Setting.Reaches.typed`).
 
 This is the validation of the WebAssembly specification, for code that is flat: WAVM has jumps and
 no blocks. So the types that validation finds are written down for each instruction, in a
 `Certificate`, and a program is valid with a certificate if every instruction agrees with it.
-Whether a program is valid with a given certificate can be decided.
+Whether a program is valid with a given certificate can be decided. `ValidExample.lean` does this
+for a program that is written by hand in the shapes of Nitro's compiler. Nothing here shows that the
+program that Nitro uses for its disputes has a certificate.
 
 ## Instructions that a certificate does not settle
 
@@ -85,6 +87,12 @@ structure Certificate where
   /-- The types of the internal functions, by their numbers. They are the same in every module that
   has these functions. -/
   internals : List FunctionType
+
+/--
+The types in a program with one more module.
+-/
+def Certificate.link (certificate : Certificate) (added : ModuleCertificate) : Certificate :=
+  { certificate with modules := certificate.modules ++ [added] }
 
 /--
 The types in the function that a place belongs to.
@@ -343,7 +351,8 @@ def Instruction.next (context : Context) (number : Nat) (before : ThreadType) :
   | .init_frame _ => none
   -- When the cothread fails, the main thread goes on `offset` instructions from here with what it
   -- has now. Nothing is known of the internal stack then. The next instruction runs in another
-  -- thread.
+  -- thread, so it is not listed: its type in the certificate is only a claim, which nothing here
+  -- checks. `Running.Continues` asks that the thread that goes on agrees with it.
   | .switch_thread offset =>
     if offset = 0 then some []
     else some [(number + offset.toNat, { before with internal := [] })]
@@ -513,14 +522,20 @@ structure Running.Typed (certificate : Certificate) (state : Running) : Prop whe
     state.cothreads ≠ [] ∧ certificate.ThreadTyped place [] state.main
 
 /--
-A machine that agrees with some certificate, if it is running.
+A machine that agrees with a certificate, if it is running.
 -/
-def Machine.Typed : Machine → Prop
-  | .running state => ∃ certificate, state.Typed certificate
+def Machine.Typed (certificate : Certificate) : Machine → Prop
+  | .running state => state.Typed certificate
   -- A machine that has stopped has no program.
   | .finished _ | .errored _ => True
 
 /-! ## What a step reads -/
+
+/--
+The place of the instruction after the next one.
+-/
+def Running.following (state : Running) : ProgramCounter :=
+  { state.pc with instruction := state.pc.instruction + 1 }
 
 /--
 The 32-byte word at an address in the memory of the running module, or nothing if there is none.
@@ -567,21 +582,73 @@ def Running.Settled (certificate : Certificate) (state : Running) : Prop :=
   | _, _ => True
 
 /--
-What the next step needs for the machine that it leaves to be typed. Only three instructions need
-anything.
+What the next step needs for the machine that it leaves to agree with the certificate `next`. That is
+the same certificate, but for a step that adds a module. Only three instructions need more.
 -/
-def Running.Continues (certificate : Certificate) (supply : Supply) (state : Running) : Prop :=
-  match state.instruction with
-  -- A module that is added is valid, in the program that has it as its last module.
-  | some .link_module => ∀ linked, supply = .module linked → ∃ added : ModuleCertificate,
-    added.Valid { certificate with modules := certificate.modules ++ [added] } linked
+def Running.Continues (certificate next : Certificate) (supply : Supply) (state : Running) : Prop :=
+  match state.instruction, state.active.values with
+  -- The module that is added is valid as the last module of the program. The step fails and adds
+  -- nothing if there is no commitment at the address.
+  | some .link_module, .i32 address :: _ =>
+    if (state.word address).isNone then next = certificate
+    else ∃ added, next = certificate.link added ∧
+      ∀ linked, supply = .module linked → added.Valid next linked
   -- Nothing is shown here.
-  | some .unlink_module => False
+  | some .unlink_module, _ => False
   -- The thread that goes on, the main thread or the newest cothread, can do so at the instruction
   -- after the switch.
-  | some (.switch_thread offset) =>
-    certificate.ThreadTyped { state.pc with instruction := state.pc.instruction + 1 }
-      state.internalStack (if offset = 0 then state.main else state.cothreads.headD state.main)
-  | _ => True
+  | some (.switch_thread offset), _ =>
+    next = certificate ∧ certificate.ThreadTyped state.following state.internalStack
+      (if offset = 0 then state.main else state.cothreads.headD state.main)
+  | _, _ => next = certificate
+
+/-! ## All the machines of a dispute -/
+
+/--
+Whether a supply is what the next step of a machine reads.
+-/
+def Machine.Reads (setting : Setting) (supply : Supply) : Machine → Prop
+  | .running state => state.Reads setting supply
+  -- A machine that has stopped reads nothing.
+  | .finished _ | .errored _ => True
+
+/--
+What the next step of a machine needs beyond its types.
+-/
+def Machine.Settled (certificate : Certificate) : Machine → Prop
+  | .running state => state.Settled certificate
+  -- A machine that has stopped needs nothing.
+  | .finished _ | .errored _ => True
+
+/--
+What the next step of a machine needs for the machine that it leaves to agree with the certificate
+`next`, where `initial` is the certificate of the program that the dispute starts with.
+-/
+def Machine.Continues (initial certificate next : Certificate) (supply : Supply) : Machine → Prop
+  | .running state => state.Continues certificate next supply
+  -- A machine that has stopped can only start the program again.
+  | .finished _ | .errored _ => next = initial
+
+/--
+A machine that a dispute comes to before step number `step`, by steps that read what they are
+supplied with and meet the conditions of the six instructions. It comes with its certificate.
+-/
+inductive Setting.Reaches (setting : Setting) (initial : Certificate) :
+    (step : Nat) → Certificate → Machine → Prop
+  /-- The dispute starts with the program. -/
+  | start (globalState : GlobalState) : setting.Reaches initial 0 initial (setting.start globalState)
+  /-- The dispute starts with a machine that has finished, which starts the program again. -/
+  | finished (globalState : GlobalState) : setting.Reaches initial 0 initial (.finished globalState)
+  /-- The dispute goes on by one step. -/
+  | step {step : Nat} {certificate next : Certificate} {machine after : Machine} {supply : Supply}
+      -- It comes to this machine.
+      (reached : setting.Reaches initial step certificate machine)
+      -- The step has what it reads and what it needs.
+      (reads : machine.Reads setting supply)
+      (settled : machine.Settled certificate)
+      (continues : machine.Continues initial certificate next supply)
+      -- The rule gives the next machine.
+      (rule : machine.next setting step supply = some after) :
+      setting.Reaches initial (step + 1) next after
 
 end Blanc.Nitro
