@@ -20,11 +20,24 @@ def Memory.WellFormed (memory : Memory) : Prop :=
     memory.maxPages.toNat ≤ 65536
 
 /--
+A function takes and returns no more values than 32 bits can count.
+-/
+def FunctionType.WellFormed (type : FunctionType) : Prop :=
+  type.inputs.length < 2 ^ 32 ∧ type.outputs.length < 2 ^ 32
+
+/--
 A function has no more instructions, and no call of it has more local variables, than 32 bits can
-count.
+count. The types by which it calls functions through a table are well formed.
 -/
 def Function.WellFormed (code : Function) : Prop :=
-  code.length < 2 ^ 32 ∧ ∀ types, .init_frame types ∈ code → types.length < 2 ^ 32
+  code.length < 2 ^ 32 ∧ (∀ types, .init_frame types ∈ code → types.length < 2 ^ 32) ∧
+    ∀ table type, .call_indirect table type ∈ code → type.WellFormed
+
+/--
+A table has no more entries than 32 bits can count, and their types are well formed.
+-/
+def Table.WellFormed (table : Table) : Prop :=
+  table.elements.length < 2 ^ 32 ∧ ∀ element ∈ table.elements, element.type.WellFormed
 
 /--
 The parts of a module are no larger than the format of a WebAssembly program allows, which writes
@@ -35,8 +48,8 @@ structure Module.WellFormed (module : Module) : Prop where
   memory : module.memory.WellFormed
   /-- The number of global variables. -/
   globals : module.globals.length < 2 ^ 32
-  /-- The number of tables, and of entries in each. -/
-  tables : module.tables.length < 2 ^ 32 ∧ ∀ table ∈ module.tables, table.elements.length < 2 ^ 32
+  /-- The number of tables, and each table. -/
+  tables : module.tables.length < 2 ^ 32 ∧ ∀ table ∈ module.tables, table.WellFormed
   /-- The number of functions, and each function. -/
   functions : module.functions.length < 2 ^ 32 ∧ ∀ code ∈ module.functions, code.WellFormed
 

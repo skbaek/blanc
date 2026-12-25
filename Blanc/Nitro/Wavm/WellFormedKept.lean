@@ -563,7 +563,7 @@ theorem Machine.WellFormed.next {setting : Setting} {step : Nat} {supply : Suppl
         obtain ⟨m, hm, next⟩ := Option.bind_eq_some_iff.mp next
         obtain ⟨code, hc, next⟩ := Option.bind_eq_some_iff.mp next
         exact ((Running.WellFormed.module_mem wellFormed (List.mem_of_getElem? hm)).functions.2 code
-          (List.mem_of_getElem? hc)).2 types (List.mem_of_getElem? next)
+          (List.mem_of_getElem? hc)).2.1 types (List.mem_of_getElem? next)
       have keeps := fun pc => keeps_bind (good := fun _ => True)
         (keeps_bind (keeps_addIndex (a := pc) (b := 1)) fun x _ =>
           keeps_goTo (pc := { state.pc with instruction := x }))
