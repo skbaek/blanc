@@ -2128,6 +2128,9 @@ import Blanc.Nitro.Osp.BridgeCall
 import Blanc.Nitro.Osp.Calls
 import Blanc.Nitro.Osp.Consumer
 import Blanc.Nitro.Osp.Exact
+import Blanc.Nitro.Osp.Example
+import Blanc.Nitro.Osp.ExampleHolds
+import Blanc.Nitro.Osp.ExampleHoldsAxioms
 import Blanc.Nitro.Osp.Getters
 import Blanc.Nitro.Osp.Headline
 import Blanc.Nitro.Osp.Limits
