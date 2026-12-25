@@ -1540,6 +1540,8 @@ CONTRACTS = {
         "NativePilot.Nitro.Proof.Hashes",
         "NativePilot.Nitro.Proof.Program",
         "NativePilot.Nitro.Proof.Stack",
+        "NativePilot.Nitro.Proof.Relation",
+        "NativePilot.Nitro.Proof.Blocks",
         "NativePilot.Nitro.Proof.Walk",
         "NativePilot.Nitro.Reads",
         "NativePilot.Nitro.State",

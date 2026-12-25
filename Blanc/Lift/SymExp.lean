@@ -331,7 +331,10 @@ def Bin.fold (o : Bin) (m n : Nat) : Option Nat :=
   | .or => some (Nat.lor (m % wordSize) (n % wordSize))
   | .xor => some (Nat.xor (m % wordSize) (n % wordSize))
   | .shl => bif Nat.ble 256 m then none else some (Nat.shiftLeft (n % wordSize) m % wordSize)
-  | .shr => bif Nat.ble 256 m then none else some (Nat.shiftRight (n % wordSize) m)
+  | .shr => bif Nat.ble 256 m then bif Nat.blt m wordSize then some 0 else none
+    else some (Nat.shiftRight (n % wordSize) m)
+  | .div => bif Nat.beq (n % wordSize) 0 then none else some (m % wordSize / (n % wordSize))
+  | .mod => bif Nat.beq (n % wordSize) 0 then none else some (m % wordSize % (n % wordSize))
   | .mul => some (m * n % wordSize)
   | .eq => some (bif Nat.beq (m % wordSize) (n % wordSize) then 1 else 0)
   | .lt => some (bif Nat.blt (m % wordSize) (n % wordSize) then 1 else 0)
@@ -402,7 +405,20 @@ theorem Bin.den_fold {o : Bin} {m n k : Nat} (h : o.fold m n = some k) :
       rfl
   case shr =>
     cases big : Nat.ble 256 m with
-    | true => rw [big] at h; cases h
+    | true =>
+      rw [big, Bool.cond_true] at h
+      cases fits : Nat.blt m wordSize with
+      | false => rw [fits] at h; cases h
+      | true =>
+        rw [fits, Bool.cond_true, Option.some.injEq] at h
+        subst h
+        apply U256.toNat_inj
+        simp only [Bin.den]
+        rw [U256.toNat_shiftRight, toNat_toU256', toNat_toU256', toNat_toU256',
+          Nat.mod_eq_of_lt (Nat.blt_eq.mp fits), Nat.shiftRight_eq_div_pow]
+        have lt : n % wordSize < 2 ^ 256 := Nat.mod_lt _ (by decide)
+        exact (Nat.div_eq_of_lt (Nat.lt_of_lt_of_le lt
+          (Nat.pow_le_pow_right (by decide) (Nat.ble_eq.mp big)))).symm
     | false =>
       rw [big, Bool.cond_false, Option.some.injEq] at h
       subst h
@@ -412,6 +428,34 @@ theorem Bin.den_fold {o : Bin} {m n k : Nat} (h : o.fold m n = some k) :
       simp only [Bin.den]
       rw [U256.toNat_shiftRight, toNat_toU256', toNat_toU256', toNat_toU256', small lt]
       exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.shiftRight_le _ _) (Nat.mod_lt _ (by decide)))
+  case div =>
+    cases zero : Nat.beq (n % wordSize) 0 with
+    | true => rw [zero] at h; cases h
+    | false =>
+      rw [zero, Bool.cond_false, Option.some.injEq] at h
+      subst h
+      have some_ : n.toU256 ≠ 0 := fun h => by
+        have := congrArg U256.toNat h
+        rw [toNat_toU256'] at this
+        exact Nat.ne_of_beq_eq_false zero this
+      apply U256.toNat_inj
+      simp only [Bin.den]
+      rw [U256.toNat_div some_, toNat_toU256', toNat_toU256', toNat_toU256']
+      exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (Nat.mod_lt _ (by decide)))
+  case mod =>
+    cases zero : Nat.beq (n % wordSize) 0 with
+    | true => rw [zero] at h; cases h
+    | false =>
+      rw [zero, Bool.cond_false, Option.some.injEq] at h
+      subst h
+      have some_ : n.toU256 ≠ 0 := fun h => by
+        have := congrArg U256.toNat h
+        rw [toNat_toU256'] at this
+        exact Nat.ne_of_beq_eq_false zero this
+      apply U256.toNat_inj
+      simp only [Bin.den]
+      rw [U256.toNat_mod some_, toNat_toU256', toNat_toU256', toNat_toU256']
+      exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Nat.mod_lt _ (by decide)))
 
 /-- The operation, simplified. -/
 def Exp.op (o : Bin) (x y : Exp) : Exp :=

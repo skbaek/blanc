@@ -66,7 +66,7 @@ def Slot (slot : Nat) : Prop := slot = 444 ∨ slot = 476
 reject. -/
 theorem pop_ends (set : Setting ctx L) {ret : U256} {slot b : Nat} {below : U256}
     {shown : List RawValue} (is : Slot slot) (room : S.length + 40 ≤ 1024) (size : m.size ≤ L)
-    (gas : 200 < k) (high : 700 ≤ b) (inside : top b shown.length + 33 ≤ L)
+    (gas : 120 < k) (high : 700 ≤ b) (inside : top b shown.length + 33 ≤ L)
     (pointer : m.wordAt slot = Nat.toU256 (top b shown.length)) (stack : Stacked m b below shown)
     (good : ∀ value rest, shown = value :: rest → value.type.toNat ≤ 6 → ∀ m', m'.size ≤ L →
       m.size ≤ m'.size → (∀ j, j < slot ∨ slot + 32 ≤ j → m'.byteAt j = m.byteAt j) →
@@ -158,7 +158,7 @@ private theorem integer_none {width : Width} {value : RawValue}
       Nat.shiftRight_eq_div_pow]
     exact Nat.div_eq_of_lt ok.2
 
-/-- `pop.int` takes an integer of the given width off the values. -/
+/-- `pop.int`, from its jump to `pop` on, takes an integer of the given width off the values. -/
 theorem popInt_ends (set : Setting ctx L) {ret : U256} {b : Nat} {below : U256}
     {shown : List RawValue} (width : Width) (room : S.length + 60 ≤ 1024) (size : m.size ≤ L)
     (gas : 500 < k) (high : 700 ≤ b) (inside : top b shown.length + 33 ≤ L)
@@ -169,7 +169,7 @@ theorem popInt_ends (set : Setting ctx L) {ret : U256} {b : Nat} {below : U256}
       SFunc.Ends R trees W ctx ⟨ret :: Nat.toU256 x.toNat :: S, m', rd⟩
         Back.«$ret.pop:10» (k - 420) Q)
     (bad : (∀ value rest, shown = value :: rest → value.integer width = .none) → ∀ H, Q .stuck H) :
-    SFunc.Ends R trees W ctx ⟨Nat.toU256 (wide width) :: ret :: S, m, rd⟩ Tree.«pop.int» k Q := by
+    SFunc.Ends R trees W ctx ⟨Nat.toU256 10 :: Nat.toU256 (wide width) :: ret :: S, m, rd⟩ Tree.«pop» k Q := by
   native_run -[pop.from]
   refine pop_ends set (slot := 444) (.inl rfl) (by simp only [List.length_cons]; omega) size
     (by omega) high inside cell (stack.keep fun j _ _ => frame j) ?_ ?_
@@ -210,7 +210,7 @@ theorem popInt_ends (set : Setting ctx L) {ret : U256} {b : Nat} {below : U256}
 theorem append_ends (set : Setting ctx L) {slot b then_ : Nat} {value : RawValue}
     {shown : List RawValue} (is : Slot slot) (way : then_ = 0 ∨ then_ = 1)
     (room : S.length + 40 ≤ 1024) (size : m.size ≤ L)
-    (gas : 300 < k) (high : 700 ≤ b) (inside : top b (shown.length + 1) + 33 ≤ L)
+    (gas : 120 < k) (high : 700 ≤ b) (inside : top b (shown.length + 1) + 33 ≤ L)
     (pointer : m.wordAt slot = Nat.toU256 (top b shown.length))
     (good : ∀ m', m'.size ≤ L → m.size ≤ m'.size →
       (∀ j, j < slot ∨ slot + 32 ≤ j → j < top b (shown.length + 1) ∨ top b (shown.length + 2) ≤ j →
