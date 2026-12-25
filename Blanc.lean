@@ -2080,6 +2080,7 @@ import Blanc.Nitro.Check.Control
 import Blanc.Nitro.Check.Cothreads
 import Blanc.Nitro.Check.Count
 import Blanc.Nitro.Check.Current
+import Blanc.Nitro.Check.Eaten
 import Blanc.Nitro.Check.Execute
 import Blanc.Nitro.Check.Follow
 import Blanc.Nitro.Check.GlobalState

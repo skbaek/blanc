@@ -1485,6 +1485,7 @@ CONTRACTS = {
         "Nitro.Check.Cothreads",
         "Nitro.Check.Count",
         "Nitro.Check.Current",
+        "Nitro.Check.Eaten",
         "Nitro.Check.Execute",
         "Nitro.Check.Follow",
         "Nitro.Check.GlobalState",
