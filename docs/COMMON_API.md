@@ -282,11 +282,31 @@ The static subtree covers children. For an ordinary frame, `storage_of_local_fra
 Distinguish storage and transient state. `ReadOnlySpine` characterizes a quiet stretch and `permission_spine_transient` carries the transient store.
 
 - [`Blanc/Lift/StaticCallRoute.lean`](../Blanc/Lift/StaticCallRoute.lean) proves
-  `staticcall_direct` and `staticcall_precompile` when code delegation
-  and state gas are off. [`Blanc/Chain/EcrecoverResult.lean`](../Blanc/Chain/EcrecoverResult.lean)
+  `staticcall_direct` and `staticcall_precompile_of_direct` for a target whose
+  code is no delegation designator, whether or not the fork has delegation.
+  `staticcall_precompile` is the form for forks before Prague. State gas is off.
+- [`Blanc/Lift/PrecompileCall.lean`](../Blanc/Lift/PrecompileCall.lean) says what a
+  static call to a precompile did at a spine node: start with
+  `precompileNode_effects`, or `sha256Node_effects`, `modexpNode_effects` and
+  `pointEvaluationNode_effects`. Its axiom checks are in
+  [`Blanc/Lift/PrecompileCallAxioms.lean`](../Blanc/Lift/PrecompileCallAxioms.lean).
+- What each precompile returns and charges:
+  [`Blanc/Chain/Sha256Result.lean`](../Blanc/Chain/Sha256Result.lean);
+  [`Blanc/Chain/ModexpResult.lean`](../Blanc/Chain/ModexpResult.lean) on three
+  words; [`Blanc/Chain/PointEvaluationResult.lean`](../Blanc/Chain/PointEvaluationResult.lean),
+  whose `PointEvaluationAccepted` names the accepted inputs.
+  [`Blanc/Chain/EcrecoverResult.lean`](../Blanc/Chain/EcrecoverResult.lean)
   classifies successful ECRECOVER output at dispatch and after settlement
   as empty bytes or a zero-padded address.
+  [`Blanc/Chain/PrecompileEntry.lean`](../Blanc/Chain/PrecompileEntry.lean) settles
+  any precompile's result at entry, and
+  [`Blanc/Chain/WordBytes.lean`](../Blanc/Chain/WordBytes.lean) reads and writes
+  numbers in 32-byte windows.
 - [`Blanc/Lift/StaticCallStorage.lean`](../Blanc/Lift/StaticCallStorage.lean)
+- [`Blanc/Lift/StaticReadCert.lean`](../Blanc/Lift/StaticReadCert.lean) reads the operations of a
+  frame off its certificate. `lift_spine_admitted` takes any opcode test decided by `entriesOpsOk`
+  and covers every exit of the frame. With `staticReadOp` and `StaticRead.of_op` it gives the
+  premise of `reads_of_static_frame`.
 - [`Blanc/Lift/StaticReadDelegate.lean`](../Blanc/Lift/StaticReadDelegate.lean) lifts a
   `StaticReadCode` proof to the caller with `reads_of_delegate_next`.
   Supply the current target code, the operand and a proof that the
@@ -486,6 +506,9 @@ The packed address and mask facts handle projections. For distinct offsets use `
 - [`Blanc/Lift/PackedAddress.lean`](../Blanc/Lift/PackedAddress.lean)
 - [`Blanc/Lift/WordBits.lean`](../Blanc/Lift/WordBits.lean)
 - [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean)
+- To find the highest set bit from a count of leading zeros, use `U256.leadingZeros_eq`,
+  `U256.leadingZeros_bounds` or, at a power of two, `U256.leadingZeros_of_eq_two_pow` in
+  [`Blanc/LeadingZeros.lean`](../Blanc/LeadingZeros.lean).
 - [`Blanc/Lift/FullMathWord.lean`](../Blanc/Lift/FullMathWord.lean)
 - [`Blanc/Uniswap/V4/Proof/WordsDistinct.lean`](../Blanc/Uniswap/V4/Proof/WordsDistinct.lean)
 
@@ -505,6 +528,10 @@ Use `Memory.read_append` for adjacent reads and `Memory.read_positionKey_58` for
 
 - [`Blanc/Lift/MemFacts.lean`](../Blanc/Lift/MemFacts.lean)
 - [`Blanc/Lift/MemoryWindows.lean`](../Blanc/Lift/MemoryWindows.lean)
+- After an `MCOPY`, also when its ranges overlap: `Memory.byteAt_copyWithin` for a byte and
+  `Memory.read_copyWithin_inside`, `_disjoint`, `_start`, `_end` and `_cover` for a window inside,
+  away from, across or around the destination, in
+  [`Blanc/Lift/MemoryCopy.lean`](../Blanc/Lift/MemoryCopy.lean).
 - [`Blanc/Lift/AllocatedMemory.lean`](../Blanc/Lift/AllocatedMemory.lean)
 - [`Blanc/Lift/SelectorMemory.lean`](../Blanc/Lift/SelectorMemory.lean) gives
   `calldataSelector_lt` for the four-byte bound and `calldataSelector_of_word`
@@ -963,7 +990,17 @@ Check the correspondence between reached instructions and charges. Copy, delegat
 - Account for `CODECOPY`, `SELFBALANCE`, `RETURNDATASIZE` or `EXTCODESIZE` in a forward gas
   calculation.
   [`Blanc/Lift/GasWalkCopy.lean`](../Blanc/Lift/GasWalkCopy.lean).
+- `MCOPY` of any length: `Sh.mcopy` in a gas walk, `Forward.step_mcopy` for one step,
+  `mcopy_opStep` at any program counter and `step_mcopy` from a run back to its effect, all in
+  [`Blanc/Lift/McopyStep.lean`](../Blanc/Lift/McopyStep.lean). `CLZ` has the same four forms in
+  [`Blanc/Lift/ClzStep.lean`](../Blanc/Lift/ClzStep.lean).
 - [`Blanc/Lift/GasWalkPriced.lean`](../Blanc/Lift/GasWalkPriced.lean)
+- [`Blanc/Lift/StaticCallStep.lean`](../Blanc/Lift/StaticCallStep.lean): a
+  `STATICCALL` with any gas word and windows (`Sh.staticcall_step`), and the
+  caller's state after a success, a revert and a halt.
+- [`Blanc/Lift/PrecompileCall.lean`](../Blanc/Lift/PrecompileCall.lean): fill in a
+  `PrecompileCallReady`, then cross the call with its `.sha256`, `.modexp`,
+  `.pointEvaluation` or a failure rule.
 - [`Blanc/Lift/GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean)
 
 #### C9.12. Identify a compiler idiom
