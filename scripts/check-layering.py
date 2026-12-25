@@ -1509,6 +1509,7 @@ CONTRACTS = {
         "Nitro.Check.Rules",
         "Nitro.Check.Short",
         "Nitro.Check.Shows",
+        "Nitro.Check.Sound",
         "Nitro.Check.State",
         "Nitro.Check.Step",
         "Nitro.Check.Strings",

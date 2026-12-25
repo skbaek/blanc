@@ -2104,6 +2104,7 @@ import Blanc.Nitro.Check.Right
 import Blanc.Nitro.Check.Rules
 import Blanc.Nitro.Check.Short
 import Blanc.Nitro.Check.Shows
+import Blanc.Nitro.Check.Sound
 import Blanc.Nitro.Check.State
 import Blanc.Nitro.Check.Step
 import Blanc.Nitro.Check.Strings
