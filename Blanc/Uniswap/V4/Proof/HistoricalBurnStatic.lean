@@ -2,6 +2,7 @@ import Blanc.Uniswap.V4.Proof.HistoricalBurnRead
 import Blanc.Uniswap.V4.Proof.OwedCodeRoot
 import Blanc.Chain.CodeHistoryRoute
 import Blanc.Lift.SpineCall
+import Blanc.Lift.StaticCallRoute
 
 /-! The burn's storage word at the protected static call and its parent continuation. -/
 
@@ -9,37 +10,6 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.V4
 open Blanc.Lift.UniswapV4.PoolManager.ExtsloadReply (extsload_staticcall_reply)
-
-private theorem accessDelegation_address {rules : ForkRules} {s : Frame.State} {a : Address}
-    (h : getDelegatedCodeAddress (s.code a) = none) : (rules.accessDelegation s a).2.1 = a := by
-  unfold ForkRules.accessDelegation
-  split
-  · simp only [GasSchedule.accessDelegation, h]
-  · rfl
-
-private theorem staticcall_direct_address {ctx : CallContext} {s : Frame.State}
-    {gas target ii size oi os : U256} {rest : List U256} {child : Frame} {pending : Pending}
-    (stack : s.stack = gas :: target :: ii :: size :: oi :: os :: rest)
-    (rules : ctx.block.rules.stateGas = none)
-    (direct : getDelegatedCodeAddress (s.code target.toAddress) = none)
-    (spawn : MessageOp.step ctx s .staticcall = .spawn child pending) :
-    child.message.codeAddress = some target.toAddress := by
-  rcases s with ⟨⟨operands, memory, gasLeft, stateGas, returnData⟩, world, substate, trail⟩
-  change operands = _ at stack
-  subst operands
-  simp only [MessageOp.step, rules, bind, Except.bind, Frame.State.pop, Frame.State.popToNat,
-    Frame.State.popToAddress, Frame.State.liftMachineValue, Machine.popToNat,
-    Machine.popToAddress, Machine.pop, Frame.State.withMachine] at spawn
-  split at spawn
-  · cases spawn
-  · simp only [prepareCall.step] at spawn
-    split at spawn
-    · simp only [pure, Except.pure, bind, Except.bind] at spawn
-      split at spawn <;> cases spawn
-    · cases spawn
-      simp only [callMessage]
-      rw [accessDelegation_address]
-      cases ctx.block.rules.access <;> exact direct
 
 /-- The installed manager code supplies the lookup's executable code and the actual reply. -/
 theorem burnRead_protectedReply {nd : Frame.Run.Node} {sp : Spawn} {p : Pos}
@@ -65,7 +35,10 @@ theorem burnRead_protectedReply {nd : Frame.Run.Node} {sp : Spawn} {p : Pos}
     rw [targetManager, installed]
     unfold getDelegatedCodeAddress
     exact ite_eq_right Owed.managerCode_not_designator
-  have address := (staticcall_direct_address stack rules direct step).trans (congrArg some targetManager)
+  have address : sp.child.message.codeAddress = some manager := by
+    have route := (staticcall_direct rules (delegatedCodeAddress_of_none _
+      (by rw [recipient, ← targetManager]; exact direct)) step).1
+    rwa [recipient] at route
   have childOrdinary : ¬ sp.child.message.context.block.rules.isPrecompile manager := by
     rw [(MessageOp.step_spawn_context step).1]
     exact ordinary
