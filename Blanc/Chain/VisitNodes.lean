@@ -107,16 +107,23 @@ private theorem everywhere_tried_of_event {r : Frame.Running} {out : Except Faul
         cases ended
 termination_by sizeOf t
 
+/-- What was tried from any visited node on, a frame's first or a later one, is among the
+enclosing run's attempts. -/
+theorem everywhere_tried_of_visit {T : Frame.Run.Node} {v : Frame.Run.Visit}
+    (visited : v ∈ Frame.Run.visits T.run) :
+    everywhere (tried v.node.run) ⊆ everywhere (tried T.run) := by
+  obtain ⟨event, listed, seen⟩ := List.mem_filterMap.mp visited
+  cases event with
+  | exit => cases seen
+  | visit u =>
+    cases seen
+    exact everywhere_tried_of_event T.run [] true true [] 0 listed
+
 /-- Every attempted item of a visited frame is among the enclosing run's attempts,
 including items reached before a rollback. -/
 theorem VisitIn.everywhere_tried {T F : Frame.Run.Node} (inside : VisitIn T F) :
     everywhere (tried F.run) ⊆ everywhere (tried T.run) := by
-  obtain ⟨v, hv, _, rfl⟩ := inside
-  obtain ⟨ev, hev, evt⟩ := List.mem_filterMap.mp hv
-  cases ev with
-  | exit => cases evt
-  | visit u =>
-    cases evt
-    exact everywhere_tried_of_event T.run [] true true [] 0 hev
+  obtain ⟨v, visited, _, rfl⟩ := inside
+  exact everywhere_tried_of_visit visited
 
 end Blanc.Chain.PlaceCarry
