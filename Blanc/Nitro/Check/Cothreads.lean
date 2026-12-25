@@ -420,7 +420,7 @@ theorem Carried.switch_thread (standing : Standing mode state) (offset : Index) 
       fails
   · refine .iteRule (fun yes => absurd (zero_iff.mpr yes) zero) fun _ => ?_
     rw [low_eq, shows.pc]
-    refine follows_addIndex fun small => ?_
+    refine follows_sum fun small => ?_
     obtain ⟨switched, made, entered⟩ := shows.entered standing (Option.not_isSome_iff_eq_none.mp
         (recovery.mp (not_not.mp inside))) (mt none_iff.mpr some)
       { state.pc with instruction := state.pc.instruction + offset - 1 }

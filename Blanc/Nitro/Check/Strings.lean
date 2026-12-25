@@ -1,4 +1,5 @@
 import Blanc.Nitro.Check.Model
+import Blanc.Nitro.Wavm.WitnessSize
 import Blanc.Chain.WordBytes
 
 /-!
@@ -13,12 +14,6 @@ namespace Blanc.Nitro
 open Jaune
 
 /-! ## Numbers and words -/
-
-theorem length_bigEndian : ∀ size value, (bigEndian size value).length = size
-  | 0, _ => rfl
-  | size + 1, value => by
-    rw [bigEndian, List.length_append, length_bigEndian size]
-    rfl
 
 theorem toNat_bigEndian : ∀ size value, Bytes.toNat (bigEndian size value) = value % 256 ^ size
   | 0, value => (Nat.mod_one value).symm

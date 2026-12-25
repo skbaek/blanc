@@ -1,5 +1,6 @@
 import Blanc.Nitro.Check.Grow
 import Blanc.Nitro.Check.ListEnd
+import Blanc.Nitro.Check.Memory
 import Blanc.Nitro.Check.Rules
 
 /-!
@@ -211,7 +212,7 @@ theorem Standing.modules_within (h : Standing mode state) :
     (modulesRoot state.modules).Within mode.strings := h.rest.right.mono mode.own_le
 
 /-- The size of a memory fits in the 8 bytes that it is hashed in. -/
-theorem Standing.memory_lt (h : Standing mode state) :
+theorem Standing.memories_lt (h : Standing mode state) :
     ∀ module ∈ state.modules, module.memory.content.length < 2 ^ 64 := by
   intro module here
   obtain ⟨⟨pages, whole⟩, few, small⟩ := (h.modules module here).memory
@@ -238,7 +239,9 @@ theorem Carried.unlink_module (standing : Standing mode state) :
     (fun _ _ h => ⟨h.1, congrArg Shown.view h.2.1⟩) fun _ _ _ _ h => h
   refine follows_read (fact := (· = shown.view)) (left := []) (moduleEnd state.modules)
     (fun proof honest => yields_last standing.modules_within shows.modules some
-      (fun mine => (standing.sizes mine).1) (fun _ => standing.memory_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
+      (fun mine => (standing.sizes mine).1) (fun _ => standing.memories_lt)
+      fun mine => (honest mine).trans (List.append_nil _).symm) ?_
+      fun _ => by run_grows
   obtain ⟨front, last, eq⟩ := (List.eq_nil_or_concat state.modules).resolve_left some
   rw [List.concat_eq_append] at eq
   have lengths : ∀ item ∈ front.map Module.commitment ++ [last.commitment],
@@ -283,8 +286,8 @@ theorem Carried.unlink_module (standing : Standing mode state) :
 /-! ## Adding a module -/
 
 /-- What both do to add a module, once its commitment has been read from memory. -/
-theorem follows_link (standing : Standing mode state) {linked : Module} {added : Hash32} (same : added.toBytes = linked.commitment.bytes)
-    {count : Nat} :
+theorem follows_link (standing : Standing mode state) {linked : Module} {added : Hash32}
+    (same : added.toBytes = linked.commitment.bytes) {count : Nat} :
     Follows mode (Popped mode state (shownLastModule state.modules).bytes count)
       (do
         let root := (← get).view.modules
@@ -317,7 +320,9 @@ theorem follows_link (standing : Standing mode state) {linked : Module} {added :
     (fun _ _ h => ⟨h.1, congrArg Shown.view h.2.1⟩) fun _ _ _ _ h => h
   refine follows_read (fact := (· = shown.view)) (left := []) (moduleEnd state.modules)
     (fun proof honest => yields_last standing.modules_within shows some
-      (fun mine => (standing.sizes mine).1) (fun _ => standing.memory_lt) fun mine => (honest mine).trans (List.append_nil _).symm) ?_ fun _ => by run_grows
+      (fun mine => (standing.sizes mine).1) (fun _ => standing.memories_lt)
+      fun mine => (honest mine).trans (List.append_nil _).symm) ?_
+      fun _ => by run_grows
   have lengths : ∀ item ∈ state.modules.map Module.commitment, item.bytes.length = 32 :=
     length_map_commitment fun _ => Commitment.length_keccak _
   have list_eq : modulesRoot (state.modules ++ [linked]) = merkleRoot "Module merkle tree:"
@@ -362,5 +367,38 @@ theorem follows_link (standing : Standing mode state) {linked : Module} {added :
     refine follows_folded (fact := (· = shown.view)) ?_ fun _ => by run_grows
     exact done ((Commitment.toBytes_digest (equal ▸ list_eq ▸ length_modulesRoot _)).trans
       (equal.trans (by rw [list_eq])))
+
+theorem length_readWord {memory : Memory} {address : Nat} {content : Bytes}
+    (word : memory.readWord address = some content) : content.length = 32 := by
+  rw [readWord_eq] at word
+  split at word
+  · cases word
+  · cases word
+    exact length_cells _ _
+
+theorem Carried.link_module {module : Module} (standing : Standing mode state)
+    (here : state.modules[state.pc.module.toNat]? = some module) :
+    Carried mode context supply blobProof state module .link_module := by
+  refine ⟨.link_module, rfl,
+    (follows_popInteger (by decide) .w32).bind (fun address address' => ?_) fun _ => by run_grows⟩
+  refine .assume (fact := address = address' ∧ state.active.values[0]? = some (.i32 address'))
+    (fun _ _ h => ⟨h.1, h.2.1⟩) fun ⟨same, top⟩ => ?_
+  subst same
+  refine Follows.weaken (before := Popped mode state _ 1) ?_ (fun _ _ h => h.2.2) fun _ _ _ _ h => h
+  refine follows_module (fun _ _ h => h) fun module' here' => ?_
+  cases here.symm.trans here'
+  refine follows_readLeaf (left := (shownLastModule state.modules).bytes) standing here
+    (fun _ => ?_) (fun content word => ?_) fun _ => by run_grows
+  · unfold Instruction.shown
+    dsimp only
+    rw [integerAt_eq top]
+    rfl
+  · cases supply with
+    | module linked =>
+      refine .iteRule (fun _ => .invalid) fun equal => ?_
+      refine follows_link standing (linked := linked) ?_
+      rw [← not_not.mp equal]
+      exact Commitment.toBytes_digest (Commitment.length_keccak _)
+    | _ => exact .invalid
 
 end Blanc.Nitro.Check
