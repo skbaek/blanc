@@ -2058,6 +2058,7 @@ import Blanc.Nitro.Check.Cothreads
 import Blanc.Nitro.Check.Execute
 import Blanc.Nitro.Check.Follow
 import Blanc.Nitro.Check.Grow
+import Blanc.Nitro.Check.Indirect
 import Blanc.Nitro.Check.Instructions
 import Blanc.Nitro.Check.Leaves
 import Blanc.Nitro.Check.ListEnd

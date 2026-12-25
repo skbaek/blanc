@@ -1473,6 +1473,7 @@ CONTRACTS = {
         "Nitro.Check.Rules",
         "Nitro.Check.Cothreads",
         "Nitro.Check.ListEnd",
+        "Nitro.Check.Indirect",
         "Nitro.Check.Modules",
         "Nitro.Check.Shows",
         "Nitro.Check.Strings",
