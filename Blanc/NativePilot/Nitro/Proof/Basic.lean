@@ -47,6 +47,10 @@ theorem Above.write {n i : Nat} {m m' : Memory} {bs : Bytes} (above : Above n m 
     · rename_i no
       exact absurd (Nat.le_trans low (above.size ▸ inside)) no
 
+theorem Above.store {n i : Nat} {m m' : Memory} (above : Above n m m') (x : U256)
+    (low : i + 32 ≤ n) (inside : n ≤ m.size) : Above n m (m'.write i x.toBytes) :=
+  above.write low inside
+
 theorem Above.extend {n i k : Nat} {m m' : Memory} (above : Above n m m') (inside : i + k ≤ m.size)
     (whole : 32 ∣ m.size) : Above n m (m'.extend i k) := by
   refine ⟨?_, above.bytes⟩
@@ -63,6 +67,19 @@ theorem Above.wordAt {n i : Nat} {m m' : Memory} (above : Above n m m') (le : n 
 theorem Above.mono {n k : Nat} {m m' : Memory} (above : Above n m m') (le : n ≤ k) : Above k m m' :=
   ⟨above.size, fun j h => above.bytes j (Nat.le_trans le h)⟩
 
+/-- What a hash of a text and a word reads, with the text at the end of the first word of memory. -/
+theorem text_word {m : Memory} {w x : U256} {z n : Nat} (le : z ≤ 32) (size : z + n = 64) :
+    (((m.write 32 x.toBytes).write 0 w.toBytes).read z n).1 = w.toBytes.drop z ++ x.toBytes := by
+  have length (y : U256) : y.toBytes.length = 32 := rfl
+  have split : n = (w.toBytes.length - z) + 32 := by rw [length]; omega
+  have place : z + (w.toBytes.length - z) = 32 := by rw [length]; omega
+  rw [split, Memory.read_append, place]
+  refine congrArg₂ (· ++ ·) ?_ ?_
+  · have := Memory.read_write_drop (m.write 32 x.toBytes) 0 z w.toBytes le
+    rwa [Nat.zero_add] at this
+  · exact Eq.trans (Memory.read_eq_of_agreeOn (Memory.agreeOn_write_of_disjoint _ _ _ _ _
+      (.inl (by rw [length])))) (Memory.read_write_exact m 32 x.toBytes)
+
 /-- The programs compare words with `XOR`. -/
 theorem xor_eq_zero {x y : U256} : U256.xor x y = 0 ↔ x = y := by
   constructor
@@ -76,23 +93,23 @@ theorem xor_eq_zero {x y : U256} : U256.xor x y = 0 ↔ x = y := by
     rfl
 
 /-- The tag `t` on top of the stack leads from the code `f` of routine `i` to the code `g` of
-routine `j`. -/
-def Returns (i : Nat) (f : FuncOpt) (t : U256) (j : Nat) (g : FuncOpt) : Prop :=
+routine `j`, for the gas `c`. -/
+def Returns (i : Nat) (f : FuncOpt) (t : U256) (j : Nat) (g : FuncOpt) (c : Nat) : Prop :=
   match runTag table 80 i f [t] with
-  | some (j', g', c) => j' = j ∧ g' = g ∧ c ≤ 320
+  | some (j', g', c') => j' = j ∧ g' = g ∧ c' = c
   | none => False
 
 /-- Go back to the caller. -/
-theorem Returns.eval {R : CallRule} {W : World} {ctx : CallContext} {i j k : Nat}
+theorem Returns.eval {R : CallRule} {W : World} {ctx : CallContext} {i j c k : Nat}
     {f g : FuncOpt} {t : U256} {S : List U256} {m : Memory} {data : Bytes} {e : End}
-    {H : List Act} (way : Returns i f t j g) (room : S.length + 16 ≤ 1024)
+    {H : List Act} (way : Returns i f t j g c) (room : S.length + 16 ≤ 1024)
     (rest : FuncOpt.Eval R table W ctx j ⟨S, m, data⟩ g e k H) :
-    FuncOpt.Eval R table W ctx i ⟨t :: S, m, data⟩ f e (320 + k) H := by
+    FuncOpt.Eval R table W ctx i ⟨t :: S, m, data⟩ f e (c + k) H := by
   unfold Returns at way
   split at way
   · rename_i found
-    obtain ⟨rfl, rfl, le⟩ := way
-    exact .weaken (.tagged (K := [t]) found room rest) (by omega) (List.Subset.refl _)
+    obtain ⟨rfl, rfl, rfl⟩ := way
+    exact .tagged (K := [t]) found room rest
   · exact way.elim
 
 /-! ## Rejections -/

@@ -112,10 +112,10 @@ def wordsAt (input : Bytes) : (c n : Nat) → List U256
 def countAt (input : Bytes) (p : Nat) : Nat :=
   ((Bytes.toU256 (input.sliceD p 32 0)).toBytes.getD 0 0).toNat
 
-/-- `w` names a kind of tree, in ASCII with `z` zero bytes before it, and `tag` starts the strings
+/-- `w` names a kind of tree, in ASCII with `z` zero bytes before it, at least 13, and `tag` starts the strings
 of its nodes. -/
 def Kind (w : U256) (z : Nat) (tag : Bytes) : Prop :=
-  z ≤ 32 ∧ (U256.leadingZeros w).toU256 >>> 3 = Nat.toU256 z ∧
+  (13 ≤ z ∧ z ≤ 32) ∧ (U256.leadingZeros w).toU256 >>> 3 = Nat.toU256 z ∧
     w.toBytes.drop z ++ asciiBytes " merkle tree:" = tag
 
 /-- The number that the program writes for the common part of the tags. -/
@@ -141,7 +141,7 @@ private theorem kind_read {m : Memory} {w : U256} {z : Nat} {tag : Bytes} (le : 
 
 /-- One hash of the path. -/
 private theorem fold_step (fork : Opcodes ctx) {end_ ret h : U256} {c z i : Nat} {m : Memory}
-    {tag : Bytes} (room : S.length ≤ 900) (near : c < 2 ^ 255) (zle : z ≤ 32) (small : i < 2 ^ 256)
+    {tag : Bytes} (room : S.length ≤ 900) (near : c < 2 ^ 255) (zle : 13 ≤ z ∧ z ≤ 32) (small : i < 2 ^ 256)
     (inside : 109 ≤ m.size) (whole : 32 ∣ m.size) (tagged : (m.read z (45 - z)).1 = tag)
     (rest : ∀ m', Above 109 m m' → (m'.read z (45 - z)).1 = tag →
       FuncOpt.Eval R table W ctx At.«fold.test»
@@ -150,7 +150,7 @@ private theorem fold_step (fork : Opcodes ctx) {end_ ret h : U256} {c z i : Nat}
         Code.«fold.test» e k H) :
     FuncOpt.Eval R table W ctx At.«fold.step»
       ⟨end_ :: Nat.toU256 c :: ret :: Nat.toU256 z :: Nat.toU256 i :: h :: S, m, data⟩
-      Code.«fold.step» e (200 + k)
+      Code.«fold.step» e (138 + k)
       (.hash (tag ++ children i h (Bytes.toU256 (ctx.calldata.sliceD c 32 0))) :: H) := by
   have ⟨push0, shifts, clz, mcopy⟩ := fork
   eval_start
@@ -161,18 +161,18 @@ private theorem fold_step (fork : Opcodes ctx) {end_ ret h : U256} {c z i : Nat}
     rw [branchBit small, toU256_shiftRight small]
     words
     fall Lookup.«fold.test»
-    rw [node_read zle tagged, Nat.add_comm 32 c]
-    exact rest _ (node_above zle inside whole) (node_kept zle tagged)
+    rw [node_read zle.2 tagged, Nat.add_comm 32 c]
+    exact rest _ (node_above zle.2 inside whole) (node_kept zle.2 tagged)
   · words
-    have cap : ceilDiv (109 - z) 32 ≤ 4 := ceilDiv_le (by omega)
+    have cap : ceilDiv (109 - z) 32 ≤ 3 := ceilDiv_le (by omega)
     gas
   · rw [branchBit small]
     words
-    rw [node_read zle tagged]
+    rw [node_read zle.2 tagged]
 
 /-- The rest of the path. -/
 private theorem fold_loop (fork : Opcodes ctx) {ret : U256} {z : Nat} {tag : Bytes}
-    (room : S.length ≤ 900) (zle : z ≤ 32) : ∀ {n c i : Nat} {h : U256} {m : Memory},
+    (room : S.length ≤ 900) (zle : 13 ≤ z ∧ z ≤ 32) : ∀ {n c i : Nat} {h : U256} {m : Memory},
     c + 32 * n < 2 ^ 255 → i < 2 ^ 256 → 109 ≤ m.size → 32 ∣ m.size →
     (m.read z (45 - z)).1 = tag →
     (∀ m', Above 109 m m' →
@@ -183,7 +183,7 @@ private theorem fold_loop (fork : Opcodes ctx) {ret : U256} {z : Nat} {tag : Byt
     FuncOpt.Eval R table W ctx At.«fold.test»
       ⟨Nat.toU256 (c + 32 * n) :: Nat.toU256 c :: ret :: Nat.toU256 z :: Nat.toU256 i :: h :: S,
         m, data⟩
-      Code.«fold.test» e (240 * n + k) (foldActs tag i h (wordsAt ctx.calldata c n) ++ H) := by
+      Code.«fold.test» e (161 * n + k) (foldActs tag i h (wordsAt ctx.calldata c n) ++ H) := by
   intro n
   induction n with
   | zero =>
@@ -198,7 +198,7 @@ private theorem fold_loop (fork : Opcodes ctx) {ret : U256} {z : Nat} {tag : Byt
     · unfold Code.«fold.test»
       quiet_steps
       take (fun same => ?_) to Lookup.«fold.step»
-      · refine fold_step (k := 240 * n + k) (H := foldActs tag (i / 2) (tag ++ children i h
+      · refine fold_step (k := 161 * n + k) (H := foldActs tag (i / 2) (tag ++ children i h
           (Bytes.toU256 (ctx.calldata.sliceD c 32 0))).keccak (wordsAt ctx.calldata (c + 32) n) ++ H)
           fork room (by omega) zle small inside whole tagged fun m' above tagged' => ?_
         have shift : c + 32 * (n + 1) = c + 32 + 32 * n := by omega
@@ -228,7 +228,7 @@ private theorem fold_start (fork : Opcodes ctx) {ret w h : U256} {p i z : Nat} {
           Nat.toU256 z :: Nat.toU256 i :: h :: S, m', data⟩
         (.jumpIf At.«bounds» (.call At.«fold.test»)) e k H) :
     FuncOpt.Eval R table W ctx At.«fold»
-      ⟨ret :: w :: Nat.toU256 p :: Nat.toU256 i :: h :: S, m, data⟩ Code.«fold» e (100 + k) H := by
+      ⟨ret :: w :: Nat.toU256 p :: Nat.toU256 i :: h :: S, m, data⟩ Code.«fold» e (81 + k) H := by
   have ⟨push0, shifts, clz, mcopy⟩ := fork
   obtain ⟨zle, start, tagged⟩ := kind
   eval_start
@@ -248,14 +248,14 @@ private theorem fold_start (fork : Opcodes ctx) {ret w h : U256} {p i z : Nat} {
     have stop : Bytes.toU256 (((m.write 13 treeText.toBytes).write 0 w.toBytes).read 572 32).1 =
       m.wordAt 572 := above.wordAt (by omega)
     rw [stop, place, Nat.add_comm 1 p]
-    exact rest _ (above.extend (by omega) whole) (kind_read zle tagged)
+    exact rest _ (above.extend (by omega) whole) (kind_read zle.2 tagged)
   · gas
   · exact List.Subset.refl _
 
 /-- **`fold` climbs to the root** and goes back to its caller at `g`, with the root and the position
 after the path on the stack. -/
-theorem fold_run (fork : Opcodes ctx) {ret w h : U256} {p i z j : Nat} {g : FuncOpt} {m : Memory}
-    {tag : Bytes} (way : Returns At.«fold.test» foldEnd ret j g) (room : S.length ≤ 900)
+theorem fold_run (fork : Opcodes ctx) {ret w h : U256} {p i z j c : Nat} {g : FuncOpt} {m : Memory}
+    {tag : Bytes} (way : Returns At.«fold.test» foldEnd ret j g c) (room : S.length ≤ 900)
     (kind : Kind w z tag) (near : p < 2 ^ 200) (small : i < 2 ^ 256) (inside : 604 ≤ m.size)
     (whole : 32 ∣ m.size)
     (stop : p + 1 + 32 * countAt ctx.calldata p ≤ (m.wordAt 572).toNat)
@@ -265,13 +265,13 @@ theorem fold_run (fork : Opcodes ctx) {ret w h : U256} {p i z j : Nat} {g : Func
         Nat.toU256 (p + 1 + 32 * countAt ctx.calldata p) :: S, m', data⟩ g e k H) :
     FuncOpt.Eval R table W ctx At.«fold»
       ⟨ret :: w :: Nat.toU256 p :: Nat.toU256 i :: h :: S, m, data⟩ Code.«fold» e
-      (240 * countAt ctx.calldata p + 510 + k)
+      (161 * countAt ctx.calldata p + 162 + c + k)
       (foldActs tag i h (wordsAt ctx.calldata (p + 1) (countAt ctx.calldata p)) ++ H) := by
   have few : countAt ctx.calldata p < 256 := UInt8.toNat_lt _
   refine .weaken (fold_start fork room kind near inside whole fun m₁ above₁ tagged =>
     .pass (U256.ltCheck_eq_zero_of_toNat_le ?_) (by stack_room) <|
       .call_ Lookup.«fold.test» rfl (by stack_room) <|
-        fold_loop (k := 380 + k) (H := H) fork room kind.1 (by omega) small
+        fold_loop (k := 56 + c + k) (H := H) fork room kind.1 (by omega) small
           (by have := above₁.size; omega) (above₁.size ▸ whole) tagged fun m₂ above₂ => ?_)
     (by omega) (List.Subset.refl _)
   · rw [U256.toNat_toU256_of_lt (by omega)]
@@ -319,23 +319,5 @@ theorem fold_stuck (fork : Opcodes ctx) {ret w h : U256} {p i z : Nat} {m : Memo
   · exact (fold_start fork room kind near inside whole fun m₁ _ _ =>
       .take (U256.ltCheck_ne_zero_of_toNat_lt (by rw [end_]; omega)) Lookup.«bounds»
         (by stack_room) (bounds_stuck fork (by stack_room))).stuck
-
-/-! ## Two callers -/
-
-theorem instruction_kind : Kind (Nat.toU256 0x496e737472756374696f6e) 21
-    (asciiBytes "Instruction merkle tree:") := by
-  unfold Kind
-  decide +kernel
-
-theorem function_kind : Kind (Nat.toU256 0x46756e6374696f6e) 24
-    (asciiBytes "Function merkle tree:") := by
-  unfold Kind
-  decide +kernel
-
-theorem instruction_way : Returns At.«fold.test» foldEnd (Nat.toU256 1) At.«$ret.fold:1»
-    (Code.«$ret.fold:1».skip 1) := ⟨rfl, rfl, by decide⟩
-
-theorem function_way : Returns At.«fold.test» foldEnd (Nat.toU256 2) At.«$ret.fold:2»
-    (Code.«$ret.fold:2».skip 1) := ⟨rfl, rfl, by decide⟩
 
 end Blanc.NativePilot.Nitro
