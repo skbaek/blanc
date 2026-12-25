@@ -149,6 +149,7 @@ import Blanc.Chain.MappingWords
 import Blanc.Chain.MemberPlaces
 import Blanc.Chain.MemberPlacesAxioms
 import Blanc.Chain.MessageTransient
+import Blanc.Chain.ModexpResult
 import Blanc.Chain.NestedCallRecord
 import Blanc.Chain.NestedCallRecordAxioms
 import Blanc.Chain.NoFault
@@ -191,7 +192,9 @@ import Blanc.Chain.PlainHistoryAxioms
 import Blanc.Chain.PlainKept
 import Blanc.Chain.PlainPersists
 import Blanc.Chain.PlainPersistsAxioms
+import Blanc.Chain.PointEvaluationResult
 import Blanc.Chain.PointPairs
+import Blanc.Chain.PrecompileEntry
 import Blanc.Chain.PremiseAlong
 import Blanc.Chain.Recipients
 import Blanc.Chain.RecipientsFacts
@@ -250,6 +253,7 @@ import Blanc.Chain.SegmentScanBalance
 import Blanc.Chain.SegmentScanSites
 import Blanc.Chain.SettleKept
 import Blanc.Chain.SettleKeptAxioms
+import Blanc.Chain.Sha256Result
 import Blanc.Chain.SiteFacts
 import Blanc.Chain.SlotOffset
 import Blanc.Chain.Slots
@@ -291,6 +295,7 @@ import Blanc.Chain.TriedCallSites
 import Blanc.Chain.TriedCallSitesAxioms
 import Blanc.Chain.VisitNodes
 import Blanc.Chain.VisitNodesAxioms
+import Blanc.Chain.WordBytes
 import Blanc.Chain.WordsHistoryMessage
 import Blanc.Chain.WordsHistoryScans
 import Blanc.Chain.WordsHistorySettlement
@@ -1418,6 +1423,8 @@ import Blanc.Lift.MemoryWindows
 import Blanc.Lift.NextTrace
 import Blanc.Lift.NodeKinds
 import Blanc.Lift.PackedAddress
+import Blanc.Lift.PrecompileCall
+import Blanc.Lift.PrecompileCallAxioms
 import Blanc.Lift.PrefixExponent
 import Blanc.Lift.PrefixShuffle
 import Blanc.Lift.QuietCallStorage
@@ -1463,6 +1470,7 @@ import Blanc.Lift.SpineStoreWalk
 import Blanc.Lift.SpineStraight
 import Blanc.Lift.SpineTransient
 import Blanc.Lift.StaticCallRoute
+import Blanc.Lift.StaticCallStep
 import Blanc.Lift.StaticCallStorage
 import Blanc.Lift.StaticReadDelegate
 import Blanc.Lift.StaticReadFrame
