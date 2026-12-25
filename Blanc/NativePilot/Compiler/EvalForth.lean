@@ -134,15 +134,16 @@ end Jumps
 
 private theorem forth_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
     (hcode : ctx.code = ByteArray.mk bs.toArray) {V : Frame.Running → Prop} (place : Place V)
-    (live : R.LiveAt V W ctx) (ev : FuncOpt.Eval R p.routines W ctx i a f e c H)
+    (live : R.LiveAt V W ctx) {B : Nat}
+    (fits : ∀ {a out c H}, R.answers a out c H → B ≤ 2 ^ 256) (ev : FuncOpt.Eval R p.routines W ctx i a f e c H)
     (stops : Stopping e) {pc : Nat} {s : Frame.State} (placed : Placed p ctx.code i f pc)
-    (on : V ⟨pc, ctx, s⟩) (core : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
+    (on : V ⟨pc, ctx, s⟩) (core : a.At W s) (word : s.machine.gasLeft < B)
     (gas : c + e.memGas ≤ s.machine.gasLeft + a.memGas) : Runs W ⟨pc, ctx, s⟩ a.memGas c e := by
   -- Every jump burns gas and changes nothing but the stack.
   have burnt : ∀ {a a' : Core} {S : List U256} {g k pc pc' : Nat} {s : Frame.State},
       a'.memGas = a.memGas → a.memGas ≤ e.memGas → V ⟨pc, ctx, s⟩ →
-      s.machine.gasLeft < 2 ^ 256 → g + k + e.memGas ≤ s.machine.gasLeft + a.memGas →
-      (V ⟨pc', ctx, wordPost s S g⟩ → (wordPost s S g).machine.gasLeft < 2 ^ 256 →
+      s.machine.gasLeft < B → g + k + e.memGas ≤ s.machine.gasLeft + a.memGas →
+      (V ⟨pc', ctx, wordPost s S g⟩ → (wordPost s S g).machine.gasLeft < B →
         k + e.memGas ≤ (wordPost s S g).machine.gasLeft + a'.memGas →
         Runs W ⟨pc', ctx, wordPost s S g⟩ a'.memGas k e) →
       (g ≤ s.machine.gasLeft → Nonempty (Frame.Run.Prefix ⟨pc, ctx, s⟩
@@ -165,7 +166,8 @@ private theorem forth_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some 
     have grows := rest.memGas_le stops
     obtain ⟨at_, placed⟩ := placed.next
     obtain ⟨at', placed⟩ := placed.next
-    obtain ⟨step, t, run, core', left, no_more⟩ := live answer on at_ at' core word (by omega)
+    obtain ⟨step, t, run, core', left, no_more⟩ := live answer on at_ at' core
+      (Nat.lt_of_lt_of_le word (fits answer)) (by omega)
     obtain ⟨first⟩ := run_prefix at' rfl (NodeRun.of_nextOpRun run)
     have first : Nonempty (Frame.Run.Prefix ⟨pc, ctx, s⟩ ⟨_, ctx, t⟩) :=
       ⟨.next ((step_of_next (r := ⟨pc, ctx, s⟩) at_).trans (congrArg _ step)) first⟩
@@ -238,14 +240,12 @@ private theorem forth_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some 
     obtain ⟨x, run, exits, left⟩ := ih stops placed on core word (by omega) burnt
     exact ⟨x, run, exits, by omega⟩
 
-/-- **An evaluated program runs on its bytes.** With the gas that the evaluation asks for, and one
-more for the `JUMPDEST` at the entry, Jaune's `Frame.run` on the compiled bytes ends as the
-evaluation says. The calls need to answer only where `V` holds, as in `Cert.eval_forth`. -/
-theorem ProgOpt.eval_forth {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
+private theorem eval_forth_core {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
     (hcode : ctx.code = ByteArray.mk bs.toArray) {V : Frame.Running → Prop} (place : Place V)
-    (live : R.LiveAt V W ctx) {r : RoutineOpt} (entry : p.routines[0]? = some r)
+    (live : R.LiveAt V W ctx) {B : Nat} (fits : ∀ {a out c H}, R.answers a out c H → B ≤ 2 ^ 256)
+    {r : RoutineOpt} (entry : p.routines[0]? = some r)
     (ev : FuncOpt.Eval R p.routines W ctx 0 a r.body e c H) (stops : Stopping e) {s : Frame.State}
-    (on : V ⟨0, ctx, s⟩) (core : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
+    (on : V ⟨0, ctx, s⟩) (core : a.At W s) (word : s.machine.gasLeft < B)
     (gas : 1 + c + e.memGas ≤ s.machine.gasLeft + a.memGas) :
     ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
       s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + (1 + c) := by
@@ -259,11 +259,35 @@ theorem ProgOpt.eval_forth {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some 
       ⟨.next (Forward.step_jumpdest (r := ⟨0, ctx, s⟩) placed.1 (by
         change 1 ≤ s.machine.gasLeft; omega)) (.stop _)⟩
     have left : (wordPost s s.machine.stack 1).machine.gasLeft = s.machine.gasLeft - 1 := rfl
-    refine (forth_core hprog hcode place live ev stops placed.2 (place.goes first on)
+    refine (forth_core hprog hcode place live fits ev stops placed.2 (place.goes first on)
       (at_burned core) (by omega) (by omega)).after first ?_
     change s.machine.gasLeft + _ ≤ s.machine.gasLeft - 1 + _ + _
     omega
-  · exact (forth_core hprog hcode place live ev stops placed on core word (by omega)).after
+  · exact (forth_core hprog hcode place live fits ev stops placed on core word (by omega)).after
       ⟨.stop _⟩ (Nat.le_add_right _ _)
+
+/-- **An evaluated program runs on its bytes.** With the gas that the evaluation asks for, and one
+more for the `JUMPDEST` at the entry, Jaune's `Frame.run` on the compiled bytes ends as the
+evaluation says. The calls need to answer only where `V` holds, as in `Cert.eval_forth`. -/
+theorem ProgOpt.eval_forth {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
+    (hcode : ctx.code = ByteArray.mk bs.toArray) {V : Frame.Running → Prop} (place : Place V)
+    (live : R.LiveAt V W ctx) {r : RoutineOpt} (entry : p.routines[0]? = some r)
+    (ev : FuncOpt.Eval R p.routines W ctx 0 a r.body e c H) (stops : Stopping e) {s : Frame.State}
+    (on : V ⟨0, ctx, s⟩) (core : a.At W s) (word : s.machine.gasLeft < 2 ^ 256)
+    (gas : 1 + c + e.memGas ≤ s.machine.gasLeft + a.memGas) :
+    ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
+      s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + (1 + c) :=
+  eval_forth_core hprog hcode place live (fun _ => Nat.le_refl _) entry ev stops on core word gas
+
+/-- `ProgOpt.eval_forth` for a program that makes no calls. It takes any gas. -/
+theorem ProgOpt.eval_forth_alone {p : ProgOpt} {bs : Bytes} (hprog : p.compile = some bs)
+    (hcode : ctx.code = ByteArray.mk bs.toArray) {r : RoutineOpt}
+    (entry : p.routines[0]? = some r) (ev : FuncOpt.Eval .none p.routines W ctx 0 a r.body e c H)
+    (stops : Stopping e) {s : Frame.State} (core : a.At W s)
+    (gas : 1 + c + e.memGas ≤ s.machine.gasLeft + a.memGas) :
+    ∃ x, Frame.run ⟨0, ctx, s⟩ = .ok x ∧ e.Exits W x ∧
+      s.machine.gasLeft + a.memGas ≤ x.state.machine.gasLeft + e.memGas + (1 + c) :=
+  eval_forth_core (R := .none) hprog hcode .anywhere False.elim False.elim entry ev stops trivial core
+    (Nat.lt_succ_self _) gas
 
 end Blanc.NativePilot.Compiler
