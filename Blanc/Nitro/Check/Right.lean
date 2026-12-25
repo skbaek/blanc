@@ -76,8 +76,7 @@ theorem Reading.Grows.execute {context : Context} {code : RawInstruction} {view 
 theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after : Machine}
     {instruction : Instruction} (here : state.instruction = some instruction)
     (rule : state.next setting supply = some after) :
-    state.pc.instruction.toNat + 1 < 2 ^ 32 ∧
-      ∃ result last,
+    state.pc.instruction.toNat + 1 < 2 ^ 32 ∧ ∃ result last,
       (instruction.execute setting supply).run.run (advanced state) = some (result, last) ∧
         after = match result with
           | .ok _ => .running last
@@ -108,8 +107,7 @@ theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after :
 /-- The other way round. -/
 theorem next_of {setting : Setting} {supply : Supply} {state last : Running}
     {instruction : Instruction} {result : Except Halt Unit}
-    (here : state.instruction = some instruction)
-    (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
+    (here : state.instruction = some instruction) (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
     (ran : (instruction.execute setting supply).run.run (advanced state) = some (result, last)) :
     state.next setting supply = some (match result with
       | .ok _ => .running last

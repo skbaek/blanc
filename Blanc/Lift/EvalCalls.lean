@@ -377,6 +377,10 @@ theorem CallRule.pointEvaluation_sound (rules : ctx.block.rules.stateGas = .none
 
 end Precompiles
 
+theorem CallRule.none_sound {P : CallContext → Frame.State → NextOp → Frame.State → Prop}
+    {Did : Act → Prop} {W : World} {ctx : CallContext} : CallRule.none.SoundIn P Did W ctx :=
+  ⟨fun no => no.elim, fun no => no.elim⟩
+
 theorem CallRule.SoundIn.or {R R' : CallRule}
     {P : CallContext → Frame.State → NextOp → Frame.State → Prop} {Did : Act → Prop}
     {W : World} {ctx : CallContext} (left : R.SoundIn P Did W ctx)
@@ -397,12 +401,13 @@ def CallRule.oracle (target : Address) (reply : Bytes → Option Bytes) (price :
   refuses _ := False
 
 /-- The premise `truthful` speaks of the calls listed in `T` that ran the code of `target` as
-`target`. -/
+`target`, and that this frame made, without value. -/
 theorem CallRule.oracle_sound {W : World} {ctx : CallContext} {T : Frame.Run.Node} {target : Address}
     {reply : Bytes → Option Bytes} {price : Nat} (rules : ctx.block.rules.stateGas = .none)
     (direct : getDelegatedCodeAddress (W.state.get target).code = .none)
     (truthful : ∀ made inside after, .call made inside after ∈ everywhere (tried T.run) →
       made.message.codeAddress = some target ∧ made.message.context.recipient = target →
+      made.message.context.caller = ctx.recipient ∧ made.message.context.value = 0 →
       ∀ out, reply made.message.context.calldata = some out →
         ∀ out', replyBytes? made.result = some out' → out' = out) :
     (CallRule.oracle target reply price).SoundIn (SiteIn T) (Act.In T) W ctx := by
@@ -412,7 +417,8 @@ theorem CallRule.oracle_sound {W : World} {ctx : CallContext} {T : Frame.Run.Nod
   · exact .inr failed
   · obtain ⟨made, inside, after, listed, message, result, _⟩ := replied.listed
     have same : out' = out := truthful made inside after listed
-      (by rw [message, replied.codeAddress, replied.context]; exact ⟨rfl, rfl⟩) out
+      (by rw [message, replied.codeAddress, replied.context]; exact ⟨rfl, rfl⟩)
+      (by rw [message, replied.context]; exact ⟨rfl, rfl⟩) out
       (by rw [message, replied.context]; exact known) out' result
     rw [same] at done
     exact .inl ⟨done, List.forall_mem_singleton.mpr replied.act⟩

@@ -50,12 +50,18 @@ def Inbox.getter : Inbox → String
   | .delayed => "delayedInboxAccs(uint256)"
 
 /--
-A call asks the Bridge for its accumulator for message number `index` of an inbox.
+The verifier asks the Bridge for its accumulator for message number `index` of an inbox.
 -/
-def AsksAccumulator (bridge : Address) (inbox : Inbox) (index : BitVec 64) (made : Call) : Prop :=
-  -- It runs the Bridge's code on the Bridge's storage.
-  (made.message.codeAddress = some bridge ∧ made.message.context.recipient = bridge) ∧
-    made.message.context.calldata = callData inbox.getter (wordOf index.toNat)
+structure AsksAccumulator (verifier : Verifier) (call : Jaune.Frame) (bridge : Address)
+    (inbox : Inbox) (index : BitVec 64) (made : Call) : Prop where
+  /-- This runs the Bridge's code on the Bridge's storage. -/
+  target : made.message.codeAddress = some bridge ∧ made.message.context.recipient = bridge
+  /-- It is the verifier that asks. -/
+  caller : made.message.context.caller = verifier.reader call.message.context.recipient
+  /-- It sends no value. -/
+  value : made.message.context.value = 0
+  /-- This is what it asks. -/
+  input : made.message.context.calldata = callData inbox.getter (wordOf index.toNat)
 
 /--
 A call to the Bridge runs the Bridge's own code, and not that of another account (EIP-7702).
@@ -64,33 +70,51 @@ def BridgeRunsItsCode (bridge : Address) (call : Jaune.Frame) : Prop :=
   ¬ isValidDelegation (codeAt call.checkpoint.world bridge)
 
 /--
-The Bridge runs its own code, and whenever it gives an accumulator in this call, it is that of the
-setting.
+The Bridge runs its own code, and whenever it gives the verifier an accumulator in this call, it is
+that of the setting.
 -/
-def BridgeIsTruthful (setting : Setting) (bridge : Address) (call : Jaune.Frame) : Prop :=
+def BridgeIsTruthful (verifier : Verifier) (setting : Setting) (bridge : Address)
+    (call : Jaune.Frame) : Prop :=
   -- What is called at its address is its own code.
   BridgeRunsItsCode bridge call ∧
     -- Any call that is made, with what is done inside it and the state after it.
     ∀ made inside after, .call made inside after ∈ activity call →
-      ∀ inbox index, AsksAccumulator bridge inbox index made →
+      ∀ inbox index, AsksAccumulator verifier call bridge inbox index made →
         ∀ output, replyBytes? made.result = some output →
           output = (setting.accumulator inbox index.toNat).toBytes
 
 /--
-The Bridge runs its own code. Whenever it is asked for an accumulator in this call, with 15,000 gas
-or more and with room for one more call inside, it gives that of the setting and uses no more gas
-than that. So every message that the step has to do with is there.
+The accumulators that a verifier asks the Bridge for if the step reads this message: that of the
+message and that of the one before it, and for a batch also that of the last of the delayed messages
+that the batch counts.
 -/
-def BridgeAnswers (setting : Setting) (bridge : Address) (call : Jaune.Frame) : Prop :=
+def Supply.AsksAbout (supply : Supply) (inbox : Inbox) (index : Nat) : Prop :=
+  match supply with
+  | .message read number content =>
+    -- The message itself, or the one before it.
+    (inbox = read ∧ (index = number.toNat ∨ index + 1 = number.toNat)) ∨
+      -- The last delayed message that comes before the batch.
+      (read = .sequencer ∧ inbox = .delayed ∧ index + 1 = delayedCount content)
+  -- No other step asks the Bridge.
+  | _ => False
+
+/--
+The Bridge runs its own code. Whenever the verifier asks it in this call for an accumulator that
+`about` holds of, with 15,000 gas or more and with room for one more call inside, it gives that of
+the setting and uses no more gas than that. So it has the message.
+-/
+def BridgeAnswers (verifier : Verifier) (setting : Setting) (bridge : Address)
+    (about : Inbox → Nat → Prop) (call : Jaune.Frame) : Prop :=
   -- What is called at its address is its own code.
   BridgeRunsItsCode bridge call ∧
     -- Any call that is made, with what is done inside it and the state after it.
     ∀ made inside after, .call made inside after ∈ activity call →
-      ∀ inbox index, AsksAccumulator bridge inbox index made →
-        -- The Bridge is a proxy, which calls its implementation.
-        15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
-          ReturnsWithin 15000 made.message made.result
-            (setting.accumulator inbox index.toNat).toBytes
+      ∀ inbox index, about inbox index.toNat →
+        AsksAccumulator verifier call bridge inbox index made →
+          -- The Bridge is a proxy, which calls its implementation.
+          15000 ≤ made.message.gas ∧ 1 ≤ made.message.context.depthLeft →
+            ReturnsWithin 15000 made.message made.result
+              (setting.accumulator inbox index.toNat).toBytes
 
 /-! ## What the verifiers rely on cryptography for -/
 
@@ -137,8 +161,9 @@ structure CryptographyHolds (setting : Setting) (machine : Machine) (supply : Su
   sha256 : ∀ content, supply = .preimage content →
     ∀ input, (∃ item ∈ activity call, Accepts 0x02 input item) →
       Bytes.sha256 input = Bytes.sha256 content → input = content
-  /-- What the point evaluation precompile accepts here is true of the blob that it is about. Its
-  input starts with the versioned hash of the blob, a point, and the value there. -/
+  /-- What the point evaluation precompile accepts here is true of the blob that it is about, the
+  one that the setting has for the hash. The input starts with the versioned hash of the blob, a
+  point, and the value there. -/
   kzg : ∀ input, (∃ item ∈ activity call, Accepts 0x0A input item) →
     ∀ index < 4096, input.extract 32 64 = wordOf (blobPoint index) →
       input.extract 64 96 = (setting.blob (Bytes.toU256 (input.take 32))).extract
@@ -160,8 +185,7 @@ def Supply.withSenderPadding (padding : Vector UInt8 12) : Supply → Supply
 No proof bytes make a verifier return anything but the commitment of the machine after the step.
 
 The challenge manager confirms an edge that spans one step if its verifier returns the commitment
-that the edge ends with. So it confirms no wrong one, whatever proof it is given
-(`confirmed_edge_is_right`).
+that the edge ends with. So it confirms no wrong one (`confirmed_edge_is_right`).
 
 The Bridge's accumulator for a delayed message does not cover the 12 bytes in front of the sender's
 address. They are zero in every message that Nitro makes, but no verifier checks it. So a step
@@ -173,7 +197,9 @@ that reads them may be proved with any 12 bytes there, and only this is left ope
   the right proof.
 * What happens where the rule gives no next machine. This is so for a program that Nitro does not
   make from valid WebAssembly, for a supply that is not what the step reads, and after the last step
-  of a dispute.
+  of a dispute. `Blanc.Nitro.Wavm.Step` has the whole list.
+* That the setting is that of the chain. The number of batches is in the input of the call, but
+  whoever uses the theorem has to read the accumulators and the blobs from the chain.
 * That the rule is what Nitro's own machine does in every case. Where they differ, the rule is that
   of the contracts: above all, a read of a batch past the last one that may be read fails, where
   Nitro's machine stops with the status "too far". `Blanc.Nitro.Wavm.Step` lists all differences.
@@ -195,11 +221,14 @@ theorem proveOneStep_sound
     -- With this supply the rule gives a next machine. **Worked out** by running the machine.
     (defined : (machine.next setting step supply).isSome)
     -- The modules of the machine are within the limits of WebAssembly. **Proved** for every machine
-    -- that a dispute comes to, if it is so for the program (`Machine.fits_next`).
+    -- that a dispute comes to, if it is so for the program and for every module that it links
+    -- (`Machine.wellFormed_next`).
     (wellFormed : machine.WellFormed)
-    -- The Bridge tells the truth. **Proved** for the Bridge of Arbitrum One (`Bridge.isTruthful`).
-    (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
-    -- No hash function and no commitment of a blob is broken in this call. **Virtually certain**.
+    -- The Bridge tells the truth. **Proved** for the Bridge of Arbitrum One (`Bridge.isTruthful`),
+    -- if its contracts are in place and have the accumulators of the setting, which is **read**.
+    (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
+    -- No hash function and no commitment of a blob is broken in this call. **Virtually certain**,
+    -- if the setting has the right blob for each hash, which is **read**.
     (cryptographyHolds : CryptographyHolds setting machine supply call)
     -- The verifier has returned `output`. **Read** from the result of the call.
     (returned : replyBytes? (outcome call) = some output) :
@@ -299,22 +328,24 @@ theorem proveOneStep_complete
     (rule : machine.next setting step supply = some after)
     -- The modules of the machine are within the limits of WebAssembly, and everything in them has a
     -- number of 32 bits. **Proved** for every machine that a dispute comes to, if it is so for the
-    -- program (`Machine.fits_next`).
+    -- program and for every module that it links (`Machine.fits_next`).
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
     -- What the step reads can be proved.
     (readable :
       -- The Bridge gives its accumulators. **Proved** for the Bridge of Arbitrum One if it has the
-      -- message (`Bridge.answers`).
-      BridgeAnswers setting bridge call ∧
+      -- message, which is **read** (`Bridge.answers`).
+      BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
         -- So can the preimage. **Worked out** from the machine and the preimage.
         machine.PreimageIsProvable step supply blobProof)
     -- Keccak-256 has no collision among the strings that are hashed for the two commitments.
     -- **Virtually certain**, and **worked out** by whoever has both machines.
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
-    -- The call has enough gas, though no more than 64 bits can count, and room for the calls inside
-    -- it: to a prover, to the Bridge, and to the implementation of the Bridge. **Chosen**.
-    (resources : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64 ∧ 3 ≤ call.message.context.depthLeft) :
+    -- The call has enough gas, though no more than 64 bits can count. **Chosen**.
+    (gas : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64)
+    -- It has room for the calls inside it: to a prover, to the Bridge, and to the implementation of
+    -- the Bridge. **Chosen**.
+    (depth : 3 ≤ call.message.context.depthLeft) :
     -- The verifier returns the commitment of this machine, and uses no more gas than that.
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash := by

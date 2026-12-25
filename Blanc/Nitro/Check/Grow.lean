@@ -39,6 +39,8 @@ macro "reading_grows" : tactic => `(tactic| repeat' first
       ⟨List.Subset.refl _, List.subset_cons_self _ _, List.Subset.refl _⟩
   | exact Reading.Grows.modify fun _ =>
       ⟨List.Subset.refl _, List.Subset.refl _, List.subset_cons_self _ _⟩
+  | exact Reading.Grows.modify fun _ =>
+      ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
   | with_reducible apply Reading.Grows.ite
   | with_reducible refine Reading.Grows.bind ?_ fun _ => ?_
   | split)

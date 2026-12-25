@@ -18,6 +18,8 @@ structure Checked where
   sha256 : List Bytes
   /-- The inputs that the point evaluation precompile accepted. -/
   points : List Bytes
+  /-- The accumulators that the Bridge was asked for. -/
+  questions : List (Inbox × BitVec 64)
   /-- How many bytes of the proof were read, besides the content of a preimage or a message. -/
   taken : Nat
   /-- How many layers of Merkle paths were hashed. A path that is used twice counts twice. -/
@@ -125,6 +127,6 @@ the machine before it. -/
 def check (context : Context) (step : Nat) (before : Hash32) (proof : Bytes) : Option Checked := do
   let (after, read) ← (Reading.step context step before).run { rest := proof }
   return { after, opened := read.opened, sha256 := read.sha256, points := read.points,
-           taken := read.taken, folds := read.folds, values := read.values }
+           questions := read.questions, taken := read.taken, folds := read.folds, values := read.values }
 
 end Blanc.Nitro.Check

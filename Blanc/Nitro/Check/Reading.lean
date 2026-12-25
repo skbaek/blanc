@@ -36,6 +36,8 @@ structure Proof where
   sha256 : List Bytes := []
   /-- The inputs that the point evaluation precompile accepted. -/
   points : List Bytes := []
+  /-- The accumulators that the Bridge was asked for. -/
+  questions : List (Inbox × BitVec 64) := []
   /-- How many bytes `take` has read. Every layer of a path takes 32 bytes, every value 33 and every
   instruction 34, so this bounds what a program repeats. The bytes read by `remaining`, the
   content of a preimage or a message, are not counted. -/
