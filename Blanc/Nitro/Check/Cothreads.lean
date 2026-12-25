@@ -68,11 +68,11 @@ theorem frames_present (thread : Thread) (h : thread.framesHash.Within mode.stri
 
 theorem Standing.values_within (h : Standing mode state) :
     (threadsHash state.main.valuesHash (state.cothreads.map Thread.valuesHash)).Within
-      mode.strings := h.threads.left.left
+      mode.strings := h.threads.left.left.mono mode.own_le
 
 theorem Standing.frames_within (h : Standing mode state) :
     (threadsHash state.main.framesHash (state.cothreads.map Thread.framesHash)).Within
-      mode.strings := h.threads.right
+      mode.strings := h.threads.right.mono mode.own_le
 
 theorem Standing.no_values_iff (standing : Standing mode state) {view : View}
     (h : view.Shows state) : view.otherValues.inactive = absent ↔ state.cothreads = [] :=

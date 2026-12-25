@@ -1471,6 +1471,8 @@ CONTRACTS = {
         "Nitro.Check.Right",
         "Nitro.Check.Rules",
         "Nitro.Check.Cothreads",
+        "Nitro.Check.ListEnd",
+        "Nitro.Check.Modules",
         "Nitro.Check.Shows",
         "Nitro.Check.Strings",
         "Nitro.Check.View",
