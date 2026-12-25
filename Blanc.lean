@@ -2101,6 +2101,7 @@ import Blanc.Nitro.Check.Quiet
 import Blanc.Nitro.Check.Reading
 import Blanc.Nitro.Check.Right
 import Blanc.Nitro.Check.Rules
+import Blanc.Nitro.Check.Short
 import Blanc.Nitro.Check.Shows
 import Blanc.Nitro.Check.State
 import Blanc.Nitro.Check.Step
