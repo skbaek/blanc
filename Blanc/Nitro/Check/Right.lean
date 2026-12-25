@@ -79,7 +79,7 @@ theorem View.Shows.advanced {view : View} {state : Running} (h : view.Shows stat
 theorem Reading.Grows.instruction {pc : ProgramCounter} {root : Hash32} :
     Grows (instruction pc root) :=
   instructions.bind fun _ => path.bind fun _ => path.bind fun _ => orRefuse.bind fun _ =>
-    orRefuse.bind fun _ => compare.bind fun _ => orRefuse
+    orRefuse.bind fun _ => folded.bind fun _ => compare.bind fun _ => orRefuse
 
 theorem Reading.Grows.execute {context : Context} {code : RawInstruction} {view : View}
     {shown : ModuleView} {path : List Hash32} :

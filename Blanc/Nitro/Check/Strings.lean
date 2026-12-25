@@ -131,6 +131,9 @@ theorem left (h : (a ++ b).Within strings) : a.Within strings :=
 theorem right (h : (a ++ b).Within strings) : b.Within strings :=
   fun _ hb => h _ (List.mem_append_right _ hb)
 
+theorem mono {more : Bytes → Prop} (h : a.Within strings)
+    (le : ∀ string, strings string → more string) : a.Within more := fun _ ha => le _ (h _ ha)
+
 theorem content (h : a.keccak.Within strings) : a.Within strings :=
   fun _ ha => h _ (List.mem_cons_of_mem _ ha)
 

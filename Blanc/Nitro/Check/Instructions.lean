@@ -17,10 +17,10 @@ structure Standing (mode : Mode) (state : Running) : Prop where
   thread : state.recovery.isSome → state.cothreads ≠ []
   /-- A call has fewer local variables than 32 bits can count. -/
   locals : ∀ frame ∈ state.active.frames, frame.locals.length < 2 ^ 32
-  /-- The strings that the stacks are hashed from are known. -/
-  threads : state.stackHashes.Within mode.strings
+  /-- The strings that the stacks are hashed from are those of the machine. -/
+  threads : state.stackHashes.Within mode.own
   /-- And those of everything else. -/
-  rest : state.rest.Within mode.strings
+  rest : state.rest.Within mode.own
 
 /-- The programs know the instruction, and follow the rule for it from any view of the machine.
 `state` is the machine set to go on with the next instruction. -/
@@ -50,7 +50,7 @@ theorem Popped.stands_all : ∀ shown now, Popped mode state extra count shown n
 
 /-- The strings of the innermost frame are known. -/
 theorem Standing.frame {innermost : Frame} {outer : List Frame} (h : Standing mode state)
-    (eq : state.active.frames = innermost :: outer) : innermost.commitment.Within mode.strings := by
+    (eq : state.active.frames = innermost :: outer) : innermost.commitment.Within mode.own := by
   have := active_within (hash := Thread.framesHash) h.thread h.threads.right
   unfold Thread.framesHash at this
   rw [eq] at this
@@ -59,7 +59,7 @@ theorem Standing.frame {innermost : Frame} {outer : List Frame} (h : Standing mo
 theorem Standing.variables {innermost : Frame} {outer : List Frame} (h : Standing mode state)
     (eq : state.active.frames = innermost :: outer) :
     (variablesRoot innermost.locals).Within mode.strings :=
-  (h.frame eq).content.right.left.left.right
+  (h.frame eq).content.right.left.left.right.mono mode.own_le
 
 /-- Read a local variable that is there. -/
 theorem follows_local {α β : Type} {innermost : Frame} {outer : List Frame} {frame : RawFrame}
@@ -153,7 +153,8 @@ theorem local_get (standing : Standing mode state) (index : Index) :
 theorem local_set (standing : Standing mode state) (index : Index) :
     Carried mode context supply blobProof state module (.local_set index) := by
   refine ⟨.local_set, rfl, (follows_pop (by decide)).bind (fun new new' => ?_) fun _ =>
-    .bind .frame fun _ => .bind (.read .variableAt) fun _ => .bind .orRefuse fun _ => .modifyView⟩
+    .bind .frame fun _ => .bind (.read .variableAt) fun _ => .bind .orRefuse fun _ =>
+      .bind (.read .folded) fun _ => .modifyView⟩
   refine .assume (fun _ _ h => h.1) fun same => ?_
   subst same
   refine Follows.weaken (follows_thread ?_) (fun _ _ h => h.2.2) fun _ _ _ _ h => h
@@ -168,11 +169,12 @@ theorem local_set (standing : Standing mode state) (index : Index) :
   refine follows_frame_known eq fun frame shows => ?_
   refine follows_local (fact := fun view => view.frames.top = some frame) standing eq shows
     (index_digest index) (List.getElem?_eq_getElem small) rfl ?_
-    fun _ => .bind .orRefuse fun _ => .modifyView
+    fun _ => .bind .orRefuse fun _ => .bind (.read .folded) fun _ => .modifyView
   obtain ⟨root, changed, same⟩ := variableRoot_eq small new'
   rw [← index_digest index] at changed
   refine .orRefuse (fun _ => ne_none changed) fun locals made => ?_
   cases changed.symm.trans made
+  refine follows_folded (fact := fun view => view.frames.top = some frame) ?_ fun _ => .modifyView
   refine (follows_setFrames (change := fun frames =>
     { frames with top := some { frame with locals := root } }) (fun shown now h => ⟨h.1, ?_⟩)
     rfl).weaken (fun _ _ h => h) fun _ _ _ _ h => h.view

@@ -134,8 +134,8 @@ theorem window {count : Nat} (few : count < 2 ^ 256) (values : List Value) :
     rw [List.map_reverse, List.reverse_reverse]
     rfl
   rw [eq]
-  exact ((hash (length_valuesHash (values.drop count))).bind ((number small).bind (shown.map
-    (f := fun shown => (⟨shown.reverse, (valuesHash (values.drop count)).digest⟩ : Window))))).cast
+  exact ((hash (length_valuesHash (values.drop count))).bind ((number small).bind ((counted _).bind (shown.map
+    (f := fun shown => (⟨shown.reverse, (valuesHash (values.drop count)).digest⟩ : Window)))))).cast
       (List.append_assoc _ _ _).symm
 
 theorem others (state : Running) {hash : Thread → Commitment}

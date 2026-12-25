@@ -31,6 +31,7 @@ macro "reading_grows" : tactic => `(tactic| repeat' first
   | with_reducible exact Reading.Grows.index
   | with_reducible exact Reading.Grows.note
   | with_reducible exact Reading.Grows.compare
+  | with_reducible exact Reading.Grows.folded
   | with_reducible exact Reading.Grows.path
   | with_reducible exact Reading.Grows.openLeaf
   | with_reducible exact Reading.Grows.value
@@ -162,6 +163,7 @@ macro "run_grows" : tactic => `(tactic| repeat' first
   | with_reducible exact Run.Grows.writeLeaf
   | with_reducible exact Run.Grows.deliver
   | with_reducible exact Run.Grows.read Reading.Grows.variableAt
+  | with_reducible exact Run.Grows.read Reading.Grows.folded
   | with_reducible exact Run.Grows.read Reading.Grows.memory
   | with_reducible exact Run.Grows.read Reading.Grows.write
   | with_reducible exact Run.Grows.read Reading.Grows.globalState
