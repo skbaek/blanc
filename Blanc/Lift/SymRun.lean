@@ -23,6 +23,19 @@ def SFunc.Ends (R : CallRule) (fs : List SFunc) (W : World) (ctx : CallContext) 
     (f : SFunc) (k : Nat) (Q : End → Trace → Prop) : Prop :=
   ∃ e c H, SFunc.Eval R fs W ctx a f e c H ∧ c < k ∧ Q e H
 
+/-- `Q` holds, within the budget `k`, once the callers `gs` (innermost first) have run too. `e`, `c`
+and `H` are what the evaluation of the innermost callee gave. -/
+def After (R : CallRule) (fs : List SFunc) (W : World) (ctx : CallContext) :
+    List SFunc → Nat → (End → Trace → Prop) → End → Nat → Trace → Prop
+  | g :: gs, k, Q, .returned b, c, H => c < k ∧ ∃ e c' H', SFunc.Eval R fs W ctx b g e c' H' ∧
+      After R fs W ctx gs (k - c) (fun e H' => Q e (H ++ H')) e c' H'
+  | _, k, Q, e, c, H => c < k ∧ Q e H
+
+/-- `SFunc.Ends` for code in a routine whose callers go on at `gs`. -/
+def SFunc.Under (R : CallRule) (fs : List SFunc) (W : World) (ctx : CallContext) (gs : List SFunc)
+    (a : Core) (f : SFunc) (k : Nat) (Q : End → Trace → Prop) : Prop :=
+  ∃ e c H, SFunc.Eval R fs W ctx a f e c H ∧ After R fs W ctx gs k Q e c H
+
 namespace Sym
 
 /-! ## States -/
@@ -160,11 +173,21 @@ def step (F : Facts) (n : NextOp) (s : St) : Option St :=
 
 /-! ## The walk -/
 
-/-- Where a walk stopped. `goto`: at a taken branch to the entry `i`. -/
+/-- Where a walk stopped, with the code after the current routine in its callers: `leaf` at the code
+`f`, `goto` at a jump to the entry `i`. `returned` and `stuck` are ends of the code. -/
 inductive Out
-  | leaf (s : St) (f : SFunc)
-  | goto (s : St) (i : Nat)
+  | leaf (s : St) (f : SFunc) (gs : List SFunc)
+  | goto (s : St) (i : Nat) (gs : List SFunc)
+  | returned (s : St)
+  | stuck (s : St)
   | fork (c : Exp) (zero succ : Out)
+
+/-- The entries a walk may go into. -/
+abbrev Entries := List (Nat × SFunc)
+
+def Entries.find : Entries → Nat → Option SFunc
+  | [], _ => none
+  | (j, g) :: es, i => bif Nat.beq j i then some g else Entries.find es i
 
 /-- Whether the condition of a branch is zero, when it is a constant. -/
 def Exp.known : Exp → Option Bool
@@ -192,23 +215,48 @@ def branchOn (c : Exp) (zero succ : Out) : Out :=
   | some false => succ
   | none => .fork c zero succ
 
-def walk (F : Facts) : SFunc → St → Out
+/-- At a jump to `i`. -/
+def goInto (es : Entries) (enter : List SFunc → SFunc → St → Out) (gs : List SFunc) (s : St)
+    (i : Nat) : Out :=
+  match es.find i with
+  | some g => enter gs g s
+  | none => .goto s i gs
+
+/-- The walk through one tree; `enter` walks the trees it goes into. -/
+def walkIn (F : Facts) (es : Entries) (enter : List SFunc → SFunc → St → Out) (gs : List SFunc) :
+    SFunc → St → Out
   | .next n f, s => match step F n s with
-    | some s' => walk F f s'
-    | none => .leaf s (.next n f)
-  | .dest f, s => walk F f { s with cost := s.cost + 1 }
+    | some s' => walkIn F es enter gs f s'
+    | none => .leaf s (.next n f) gs
+  | .dest f, s => walkIn F es enter gs f { s with cost := s.cost + 1 }
   | .branch f g, s => match s.stack with
-    | _ :: c :: S => branchOn c (walk F f { s with stack := S, cost := s.cost + 10 })
-        (walk F g { s with stack := S, cost := s.cost + 10 })
-    | _ => .leaf s (.branch f g)
+    | _ :: c :: S => branchOn c
+        (walkIn F es enter gs f { s with stack := S, cost := s.cost + 10 })
+        (walkIn F es enter gs g { s with stack := S, cost := s.cost + 10 })
+    | _ => .leaf s (.branch f g) gs
   | .branchTo f i, s => match s.stack with
-    | _ :: c :: S => branchOn c (walk F f { s with stack := S, cost := s.cost + 10 })
-        (.goto { s with stack := S, cost := s.cost + 10 } i)
-    | _ => .leaf s (.branchTo f i)
+    | _ :: c :: S => branchOn c
+        (walkIn F es enter gs f { s with stack := S, cost := s.cost + 10 })
+        (goInto es enter gs { s with stack := S, cost := s.cost + 10 } i)
+    | _ => .leaf s (.branchTo f i) gs
   | .jump i, s => match s.stack with
-    | _ :: S => .goto { s with stack := S, cost := s.cost + 8 } i
-    | _ => .leaf s (.jump i)
-  | f, s => .leaf s f
+    | _ :: S => goInto es enter gs { s with stack := S, cost := s.cost + 8 } i
+    | _ => .leaf s (.jump i) gs
+  | .callNext i f, s => match s.stack, es.find i with
+    | _ :: S, some g => enter (f :: gs) g { s with stack := S, cost := s.cost + 8 }
+    | _, _ => .leaf s (.callNext i f) gs
+  | .ret, s => match s.stack, gs with
+    | _ :: S, [] => .returned { s with stack := S, cost := s.cost + 8 }
+    | _ :: S, g :: gs => enter gs g { s with stack := S, cost := s.cost + 8 }
+    | _, _ => .leaf s .ret gs
+  | .last .revert, s => .stuck s
+  | .undefined, s => .stuck s
+  | f, s => .leaf s f gs
+
+/-- The walk, through at most `n` jumps, calls and returns. -/
+def walk (F : Facts) (es : Entries) : Nat → List SFunc → SFunc → St → Out
+  | 0 => walkIn F es fun gs f s => .leaf s f gs
+  | n + 1 => walkIn F es (walk F es n)
 
 /-- The condition, readable: `x` is not zero (`true`) or zero. -/
 def Exp.Cond (ρ : Env) : Exp → Bool → Prop
@@ -265,10 +313,13 @@ theorem Exp.cond (ρ : Env) (x : Exp) : (x.Cond ρ true ↔ x.den ρ ≠ 0) ∧
 /-- The goals that are left. -/
 def Out.Goals (R : CallRule) (fs : List SFunc) (W : World) (ρ : Env) (k : Nat)
     (Q : End → Trace → Prop) : Out → Prop
-  | .leaf s f => ∀ m, Shows ρ s.writes m → SFunc.Ends R fs W ρ.ctx (s.core ρ m) f (k - s.cost)
-      fun e H => Q e (traceOf ρ s.hashed ++ H)
-  | .goto s i => ∀ m, Shows ρ s.writes m → ∃ g, fs[i]? = some g ∧
-      SFunc.Ends R fs W ρ.ctx (s.core ρ m) g (k - s.cost) fun e H => Q e (traceOf ρ s.hashed ++ H)
+  | .leaf s f gs => ∀ m, Shows ρ s.writes m →
+      SFunc.Under R fs W ρ.ctx gs (s.core ρ m) f (k - s.cost) fun e H => Q e (traceOf ρ s.hashed ++ H)
+  | .goto s i gs => ∀ m, Shows ρ s.writes m → ∃ g, fs[i]? = some g ∧
+      SFunc.Under R fs W ρ.ctx gs (s.core ρ m) g (k - s.cost) fun e H => Q e (traceOf ρ s.hashed ++ H)
+  | .returned s => ∀ m, Shows ρ s.writes m →
+      s.cost < k ∧ Q (.returned (s.core ρ m)) (traceOf ρ s.hashed)
+  | .stuck s => s.cost < k ∧ Q .stuck (traceOf ρ s.hashed)
   | .fork c zero succ => (c.Cond ρ false → zero.Goals R fs W ρ k Q) ∧
       (c.Cond ρ true → succ.Goals R fs W ρ k Q)
 

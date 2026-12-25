@@ -10,30 +10,143 @@ namespace Blanc.Lift
 
 open Jaune
 
-namespace SFunc.Ends
+section
 
-variable {R : CallRule} {fs : List SFunc} {W : World} {ctx : CallContext} {a b : Core} {f : SFunc}
-  {k c : Nat} {Q : End → Trace → Prop}
+variable {R : CallRule} {fs gs : List SFunc} {W : World} {ctx : CallContext} {a b : Core}
+  {f g : SFunc} {k c c₀ i : Nat} {Q : End → Trace → Prop} {e : End} {H : Trace} {d : U256}
+  {S : List U256}
 
-theorem mono {Q' : End → Trace → Prop} (ends : SFunc.Ends R fs W ctx a f k Q)
-    (more : ∀ e H, Q e H → Q' e H) : SFunc.Ends R fs W ctx a f k Q' := by
-  obtain ⟨e, c, H, ev, lt, q⟩ := ends
-  exact ⟨e, c, H, ev, lt, more e H q⟩
+namespace After
 
-theorem next {n : NextOp} (quiet : Quiet W ctx a n c b) (rest : SFunc.Ends R fs W ctx b f (k - c) Q) :
-    SFunc.Ends R fs W ctx a (.next n f) k Q := by
-  obtain ⟨e, c', H, ev, lt, q⟩ := rest
-  exact ⟨e, _, H, .next quiet ev, by omega, q⟩
+theorem lt (after : After R fs W ctx gs k Q e c H) : c < k := by
+  unfold After at after
+  split at after <;> exact after.1
 
-theorem keccak {off size : U256} {S : List U256} (stack : a.stack = off :: size :: S)
+/-- The budget may start before `c₀`. -/
+theorem cost {gs : List SFunc} {k : Nat} {Q : End → Trace → Prop} {e : End} {H : Trace}
+    (after : After R fs W ctx gs (k - c₀) Q e c H) : After R fs W ctx gs k Q e (c₀ + c) H := by
+  unfold After at after ⊢
+  split at after
+  · obtain ⟨lt, rest⟩ := after
+    rw [Nat.sub_sub] at rest
+    exact ⟨by omega, rest⟩
+  · obtain ⟨lt, q⟩ := after
+    refine ⟨by omega, q⟩
+
+/-- The trace may start with `H₀`. -/
+theorem trace {H₀ : Trace} (after : After R fs W ctx gs k (fun e H => Q e (H₀ ++ H)) e c H) :
+    After R fs W ctx gs k Q e c (H₀ ++ H) := by
+  unfold After at after ⊢
+  split at after
+  · simp only [List.append_assoc]
+    exact after
+  · exact after
+
+theorem halts (lt : c < k) (q : Q e H) (halts : e.Halts) : After R fs W ctx gs k Q e c H := by
+  unfold After
+  split
+  · exact halts.elim
+  · exact ⟨lt, q⟩
+
+end After
+
+namespace SFunc.Under
+
+theorem mono {Q' : End → Trace → Prop} (ends : SFunc.Under R fs W ctx gs a f k Q)
+    (more : ∀ e H, Q e H → Q' e H) : SFunc.Under R fs W ctx gs a f k Q' := by
+  obtain ⟨e, c, H, ev, after⟩ := ends
+  refine ⟨e, c, H, ev, ?_⟩
+  clear ev
+  induction gs generalizing k Q Q' e c H with
+  | nil => exact ⟨after.1, more _ _ after.2⟩
+  | cons g gs ih =>
+    cases e with
+    | returned b =>
+      obtain ⟨lt, e', c', H', ev, after⟩ := after
+      exact ⟨lt, e', c', H', ev, ih (fun e H => more e _) _ _ _ after⟩
+    | finished | reverted | stuck => exact ⟨after.1, more _ _ after.2⟩
+
+theorem next {n : NextOp} (quiet : Quiet W ctx a n c b)
+    (rest : SFunc.Under R fs W ctx gs b f (k - c) Q) :
+    SFunc.Under R fs W ctx gs a (.next n f) k Q := by
+  obtain ⟨e, c', H, ev, after⟩ := rest
+  exact ⟨e, _, H, .next quiet ev, after.cost⟩
+
+theorem keccak {off size : U256} (stack : a.stack = off :: size :: S)
     (quiet : Quiet W ctx a (.plain .keccak256) c b)
-    (rest : SFunc.Ends R fs W ctx b f (k - c)
+    (rest : SFunc.Under R fs W ctx gs b f (k - c)
       fun e H => Q e (.hash (a.memory.read off.toNat size.toNat).1 :: H)) :
-    SFunc.Ends R fs W ctx a (.next (.plain .keccak256) f) k Q := by
-  obtain ⟨e, c', H, ev, lt, q⟩ := rest
-  exact ⟨e, _, _, .keccak stack quiet ev, by omega, q⟩
+    SFunc.Under R fs W ctx gs a (.next (.plain .keccak256) f) k Q := by
+  obtain ⟨e, c', H, ev, after⟩ := rest
+  exact ⟨e, _, _, .keccak stack quiet ev, after.cost.trace (H₀ := [_])⟩
 
-end SFunc.Ends
+theorem dest (rest : SFunc.Under R fs W ctx gs a f (k - 1) Q) :
+    SFunc.Under R fs W ctx gs a (.dest f) k Q := by
+  obtain ⟨e, c', H, ev, after⟩ := rest
+  exact ⟨e, _, H, .dest ev, after.cost⟩
+
+theorem branch {w : U256} (stack : a.stack = d :: w :: S)
+    (zero : w = 0 → SFunc.Under R fs W ctx gs { a with stack := S } f (k - 10) Q)
+    (succ : w ≠ 0 → SFunc.Under R fs W ctx gs { a with stack := S } g (k - 10) Q) :
+    SFunc.Under R fs W ctx gs a (.branch f g) k Q := by
+  by_cases h : w = 0
+  · obtain ⟨e, c', H, ev, after⟩ := zero h
+    exact ⟨e, _, H, .zero (h ▸ stack) ev, after.cost⟩
+  · obtain ⟨e, c', H, ev, after⟩ := succ h
+    exact ⟨e, _, H, .succ h stack ev, after.cost⟩
+
+theorem branchTo {w : U256} (stack : a.stack = d :: w :: S)
+    (zero : w = 0 → SFunc.Under R fs W ctx gs { a with stack := S } f (k - 10) Q)
+    (succ : w ≠ 0 → ∃ g, fs[i]? = some g ∧
+      SFunc.Under R fs W ctx gs { a with stack := S } g (k - 10) Q) :
+    SFunc.Under R fs W ctx gs a (.branchTo f i) k Q := by
+  by_cases h : w = 0
+  · obtain ⟨e, c', H, ev, after⟩ := zero h
+    exact ⟨e, _, H, .toZero (h ▸ stack) ev, after.cost⟩
+  · obtain ⟨g, look, e, c', H, ev, after⟩ := succ h
+    exact ⟨e, _, H, .toSucc h look stack ev, after.cost⟩
+
+theorem jump (stack : a.stack = d :: S) (rest : ∃ g, fs[i]? = some g ∧
+      SFunc.Under R fs W ctx gs { a with stack := S } g (k - 8) Q) :
+    SFunc.Under R fs W ctx gs a (.jump i) k Q := by
+  obtain ⟨g, look, e, c', H, ev, after⟩ := rest
+  exact ⟨e, _, H, .jump look stack ev, after.cost⟩
+
+/-- A call, by going into the routine. -/
+theorem callNext (stack : a.stack = d :: S) (look : fs[i]? = some g)
+    (rest : SFunc.Under R fs W ctx (f :: gs) { a with stack := S } g (k - 8) Q) :
+    SFunc.Under R fs W ctx gs a (.callNext i f) k Q := by
+  obtain ⟨e, c, H, ev, after⟩ := rest
+  have cost := after.lt
+  cases e with
+  | returned b =>
+    obtain ⟨_, e', c', H', ev', after⟩ := after
+    rw [Nat.sub_sub] at after
+    exact ⟨e', _, _, .callRet look stack ev ev', after.cost.trace⟩
+  | finished | reverted | stuck =>
+    exact ⟨_, _, H, .callHalt look stack (by exact trivial) ev,
+      .halts (by omega) after.2 (by exact trivial)⟩
+
+theorem ret (stack : a.stack = d :: S)
+    (rest : SFunc.Under R fs W ctx gs { a with stack := S } g (k - 8) Q) :
+    SFunc.Under R fs W ctx (g :: gs) a .ret k Q := by
+  obtain ⟨e, c, H, ev, after⟩ := rest
+  have cost := after.lt
+  exact ⟨_, _, _, .ret stack, by omega, e, c, H, ev, after⟩
+
+theorem ret_last (stack : a.stack = d :: S) (lt : 8 < k)
+    (q : Q (.returned { a with stack := S }) []) : SFunc.Under R fs W ctx [] a .ret k Q :=
+  ⟨_, _, _, .ret stack, lt, q⟩
+
+theorem revert (lt : 0 < k) (q : Q .stuck []) : SFunc.Under R fs W ctx gs a (.last .revert) k Q :=
+  ⟨_, _, _, .revertStuck, .halts lt q (by exact trivial)⟩
+
+theorem undefined (lt : 0 < k) (q : Q .stuck []) : SFunc.Under R fs W ctx gs a .undefined k Q :=
+  ⟨_, _, _, .undefined, .halts lt q (by exact trivial)⟩
+
+end SFunc.Under
+
+end
 
 namespace Sym
 
@@ -403,12 +516,35 @@ private theorem traceOf_append (ρ : Env) (hs : List Exp) (x : Exp) :
   | nil => rfl
   | cons h hs ih => rw [List.cons_append, traceOf, traceOf, ih, List.cons_append]
 
-/-- **The walk is sound.** The code ends as `Q` wants if it does from every place the walk
-stopped at. -/
-theorem walk_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : World} {k : Nat}
-    {Q : End → Trace → Prop} {f : SFunc} : ∀ {s : St} {m : Memory},
-    (∀ w ∈ s.writes, w.ok = true) → Shows ρ s.writes m → (walk F f s).Goals R fs W ρ k Q →
-      SFunc.Ends R fs W ρ.ctx (s.core ρ m) f (k - s.cost) fun e H => Q e (traceOf ρ s.hashed ++ H) := by
+theorem Entries.find_mem {es : Entries} {i : Nat} {g : SFunc} (h : es.find i = some g) :
+    (i, g) ∈ es := by
+  induction es with
+  | nil => cases h
+  | cons p es ih =>
+    obtain ⟨j, g'⟩ := p
+    rw [Entries.find] at h
+    cases same : Nat.beq j i with
+    | true =>
+      rw [same, Bool.cond_true, Option.some.injEq] at h
+      rw [Nat.beq_eq] at same
+      subst h same
+      exact List.mem_cons_self
+    | false =>
+      rw [same, Bool.cond_false] at h
+      exact List.mem_cons_of_mem _ (ih h)
+
+/-- What a walk claims: the code ends as `Q` wants if it does from every place the walk stopped
+at. -/
+def Sound (R : CallRule) (fs : List SFunc) (W : World) (ρ : Env) (k : Nat) (Q : End → Trace → Prop)
+    (walk : List SFunc → SFunc → St → Out) : Prop :=
+  ∀ gs f {s : St} {m : Memory}, (∀ w ∈ s.writes, w.ok = true) → Shows ρ s.writes m →
+    (walk gs f s).Goals R fs W ρ k Q →
+      SFunc.Under R fs W ρ.ctx gs (s.core ρ m) f (k - s.cost) fun e H => Q e (traceOf ρ s.hashed ++ H)
+
+theorem walkIn_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : World} {k : Nat}
+    {Q : End → Trace → Prop} {es : Entries} (look : ∀ p ∈ es, fs[p.1]? = some p.2)
+    {enter : List SFunc → SFunc → St → Out} (inner : Sound R fs W ρ k Q enter) :
+    Sound R fs W ρ k Q (walkIn F es enter) := by
   have fork : ∀ {c : Exp} {x y : Out}, (branchOn c x y).Goals R fs W ρ k Q →
       (c.den ρ = 0 → x.Goals R fs W ρ k Q) ∧ (c.den ρ ≠ 0 → y.Goals R fs W ρ k Q) := by
     intro c x y goals
@@ -421,10 +557,22 @@ theorem walk_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : Worl
       exact ⟨fun zero => (Bool.false_ne_true ((Exp.known_sound ρ known).mpr zero)).elim,
         fun _ => goals⟩
     · exact ⟨fun h => goals.1 ((c.cond ρ).2.mpr h), fun h => goals.2 ((c.cond ρ).1.mpr h)⟩
+  have into : ∀ {gs : List SFunc} {s : St} {m : Memory} {i : Nat},
+      (∀ w ∈ s.writes, w.ok = true) → Shows ρ s.writes m →
+      (goInto es enter gs s i).Goals R fs W ρ k Q → ∃ g, fs[i]? = some g ∧
+        SFunc.Under R fs W ρ.ctx gs (s.core ρ m) g (k - s.cost)
+          fun e H => Q e (traceOf ρ s.hashed ++ H) := by
+    intro gs s m i ok shows goals
+    rw [goInto] at goals
+    split at goals
+    · rename_i g found
+      exact ⟨g, look _ (Entries.find_mem found), inner gs g ok shows goals⟩
+    · exact goals m shows
+  intro gs f
   induction f with
   | next n f ih =>
     intro s m ok shows goals
-    rw [walk] at goals
+    rw [walkIn] at goals
     split at goals
     · rename_i t is
       obtain ⟨⟨m', c, shows', cost, quiet, hashed⟩, ok'⟩ := step_sound hold ok shows W is
@@ -439,50 +587,83 @@ theorem walk_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : Worl
     · exact goals m shows
   | dest f ih =>
     intro s m ok shows goals
-    obtain ⟨e, c, H, ev, lt, q⟩ := ih (s := { s with cost := s.cost + 1 }) ok shows goals
-    exact ⟨e, _, H, .dest ev, by change c < k - (s.cost + 1) at lt; omega, q⟩
+    refine .dest ?_
+    rw [Nat.sub_sub]
+    exact ih (s := { s with cost := s.cost + 1 }) ok shows goals
   | branch f g ihf ihg =>
     intro s m ok shows goals
-    rw [walk] at goals
+    rw [walkIn] at goals
     split at goals
     · rename_i d c S stack
-      have at_ : (s.core ρ m).stack = d.den ρ :: c.den ρ :: (S.map (Exp.den ρ) ++ ρ.tail) := by
-        rw [St.core, stack]; rfl
       obtain ⟨zero, succ⟩ := fork goals
-      by_cases h : c.den ρ = 0
-      · obtain ⟨e, c', H, ev, lt, q⟩ :=
-          ihf (s := { s with stack := S, cost := s.cost + 10 }) ok shows (zero h)
-        exact ⟨e, _, H, .zero (h ▸ at_) ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
-      · obtain ⟨e, c', H, ev, lt, q⟩ :=
-          ihg (s := { s with stack := S, cost := s.cost + 10 }) ok shows (succ h)
-        exact ⟨e, _, H, .succ h at_ ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
+      refine .branch (d := d.den ρ) (w := c.den ρ) (S := S.map (Exp.den ρ) ++ ρ.tail)
+        (by rw [St.core, stack]; rfl) (fun h => ?_) (fun h => ?_) <;> rw [Nat.sub_sub]
+      · exact ihf (s := { s with stack := S, cost := s.cost + 10 }) ok shows (zero h)
+      · exact ihg (s := { s with stack := S, cost := s.cost + 10 }) ok shows (succ h)
     · exact goals m shows
   | branchTo f i ihf =>
     intro s m ok shows goals
-    rw [walk] at goals
+    rw [walkIn] at goals
     split at goals
     · rename_i d c S stack
-      have at_ : (s.core ρ m).stack = d.den ρ :: c.den ρ :: (S.map (Exp.den ρ) ++ ρ.tail) := by
-        rw [St.core, stack]; rfl
       obtain ⟨zero, succ⟩ := fork goals
-      by_cases h : c.den ρ = 0
-      · obtain ⟨e, c', H, ev, lt, q⟩ :=
-          ihf (s := { s with stack := S, cost := s.cost + 10 }) ok shows (zero h)
-        exact ⟨e, _, H, .toZero (h ▸ at_) ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
-      · obtain ⟨g, look, e, c', H, ev, lt, q⟩ := succ h m shows
-        exact ⟨e, _, H, .toSucc h look at_ ev, by change c' < k - (s.cost + 10) at lt; omega, q⟩
+      refine .branchTo (d := d.den ρ) (w := c.den ρ) (S := S.map (Exp.den ρ) ++ ρ.tail)
+        (by rw [St.core, stack]; rfl) (fun h => ?_) (fun h => ?_) <;> rw [Nat.sub_sub]
+      · exact ihf (s := { s with stack := S, cost := s.cost + 10 }) ok shows (zero h)
+      · exact into (s := { s with stack := S, cost := s.cost + 10 }) ok shows (succ h)
     · exact goals m shows
   | jump i =>
     intro s m ok shows goals
-    rw [walk] at goals
+    rw [walkIn] at goals
     split at goals
     · rename_i d S stack
-      obtain ⟨g, look, e, c', H, ev, lt, q⟩ := goals m shows
-      have at_ : (s.core ρ m).stack = d.den ρ :: (S.map (Exp.den ρ) ++ ρ.tail) := by
-        rw [St.core, stack]; rfl
-      exact ⟨e, _, H, .jump look at_ ev, by change c' < k - (s.cost + 8) at lt; omega, q⟩
+      refine .jump (d := d.den ρ) (S := S.map (Exp.den ρ) ++ ρ.tail)
+        (by rw [St.core, stack]; rfl) ?_
+      rw [Nat.sub_sub]
+      exact into (s := { s with stack := S, cost := s.cost + 8 }) ok shows goals
     · exact goals m shows
-  | _ => intro s m _ shows goals; exact goals m shows
+  | callNext i f =>
+    intro s m ok shows goals
+    rw [walkIn] at goals
+    split at goals
+    · rename_i d S g stack found
+      refine .callNext (d := d.den ρ) (S := S.map (Exp.den ρ) ++ ρ.tail)
+        (by rw [St.core, stack]; rfl) (look _ (Entries.find_mem found)) ?_
+      rw [Nat.sub_sub]
+      exact inner _ _ (s := { s with stack := S, cost := s.cost + 8 }) ok shows goals
+    · exact goals m shows
+  | ret =>
+    intro s m ok shows goals
+    unfold walkIn at goals
+    split at goals
+    · rename_i d S stack
+      obtain ⟨lt, q⟩ := goals m shows
+      refine .ret_last (d := d.den ρ) (S := S.map (Exp.den ρ) ++ ρ.tail)
+        (by rw [St.core, stack]; rfl) (by change s.cost + 8 < k at lt; omega) ?_
+      rw [List.append_nil]
+      exact q
+    · rename_i d S g gs stack
+      refine .ret (d := d.den ρ) (S := S.map (Exp.den ρ) ++ ρ.tail)
+        (by rw [St.core, stack]; rfl) ?_
+      rw [Nat.sub_sub]
+      exact inner _ _ (s := { s with stack := S, cost := s.cost + 8 }) ok shows goals
+    · exact goals m shows
+  | undefined =>
+    intro s m ok shows goals
+    exact .undefined (by have := goals.1; omega) (by rw [List.append_nil]; exact goals.2)
+  | last l =>
+    intro s m ok shows goals
+    cases l with
+    | revert => exact .revert (by have := goals.1; omega) (by rw [List.append_nil]; exact goals.2)
+    | _ => exact goals m shows
+  | pcAt => intro s m _ shows goals; exact goals m shows
+
+/-- **The walk is sound.** -/
+theorem walk_sound (hold : F.Hold ρ) {R : CallRule} {fs : List SFunc} {W : World} {k : Nat}
+    {Q : End → Trace → Prop} {es : Entries} (look : ∀ p ∈ es, fs[p.1]? = some p.2) :
+    ∀ n, Sound R fs W ρ k Q (walk F es n)
+  | 0 => walkIn_sound hold look fun _ _ _ m _ shows goals => goals m shows
+  | n + 1 => walkIn_sound hold look (walk_sound hold look n)
 
 end Sym
 
