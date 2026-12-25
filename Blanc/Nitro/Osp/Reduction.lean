@@ -29,6 +29,10 @@ structure Found (call : Jaune.Frame) (checked : Checked) : Prop where
   sha256 : ∀ input ∈ checked.sha256, ∃ item ∈ activity call, Accepts 0x02 input item
   points : ∀ input ∈ checked.points, ∃ item ∈ activity call, Accepts 0x0A input item
 
+/-- The check asks the Bridge for this accumulator. -/
+def Check.Checked.AsksAbout (checked : Checked) (inbox : Inbox) (index : Nat) : Prop :=
+  ∃ question ∈ checked.questions, question.1 = inbox ∧ question.2.toNat = index
+
 /-- What is counted is within the bounds of an honest proof. -/
 structure Check.Checked.Short (checked : Checked) : Prop where
   taken : checked.taken ≤ 9200
@@ -45,7 +49,7 @@ def Verifier.OnlyChecked (verifier : Verifier) : Prop :=
     {proof output : Bytes},
     verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof) →
     step ≤ lastStep →
-    BridgeIsTruthful setting bridge call →
+    BridgeIsTruthful verifier setting bridge call →
     replyBytes? (outcome call) = some output →
       ∃ read checked,
         check (verifier.context setting) step machine.commitment.digest read = some checked ∧
@@ -57,7 +61,7 @@ def Verifier.ReturnsChecked (verifier : Verifier) : Prop :=
     {proof : Bytes} {checked : Checked},
     verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof) →
     step ≤ lastStep →
-    BridgeAnswers setting bridge call →
+    BridgeAnswers verifier setting bridge checked.AsksAbout call →
     check (verifier.context setting) step machine.commitment.digest proof = some checked →
     checked.Short →
     verifier.stepGas proof.length ≤ call.message.gas → call.message.gas < 2 ^ 64 →
@@ -98,7 +102,8 @@ def Check.IsComplete : Prop :=
     NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed) →
       ∃ checked, check context step machine.commitment.digest
           (machine.witness step supply blobProof).bytes = some checked ∧
-        checked.after.toBytes = after.commitment.bytes ∧ checked.Short
+        checked.after.toBytes = after.commitment.bytes ∧ checked.Short ∧
+          ∀ inbox index, checked.AsksAbout inbox index → supply.AsksAbout inbox index
 
 /-! ## The headlines follow -/
 
@@ -114,13 +119,21 @@ theorem NoKeccakCollision.mono {some all : List Bytes} (sub : some ⊆ all)
   distinct first hf second hs := h.distinct first (sub hf) second (sub hs)
   unreserved string mem := h.unreserved string (sub mem)
 
+theorem BridgeAnswers.mono {verifier : Verifier} {setting : Setting} {bridge : Address}
+    {some all : Inbox → Nat → Prop} {call : Jaune.Frame}
+    (sub : ∀ inbox index, some inbox index → all inbox index)
+    (h : BridgeAnswers verifier setting bridge all call) :
+    BridgeAnswers verifier setting bridge some call :=
+  ⟨h.1, fun made inside after listed inbox index about =>
+    h.2 made inside after listed inbox index (sub _ _ about)⟩
+
 /-- `proveOneStep_sound`, from the program and the model. -/
 theorem sound_of_checked {verifier : Verifier} (program : verifier.OnlyChecked)
     (model : Check.IsSound) {call : Jaune.Frame} {setting : Setting} {bridge : Address}
     {step : Nat} {machine : Machine} {supply : Supply} {proof output : Bytes}
     (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
     (defined : (machine.next setting step supply).isSome) (wellFormed : machine.WellFormed)
-    (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
+    (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
     (cryptographyHolds : CryptographyHolds setting machine supply call)
     (returned : replyBytes? (outcome call) = some output) :
     ∃ padding,
@@ -150,17 +163,18 @@ theorem complete_of_checked {verifier : Verifier} (program : verifier.ReturnsChe
       (machine.witness step supply blobProof).bytes))
     (rule : machine.next setting step supply = some after)
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
-    (readable : BridgeAnswers setting bridge call ∧
+    (readable : BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
-    (resources : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64 ∧ 3 ≤ call.message.context.depthLeft) :
+    (gas : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64)
+    (depth : 3 ≤ call.message.context.depthLeft) :
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash := by
-  obtain ⟨checked, checks, same, short⟩ := model (context := verifier.context setting) rfl rule
-    sizes.1 sizes.2 readable.2 noCollision
-  have returned := program asked (next_step_le rule) readable.1 checks short resources.1
-    resources.2.1 resources.2.2
+  obtain ⟨checked, checks, same, short, questions⟩ := model (context := verifier.context setting) rfl
+    rule sizes.1 sizes.2 readable.2 noCollision
+  have returned := program asked (next_step_le rule) (readable.1.mono questions) checks short gas.1
+    gas.2 depth
   rw [same] at returned
   exact returned
 

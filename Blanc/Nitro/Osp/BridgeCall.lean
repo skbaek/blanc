@@ -14,22 +14,25 @@ namespace Blanc.Nitro
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Chain.PlaceCarry Blanc.Lift
 
-/-- What the Bridge replies to a question for an accumulator. Of other inputs nothing is known. -/
-def bridgeReply (setting : Setting) (input : Bytes) : Option Bytes :=
-  [Inbox.sequencer, .delayed].findSome? fun inbox =>
-    let index : BitVec 64 := .ofNat 64 (Bytes.toNat (input.drop 4))
+/-- What the Bridge replies to one of these questions. Of other inputs nothing is said. -/
+def bridgeReply (setting : Setting) (questions : List (Inbox × BitVec 64)) (input : Bytes) :
+    Option Bytes :=
+  questions.findSome? fun (inbox, index) =>
     if input = callData inbox.getter (wordOf index.toNat) then
       some (setting.accumulator inbox index.toNat).toBytes
     else none
 
-theorem bridgeReply_eq {setting : Setting} {input output : Bytes}
-    (reply : bridgeReply setting input = some output) :
-    ∃ (inbox : Inbox) (index : BitVec 64), input = callData inbox.getter (wordOf index.toNat) ∧
-      output = (setting.accumulator inbox index.toNat).toBytes := by
-  obtain ⟨inbox, _, found⟩ := List.exists_of_findSome?_eq_some reply
+variable {setting : Setting} {questions : List (Inbox × BitVec 64)}
+
+theorem bridgeReply_eq {input output : Bytes}
+    (reply : bridgeReply setting questions input = some output) :
+    ∃ inbox index, (inbox, index) ∈ questions ∧
+      input = callData inbox.getter (wordOf index.toNat) ∧
+        output = (setting.accumulator inbox index.toNat).toBytes := by
+  obtain ⟨⟨inbox, index⟩, member, found⟩ := List.exists_of_findSome?_eq_some reply
   dsimp only at found
   split at found
-  · exact ⟨inbox, _, ‹_›, (Option.some.inj found).symm⟩
+  · exact ⟨inbox, index, member, ‹_›, (Option.some.inj found).symm⟩
   · cases found
 
 private theorem getter_selector (inbox : Inbox) :
@@ -39,39 +42,48 @@ private theorem getter_selector (inbox : Inbox) :
       | .delayed => [0xd5, 0x71, 0x9d, 0xc2] := by
   cases inbox <;> decide +kernel
 
-theorem bridgeReply_question (setting : Setting) (inbox : Inbox) (index : BitVec 64) :
-    bridgeReply setting (callData inbox.getter (wordOf index.toNat)) =
+/-- The input tells which accumulator is asked for. -/
+theorem question_injective {inbox inbox' : Inbox} {index index' : BitVec 64}
+    (same : callData inbox.getter (wordOf index.toNat) =
+      callData inbox'.getter (wordOf index'.toNat)) : inbox = inbox' ∧ index = index' := by
+  unfold callData at same
+  have length : ∀ inbox : Inbox,
+      ((Bytes.keccak (asciiBytes inbox.getter)).toBytes.take 4).length = 4 := by
+    intro inbox
+    rw [getter_selector]
+    cases inbox <;> rfl
+  obtain ⟨selector, word⟩ := List.append_inj same ((length _).trans (length _).symm)
+  constructor
+  · rw [getter_selector, getter_selector] at selector
+    cases inbox <;> cases inbox' <;> first | rfl | cases selector
+  · have small : ∀ x : BitVec 64, x.toNat < 2 ^ 256 := fun x =>
+      Nat.lt_of_lt_of_le x.isLt (by decide)
+    have := congrArg Bytes.toNat word
+    rw [wordOf, wordOf, toNat_toBytes, toNat_toBytes, U256.toNat_toU256_of_lt (small _),
+      U256.toNat_toU256_of_lt (small _)] at this
+    exact BitVec.eq_of_toNat_eq this
+
+theorem bridgeReply_question {inbox : Inbox} {index : BitVec 64}
+    (member : (inbox, index) ∈ questions) :
+    bridgeReply setting questions (callData inbox.getter (wordOf index.toNat)) =
       some (setting.accumulator inbox index.toNat).toBytes := by
-  have small : index.toNat < 2 ^ 256 := Nat.lt_of_lt_of_le index.isLt (by decide)
-  have number : (BitVec.ofNat 64 (Bytes.toNat
-      ((callData inbox.getter (wordOf index.toNat)).drop 4))) = index := by
-    have drop : (callData inbox.getter (wordOf index.toNat)).drop 4 = wordOf index.toNat := by
-      rw [callData, getter_selector]
-      cases inbox <;> rfl
-    rw [drop, wordOf, toNat_toBytes, U256.toNat_toU256_of_lt small, BitVec.ofNat_toNat,
-      BitVec.setWidth_eq]
-  unfold bridgeReply
-  cases inbox with
-  | sequencer =>
-    rw [List.findSome?_cons]
-    dsimp only
-    rw [number, ite_eq_left rfl]
-  | delayed =>
-    rw [List.findSome?_cons]
-    dsimp only
-    rw [number, ite_eq_right (fun same => ?_)]
-    · rw [List.findSome?_cons]
-      dsimp only
-      rw [ite_eq_left rfl]
-    · have := congrArg (List.take 4) same
-      rw [callData, callData, getter_selector, getter_selector] at this
-      cases this
+  cases found : bridgeReply setting questions (callData inbox.getter (wordOf index.toNat)) with
+  | none =>
+    have := List.findSome?_eq_none_iff.mp found _ member
+    dsimp only at this
+    rw [ite_eq_left rfl] at this
+    cases this
+  | some output =>
+    obtain ⟨_, _, _, same, rfl⟩ := bridgeReply_eq found
+    obtain ⟨rfl, rfl⟩ := question_injective same
+    rfl
 
-/-- The rule for a call to the Bridge. -/
-def bridgeRule (setting : Setting) (bridge : Address) : CallRule :=
-  .oracle bridge (bridgeReply setting) 15000
+/-- The rule for a call to the Bridge, for these questions. -/
+def bridgeRule (setting : Setting) (questions : List (Inbox × BitVec 64)) (bridge : Address) :
+    CallRule :=
+  .oracle bridge (bridgeReply setting questions) 15000
 
-variable {setting : Setting} {bridge : Address} {call : Jaune.Frame} {start : Frame.Running}
+variable {verifier : Verifier} {bridge : Address} {call : Jaune.Frame} {start : Frame.Running}
   {W : World} {ctx : CallContext}
 
 private theorem direct (runs : BridgeRunsItsCode bridge call)
@@ -82,35 +94,43 @@ private theorem direct (runs : BridgeRunsItsCode bridge call)
   exact ite_eq_right runs
 
 /-- What a call to the Bridge returned is the accumulator. -/
-theorem BridgeIsTruthful.sound (truthful : BridgeIsTruthful setting bridge call)
+theorem BridgeIsTruthful.sound (truthful : BridgeIsTruthful verifier setting bridge call)
     (entered : enter call = .run start) (rules : ctx.block.rules.stateGas = none)
+    (reader : ctx.recipient = verifier.reader call.message.context.recipient)
     (code : codeAt W bridge = codeAt call.checkpoint.world bridge) :
-    (bridgeRule setting bridge).SoundIn (SiteIn (runOf start)) (Act.In (runOf start)) W ctx := by
+    (bridgeRule setting questions bridge).SoundIn (SiteIn (runOf start)) (Act.In (runOf start))
+      W ctx := by
   refine CallRule.oracle_sound rules (direct truthful.1 code) ?_
-  intro made inside after listed target output known output' returned
-  obtain ⟨inbox, index, question, rfl⟩ := bridgeReply_eq known
+  intro made inside after listed target asks output known output' returned
+  obtain ⟨inbox, index, _, question, rfl⟩ := bridgeReply_eq known
   exact truthful.2 made inside after (by rw [activity_eq entered]; exact listed) inbox index
-    ⟨target, question⟩ output' returned
+    ⟨target, asks.1.trans reader, asks.2, question⟩ output' returned
 
 /-- A call to the Bridge gets the accumulator. -/
-theorem BridgeAnswers.live (answers : BridgeAnswers setting bridge call)
+theorem BridgeAnswers.live {about : Inbox → Nat → Prop}
+    (answers : BridgeAnswers verifier setting bridge about call)
+    (known : ∀ inbox index, (inbox, index) ∈ questions → about inbox index.toNat)
     (entered : enter call = .run start) (fork : WalkRules ctx.block.fork)
     (depth : 2 ≤ ctx.depthLeft)
+    (reader : ctx.recipient = verifier.reader call.message.context.recipient)
     (code : codeAt W bridge = codeAt call.checkpoint.world bridge) :
-    (bridgeRule setting bridge).LiveAt (Visited (runOf start)) W ctx := by
-  refine CallRule.oracle_live fork (by omega) (Place.visited (runOf start)) (direct answers.1 code) ?_
-  intro input output known
-  obtain ⟨inbox, index, rfl, rfl⟩ := bridgeReply_eq known
+    (bridgeRule setting questions bridge).LiveAt (Visited (runOf start)) W ctx := by
+  refine CallRule.oracle_live fork (by omega) (Place.visited (runOf start))
+    (direct answers.1 code) ?_
+  intro input output reply
+  obtain ⟨inbox, index, member, rfl, rfl⟩ := bridgeReply_eq reply
   refine ServedAt.of_run fun made inside after listed message enough => ?_
-  have question : AsksAccumulator bridge inbox index made := by
-    unfold AsksAccumulator
-    rw [message]
-    exact ⟨⟨rfl, rfl⟩, rfl⟩
+  have question : AsksAccumulator verifier call bridge inbox index made := by
+    constructor <;> rw [message]
+    · exact ⟨rfl, rfl⟩
+    · exact reader
+    · rfl
+    · rfl
   have deep : 1 ≤ made.message.context.depthLeft := by
     rw [message]
     change 1 ≤ ctx.depthLeft - 1
     omega
-  exact answers.2 made inside after (by rw [activity_eq entered]; exact listed) inbox index question
-    ⟨enough, deep⟩
+  exact answers.2 made inside after (by rw [activity_eq entered]; exact listed) inbox index
+    (known inbox index member) question ⟨enough, deep⟩
 
 end Blanc.Nitro

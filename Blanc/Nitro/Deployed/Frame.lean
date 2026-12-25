@@ -4,8 +4,8 @@ import Blanc.Nitro.Osp.Acts
 /-!
 # From the code of the entry to the deployed verifier
 
-Internal. `EntryChecks` is what is left to prove about the code of the five contracts: asked to prove
-a step, the entry evaluates to what the shared model gives. Nothing in it speaks of a run, of gas
+Internal. `EntryChecks` is what is left to prove about the code of the five contracts: asked to
+prove a step, the entry evaluates to what the shared model gives. Nothing in it speaks of a run, of gas
 that is left or of the premises about the Bridge. `EntryChecks.onlyChecked` and
 `EntryChecks.returnsChecked` give the two facts from which the headlines follow.
 -/
@@ -29,10 +29,11 @@ structure Asks (W : World) (ctx : CallContext) (input : Bytes) : Prop where
 def Follows (setting : Setting) (bridge : Address) (W : World) (ctx : CallContext) (step : Nat)
     (before : Hash32) (read : Bytes) : Prop :=
   match check (Verifier.deployed.context setting) step before read with
-  | some checked => ∃ size c H, entry setting bridge W ctx (.finished checked.after.toBytes size) c H ∧
+  | some checked => ∃ size c H,
+      entry setting checked.questions bridge W ctx (.finished checked.after.toBytes size) c H ∧
       Lists H checked ∧
         (checked.Short → c + calculateMemoryGasCost size ≤ Verifier.deployed.stepGas read.length)
-  | none => ∃ e c H, entry setting bridge W ctx e c H ∧ e.Refuses
+  | none => ∃ questions e c H, entry setting questions bridge W ctx e c H ∧ e.Refuses
 
 /-- What is to be proved of the code of the five contracts. -/
 def EntryChecks : Prop :=
@@ -56,9 +57,9 @@ theorem EntryChecks.onlyChecked (checks : EntryChecks) : Verifier.deployed.OnlyC
   intro call setting bridge step machine proof output asked bounded truthful reply
   obtain ⟨start, starts⟩ := asked.plain.enters
   obtain ⟨read, -, follows⟩ := checks asked.asks bounded
-  have back := fun {e c H} ev => Cert.returned (e := e) (c := c) (H := H)
-    (R := entryRule setting bridge call.checkpoint.world) Entry.cert_check asked.plain starts.enters
-    (code asked) (entrySound asked truthful starts.enters ⟨asked.fork⟩) ev reply
+  have back := fun {questions e c H} ev => Cert.returned (e := e) (c := c) (H := H)
+    (R := entryRule setting questions bridge call.checkpoint.world) Entry.cert_check asked.plain
+    starts.enters (code asked) (entrySound asked truthful starts.enters ⟨asked.fork⟩) ev reply
   unfold Follows at follows
   split at follows
   · rename_i checked found
@@ -66,12 +67,13 @@ theorem EntryChecks.onlyChecked (checks : EntryChecks) : Verifier.deployed.OnlyC
     obtain ⟨⟨_, same⟩, done⟩ := back ev
     cases same
     exact ⟨read, checked, found, rfl, lists.found starts.enters done⟩
-  · obtain ⟨e, c, H, ev, refuses⟩ := follows
+  · obtain ⟨_, e, c, H, ev, refuses⟩ := follows
     obtain ⟨⟨size, same⟩, -⟩ := back ev
     exact (refuses _ _ same).elim
 
 theorem EntryChecks.returnsChecked (checks : EntryChecks) : Verifier.deployed.ReturnsChecked := by
-  intro call setting bridge step machine proof checked asked bounded answers found short gas word depth
+  intro call setting bridge step machine proof checked asked bounded answers found short gas word
+    depth
   obtain ⟨start, starts⟩ := asked.plain.enters
   obtain ⟨read, same, follows⟩ := checks asked.asks bounded
   have small : proof.length < 2 ^ 64 := by
@@ -82,8 +84,10 @@ theorem EntryChecks.returnsChecked (checks : EntryChecks) : Verifier.deployed.Re
   unfold Follows at follows
   rw [found] at follows
   obtain ⟨size, c, H, ev, -, cost⟩ := follows
-  exact Cert.returns (R := entryRule setting bridge call.checkpoint.world) Entry.runs asked.plain
-    starts.enters (code asked) (entryLive asked answers starts.enters ⟨asked.fork⟩ depth) ev
+  exact Cert.returns (R := entryRule setting checked.questions bridge call.checkpoint.world)
+    Entry.runs asked.plain starts.enters (code asked)
+    (entryLive asked answers (fun inbox index member => ⟨_, member, rfl, rfl⟩) starts.enters
+      ⟨asked.fork⟩ depth) ev
     (cost short) gas (Nat.lt_trans word (by decide))
 
 end Blanc.Nitro.Deployed

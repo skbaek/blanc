@@ -24,8 +24,11 @@ Sources:
 `Machine.next` gives nothing where the program is not a valid one: a value has the wrong type, a
 stack is empty, or a number names a function, variable or table that is not there. A program that
 Nitro makes from valid WebAssembly does not reach these places. This is not the same as a program
-that fails (`Halt.failure`), which is an ordinary step with a definite result. The rule gives
-nothing either if the supply is not what the instruction reads.
+that fails (`Halt.failure`), which is an ordinary step with a definite result.
+
+The rule gives nothing in four other cases: if the supply is not what the instruction reads, after
+the last step of a dispute, if the number of an instruction, a function or a module would need more
+than 32 bits, and for a machine that is said to run a cothread and has none.
 
 ## Where the sources differ
 
@@ -115,12 +118,12 @@ def Setting.messageAccumulator (setting : Setting) (index : Nat) (content : Byte
         .keccak (.raw (content.drop 113))))
 
 /--
-The commitment by which a supply is recognised, where it has one that is made with Keccak-256.
+The commitment by which a supply is recognised.
 -/
 def Supply.commitment (setting : Setting) : Supply → Commitment
   -- There is nothing to recognise.
   | .nothing => .raw []
-  -- A preimage has its hash.
+  -- A preimage has its Keccak-256 hash. It has this one too if the step reads it by another hash.
   | .preimage content => .keccak (.raw content)
   -- A message has its accumulator.
   | .message inbox index content => setting.messageAccumulator index.toNat content inbox
@@ -622,7 +625,7 @@ def Setting.start (setting : Setting) (globalState : GlobalState) : Machine :=
       recovery := none }
 
 /--
-The number of the last step of a dispute. The first is number zero, so there are `2 ^ 43` steps.
+The number of the last step that a dispute may have. The first is number zero.
 -/
 def lastStep : Nat := 2 ^ 43 - 1
 

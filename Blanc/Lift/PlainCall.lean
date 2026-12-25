@@ -28,20 +28,20 @@ structure StartsPlain (call : Frame) (start : Frame.Running) : Prop where
   empty : Core.At call.checkpoint.world ⟨[], .empty, []⟩ start.state
   gas : start.state.machine.gasLeft = call.message.gas
 
-theorem IsPlain.enters (plain : IsPlain call) : ∃ start, StartsPlain call start := by
+theorem _root_.Blanc.Chain.IsPlain.enters (plain : IsPlain call) : ∃ start, StartsPlain call start := by
   have world : call.message.transfer call.enteredWorld = .ok call.checkpoint.world := by
     unfold Message.transfer Frame.enteredWorld
     rw [plain.kind]
     exact ite_eq_right fun both => both.2 plain.value
-  have entered := MessageExecution.enterWith_eq_run_of_notPrecompile call call.startState _ _ world plain.target
-    plain.ordinary
+  have entered := MessageExecution.enterWith_eq_run_of_notPrecompile call call.startState _ _ world
+    plain.target plain.ordinary
   obtain ⟨pc, context, machine⟩ := Frame.enterWith_run entered
   exact ⟨_, entered, pc, context, ⟨by rw [machine]; rfl, by rw [machine]; rfl, by rw [machine]; rfl,
     WorldKept.refl _⟩, by rw [machine]; rfl⟩
 
 /-- A call that returned something finished with it. -/
-theorem finished_of_reply {start : Frame.Running} {output : Bytes} (kind : call.message.kind = .call)
-    (entered : enter call = .run start) (reply : replyBytes? (outcome call) = some output) :
+theorem finished_of_reply {start : Frame.Running} {output : Bytes}
+    (kind : call.message.kind = .call) (entered : enter call = .run start) (reply : replyBytes? (outcome call) = some output) :
     ∃ last, Frame.run start = .ok (.finished output last) := by
   unfold outcome at reply
   rw [entered] at reply

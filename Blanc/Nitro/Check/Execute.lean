@@ -315,12 +315,24 @@ def Reading.preimage (kind offset : Nat) (hash : Bytes) : Reading Bytes := do
     return Chain.PointEvaluation.y bytes
   | _ => refuse
 
+/-- The accumulators that a program asks the Bridge for to check a message: its own, that of the
+message before it, and for a batch that of the last delayed message that the batch counts. -/
+def questions (inbox : Inbox) (index : Nat) (content : Bytes) : List (Inbox × BitVec 64) :=
+  let last (inbox : Inbox) : (count : Nat) → List (Inbox × BitVec 64)
+    | 0 => []
+    | before + 1 => [(inbox, .ofNat 64 before)]
+  (inbox, .ofNat 64 index) :: last inbox index ++
+    match inbox with
+    | .sequencer => last .delayed (delayedCount content)
+    | .delayed => []
+
 /-- The bytes that a message read puts into memory. Deployed: `validateSequencerInbox`,
 `validateDelayedInbox` and the loop after them. Native: `sequencer`, `delayed`, `message.slice`. -/
 def Reading.message (setting : Setting) (inbox : Inbox) (index offset : Nat) : Reading Bytes := do
   let bytes ← remaining
   require (inbox.headerSize ≤ bytes.length)
   compare (setting.messageAccumulator index bytes inbox) (setting.accumulator inbox index).toBytes
+  modify fun proof => { proof with questions := questions inbox index bytes ++ proof.questions }
   return bytes.extract offset (offset + 32)
 
 /-! ## The list of modules -/

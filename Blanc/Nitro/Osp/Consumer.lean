@@ -80,8 +80,10 @@ private theorem historyRoot_injective {strings : List Bytes}
 whatever anyone can show at the next step of its history is the commitment that the rule gives.
 
 The first premises are those of `proveOneStep_sound`, unchanged. The others are what the challenge
-manager checks (`included`), what the reader knows of the edge's history (`shown`), and that no
-collision was found on the two paths, which have the same length in a history of fixed height.
+manager checks (`included`), what the reader knows of the edge's history (`shown`), that no
+collision was found on the two paths, and that they have the same length. The contract does not
+check the last. A path of another length would show the hash of a pair as that of a machine, but to
+show that this is a collision takes the whole history, and here is only one path in it.
 -/
 theorem confirmed_edge_is_right
     {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {bridge : Address} {step : Nat}
@@ -89,7 +91,7 @@ theorem confirmed_edge_is_right
     (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
     (defined : (machine.next setting step supply).isSome)
     (wellFormed : machine.WellFormed)
-    (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
+    (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
     (cryptographyHolds : CryptographyHolds setting machine supply call)
     (returned : replyBytes? (outcome call) = some output)
     {root leaf : Bytes} {siblings other : List Bytes}
@@ -126,17 +128,18 @@ theorem right_edge_is_confirmed
       (machine.witness step supply blobProof).bytes))
     (rule : machine.next setting step supply = some after)
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
-    (readable : BridgeAnswers setting bridge call ∧
+    (readable : BridgeAnswers verifier setting bridge supply.AsksAbout call ∧
       machine.PreimageIsProvable step supply blobProof)
     (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
-    (resources : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
-      call.message.gas ∧ call.message.gas < 2 ^ 64 ∧ 3 ≤ call.message.context.depthLeft)
+    (gas : verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
+      call.message.gas ∧ call.message.gas < 2 ^ 64)
+    (depth : 3 ≤ call.message.context.depthLeft)
     {root : Bytes} {siblings : List Bytes}
     (included : inclusionRoot after.hash (step + 1) siblings = root) :
     ∃ output, ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
         call.message (outcome call) output ∧
       inclusionRoot output (step + 1) siblings = root :=
-  ⟨after.hash, proveOneStep_complete asked rule sizes readable noCollision resources, included⟩
+  ⟨after.hash, proveOneStep_complete asked rule sizes readable noCollision gas depth, included⟩
 
 /--
 `createLayerZeroEdge` takes from `getMachineHash` the hash of the machine that a claim starts from,
@@ -166,7 +169,7 @@ theorem proveOneStep_sound_exact
     (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
     (rule : machine.next setting step supply = some after)
     (wellFormed : machine.WellFormed)
-    (bridgeIsTruthful : BridgeIsTruthful setting bridge call)
+    (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
     (cryptographyHolds : CryptographyHolds setting machine supply call)
     (returned : replyBytes? (outcome call) = some output)
     (other : ∀ index content, supply ≠ .message .delayed index content) :

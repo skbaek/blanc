@@ -20,7 +20,8 @@ setting of the dispute is.
 theorem proveOneStep_sound_arbitrumOne
     {verifier : Verifier} {call : Jaune.Frame} {setting : Setting} {step : Nat} {machine : Machine}
     {supply : Supply} {proof output : Bytes}
-    (asked : verifier.AskedForStep call (proveOneStepInput setting Bridge.address step machine proof))
+    (asked : verifier.AskedForStep call
+      (proveOneStepInput setting Bridge.address step machine proof))
     (defined : (machine.next setting step supply).isSome)
     (wellFormed : machine.WellFormed)
     (inPlace : Bridge.InPlace call.checkpoint.world)

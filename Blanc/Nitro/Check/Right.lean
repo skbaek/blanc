@@ -76,20 +76,13 @@ theorem Reading.Grows.execute {context : Context} {code : RawInstruction} {view 
 theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after : Machine}
     {instruction : Instruction} (here : state.instruction = some instruction)
     (rule : state.next setting supply = some after) :
-    (state.recovery.isSome → state.cothreads ≠ []) ∧ state.pc.instruction.toNat + 1 < 2 ^ 32 ∧
-      ∃ result last,
+    state.pc.instruction.toNat + 1 < 2 ^ 32 ∧ ∃ result last,
       (instruction.execute setting supply).run.run (advanced state) = some (result, last) ∧
         after = match result with
           | .ok _ => .running last
           | .error .finish => .finished last.globalState
           | .error .failure => last.afterFailure := by
   unfold Running.next at rule
-  obtain ⟨_, guarded, rule⟩ := Option.bind_eq_some_iff.mp rule
-  have thread : state.recovery.isSome → state.cothreads ≠ [] := by
-    unfold guard at guarded
-    split at guarded
-    · assumption
-    · cases guarded
   rw [here] at rule
   obtain ⟨_, known, rule⟩ := Option.bind_eq_some_iff.mp rule
   cases known
@@ -106,7 +99,7 @@ theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after :
     unfold Execution.addIndex
     exact ite_eq_left small
   rw [some] at ran
-  refine ⟨thread, small, result, last, ran, ?_⟩
+  refine ⟨small, result, last, ran, ?_⟩
   cases result with
   | ok _ => exact (Option.some.inj rule).symm
   | error halt => cases halt <;> exact (Option.some.inj rule).symm
@@ -114,9 +107,7 @@ theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after :
 /-- The other way round. -/
 theorem next_of {setting : Setting} {supply : Supply} {state last : Running}
     {instruction : Instruction} {result : Except Halt Unit}
-    (thread : state.recovery.isSome → state.cothreads ≠ [])
-    (here : state.instruction = some instruction)
-    (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
+    (here : state.instruction = some instruction) (small : state.pc.instruction.toNat + 1 < 2 ^ 32)
     (ran : (instruction.execute setting supply).run.run (advanced state) = some (result, last)) :
     state.next setting supply = some (match result with
       | .ok _ => .running last
@@ -126,9 +117,6 @@ theorem next_of {setting : Setting} {supply : Supply} {state last : Running}
     unfold Execution.addIndex
     exact ite_eq_left small
   unfold Running.next
-  refine Option.bind_eq_some_iff.mpr ⟨(), by
-    unfold guard
-    exact ite_eq_left thread, ?_⟩
   rw [here]
   dsimp only [Option.bind_eq_bind, Option.bind_some]
   rw [some]
@@ -338,7 +326,7 @@ theorem gives_execute
     | ok _ =>
       refine finish (made := left.view.commitment) fun fair => ?_
       obtain ⟨supply, among, result, last, ran, same⟩ := done fair
-      have rule := next_of opened.shows.thread here small ran
+      have rule := next_of here small ran
       cases result with
       | ok _ => exact ⟨supply, among, _, rule, View.Shows.gives same fun honest =>
           within' honest _ _ among rule⟩
@@ -349,7 +337,7 @@ theorem gives_execute
         refine finish (made := some (stopped "Machine finished:" left.view.globalState))
           fun fair => ?_
         obtain ⟨supply, among, result, last, ran, same⟩ := done fair
-        have rule := next_of opened.shows.thread here small ran
+        have rule := next_of here small ran
         cases result with
         | ok _ => exact same.elim
         | error _ =>
@@ -358,7 +346,7 @@ theorem gives_execute
       | failure =>
         refine finish (made := left.view.afterFailure) fun fair => ?_
         obtain ⟨supply, among, result, last, ran, same⟩ := done fair
-        have rule := next_of opened.shows.thread here small ran
+        have rule := next_of here small ran
         cases result with
         | ok _ => exact same.elim
         | error _ =>

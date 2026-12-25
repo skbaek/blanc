@@ -57,12 +57,14 @@ private theorem deployedCode_of {holds : ByteArray → Prop}
   obtain ⟨⟨_, code⟩, mem, rfl⟩ := List.mem_map.mp listed
   rw [deployedCode_eq mem]
   clear listed
-  simp only [deployedContracts, provers, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+  simp only [deployedContracts, provers, List.mem_cons, List.not_mem_nil, or_false,
+    Prod.mk.injEq] at mem
   rcases mem with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> assumption
 
 private theorem memberCodes : MemberCodes (deployedContracts.map Prod.fst) deployedCode where
   size_ne := deployedCode_of (holds := fun code => code.size ≠ 0)
-    (by rw [Lift.NitroOsp.Entry.code_size]; decide) (by rw [Lift.NitroOsp.Prover0.code_size]; decide)
+    (by rw [Lift.NitroOsp.Entry.code_size]; decide)
+    (by rw [Lift.NitroOsp.Prover0.code_size]; decide)
     (by rw [Lift.NitroOsp.Memory.code_size]; decide) (by rw [Lift.NitroOsp.Math.code_size]; decide)
     (by rw [Lift.NitroOsp.HostIo.code_size]; decide)
   not_designator := deployedCode_of (holds := fun code => ¬ isValidDelegation code)
