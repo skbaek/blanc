@@ -2085,6 +2085,12 @@ import Blanc.Nitro.Wavm.Commitment
 import Blanc.Nitro.Wavm.Encoding
 import Blanc.Nitro.Wavm.Machine
 import Blanc.Nitro.Wavm.Step
+import Blanc.Nitro.Wavm.Valid
+import Blanc.Nitro.Wavm.ValidAxioms
+import Blanc.Nitro.Wavm.ValidExample
+import Blanc.Nitro.Wavm.ValidKept
+import Blanc.Nitro.Wavm.ValidRules
+import Blanc.Nitro.Wavm.ValidStep
 import Blanc.Nitro.Wavm.WellFormed
 import Blanc.Nitro.Wavm.WellFormedKept
 import Blanc.Nitro.Wavm.Witness

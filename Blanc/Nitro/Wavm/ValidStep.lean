@@ -144,7 +144,8 @@ theorem Execution.At.entered {number function caller internals : Index}
     (fits : callee.CallerFits certificate ⟨.internalRef pc, [], caller, internals⟩)
     (args_typed : HaveTypes args callee.type.inputs.reverse)
     (place : certificate.typeAt pc = some ⟨callee.type.outputs.reverse ++ rest, [], locals⟩)
-    (outer : certificate.Holds pc rest locals frames below) : (Machine.running state).Typed certificate :=
+    (outer : certificate.Holds pc rest locals frames below) :
+    (Machine.running state).Typed certificate :=
   at_state.typed <| .entering found rfl <|
     .called found startWith_nil fits rfl args_typed place outer
 
@@ -234,8 +235,9 @@ theorem Instruction.does_type {setting : Setting} {supply : Supply} {instruction
       some ⟨type.outputs.reverse ++ rest, before.internal, before.locals⟩)
     (stack : StartWith state.internalStack before.internal)
     (outer : certificate.Holds state.following rest before.locals frames below) :
-    Does certificate (instruction.execute setting supply) { state with pc := state.following } fun _ after =>
-      state.Continues certificate certificate supply → (Machine.running after).Typed certificate := by
+    Does certificate (instruction.execute setting supply) { state with pc := state.following }
+      fun _ after => state.Continues certificate certificate supply →
+        (Machine.running after).Typed certificate := by
   have done : ∀ {after modules results}, HaveTypes results type.outputs.reverse →
       At certificate after modules state.following ⟨results ++ below, frames⟩ state.internalStack →
       state.Continues certificate certificate supply → (Machine.running after).Typed certificate :=
@@ -452,7 +454,7 @@ theorem Instruction.does_type {setting : Setting} {supply : Supply} {instruction
     rw [instruction_eq, active_eq] at settled
     obtain ⟨called_types, called_types_eq, small⟩ := settled
     obtain ⟨target, target_eq, target_valid⟩ :=
-      forall₂_lookup at_state.program.modules called_types_eq
+      Lift.forall₂_getElem? at_state.program.modules called_types_eq
     obtain ⟨callee, callee_eq, type_eq, none⟩ := target_valid.internals _ small
     cases internal_eq.symm.trans type_eq
     have small := target_valid.internal_lt callee_eq
@@ -481,7 +483,7 @@ theorem Instruction.does_type {setting : Setting} {supply : Supply} {instruction
     · rename_i internals
       obtain ⟨called_types, called_types_eq, offset, count⟩ := fits.resolve_left internals
       obtain ⟨target, target_eq, target_valid⟩ :=
-        forall₂_lookup at_state.program.modules called_types_eq
+        Lift.forall₂_getElem? at_state.program.modules called_types_eq
       obtain ⟨callee, callee_eq, type_eq, none⟩ :=
         target_valid.internals _ (small.trans_le count)
       cases internal_eq.symm.trans type_eq

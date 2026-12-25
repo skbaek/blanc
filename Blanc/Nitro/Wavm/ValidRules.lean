@@ -1,5 +1,5 @@
+import Blanc.Lift.Sound
 import Blanc.Nitro.Wavm.Valid
-import Mathlib.Data.List.Forall2
 
 /-!
 # Rules for the actions of a typed machine
@@ -12,22 +12,10 @@ namespace Blanc.Nitro
 
 open Jaune
 
-theorem forall₂_lookup {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') {i : Nat} {a : α} (at_i : l[i]? = some a) :
-    ∃ b, l'[i]? = some b ∧ R a b := by
-  induction h generalizing i with
-  | nil => cases at_i
-  | cons r _ ih =>
-    cases i with
-    | zero =>
-      cases at_i
-      exact ⟨_, rfl, r⟩
-    | succ i => exact ih at_i
-
 theorem HaveTypes.lookup {values : List Value} {types : List ValueType}
     (h : HaveTypes values types) {i : Nat} {type : ValueType} (at_i : types[i]? = some type) :
     ∃ value, values[i]? = some value ∧ value.HasType type :=
-  forall₂_lookup (R := fun type value => Value.HasType value type) h.flip at_i
+  Lift.forall₂_getElem? (R := fun type value => Value.HasType value type) h.flip at_i
 
 theorem HaveTypes.set {values : List Value} {types : List ValueType} (h : HaveTypes values types)
     {i : Nat} {value : Value} {type : ValueType} (at_i : types[i]? = some type)
@@ -187,16 +175,16 @@ structure At (certificate : Certificate) (state : Running) (modules : List Modul
 From `state`, the action gives something with the property `post`, or it ends the program, or it
 fails and leaves a machine that agrees with the certificate `failing`.
 -/
-def Does {α : Type} (failing : Certificate) (action : Execution α) (state : Running) (post : α → Running → Prop) :
-    Prop :=
+def Does {α : Type} (failing : Certificate) (action : Execution α) (state : Running)
+    (post : α → Running → Prop) : Prop :=
   ∃ result after, action.run state = some (result, after) ∧
     match result with
     | .ok x => post x after
     | .error .finish => True
     | .error .failure => after.afterFailure.Typed failing
 
-variable {failing : Certificate} {α β : Type} {post : α → Running → Prop} {state : Running} {modules : List Module}
-  {pc : ProgramCounter} {thread : Thread} {internal : List Value}
+variable {failing : Certificate} {α β : Type} {post : α → Running → Prop} {state : Running}
+  {modules : List Module} {pc : ProgramCounter} {thread : Thread} {internal : List Value}
 
 theorem does_pure {x : α} (h : post x state) : Does failing (pure x) state post := ⟨_, _, rfl, h⟩
 
@@ -411,7 +399,8 @@ end Stack
 A machine whose running thread can go on is typed.
 -/
 theorem At.typed (at_state : At certificate state modules pc thread internal)
-    (h : certificate.ThreadTyped pc internal thread) : (Machine.running state).Typed certificate := by
+    (h : certificate.ThreadTyped pc internal thread) :
+    (Machine.running state).Typed certificate := by
   obtain ⟨program, rfl, rfl, rfl, rfl, recovery⟩ := at_state
   exact ⟨program, h, recovery⟩
 

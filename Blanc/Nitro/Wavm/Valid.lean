@@ -582,8 +582,8 @@ def Running.Settled (certificate : Certificate) (state : Running) : Prop :=
   | _, _ => True
 
 /--
-What the next step needs for the machine that it leaves to agree with the certificate `next`. That is
-the same certificate, but for a step that adds a module. Only three instructions need more.
+What the next step needs for the machine that it leaves to agree with the certificate `next`. That
+is the same certificate, but for a step that adds a module. Only three instructions need more.
 -/
 def Running.Continues (certificate next : Certificate) (supply : Supply) (state : Running) : Prop :=
   match state.instruction, state.active.values with
@@ -636,7 +636,8 @@ supplied with and meet the conditions of the six instructions. It comes with its
 inductive Setting.Reaches (setting : Setting) (initial : Certificate) :
     (step : Nat) → Certificate → Machine → Prop
   /-- The dispute starts with the program. -/
-  | start (globalState : GlobalState) : setting.Reaches initial 0 initial (setting.start globalState)
+  | start (globalState : GlobalState) :
+      setting.Reaches initial 0 initial (setting.start globalState)
   /-- The dispute starts with a machine that has finished, which starts the program again. -/
   | finished (globalState : GlobalState) : setting.Reaches initial 0 initial (.finished globalState)
   /-- The dispute goes on by one step. -/
