@@ -1,6 +1,5 @@
 import Blanc.Lift.Eval
 import Blanc.Lift.SymMem
-import Mathlib.Data.Nat.Bitwise
 
 /-!
 # Symbolic execution of lifted code
@@ -53,8 +52,6 @@ structure St where
 structure Shows (ρ : Env) (ws : List Wr) (m : Memory) : Prop where
   bytes : ∀ j, m.byteAt j = overlay ρ ws j
   size : m.size ≤ ρ.limit
-  grown : ρ.memory.size ≤ m.size
-  holds : ∀ w ∈ ws, w.len = 0 ∨ (w.base.den ρ).toNat + w.off + w.len ≤ m.size
 
 def St.core (ρ : Env) (s : St) (m : Memory) : Core :=
   ⟨s.stack.map (Exp.den ρ) ++ ρ.tail, m, ρ.returnData⟩
@@ -252,7 +249,8 @@ def walkIn (F : Facts) (es : Entries) (enter : List SFunc → SFunc → St → O
   | .next n f, s => match step F n s with
     | some s' => walkIn F es enter gs f s'
     | none => .leaf s (.next n f) gs
-  | .dest f, s => walkIn F es enter gs f { s with cost := s.cost + 1 }
+  | .dest f, s => bif F.block && Nat.blt 0 s.cost then .leaf s (.dest f) gs
+    else walkIn F es enter gs f { s with cost := s.cost + 1 }
   | .branch f g, s => match s.stack with
     | _ :: c :: S => branchOn c
         (walkIn F es enter gs f { s with stack := S, cost := s.cost + 10 })
@@ -282,18 +280,6 @@ def walk (F : Facts) (es : Entries) : Nat → List SFunc → SFunc → St → Ou
   | 0 => walkIn F es fun gs f s => .leaf s f gs
   | n + 1 => walkIn F es (walk F es n)
 
-/-- Programs also compare words with `XOR`. -/
-theorem xor_eq_zero {x y : U256} : U256.xor x y = 0 ↔ x = y := by
-  constructor
-  · intro same
-    have := congrArg U256.toNat same
-    rw [U256.toNat_xor] at this
-    exact U256.toNat_inj _ _ (Nat.xor_eq_zero_iff.mp this)
-  · rintro rfl
-    apply U256.toNat_inj
-    rw [U256.toNat_xor, Nat.xor_self]
-    rfl
-
 /-- The condition, readable: `x` is not zero (`true`) or zero. -/
 def Exp.Cond (ρ : Env) : Exp → Bool → Prop
   | .iszero x, b => x.Cond ρ !b
@@ -301,8 +287,6 @@ def Exp.Cond (ρ : Env) : Exp → Bool → Prop
   | .bin .eq x y, false => x.den ρ ≠ y.den ρ
   | .bin .sub x y, true => x.den ρ ≠ y.den ρ
   | .bin .sub x y, false => x.den ρ = y.den ρ
-  | .bin .xor x y, true => x.den ρ ≠ y.den ρ
-  | .bin .xor x y, false => x.den ρ = y.den ρ
   | .bin .lt x y, true => (x.den ρ).toNat < (y.den ρ).toNat
   | .bin .lt x y, false => (y.den ρ).toNat ≤ (x.den ρ).toNat
   | .bin .gt x y, true => (y.den ρ).toNat < (x.den ρ).toNat
@@ -344,9 +328,6 @@ theorem Exp.cond (ρ : Env) (x : Exp) : (x.Cond ρ true ↔ x.den ρ ≠ 0) ∧
           change _ = 0 at h
           apply U256.toNat_inj
           omega
-      exact ⟨not_congr same, same⟩
-    case xor =>
-      have same : x.den ρ = y.den ρ ↔ U256.xor (x.den ρ) (y.den ρ) = 0 := xor_eq_zero.symm
       exact ⟨not_congr same, same⟩
     all_goals exact ⟨Iff.rfl, Iff.rfl⟩
   | _ => exact ⟨Iff.rfl, Iff.rfl⟩

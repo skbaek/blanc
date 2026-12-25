@@ -51,25 +51,4 @@ theorem more {k' : Nat} (ends : SFunc.Ends R fs W ctx a f k Q) (le : k ≤ k') :
   obtain ⟨e, c, H, ev, lt, q⟩ := ends
   exact ⟨e, c, H, ev, by omega, q⟩
 
-/-- A `KECCAK256` of at most `n` words where the walk does not know the place or the length. -/
-theorem keccak {off size : U256} {l n : Nat} (room : S.length < 1024) (whole : 32 ∣ l)
-    (now : m.size ≤ l) (cap : off.toNat + size.toNat ≤ l) (few : size.toNat ≤ 32 * n)
-    (rest : ∀ m' : Memory, m'.size ≤ l → m.size ≤ m'.size → (∀ j, m'.byteAt j = m.byteAt j) →
-      SFunc.Ends R fs W ctx ⟨(m.read off.toNat size.toNat).1.keccak :: S, m', rd⟩ f
-        (k - (30 + 6 * n)) fun e H => Q e (.hash (m.read off.toNat size.toNat).1 :: H)) :
-    SFunc.Ends R fs W ctx ⟨off :: size :: S, m, rd⟩ (.next (.plain .keccak256) f) k Q := by
-  have words : ceilDiv size.toNat 32 ≤ n := by
-    unfold ceilDiv
-    split <;> omega
-  refine SFunc.Under.keccak (gs := []) rfl (Quiet.keccak256 rfl room) <|
-    more (rest (m.extend off.toNat size.toNat) (Sym.size_access now cap whole)
-      (Sym.size_le_access ..)
-      fun _ => Memory.byteAt_extend ..) (by omega)
-
-/-- `MSIZE`, which the walk leaves alone. -/
-theorem msize (room : S.length < 1024)
-    (rest : SFunc.Ends R fs W ctx ⟨m.size.toU256 :: S, m, rd⟩ f (k - 2) Q) :
-    SFunc.Ends R fs W ctx ⟨S, m, rd⟩ (.next (.plain .msize) f) k Q :=
-  SFunc.Under.next (gs := []) (Quiet.msize room) rest
-
 end Blanc.Lift.SFunc.Ends

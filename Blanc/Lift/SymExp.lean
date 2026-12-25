@@ -102,26 +102,6 @@ structure Env where
   ctx : CallContext
   limit : Nat
 
-def Exp.isNil : Exp → Bool
-  | .nil => true
-  | _ => false
-
-/-- `n` bytes of a word from byte `i`; the whole word is written as such. -/
-def piece (x : U256) (i n : Nat) : Bytes :=
-  bif Nat.beq i 0 && Nat.beq n 32 then x.toBytes else (x.toBytes.drop i).take n
-
-/-- `a ++ b`, without the empty string at the end. -/
-def glue (a b : Bytes) (last : Bool) : Bytes := bif last then a else a ++ b
-
-theorem piece_eq (x : U256) (i n : Nat) : piece x i n = (x.toBytes.drop i).take n := by
-  rw [piece]
-  cases whole : Nat.beq i 0 && Nat.beq n 32 with
-  | false => rfl
-  | true =>
-    rw [Bool.and_eq_true, Nat.beq_eq, Nat.beq_eq] at whole
-    obtain ⟨rfl, rfl⟩ := whole
-    rw [Bool.cond_true, List.drop_zero, List.take_of_length_le (Nat.le_refl 32)]
-
 mutual
 /-- The word an expression stands for. -/
 def Exp.den (ρ : Env) : Exp → U256
@@ -143,29 +123,25 @@ def Exp.den (ρ : Env) : Exp → U256
   | _ => 0
 /-- The string an expression stands for. -/
 def Exp.str (ρ : Env) : Exp → Bytes
-  | .seg x i n t => glue (piece (x.den ρ) i n) (t.str ρ) t.isNil
-  | .mem x k n t => glue (ρ.memory.read ((x.den ρ).toNat + k) n).1 (t.str ρ) t.isNil
-  | .data x k n t => glue (ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0) (t.str ρ) t.isNil
+  | .seg x i n t => ((x.den ρ).toBytes.drop i).take n ++ t.str ρ
+  | .mem x k n t => (ρ.memory.read ((x.den ρ).toNat + k) n).1 ++ t.str ρ
+  | .data x k n t => ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0 ++ t.str ρ
   | _ => []
 end
 
 theorem Exp.str_nil (ρ : Env) : Exp.nil.str ρ = [] := by rw [Exp.str] <;> intros <;> contradiction
 
-private theorem glue_eq (ρ : Env) (a : Bytes) (t : Exp) :
-    glue a (t.str ρ) t.isNil = a ++ t.str ρ := by
-  cases t <;> first | rfl | rw [Exp.isNil, Exp.str_nil, List.append_nil]; rfl
-
 theorem Exp.str_seg (ρ : Env) (x : Exp) (i n : Nat) (t : Exp) :
     (Exp.seg x i n t).str ρ = ((x.den ρ).toBytes.drop i).take n ++ t.str ρ := by
-  rw [Exp.str, glue_eq, piece_eq]
+  rw [Exp.str]
 
 theorem Exp.str_mem (ρ : Env) (x : Exp) (k n : Nat) (t : Exp) :
     (Exp.mem x k n t).str ρ = (ρ.memory.read ((x.den ρ).toNat + k) n).1 ++ t.str ρ := by
-  rw [Exp.str, glue_eq]
+  rw [Exp.str]
 
 theorem Exp.str_data (ρ : Env) (x : Exp) (k n : Nat) (t : Exp) :
     (Exp.data x k n t).str ρ = ρ.ctx.calldata.sliceD ((x.den ρ).toNat + k) n 0 ++ t.str ρ := by
-  rw [Exp.str, glue_eq]
+  rw [Exp.str]
 
 def Exp.beq : Exp → Exp → Bool
   | .lit n, .lit m => Nat.beq n m
@@ -329,12 +305,8 @@ def Bin.fold (o : Bin) (m n : Nat) : Option Nat :=
   match o with
   | .and => some (Nat.land (m % wordSize) (n % wordSize))
   | .or => some (Nat.lor (m % wordSize) (n % wordSize))
-  | .xor => some (Nat.xor (m % wordSize) (n % wordSize))
   | .shl => bif Nat.ble 256 m then none else some (Nat.shiftLeft (n % wordSize) m % wordSize)
-  | .shr => bif Nat.ble 256 m then bif Nat.blt m wordSize then some 0 else none
-    else some (Nat.shiftRight (n % wordSize) m)
-  | .div => bif Nat.beq (n % wordSize) 0 then none else some (m % wordSize / (n % wordSize))
-  | .mod => bif Nat.beq (n % wordSize) 0 then none else some (m % wordSize % (n % wordSize))
+  | .shr => bif Nat.ble 256 m then none else some (Nat.shiftRight (n % wordSize) m)
   | .mul => some (m * n % wordSize)
   | .eq => some (bif Nat.beq (m % wordSize) (n % wordSize) then 1 else 0)
   | .lt => some (bif Nat.blt (m % wordSize) (n % wordSize) then 1 else 0)
@@ -380,12 +352,6 @@ theorem Bin.den_fold {o : Bin} {m n k : Nat} (h : o.fold m n = some k) :
     rw [Bin.den, U256.toNat_or, toNat_toU256', toNat_toU256', toNat_toU256']
     exact Nat.mod_eq_of_lt (Nat.or_lt_two_pow (n := 256) (Nat.mod_lt _ (by decide))
       (Nat.mod_lt _ (by decide)))
-  case xor =>
-    subst h
-    apply U256.toNat_inj
-    rw [Bin.den, U256.toNat_xor, toNat_toU256', toNat_toU256', toNat_toU256']
-    exact Nat.mod_eq_of_lt (Nat.xor_lt_two_pow (n := 256) (Nat.mod_lt _ (by decide))
-      (Nat.mod_lt _ (by decide)))
   case mul =>
     subst h
     rw [toU256_mod]
@@ -405,20 +371,7 @@ theorem Bin.den_fold {o : Bin} {m n k : Nat} (h : o.fold m n = some k) :
       rfl
   case shr =>
     cases big : Nat.ble 256 m with
-    | true =>
-      rw [big, Bool.cond_true] at h
-      cases fits : Nat.blt m wordSize with
-      | false => rw [fits] at h; cases h
-      | true =>
-        rw [fits, Bool.cond_true, Option.some.injEq] at h
-        subst h
-        apply U256.toNat_inj
-        simp only [Bin.den]
-        rw [U256.toNat_shiftRight, toNat_toU256', toNat_toU256', toNat_toU256',
-          Nat.mod_eq_of_lt (Nat.blt_eq.mp fits), Nat.shiftRight_eq_div_pow]
-        have lt : n % wordSize < 2 ^ 256 := Nat.mod_lt _ (by decide)
-        exact (Nat.div_eq_of_lt (Nat.lt_of_lt_of_le lt
-          (Nat.pow_le_pow_right (by decide) (Nat.ble_eq.mp big)))).symm
+    | true => rw [big] at h; cases h
     | false =>
       rw [big, Bool.cond_false, Option.some.injEq] at h
       subst h
@@ -428,34 +381,6 @@ theorem Bin.den_fold {o : Bin} {m n k : Nat} (h : o.fold m n = some k) :
       simp only [Bin.den]
       rw [U256.toNat_shiftRight, toNat_toU256', toNat_toU256', toNat_toU256', small lt]
       exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.shiftRight_le _ _) (Nat.mod_lt _ (by decide)))
-  case div =>
-    cases zero : Nat.beq (n % wordSize) 0 with
-    | true => rw [zero] at h; cases h
-    | false =>
-      rw [zero, Bool.cond_false, Option.some.injEq] at h
-      subst h
-      have some_ : n.toU256 ≠ 0 := fun h => by
-        have := congrArg U256.toNat h
-        rw [toNat_toU256'] at this
-        exact Nat.ne_of_beq_eq_false zero this
-      apply U256.toNat_inj
-      simp only [Bin.den]
-      rw [U256.toNat_div some_, toNat_toU256', toNat_toU256', toNat_toU256']
-      exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (Nat.mod_lt _ (by decide)))
-  case mod =>
-    cases zero : Nat.beq (n % wordSize) 0 with
-    | true => rw [zero] at h; cases h
-    | false =>
-      rw [zero, Bool.cond_false, Option.some.injEq] at h
-      subst h
-      have some_ : n.toU256 ≠ 0 := fun h => by
-        have := congrArg U256.toNat h
-        rw [toNat_toU256'] at this
-        exact Nat.ne_of_beq_eq_false zero this
-      apply U256.toNat_inj
-      simp only [Bin.den]
-      rw [U256.toNat_mod some_, toNat_toU256', toNat_toU256', toNat_toU256']
-      exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Nat.mod_lt _ (by decide)))
 
 /-- The operation, simplified. -/
 def Exp.op (o : Bin) (x y : Exp) : Exp :=
