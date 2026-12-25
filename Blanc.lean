@@ -2078,6 +2078,7 @@ import Blanc.Nitro.Check.Cells
 import Blanc.Nitro.Check.Code
 import Blanc.Nitro.Check.Control
 import Blanc.Nitro.Check.Cothreads
+import Blanc.Nitro.Check.Count
 import Blanc.Nitro.Check.Current
 import Blanc.Nitro.Check.Execute
 import Blanc.Nitro.Check.Follow

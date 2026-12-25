@@ -1483,6 +1483,7 @@ CONTRACTS = {
         "Nitro.Check.Code",
         "Nitro.Check.Control",
         "Nitro.Check.Cothreads",
+        "Nitro.Check.Count",
         "Nitro.Check.Current",
         "Nitro.Check.Execute",
         "Nitro.Check.Follow",
