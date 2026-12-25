@@ -90,8 +90,10 @@ def Check.IsSound : Prop :=
     check context step machine.commitment.digest read = some checked →
     (machine.next context.setting step supply).isSome →
     machine.WellFormed →
-    NoKeccakCollision (checked.opened ++ machine.commitment.hashed ++
+    NoCollision (· ∈ checked.opened ++ machine.commitment.hashed ++
       (supply.commitment context.setting).hashed) →
+    NoZero (· ∈ checked.opened ++ machine.commitment.hashed) →
+    WaitingPresent False step machine →
     (∀ content, supply = .preimage content → ∀ input ∈ checked.sha256,
       Bytes.sha256 input = Bytes.sha256 content → input = content) →
     (∀ input ∈ checked.points, ∀ index < 4096,
@@ -110,7 +112,7 @@ def Check.IsComplete : Prop :=
     machine.next context.setting step supply = some after →
     machine.WellFormed → machine.IndicesFit →
     machine.PreimageIsProvable step supply blobProof →
-    NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed) →
+    HonestHashes step machine after →
       ∃ checked, check context step machine.commitment.digest
           (machine.witness step supply blobProof).bytes = some checked ∧
         checked.after.toBytes = after.commitment.bytes ∧ checked.Short ∧
@@ -124,11 +126,6 @@ theorem next_step_le {setting : Setting} {step : Nat} {supply : Supply} {machine
   split at rule
   · cases rule
   · exact Nat.not_lt.mp ‹_›
-
-theorem NoKeccakCollision.mono {some all : List Bytes} (sub : some ⊆ all)
-    (h : NoKeccakCollision all) : NoKeccakCollision some where
-  distinct first hf second hs := h.distinct first (sub hf) second (sub hs)
-  unreserved string mem := h.unreserved string (sub mem)
 
 theorem BridgeAnswers.about {verifier : Verifier} {setting : Setting} {bridge : Address}
     {supply : Supply} {about : Inbox → Nat → Prop} {call : Jaune.Frame}
@@ -145,7 +142,7 @@ theorem sound_of_checked {verifier : Verifier} (program : verifier.OnlyChecked)
     (asked : verifier.AskedForStep call (proveOneStepInput setting bridge step machine proof))
     (defined : (machine.next setting step supply).isSome) (wellFormed : machine.WellFormed)
     (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
-    (cryptographyHolds : CryptographyHolds setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting step machine supply call)
     (returned : replyBytes? (outcome call) = some output) :
     ∃ padding,
       (machine.next setting step (supply.withSenderPadding padding)).map Machine.hash =
@@ -153,12 +150,19 @@ theorem sound_of_checked {verifier : Verifier} (program : verifier.OnlyChecked)
   obtain ⟨_, rule⟩ := Option.isSome_iff_exists.mp defined
   obtain ⟨read, checked, checks, rfl, found⟩ :=
     program asked (next_step_le rule) bridgeIsTruthful returned
+  have opened : checked.opened ++ machine.commitment.hashed ⊆ openingStrings machine call :=
+    List.append_subset.mpr
+      ⟨fun string mem => List.mem_append_left _ (found.opened string mem),
+       fun _ mem => List.mem_append_right _ mem⟩
+  have all : checked.opened ++ machine.commitment.hashed ++ (supply.commitment setting).hashed ⊆
+      hashedStrings setting machine supply call :=
+    List.append_subset.mpr
+      ⟨fun _ mem => List.mem_append_left _ (opened mem), fun _ mem => List.mem_append_right _ mem⟩
   obtain ⟨padding, after, rule', same⟩ := model (context := verifier.context setting) rfl checks
     defined wellFormed
-    (cryptographyHolds.keccak.mono (List.append_subset.mpr ⟨List.append_subset.mpr
-      ⟨fun string mem => List.mem_append_left _ (List.mem_append_left _ (found.opened string mem)),
-        fun _ mem => List.mem_append_left _ (List.mem_append_right _ mem)⟩,
-      fun _ mem => List.mem_append_right _ mem⟩))
+    (fun first second h h' => cryptographyHolds.keccak first second (all h) (all h'))
+    (fun string mem => cryptographyHolds.nonzero string (opened mem))
+    cryptographyHolds.waiting
     (fun content eq input mem => cryptographyHolds.sha256 content eq input (found.sha256 input mem))
     (fun input mem => cryptographyHolds.kzg input (found.points input mem))
   refine ⟨padding, ?_⟩
@@ -176,14 +180,14 @@ theorem complete_of_checked {verifier : Verifier} (program : verifier.ReturnsChe
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
     (readable : BridgeAnswers verifier setting bridge supply call ∧
       machine.PreimageIsProvable step supply blobProof)
-    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    (honestHashes : HonestHashes step machine after)
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
       call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
         verifier.stepDepth ≤ call.message.context.depthLeft) :
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash := by
   obtain ⟨checked, checks, same, short, questions⟩ := model (context := verifier.context setting) rfl
-    rule sizes.1 sizes.2 readable.2 noCollision
+    rule sizes.1 sizes.2 readable.2 honestHashes
   have returned := program asked (next_step_le rule) (readable.1.about questions) checks short
     resources.1.1 resources.1.2 resources.2
   rw [same] at returned

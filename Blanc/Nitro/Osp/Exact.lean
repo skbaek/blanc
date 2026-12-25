@@ -172,7 +172,7 @@ theorem proveOneStep_sound_exact
     (rule : machine.next setting step supply = some after)
     (wellFormed : machine.WellFormed)
     (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
-    (cryptographyHolds : CryptographyHolds setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting step machine supply call)
     (returned : replyBytes? (outcome call) = some output)
     (passes : machine.PassesSender supply) :
     output = after.hash := by
@@ -210,7 +210,7 @@ theorem proveOneStep_complete_delayed
     (rule : machine.next setting step (.canonicalDelayed index content) = some after)
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
     (answers : BridgeAnswers verifier setting bridge (.canonicalDelayed index content) call)
-    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    (honestHashes : HonestHashes step machine after)
     (resources :
       (verifier.stepGas (machine.witness step (.canonicalDelayed index content) []).bytes.length ≤
           call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
@@ -219,6 +219,6 @@ theorem proveOneStep_complete_delayed
       (verifier.stepGas (machine.witness step (.canonicalDelayed index content) []).bytes.length)
       call.message (outcome call) after.hash :=
   proveOneStep_complete asked rule sizes
-    ⟨answers, fun _ _ _ _ _ supplied => nomatch supplied⟩ noCollision resources
+    ⟨answers, fun _ _ _ _ _ supplied => nomatch supplied⟩ honestHashes resources
 
 end Blanc.Nitro

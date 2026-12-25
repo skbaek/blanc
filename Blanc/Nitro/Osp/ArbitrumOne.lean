@@ -26,7 +26,7 @@ theorem proveOneStep_sound_arbitrumOne
     (wellFormed : machine.WellFormed)
     (inPlace : Bridge.InPlace call.checkpoint.world)
     (accumulators : Bridge.Has setting call.checkpoint.world)
-    (cryptographyHolds : CryptographyHolds setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting step machine supply call)
     (returned : replyBytes? (outcome call) = some output) :
     ∃ padding,
       (machine.next setting step (supply.withSenderPadding padding)).map Machine.hash =
@@ -52,14 +52,14 @@ theorem proveOneStep_complete_arbitrumOne
     (other : verifier.asker call.message.context.recipient ≠
       Lift.NitroOsp.Bridge.admin call.checkpoint.world Bridge.address)
     (provable : machine.PreimageIsProvable step supply blobProof)
-    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    (honestHashes : HonestHashes step machine after)
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
       call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
         verifier.stepDepth ≤ call.message.context.depthLeft) :
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash :=
   proveOneStep_complete asked rule sizes
-    ⟨Bridge.answers asked.toAsked inPlace accumulators messages other, provable⟩ noCollision
+    ⟨Bridge.answers asked.toAsked inPlace accumulators messages other, provable⟩ honestHashes
     resources
 
 end Blanc.Nitro

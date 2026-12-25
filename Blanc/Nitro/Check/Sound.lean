@@ -260,13 +260,6 @@ theorem gives_step {machine : Machine}
 
 /-! ## The two statements -/
 
-theorem noZero {strings : List Bytes} (none : NoKeccakCollision strings) :
-    NoZero (· ∈ strings) := by
-  intro string mem _ zero
-  apply none.unreserved string mem
-  rw [zero]
-  decide +kernel
-
 theorem noAbsent {strings : List Bytes} (none : NoKeccakCollision strings) :
     NoAbsent (· ∈ strings) := by
   intro string mem full
@@ -321,26 +314,27 @@ theorem NoAbsent.presence {strings : Bytes → Prop} (clear : NoAbsent strings) 
       all_goals trivial
 
 theorem isSound : IsSound := by
-  intro context step machine supply read checked start ran defined wellFormed none sha256 points
+  intro context step machine supply read checked start ran defined wellFormed
+    distinct clear waiting sha256 points
   obtain ⟨⟨hash, proof⟩, one, two⟩ := Option.bind_eq_some_iff.mp ran
   cases two
-  have own := none.mono (some := machine.commitment.hashed) fun _ h =>
-    List.mem_append_left _ (List.mem_append_right _ h)
   let mode : Mode := {
     honest := False
     strings := (· ∈ proof.opened ++ machine.commitment.hashed)
-    clear := fun _ => noZero (none.mono fun _ h => List.mem_append_left _ h)
+    clear := fun _ => clear
     supplied := (· ∈ (supply.commitment context.setting).hashed)
     binding := fun _ first second h h' =>
-      none.distinct first (List.mem_append.mpr h) second (List.mem_append.mpr h')
+      distinct first second (List.mem_append.mpr h) (List.mem_append.mpr h')
     own := (· ∈ machine.commitment.hashed)
     own_le := fun _ h => List.mem_append_right _ h
-    own_apart := fun first second h h' => own.distinct first h.1 second h'.1
+    own_apart := fun first second h h' => distinct first second
+      (List.mem_append_left _ (List.mem_append_right _ h.1))
+      (List.mem_append_left _ (List.mem_append_right _ h'.1))
     sha256 := (· ∈ proof.sha256)
     points := (· ∈ proof.points) }
   have gives := gives_step (mode := mode) (blobProof := []) (proof := { rest := read }) start defined
     wellFormed (fun no => no.elim) (fun _ h => h)
-    (((noAbsent own).presence (machine := machine) (fun _ h => h)).2 False step)
+    waiting
     (fun no => no.elim) (fun no => no.elim)
     (fun _ _ h => h) (fun content eq input h => sha256 content eq input h)
     (fun input h => points_of_blobPoint (points input h))
@@ -494,11 +488,7 @@ theorem short_step (mine : mode.honest) {machine after : Machine}
     rw [ite_eq_right last, witness_running here codeHere next last]
 
 theorem isComplete : IsComplete := by
-  intro context step machine after supply blobProof start rule wellFormed indices provable none
-  have own := none.mono (some := machine.commitment.hashed) fun _ h => List.mem_append_left _ h
-  obtain ⟨present, waiting⟩ := (noAbsent own).presence (machine := machine) (fun _ h => h)
-  have afterPresent := ((noAbsent none).presence (machine := after) fun _ h =>
-    List.mem_append_right _ h).1
+  intro context step machine after supply blobProof start rule wellFormed indices provable hashes
   let mode : Mode := {
     honest := True
     strings := (· ∈ machine.commitment.hashed)
@@ -507,16 +497,16 @@ theorem isComplete : IsComplete := by
     binding := fun no => absurd trivial no
     own := (· ∈ machine.commitment.hashed)
     own_le := fun _ h => h
-    own_apart := fun first second h h' => own.distinct first h.1 second h'.1
+    own_apart := hashes.types
     sha256 := fun _ => False
     points := fun _ => False }
   have gives := gives_step (mode := mode) (blobProof := blobProof)
     (proof := { rest := (machine.witness step supply blobProof).bytes }) start
     (Option.isSome_iff_exists.mpr ⟨_, rule⟩) wellFormed (fun _ => indices) (fun _ h => h)
-    (waiting True step) (fun _ => present)
+    hashes.waiting (fun _ => hashes.before)
     (fun _ other rule' => by
       cases rule.symm.trans rule'
-      exact afterPresent)
+      exact hashes.result)
     (fun no => absurd trivial no) (fun _ _ _ no => no.elim) (fun _ no => no.elim)
     (fun _ => provable) fun _ => rfl
   cases ran : Reading.step context step machine.commitment.digest
@@ -531,7 +521,7 @@ theorem isComplete : IsComplete := by
     cases among.1 trivial
     cases rule.symm.trans rule'
     have short := short_step (mode := mode) trivial rule wellFormed indices (fun _ h => h)
-      present ran
+      hashes.before ran
     refine ⟨_, Option.bind_eq_some_iff.mpr ⟨_, ran, rfl⟩, same,
       ⟨short.taken, short.folds, short.values⟩, ?_⟩
     rintro _ _ ⟨question, mem, rfl, rfl⟩

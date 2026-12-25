@@ -1,3 +1,4 @@
+import Blanc.Nitro.Check.Sound
 import Blanc.Nitro.Osp.Example
 
 /-!
@@ -431,7 +432,14 @@ theorem premises_hold (verifier : Verifier) {step : Nat} {machine after : Machin
     change verifier.asker (recipient verifier) ≠ Lift.NitroOsp.Bridge.admin world Bridge.address
     rw [bridgeAdmin]
     cases verifier <;> decide +kernel
-  noCollision := noCollision first second
+  honestHashes := by
+    have safe := noCollision first second
+    have clear := Check.noAbsent safe
+    obtain ⟨present, waiting⟩ := clear.presence (machine := machine) fun _ h =>
+      List.mem_append_left _ h
+    refine ⟨fun a b ha hb => safe.distinct _ (List.mem_append_left _ ha.1) _
+      (List.mem_append_left _ hb.1), present, waiting True step, ?_⟩
+    exact (clear.presence (machine := after) fun _ h => List.mem_append_right _ h).1
   resources := ⟨⟨enough_gas verifier sizes, (by decide : 10000000 < 2 ^ 64)⟩,
     (by cases verifier <;> decide : verifier.stepDepth ≤ 1024)⟩
 

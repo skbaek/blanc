@@ -92,7 +92,7 @@ theorem confirmed_edge_is_right
     (defined : (machine.next setting step supply).isSome)
     (wellFormed : machine.WellFormed)
     (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
-    (cryptographyHolds : CryptographyHolds setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting step machine supply call)
     (returned : replyBytes? (outcome call) = some output)
     {root leaf : Bytes} {siblings other : List Bytes}
     (included : inclusionRoot output (step + 1) siblings = root)
@@ -130,7 +130,7 @@ theorem right_edge_is_confirmed
     (sizes : machine.WellFormed ∧ machine.IndicesFit)
     (readable : BridgeAnswers verifier setting bridge supply call ∧
       machine.PreimageIsProvable step supply blobProof)
-    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    (honestHashes : HonestHashes step machine after)
     (resources : (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤
       call.message.gas ∧ call.message.gas < 2 ^ 64) ∧
         verifier.stepDepth ≤ call.message.context.depthLeft)
@@ -139,7 +139,7 @@ theorem right_edge_is_confirmed
     ∃ output, ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
         call.message (outcome call) output ∧
       inclusionRoot output (step + 1) siblings = root :=
-  ⟨after.hash, proveOneStep_complete asked rule sizes readable noCollision resources, included⟩
+  ⟨after.hash, proveOneStep_complete asked rule sizes readable honestHashes resources, included⟩
 
 /--
 `createLayerZeroEdge` takes from `getMachineHash` the hash of the machine that a claim starts from,

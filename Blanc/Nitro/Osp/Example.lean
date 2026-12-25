@@ -38,8 +38,8 @@ structure CompletePremises (verifier : Verifier) (call : Jaune.Frame) (setting :
   readable :
     BridgeAnswers verifier setting bridge supply call ∧
       machine.PreimageIsProvable step supply blobProof
-  /-- Keccak-256 has no collision among the strings that are hashed for the two commitments. -/
-  noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed)
+  /-- The type comparisons and stack markers of an honest proof are unambiguous. -/
+  honestHashes : HonestHashes step machine after
   /-- The call has the resources for the step. -/
   resources :
     (verifier.stepGas (machine.witness step supply blobProof).bytes.length ≤ call.message.gas ∧
@@ -53,8 +53,8 @@ The premises of `proveOneStep_sound`, in its words and in its order, but for the
   precompiles accept then.
 * `returned` says what the verifier returned.
 
-Both are about what the program did in the call. They follow for such a call once it is proved what
-the programs do.
+Both concern the actual execution. These examples establish the remaining premises.
+A complete example for soundness also needs those two facts about the call.
 -/
 structure SoundPremises (verifier : Verifier) (call : Jaune.Frame) (setting : Setting)
     (bridge : Address) (step : Nat) (machine : Machine) (supply : Supply) (proof : Bytes) :
@@ -83,7 +83,7 @@ theorem CompletePremises.enough
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash :=
   complete_of_checked program model premises.asked premises.rule premises.sizes premises.readable
-    premises.noCollision premises.resources
+    premises.honestHashes premises.resources
 
 /--
 No premise of `proveOneStep_sound` is missing but the two that are named.
@@ -91,7 +91,7 @@ No premise of `proveOneStep_sound` is missing but the two that are named.
 theorem SoundPremises.enough
     (premises : SoundPremises verifier call setting bridge step machine supply proof)
     (program : verifier.OnlyChecked) (model : Check.IsSound)
-    (cryptographyHolds : CryptographyHolds setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting step machine supply call)
     (returned : replyBytes? (outcome call) = some output) :
     ∃ padding,
       (machine.next setting step (supply.withSenderPadding padding)).map Machine.hash =

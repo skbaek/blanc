@@ -59,7 +59,7 @@ theorem proveOneStep_sound
     (bridgeIsTruthful : BridgeIsTruthful verifier setting bridge call)
     -- No hash function and no commitment of a blob is broken in this call. **Virtually certain**,
     -- if the setting has the right blob for each hash, which is **read**.
-    (cryptographyHolds : CryptographyHolds setting machine supply call)
+    (cryptographyHolds : CryptographyHolds setting step machine supply call)
     -- The verifier has returned `output`. **Read** from the result of the call.
     (returned : replyBytes? (outcome call) = some output) :
     -- It is the commitment of the machine that the rule gives, with some 12 bytes in front of the
@@ -120,9 +120,9 @@ theorem proveOneStep_complete
       BridgeAnswers verifier setting bridge supply call ∧
         -- Check the **chosen** preimage and proof with `Machine.PreimageIsProvable`.
         machine.PreimageIsProvable step supply blobProof)
-    -- The two commitments use distinct hashes for distinct inputs and avoid reserved hashes.
-    -- **Virtually certain**. Compare the hashes of the listed strings to check directly.
-    (noCollision : NoKeccakCollision (machine.commitment.hashed ++ after.commitment.hashed))
+    -- **Virtually certain**. Compare the function type hashes of the machine before the step.
+    -- Check the indicated stacks against the missing-thread marker before and after the step.
+    (honestHashes : HonestHashes step machine after)
     -- The call has the resources for the step. They are **chosen** with the call.
     (resources :
       -- It has enough gas. Ethereum counts gas in 64 bits, so no call has more than that.
@@ -135,7 +135,7 @@ theorem proveOneStep_complete
     ReturnsWithin (verifier.stepGas (machine.witness step supply blobProof).bytes.length)
       call.message (outcome call) after.hash := by
   exact complete_of_checked verifier.returnsChecked Check.isComplete asked rule sizes readable
-    noCollision resources
+    honestHashes resources
 
 /-! ## The commitments that a dispute starts from -/
 

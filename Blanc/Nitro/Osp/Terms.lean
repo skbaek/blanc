@@ -1,4 +1,5 @@
 import Blanc.Chain.PointEvaluationResult
+import Blanc.Nitro.Check.Cothreads
 import Blanc.Nitro.Osp.Verifier
 
 /-!
@@ -106,7 +107,8 @@ def BridgeAnswers (verifier : Verifier) (setting : Setting) (bridge : Address) (
 /-! ## What the verifiers rely on cryptography for -/
 
 /--
-Among these byte strings there is no collision of Keccak-256.
+A stronger certificate for the closed example. All its Keccak-256 inputs have distinct hashes
+for distinct strings and avoid both reserved words.
 -/
 structure NoKeccakCollision (strings : List Bytes) : Prop where
   /-- Different strings have different hashes. -/
@@ -117,14 +119,37 @@ structure NoKeccakCollision (strings : List Bytes) : Prop where
   unreserved : ∀ string ∈ strings,
     (Bytes.keccak string).toBytes ∉ [List.replicate 32 0, List.replicate 32 0xff]
 
+/-- A string used to commit to this machine that also occurs in a function type commitment. -/
+def Machine.HashesTypeString (machine : Machine) (string : Bytes) : Prop :=
+  string ∈ machine.commitment.hashed ∧ Check.TypeString string
+
+/--
+For an honest witness, the hashes used to compare function types distinguish those types.
+The stacks that must be shown also have hashes distinct from the marker for a missing thread.
+-/
+structure HonestHashes (step : Nat) (machine after : Machine) : Prop where
+  /-- Compare the strings used in function type commitments before the step. -/
+  types : Check.NoCollision machine.HashesTypeString
+  /-- The running thread and the main thread are present before the step. -/
+  before : Check.StacksPresent machine
+  /-- A cothread instruction may inspect the waiting threads. -/
+  waiting : Check.WaitingPresent True step machine
+  /-- The running thread and the main thread are present after the step. -/
+  result : Check.StacksPresent after
+
+/--
+The strings hashed by this call or when committing to the machine before the step.
+-/
+noncomputable def openingStrings (machine : Machine) (call : Jaune.Frame) : List Bytes :=
+  (activity call).filterMap hashInput? ++ machine.commitment.hashed
+
 /--
 Every byte string that is hashed with Keccak-256 in this call, or in working out the commitments of
 the machine and of the supply.
 -/
 noncomputable def hashedStrings (setting : Setting) (machine : Machine) (supply : Supply)
     (call : Jaune.Frame) : List Bytes :=
-  (activity call).filterMap hashInput? ++ machine.commitment.hashed ++
-    (supply.commitment setting).hashed
+  openingStrings machine call ++ (supply.commitment setting).hashed
 
 /--
 The point at which the polynomial of a blob has the word number `index` as its value.
@@ -137,13 +162,17 @@ def blobPoint (index : Nat) : Nat :=
   7 ^ ((order - 1) / 4096 * (BitVec.ofNat 12 index).reverse.toNat) % order
 
 /--
-Whoever made up the proof in this call has broken neither of the hash functions, nor the KZG
-commitments of blobs.
+The hash comparisons and blob checks in this call are reliable. Stack and tree hashes used for
+openings avoid the markers that stand for empty or missing entries.
 -/
-structure CryptographyHolds (setting : Setting) (machine : Machine) (supply : Supply)
-    (call : Jaune.Frame) : Prop where
+structure CryptographyHolds (setting : Setting) (step : Nat) (machine : Machine)
+    (supply : Supply) (call : Jaune.Frame) : Prop where
   /-- Keccak-256 has no collision here. -/
-  keccak : NoKeccakCollision (hashedStrings setting machine supply call)
+  keccak : Check.NoCollision (Membership.mem (hashedStrings setting machine supply call))
+  /-- A tagged stack or tree input in the call or the machine commitment never hashes to zero. -/
+  nonzero : Check.NoZero (Membership.mem (openingStrings machine call))
+  /-- A waiting stack that this instruction tests is distinguishable from a missing stack. -/
+  waiting : Check.WaitingPresent False step machine
   /-- No other string than the preimage has its SHA-256 hash, among those that are hashed here. -/
   sha256 : ∀ content, supply = .preimage content →
     ∀ input, (∃ item ∈ activity call, Accepts 0x02 input item) →
