@@ -10,7 +10,7 @@ need-first registry; use this index when no branch matches or to see where
 a known module is documented. A summary is the module's leading `/-! … -/`
 documentation (its title and first sentence), or its leading `--` comment.
 
-491 shared modules, 484 with a module summary.
+492 shared modules, 485 with a module summary.
 
 ## `Blanc/`
 
@@ -413,6 +413,7 @@ documentation (its title and first sentence), or its leading `--` comment.
 | [`GasWalkFinish.lean`](../Blanc/Lift/GasWalkFinish.lean) | **One walk for "it finishes" and for "if it finishes" (contract-neutral).** A forward walk (`Blanc/Lift/GasWalk.lean`) asks at every step for the gas of that step, so it says what a frame does when it has enough. | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`GasWalkPriced.lean`](../Blanc/Lift/GasWalkPriced.lean) | **Storage priced by what the walk knows (W12, contract-neutral).** `Sh.sload` counts every `SLOAD` cold (`2100`) and `Sh.sstore` every `SSTORE` at its worst case (`22100`). | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
 | [`GasWalkReply.lean`](../Blanc/Lift/GasWalkReply.lean) | **Keeping a child reply through a forward gas walk.** Pass the unchanged return-data buffer between the size reads and the copy. | [C9.11](COMMON_API.md#c911-price-an-execution-path) |
+| [`HeapCells.lean`](../Blanc/Lift/HeapCells.lean) | **Structs and arrays in the memory of a Solidity program.** A program compiled by `solc` keeps its structs and arrays in memory between `0x80` and the free pointer, each as some words in a row (`Cells`). | [M2](COMMON_API.md#m2-read-a-window-across-a-memory-write) |
 | [`LiftControls.lean`](../Blanc/Lift/LiftControls.lean) | **Small lifted programs.** `example`s only, so this module declares nothing. | [C9.6](COMMON_API.md#c96-explain-an-executed-prefix) |
 | [`LocalFrameStorage.lean`](../Blanc/Lift/LocalFrameStorage.lean) | An unwritten storage word in a frame with no messages or self-destruction | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |
 | [`LocalWord.lean`](../Blanc/Lift/LocalWord.lean) | **A predicate on one word through a local frame.** A store into the selected slot can reestablish the predicate using the old word. | [I2](COMMON_API.md#i2-show-that-a-static-or-quiet-computation-preserves-storage) |

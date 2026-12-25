@@ -544,6 +544,11 @@ Use `Memory.read_append` for adjacent reads and `Memory.read_positionKey_58` for
   away from, across or around the destination, in
   [`Blanc/Lift/MemoryCopy.lean`](../Blanc/Lift/MemoryCopy.lean).
 - [`Blanc/Lift/AllocatedMemory.lean`](../Blanc/Lift/AllocatedMemory.lean)
+- For Solidity structs and pointer arrays use `Cells.In` and `Heap` in
+  [`Blanc/Lift/HeapCells.lean`](../Blanc/Lift/HeapCells.lean). Use `Heap.grow` for an allocation,
+  `Heap.store` for a single field, `Heap.write` for a change to one block in place and
+  `Heap.step` for several changes at once.
+  Read-only blocks can share memory, including the empty array at `0x60`.
 - [`Blanc/Lift/SelectorMemory.lean`](../Blanc/Lift/SelectorMemory.lean) gives
   `calldataSelector_lt` for the four-byte bound and `calldataSelector_of_word`
   for recovering the selector from the dispatcher's shifted word.
