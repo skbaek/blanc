@@ -2083,10 +2083,12 @@ import Blanc.NativePilot.Nitro.Math
 import Blanc.NativePilot.Nitro.Memory
 import Blanc.NativePilot.Nitro.Modules
 import Blanc.NativePilot.Nitro.Native
+import Blanc.NativePilot.Nitro.Proof.Blocks
 import Blanc.NativePilot.Nitro.Proof.Fold
 import Blanc.NativePilot.Nitro.Proof.FoldCalls
 import Blanc.NativePilot.Nitro.Proof.Hashes
 import Blanc.NativePilot.Nitro.Proof.Program
+import Blanc.NativePilot.Nitro.Proof.Relation
 import Blanc.NativePilot.Nitro.Proof.Stack
 import Blanc.NativePilot.Nitro.Proof.Walk
 import Blanc.NativePilot.Nitro.Reads
