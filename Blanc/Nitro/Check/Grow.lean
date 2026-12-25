@@ -189,7 +189,7 @@ theorem run {context : Context} {argument : Hash32} (known : Operation) :
   case call_indirect => exact indirect.bind fun _ => get.bind fun _ => callForCaller
   all_goals
     unfold Operation.run
-    try unfold Operation.run.setGlobalState
+    unfold Operation.run.setGlobalState
     run_grows
 
 end Run.Grows

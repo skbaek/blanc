@@ -69,7 +69,35 @@ def advanced (state : Running) : Running :=
 theorem View.Shows.advanced {view : View} {state : Running} (h : view.Shows state) :
     View.Shows { view with pc := { view.pc with instruction := view.pc.instruction + 1 } }
       (advanced state) :=
-  { h with pc := by rw [h.pc]; rfl }
+  { h with
+    pc := by
+      rw [h.pc]
+      rfl
+    otherValues := ⟨h.otherValues.inactive, h.otherValues.rest⟩
+    otherFrames := ⟨h.otherFrames.inactive, h.otherFrames.rest⟩ }
+
+theorem Reading.Grows.instruction {pc : ProgramCounter} {root : Hash32} :
+    Grows (instruction pc root) :=
+  instructions.bind fun _ => path.bind fun _ => path.bind fun _ => orRefuse.bind fun _ =>
+    orRefuse.bind fun _ => compare.bind fun _ => orRefuse
+
+theorem Reading.Grows.execute {context : Context} {code : RawInstruction} {view : View}
+    {shown : ModuleView} {path : List Hash32} :
+    Grows (execute context code view shown path) := by
+  intro proof hash proof' ran
+  obtain ⟨known, -, ran⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨⟨answer, left⟩, one, ran⟩ := Option.bind_eq_some_iff.mp ran
+  have kept := Run.Grows.run known _ _ _ one
+  cases answer with
+  | ok _ =>
+    obtain ⟨whole, -, ran⟩ := Option.bind_eq_some_iff.mp ran
+    cases ran
+    exact kept
+  | error halt =>
+    cases halt <;>
+    · obtain ⟨whole, -, ran⟩ := Option.bind_eq_some_iff.mp ran
+      cases ran
+      exact kept
 
 /-- What the rule does for a step, in parts. -/
 theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after : Machine}
@@ -83,7 +111,10 @@ theorem next_eq {setting : Setting} {supply : Supply} {state : Running} {after :
           | .error .failure => last.afterFailure := by
   unfold Running.next at rule
   rw [here] at rule
+  obtain ⟨_, known, rule⟩ := Option.bind_eq_some_iff.mp rule
+  cases known
   obtain ⟨⟨result, last⟩, ran, rule⟩ := Option.bind_eq_some_iff.mp rule
+  dsimp only at ran
   have small : state.pc.instruction.toNat + 1 < 2 ^ 32 := by
     refine Decidable.byContradiction fun big => ?_
     have none : Execution.addIndex state.pc.instruction 1 = Execution.invalid := by
@@ -128,11 +159,13 @@ theorem View.Shows.switched {view : View} {state : Running} (h : view.Shows stat
   unfold idle at values frames
   rw [recovery] at values frames
   obtain ⟨mainValues, mainFrames⟩ := h.main inside
-  refine ⟨_, ite_eq_right (fun none => none.elim (fun none => ?_) fun none => ?_), ?_⟩
-  · rw [none] at frames
-    exact mainFrames frames.symm
-  · rw [none] at values
-    exact mainValues values.symm
+  have present : ¬ (view.otherFrames.inactive = absent ∨ view.otherValues.inactive = absent) := by
+    rintro (empty | empty)
+    · rw [empty] at frames
+      exact mainFrames frames.symm
+    · rw [empty] at values
+      exact mainValues values.symm
+  refine ⟨_, ite_eq_right present, ?_⟩
   · exact
       { thread := fun none => nomatch none
         main := fun none => nomatch none
@@ -182,28 +215,44 @@ theorem View.Shows.gives {mode : Mode} {view : View} {state : Running} (h : view
     rw [made] at this
     cases this
 
+theorem afterFailure_main {view : View} (recovery : view.recovery = absent) :
+    view.afterFailure = some (stopped "Machine errored:" view.globalState) := ite_eq_left recovery
+
+theorem afterFailure_cothread {view switched : View} {pc : ProgramCounter}
+    (recovery : view.recovery = pc.number.toU256) (same : view.switch = some switched) :
+    view.afterFailure = View.commitment { switched with pc := pc, recovery := absent } := by
+  have number : view.recovery.toNat = pc.number := by
+    rw [recovery, U256.toNat_toU256_of_lt (Nat.lt_of_lt_of_le (pc_number_lt pc) (by decide))]
+  have present : view.recovery ≠ absent := by
+    rw [recovery]
+    exact recovery_ne_absent pc
+  unfold View.afterFailure
+  rw [ite_eq_right present, same, number, place_number]
+  exact ite_eq_left (pc_number_lt pc)
+
 theorem View.Shows.afterFailure {mode : Mode} {view : View} {state : Running}
     (h : view.Shows state)
     (within : mode.honest → state.afterFailure.commitment.Within mode.strings) :
     match view.afterFailure with
     | none => ¬ mode.honest
     | some whole => whole.bytes = state.afterFailure.commitment.bytes := by
-  unfold View.afterFailure
-  unfold Running.afterFailure at within ⊢
+  have word := h.recovery
   cases recovery : state.recovery with
   | none =>
-    rw [h.recovery, recovery, ite_eq_left rfl]
+    rw [recovery] at word
+    have eq : state.afterFailure = .errored state.globalState := by
+      unfold Running.afterFailure
+      rw [recovery]
+    rw [afterFailure_main word, eq]
     exact keccak_congr (append_congr rfl h.globalState)
   | some pc =>
+    rw [recovery] at word
     obtain ⟨switched, same, shows⟩ := h.switched recovery
-    have word : view.recovery = pc.number.toU256 := by
-      rw [h.recovery, recovery]
-      rfl
-    have number : view.recovery.toNat = pc.number := by
-      rw [word, U256.toNat_toU256_of_lt (Nat.lt_of_lt_of_le (pc_number_lt pc) (by decide))]
-    rw [recovery] at within
-    rw [ite_eq_right (by rw [word]; exact recovery_ne_absent pc), number,
-      ite_eq_left (pc_number_lt pc), same, place_number]
+    have eq : state.afterFailure = .running { state with pc, recovery := none } := by
+      unfold Running.afterFailure
+      rw [recovery]
+    rw [afterFailure_cothread word same]
+    rw [eq] at within ⊢
     exact shows.gives within
 
 /-! ## A step of a running machine -/
@@ -244,7 +293,7 @@ theorem gives_execute
       { view := { view with pc := { view.pc with instruction := view.pc.instruction + 1 } },
         module := shown, modulePath := path, proof } (advanced state) :=
     { stands := ⟨opened.shows.advanced, module, moduleHere, shows, path_eq⟩
-      state := (popped_zero opened.shows.thread).symm
+      state := (popped_zero (state := advanced state) opened.shows.thread).symm
       enough := fun honest => (opened.enough honest).trans_eq (Nat.zero_add _).symm
       frame := opened.frame
       internal := opened.internal
@@ -299,20 +348,6 @@ theorem gives_execute
         | error _ =>
           obtain ⟨rfl, shows⟩ := done fair
           exact shows.afterFailure within'
-
-theorem Reading.Grows.instruction {pc : ProgramCounter} {root : Hash32} :
-    Grows (instruction pc root) :=
-  instructions.bind fun _ => path.bind fun _ => path.bind fun _ => orRefuse.bind fun _ =>
-    orRefuse.bind fun _ => compare.bind fun _ => orRefuse
-
-theorem Reading.Grows.execute {instruction : RawInstruction} {view : View} {shown : ModuleView}
-    {path : List Hash32} : Grows (execute context instruction view shown path) := by
-  intro proof hash proof' ran
-  obtain ⟨known, -, ran⟩ := Option.bind_eq_some_iff.mp ran
-  obtain ⟨⟨answer, left⟩, one, ran⟩ := Option.bind_eq_some_iff.mp ran
-  obtain ⟨whole, -, ran⟩ := Option.bind_eq_some_iff.mp ran
-  cases ran
-  exact Run.Grows.run known _ _ _ one
 
 /-- A step of a running machine, from its view on. -/
 theorem gives_running {step : Nat} (early : step ≠ lastStep) (bounded : step + 1 < 2 ^ 256)

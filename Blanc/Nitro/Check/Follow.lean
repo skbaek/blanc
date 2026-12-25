@@ -406,10 +406,7 @@ variable {state : Running} {thread : Thread}
 
 theorem active_withActive : (withActive state thread).active = thread := by
   unfold withActive
-  cases h : state.recovery <;> unfold Running.active <;> dsimp only <;> first
-    | rfl
-    | (rw [h]; rfl)
-    | rw [h]
+  cases h : state.recovery <;> (unfold Running.active; rfl)
 
 theorem modules_withActive : (withActive state thread).modules = state.modules := by
   unfold withActive
@@ -426,10 +423,7 @@ theorem internal_withActive : (withActive state thread).internalStack = state.in
 theorem withActive_withActive {thread' : Thread} :
     withActive (withActive state thread) thread' = withActive state thread' := by
   unfold withActive
-  cases h : state.recovery <;> dsimp only <;> first
-    | rfl
-    | (rw [h]; rfl)
-    | rw [h]
+  cases h : state.recovery <;> rfl
 
 theorem withActive_active (h : state.recovery.isSome → state.cothreads ≠ []) :
     withActive state state.active = state := by

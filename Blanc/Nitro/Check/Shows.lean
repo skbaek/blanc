@@ -70,11 +70,10 @@ theorem raw_inj {a b : Value} (same : raw a = raw b) : a = b := by
   have content : a.content = b.content := by
     rw [← raw_content a, same, raw_content]
   have type : a.type = b.type := type_number_inj (congrArg RawValue.type same)
-  cases a <;> cases b <;> first
+  cases a <;> cases b <;> try first
     | cases type; done
     | exact congrArg _ (BitVec.eq_of_toNat_eq content)
     | rfl
-    | skip
   rename_i p q
   obtain ⟨m, f, i⟩ := p
   obtain ⟨m', f', i'⟩ := q
